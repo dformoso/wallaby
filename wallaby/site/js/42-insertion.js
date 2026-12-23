@@ -2,14 +2,14 @@
 
 // A reason as the engine wrote it ("... join chr1:2,285,954 to HPV16:223"), with each place on a donor sequence made a link to its base
 function withDonorLinks(text, transfer) {
-  const labels = unique(CONTIGS.map(contig => contig.label)).sort((a, b) => b.length - a.length);
+  const labels = unique(CONTIGS.flatMap(contig => [contig.label, contig.id])).sort((a, b) => b.length - a.length);
   if (!labels.length) return [text];
   const pattern = new RegExp(`(^|[^\\w])(${labels.map(label => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}):(\\d[\\d,]*)`, "g"), parts = [];
   let last = 0;
   for (const found of text.matchAll(pattern)) {
-    const at = found.index + found[1].length, base = Number(found[3].replaceAll(",", "")), contig = CONTIGS.find(each => each.label === found[2]);
+    const at = found.index + found[1].length, base = Number(found[3].replaceAll(",", "")), contig = CONTIGS.find(each => each.label === found[2] || each.id === found[2]);
     if (!contig || !base) continue;
-    parts.push(text.slice(last, at), h("a", { href: donorHref(contig.name, { at: base, site: transfer?.id }) }, `${found[2]}:${found[3]}`));
+    parts.push(text.slice(last, at), h("a", { href: donorHref(contig.name, { at: base, site: transfer?.id }) }, `${contig.label}:${found[3]}`));
     last = at + found[2].length + 1 + found[3].length;
   }
   parts.push(text.slice(last));
@@ -44,12 +44,27 @@ function cautions(flags) {
 const READ_VIEWS = [["", "Across the insertion"], ["human", "Reads at locus"], ["donor", "Reads mapped to donor"], ["table", "As a table"]];
 const readState = new Map(); // for each place: whether the reads that fit elsewhere too are drawn, and all rows
 const FIRST_ROWS = 40;
+// The names of the views in one line. Where they do not fit, on a phone, the line scrolls sideways: an arrow at its edge says that there is more, and is a way there.
+function viewStrip(links) {
+  const strip = h("nav", { class: "views", "aria-label": "Ways to look at the reads" }, links), box = h("div", { class: "viewstrip" }, strip);
+  const arrow = (side, way) => h("button", { class: `more ${side}`, type: "button", tabindex: "-1", "aria-hidden": "true", onclick: () => { strip.scrollLeft += way * strip.clientWidth * 0.7; edges(); } }, icon(side));
+  const edges = () => { box.classList.toggle("before", strip.scrollLeft > 4); box.classList.toggle("after", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4); };
+  box.append(arrow("left", -1), arrow("right", 1));
+  strip.addEventListener("scroll", edges, { passive: true });
+  let placed = false;
+  registerDraw(() => {
+    const chosen = strip.querySelector('[aria-current="true"]');
+    if (!placed && chosen) { placed = true; strip.scrollLeft = Math.max(0, chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2); }
+    edges();
+  }, box);
+  return box;
+}
 // The block with the graph. `at(view)` makes the address of each view; `key` names the place, so that what was opened stays open
 function readsBlock(reads, { view = "", at, key, title, choice, genes }) {
   const box = h("section", { class: "block reads", id: "reads", "aria-labelledby": "reads-title" }), state = readState.get(key) ?? { all: false, more: false }, host = h("div", { class: "graphhost" }), foot = h("div", { class: "graphfoot" }), label = donorLabel(reads.donor), human = HOST();
   readState.set(key, state);
   box.append(h("header", null, h("h2", { id: "reads-title" }, title), choice ?? null,
-    reads.pairs.length ? h("nav", { class: "views", "aria-label": "Ways to look at the reads" }, READ_VIEWS.map(([name, text]) => h("a", { href: at(name), "aria-current": name === view ? "true" : undefined, "data-key": `view-${name}` }, name === "human" ? `${text}: ${human}` : name === "donor" ? `${text}: ${short(label, 16)}` : text))) : null), host, foot);
+    reads.pairs.length ? viewStrip( READ_VIEWS.map(([name, text]) => h("a", { href: at(name), "aria-current": name === view ? "true" : undefined, "data-key": `view-${name}` }, name === "human" ? `${text}: ${human}` : name === "donor" ? `${text}: ${short(label, 16)}` : text))) : null), host, foot);
   if (!reads.pairs.length) {
     let drawn = true;
     registerDraw(() => { drawn = drawSketch(host, reads); if (!drawn) host.replaceChildren(h("p", { class: "note" }, "There is no join and no count to draw for this place.")); }, box);
@@ -158,7 +173,7 @@ function stepper(transfer) {
   shownOrder.set("insertions", order);
   const at = order.indexOf(transfer), step = (offset, label, key) => { const other = order[at + offset]; return h("a", { class: "btn", href: other ? insertionHref(other) : undefined, "aria-disabled": other ? undefined : "true", "data-key": `step${offset}`, "aria-label": `${label} insertion (key ${key})`, title: `${label} (${key})` }, offset < 0 ? icon("left") : null, label, offset > 0 ? icon("right") : null); };
   const from = clamp(at - 60, 0, Math.max(0, order.length - 120)), near = order.slice(from, from + 120);
-  const jump = h("select", { "aria-label": "Jump to another insertion of the list", "data-key": "jump", onchange: event => goTo(insertionHref(BY_ID.get(Number(event.target.value)))) }, near.map(each => h("option", { value: each.id, selected: each === transfer }, `${each.id} · ${MULTI ? `${short(donorLabel(each.v.donor), 14)} · ` : ""}${each.v.locusText}`)));
+  const jump = h("select", { "aria-label": "Jump to another insertion of the list", "data-key": "jump", onchange: event => goTo(insertionHref(BY_ID.get(Number(event.target.value)))) }, near.map(each => h("option", { value: each.id, selected: each === transfer }, `${each.id} · ${MULTI ? `${short(donorLabel(each.v.donor), 14)} · ` : ""}${each.v.point ? "join at " : "about "}${each.v.locusText}`)));
   jump.value = String(transfer.id);
   return h("div", { class: "stepper" }, h("a", { class: "back", href: lastList.href, "data-count": order.length === count(lastList.filter) ? order.length : undefined, "data-list": "insertions" }, icon("left"), `Back to the list (${number(order.length)})`),
     h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(order.length)}`), step(-1, "Previous", "k"), jump, step(1, "Next", "j")));

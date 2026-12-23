@@ -82,7 +82,7 @@ function sampleSteps(sample, href, all, text) {
 function stageNotice(sample) {
   const stage = stageOf(sample);
   if (stage === "failed") return notice("bad", h("p", null, bold("This sample failed. "), "Nothing of it is in the results."), h("pre", null, messageOf(sample) || "No message was recorded."));
-  if (stage !== "done") return notice("note", h("p", null, `This sample is still being worked on (${stage}${noteOf(sample) ? `, ${noteOf(sample)}` : ""}). What it holds will appear here when it is done.`));
+  if (stage !== "done") return notice("note", h("p", null, `${stalled ? "This sample was not finished when the run was last heard of" : "This sample is still being worked on"} (${stage}${noteOf(sample) ? `, ${noteOf(sample)}` : ""}). What it holds will appear here when it is done.`));
   return null;
 }
 

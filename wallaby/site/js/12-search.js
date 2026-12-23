@@ -24,7 +24,7 @@ function searchAll(text) {
   }
   for (const contig of CONTIGS) {
     const label = contig.label.toLowerCase();
-    if (!label.includes(query) && !contig.name.toLowerCase().includes(query)) continue;
+    if (!label.includes(query) && !contig.id.toLowerCase().includes(query) && !contig.name.toLowerCase().includes(query)) continue;
     const all = said({ donor: MULTI ? [contig.name] : [] }, READS.get(contig.name)?.size ? "reads, but no insertion" : "not found in these samples");
     add("Donor", contig.label, all.sub, donorHref(contig.name, { tier: all.tier }), label === query ? 0 : label.startsWith(query) ? 1 : 3, all.count);
   }

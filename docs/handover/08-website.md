@@ -4,12 +4,12 @@
 
 A run of the engine writes `results.json`; `wallaby/report.py` turns it into **one self-contained web page**, `index.html` (no server, no network, no external fonts or scripts). The page holds the whole `results.json` (gzip, then base64) and draws it in the browser. The sources of the page are in `wallaby/site/` (21 files, 371 KB). "The website" means that page and those sources.
 
-On 2026-12-23 the owner found the old page hard to read, could not find the reads graph, and found a bug (the page said "2 found" and the list behind it was empty). One Opus 5.6 agent at maximum effort redid the website that morning (workflow run `wf_a9f306c3-cf0`, 2 h 10 min, 468 tool calls, finished about 07:58). The previous session checked it. State at about 17:00 on 2026-12-23:
+On 2026-12-23 the owner found the old page hard to read, could not find the reads graph, and found a bug (the page said "2 found" and the list behind it was empty). One Opus 5.6 agent at maximum effort redid the website that morning (workflow run `wf_a9f306c3-cf0`, 2 h 10 min, 468 tool calls, finished about 07:58). The previous session checked it. On the evening of 2026-12-23 a second pass closed the open items that did not need the owner (`docs/website-redo.md`, "What changed after the redo"). State after it:
 
 - The redesign is finished and built into both real pages: `outputs/overnight_screen/out/index.html` (two real genomes) and `outputs/virus_wgs/out/index.html` (7 of 32 samples; the run is paused).
 - The previous session has no word from the owner about whether the new page works for them. Treat it as unreviewed by the owner.
-- None of it is in git. The website files are untracked (`wallaby/` is entirely untracked).
-- Open items are in the section "Open items" below. The first is a real defect: a stopped run still looks like a running one.
+- The site is in git on branch `rewrite-2026-12` (20ff268); the second pass is on top of it.
+- What is left is in the section "Open items" below: mostly the owner's judgement.
 
 ## What the owner wants from it (the test it must pass)
 
@@ -49,7 +49,7 @@ The old page kept its filters in three places that did not know of each other: a
 
 The path is: table of insertions, click a row, reads graph. The menu is **Insertions, Reads, Samples, Quality, Donors, More** (it was eight entries: Overview, Insertions, Samples, Genes, Donor, Screen, Library, Run).
 
-- **Insertions** (first page, `#/insertions`): one sentence ("7 putative insertions in 2 of 2 samples"), a three-line guide that folds away, filter chips (Evidence, Donor), two menus (sample, chromosome), a search field, "More filters", then ONE table in the owner's columns (sample, locus ID, chromosome, start, end, read pairs that cross, gene, donor, evidence) with a "See reads" link on every row. Below it: "Not in this table: N more places" (places whose reads fit several places in human; not counted as insertions).
+- **Insertions** (first page, `#/insertions`): one sentence ("7 putative insertions in 2 of 2 samples"), a three-line guide that starts folded, filter chips (Evidence, Donor), "More filters" (sample, chromosome, place in a gene, cautions, genes to watch) beside a search field, then ONE table in the owner's columns (sample, locus ID, chromosome, start, end, read pairs that cross, gene, donor, evidence) with a "See reads" link on every row. Below it: "Not in this table: N more places" (places whose reads fit several places in human; not counted as insertions).
 - **Reads** (menu) or any row (`#/insertion/<id>`): the verdict in plain words, then the reads graph as the largest thing on the page, then the numbers and links ("From here": the sample's quality page, the sample, the donor, the gene, "Copy the place for IGV"); the reasons, the joins, the samples, the genes and the place on the donor fold out underneath. The `Reads` menu entry opens the insertion looked at last, or else the first row of the list (`drawBar()` in `app.js`). Previous and Next walk the list.
 - **Samples** (`#/samples`, `#/sample/<name>`): what each sample holds; insertions seen in several samples; the matrix.
 - **Quality** (`#/quality`, `#/quality/<sample>`): all samples in one table, and one page per sample with the owner's three parts: reads as sequenced, mapped to donor, mapped to human.
@@ -78,12 +78,21 @@ Checked, with evidence:
 - Python tests, run in the engine container: `tests/test_report.py` and `tests/test_results.py` 83 passed, 1 skipped (it needs Node, absent from the image); with `tests/test_rank.py` and `tests/test_multivirus.py` 109 passed, 1 skipped.
 - Numbers on the final pages (2026-12-23): overnight page 7 putative insertions (4 confirmed, 3 probable; 811 possible, 1,223 weak; 2,041 insertions in all, 2,499 per-sample places) in 2 of 2 samples, donors kshv 4, HIV-1 2, hhv6a 1. The `virus_wgs` page: 5 putative insertions in 7 of 32 samples (hpv18 4, hadv5 1; 395 insertions in all, 592 per-sample places).
 
+After the second pass (2026-12-23 evening, final pages, served over http in the built-in browser):
+
+- Self-check, `wallabyCheck({ most: 1500 })`, `problems: []` on each: overnight 41,763 numbers, 28,771 followed (the same at 1211 and at 375 px wide); `virus_wgs` 34,728 and 22,953; the 34-sample fixture 61,711 and 34,367. There are more numbers than before because the check now looks inside "More filters".
+- First screen, bottom of the table's header: 483 px at 1211 by 908 (5 rows visible) and at 1366 by 768 (4 rows); `virus_wgs`, with its banner, 540 px at 1211 by 908.
+- `virus_wgs` says "Stopped? 7 of 32 samples done. Last news 13 h 41 min ago (07:36)". With `status.json` answers altered in the browser it went back to "Running" when the time moved on, and stayed there with a clock 15 minutes off.
+- Light theme: every text of 13 pages and views, folds open, has a contrast of 4.5 or more. 15 routes at desktop and 16 at phone width: none failed to draw or scrolls sideways; no console errors.
+- Print: the print rules were applied to the screen (white paper from the dark theme, folds drawn, graphs at paper width); on the first page, two insertion pages and Donors nothing is wider than the paper. Nothing was sent to a printer or a PDF.
+- Tests in the engine image: `tests/test_report.py` and `tests/test_results.py` 86 passed, 1 skipped (Node). Without `outputs/website_redo` the page tests still pass, on `tests/fixtures/real_results.json`; only the 34-sample test skips too.
+
 Not checked, or only partly:
 
 - **The owner's judgement.**
 - The **full test suite** has not been run since the redo finished. Last full run, before the agent finished: 322 passed, 1 failed (an in-progress rewrite of `tests/test_report.py`), 2 skipped. The tests that start aligners (`tests/test_run.py`, `tests/test_pipeline.py` and others) were not run by the redo agent.
-- The **light theme**, print layout, other browsers and real touch devices were not looked at (the browser pane followed the system's dark mode).
-- The **live view of a running engine** with this build: the redo agent tried a made-up run; the real run was stopped before it used the new site. The first resumed run is the real test (see open item 1).
+- **Other browsers, real touch devices and real paper.** A page opened as a file (`file://`) was not opened in the second pass; it does not poll, and that code did not change.
+- The **live view of a running engine** with this build: the redo agent tried a made-up run; the real run was stopped before it used the new site. The first resumed run is the real test.
 - The speed on a busy machine: 0.2 s for the two-sample page (2.3 MB) and about 1 s for the 34-sample fixture (5.3 MB) on a quiet machine; the redo agent saw up to two minutes for the fixture while other jobs filled the CPU.
 
 ## Where everything is
@@ -99,25 +108,23 @@ Python and docs:
 
 - `wallaby/report.py`: `write_page(results, path)`: fills the template (the results go in compressed and base64) and writes the answer as plain HTML ahead of the script (the "prelude"), with `data-plain="tier=1"` marks that a test holds against `results.json`. Standard library only (a test enforces it); it needs Python 3.12 or later (it nests quotes inside f-strings). `wallaby/results.py`: writes `results.json`, including `keep_reads`. `docs/results-format.md`: the schema (version 3).
 - `tests/test_report.py` (about 40 KB: the page's contract, 14 made-up scenes, the real two samples, the 34-sample fixture) and `tests/test_results.py`. `tests/test_report.py` imports `tools/make_fixture.py` (lines 33 to 39), which in turn needs the engine modules; the page tests therefore run only in a full checkout of the project, not on the website files alone.
-- `outputs/website_redo/`: `NOTES.md` (the redo agent's own account: read it); `backup-original/` (the pristine files from before the redo; keep it); `baseline/` (the old page built from the real data, to compare); `work/` (a copy of the real results of two genomes and the page built from them; the real-data tests read `work/results.json`); `scale/` (`make_scale.py` makes a 34-sample made-up `results.json` from the two real samples; its page carries a "Not real results" banner; the scale test reads `scale/results.json`). The real-data tests skip when these files are absent.
+- `outputs/website_redo/`: `NOTES.md` (the redo agent's own account: read it); `backup-original/` (the pristine files from before the redo; keep it); `baseline/` (the old page built from the real data, to compare); `work/` (a copy of the real results of two genomes and the page built from them; the real-data tests read `work/results.json`); `scale/` (`make_scale.py` makes a 34-sample made-up `results.json` from the two real samples; its page carries a "Not real results" banner; the scale test reads `scale/results.json`). Without `work/` the real-data test reads `tests/fixtures/real_results.json` (made by `make_real_results.py` beside it); without `scale/` the scale test skips.
 - `tools/serve-outputs.mjs`: a small read-only Node server for `outputs/` on 127.0.0.1, so a browser tool can read the pages while Docker is off (new on 2026-12-23; tested).
 - The owner's 2021 tool and diagram are in git: `dash/igv.py`, `notebooks/reading_window.png`.
 - The brief given to the redo agent and its final report are in the rescue pack (`evidence/website-agent-brief.js`, `evidence/website-agent-run.json`). The agent's whole transcript (46 MB) is in the Claude session folder under `subagents\workflows\wf_a9f306c3-cf0\`.
 
 ## Open items, in order
 
-1. **A stopped run still looks like a running one.** Serve `outputs/` and open `/virus_wgs/out/index.html`: the banner reads "Running · 7 of 32 samples done. SRR5009881 evidence for 26:30, ... SRR4340311 scanning (270 of 855 slices decoded), and 22 more", and after eight seconds "No news from the run for 50 s. It may have stopped." But the run was stopped at 07:36 and `status.json` has been silent since. `paintStatus()` in `wallaby/site/app.js` always writes the label "Running"; its `quiet` test counts seconds since the page was loaded (`performance.now() - changed > 8000`), so the count starts again at every page load. `status.json` carries `time` (epoch seconds, the engine's clock; here 07:36:07) and `started`. Compare `Date.now() / 1000 - status.time` (allow a minute or two for clocks), say "Stopped? Last news 8 h 40 min ago (07:36)", change the label, stop the pulse, and keep polling in case the run resumes. This is the owner's own kind of complaint (the page says one thing and the facts say another); the first resumed run will show it live. A copy of the stale `status.json` is in the rescue pack (`data/virus_wgs/status.json`) to reproduce with.
-2. **The first screen is still heavy.** At 1211 by 908 the table header sits at the very bottom edge: above it come the heading and meta line, the three-step guide, two rows of chips, two menus plus the search field, and "More filters". The guide's folded state is already remembered (`remember: "how"` in `js/40-insertions.js:138`, stored in localStorage by `fold()` in `js/20-ui.js`); only the first-visit default is open (`open: innerWidth > 760`). Candidates to show the owner, not decisions: start it folded; move the sample and chromosome menus under "More filters"; tighten the spacing. Their first complaint was "too much information".
-3. **Show the owner the pages** (first page, one insertion, the phone view) and take their reaction in their words before redesigning anything.
-4. **`README.md` describes the old page** (Screen, Overview, "Views, all in the one file"). `outputs/website_redo/NOTES.md` section 8 has replacement text ready to paste.
-5. **Move the notes and the test data somewhere git keeps.** `outputs/website_redo/NOTES.md` is ignored by git; copy it into `docs/`. The real-data tests read ignored files and skip without them; a small real fixture in `tests/` would make them run on a fresh copy.
-6. Light theme, print, and the live view of a running engine still need a look.
-7. Small, for the owner to judge: the insertion picker shows the join base (`breakpoint.recipient`; locus 18: `chr1:5,813,658`) while the table's Start and End are the region the reads cover (5,813,608 to 5,813,743): both are right, but the picker does not say which it is. Donor chips read `kshv` and `hhv6a` in lower case next to `HIV-1` (the names come from the library). On a phone the sticky header takes about 95 px of the 812, and the four graph views sit in a scrolling strip (343 px visible of 660) with no hint.
-8. Needs the pipeline, not the page: R1 and R2 labels, bases and mismatches; one line of description for each sample (the dataset files have notes that `results.json` does not carry).
+1. **Show the owner the pages** (first page, one insertion, the phone view) and take their reaction in their words before redesigning anything.
+2. **Watch the first resumed run** of `virus_wgs`: the banner should go from "Stopped?" to "Running" by itself. If the run is started with a frozen copy of the site, freeze the current one.
+3. Print one insertion page to PDF and look at it; try another browser and a real phone.
+4. Needs the pipeline, not the page: R1 and R2 labels, bases and mismatches; one line of description for each sample (the dataset files have notes that `results.json` does not carry).
+
+Closed on 2026-12-23 (evening): a stopped run looked like a running one; the heavy first screen; `README.md` described the old page; the notes and the test data were only in ignored folders (now `docs/website-redo.md` and `tests/fixtures/`); the light theme and the print rules; the picker's unnamed coordinate, lower-case virus names, the phone header and the hidden end of the line of views.
 
 ## How to work with it
 
-Tools on this PC (checked 2026-12-23): Node v24.20.0 (`node`, on PATH); Python 3.14.6 as `python3.14` (installed by `uv`, at `C:\Users\gaming\.local\bin`; plain `python` and `python3` are Windows Store stubs and do not work); Docker is installed but Docker Desktop is stopped.
+Tools on this PC (checked 2026-12-23): Node v24.20.0 (`node`, on PATH); Python 3.14.6 as `python3.14` (installed by `uv`, at `C:\Users\gaming\.local\bin`; plain `python` and `python3` are Windows Store stubs and do not work); Docker Desktop was started again that evening for a long job: do not stop it.
 
 **See a page.** A person can open `outputs\overnight_screen\out\index.html` in a browser by double click: it works without a server (only the live view of a running engine needs http). An agent with a browser tool usually needs http. Serve `outputs/` read-only on the loopback address, and **write the process id down at once**: variables do not survive between shell calls, and the PC runs a dozen other `node` processes (other tools and sessions), so never stop one by name.
 
@@ -154,7 +161,7 @@ $joined = ($files | ForEach-Object { [IO.File]::ReadAllText($_, [Text.Encoding]:
 node --check "$env:TEMP\wallaby-page.mjs"
 ```
 
-**Page tests** (about 20 s, in the engine image, so Docker is needed; they also need the real results in `outputs/website_redo/work/` and the fixture in `outputs/website_redo/scale/`, or those tests skip):
+**Page tests** (about 20 s, in the engine image, so Docker is needed; they also need the real results in `outputs/website_redo/work/` and the fixture in `outputs/website_redo/scale/`, or the first falls back to `tests/fixtures/real_results.json` and the second skips):
 
 ```powershell
 docker run --rm --memory 3g -v "C:/Users/gaming/programming/wallaby:/wallaby" -w /wallaby --entrypoint python dformoso/wallaby-engine:2026.12 -m pytest tests/test_report.py tests/test_results.py -q
@@ -170,7 +177,6 @@ They compare the numbers written into the plain HTML with `results.json` for all
 
 ## Sharp edges and open questions
 
-- Nothing of the website is in git. `git clean -fd` would delete `wallaby/site/` (see the master handover for the hazards and the rescue pack).
 - The website is a one-file bundle of about 330 KB of script plus the compressed results; a results file of 30,000 insertions (the `--full` fixture) was not tested by the previous session beyond the 34-sample fixture (10,553 insertions, 5.3 MB page).
 - `outputs/virus_wgs/out/index.html` was built from `results.json` written at 07:10:59; samples finished between 07:10 and 07:36 may be missing until the run resumes and writes again (unverified which).
-- Questions for the owner: is the new first page what they wanted? (open items 2 and 3); should the README be updated now (item 4)?
+- Questions for the owner: is the new first page what they wanted? (open item 1)

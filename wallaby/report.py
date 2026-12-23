@@ -23,6 +23,9 @@ SLOT = re.compile(r"\{\{(\w+)\}\}")
 SHOWN = 10  # insertions listed in the plain-HTML answer
 LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
 
+# The library calls some viruses by the name of their file; the page writes them as people do. The same list is in site/js/10-model.js.
+VIRUS_NAMES = {"hpv16": "HPV16", "hpv18": "HPV18", "hbv": "HBV", "htlv1": "HTLV-1", "ebv": "EBV", "kshv": "KSHV", "hhv6a": "HHV-6A", "hhv6b": "HHV-6B", "mcpyv": "MCPyV", "sv40": "SV40", "aav2": "AAV2", "hadv5": "HAdV-5"}
+
 
 def scripts():
     """The script files in the order they are joined: site/js/*.js by name, then site/app.js."""
@@ -96,7 +99,7 @@ def donors_line(results, shown):
     if not labels or not all(name in labels for name in counts):
         return ""
     repeated = [label for label in labels.values() if list(labels.values()).count(label) > 1]  # an address then says the name of the sequence
-    items = [f"<li><b data-plain=\"{html.escape('donor=' + quote(name if labels[name] in repeated else labels[name], safe=''))}\">{count:,}</b> {html.escape(labels[name])}</li>"
+    items = [f"<li><b data-plain=\"{html.escape('donor=' + quote(name if labels[name] in repeated else labels[name], safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(labels[name], labels[name]))}</li>"
              for name, count in sorted(counts.items(), key=lambda each: -each[1])]
     return "<ul class=\"levels\">" + "".join(items) + "</ul>"
 
@@ -109,7 +112,7 @@ def table(results, shown):
         names, samples = [name for name in (each.get("genes") or "").split(", ") if name], each.get("samples") or []
         pairs = sum((loci.get(key) or {}).get("pairs") or 0 for key in each.get("loci") or []) or each.get("reads") or 0
         cells = [f"{samples[0]}{f' and {len(samples) - 1:,} more' if len(samples) > 1 else ''}" if samples else "", str(each.get("id", "")), each.get("chr", ""), f"{int(each.get('start') or 0):,}", f"{int(each.get('stop') or 0):,}",
-                 f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([labels.get(each.get("virus"), "")] if labels else []), LEVELS.get(level(each), "")]
+                 f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(labels.get(each.get("virus")), labels.get(each.get("virus"), ""))] if labels else []), LEVELS.get(level(each), "")]
         rows.append("<tr>" + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in cells) + "</tr>")
     heads = ["Sample", "Locus ID", "Chromosome", "Start", "End", "Read pairs that cross", "Gene", *(["Donor"] if labels else []), "Evidence"]
     more = f"<p>The first {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>.</p>" if len(shown) > SHOWN else ""

@@ -8,7 +8,7 @@ const donorAskFrom = query => ({ q: query.get("q") ?? "", kind: KINDS.includes(q
 const isFound = contig => READS.has(contig.name) || byDonor.has(contig.name);
 function selectDonors({ q = "", kind = "", all = false } = {}) {
   const text = q.trim().toLowerCase();
-  return CONTIGS.filter(contig => (all || isFound(contig)) && (!kind || contig.kind === kind) && (!text || `${contig.label} ${contig.name} ${Object.values(contig.info ?? {}).join(" ")}`.toLowerCase().includes(text)));
+  return CONTIGS.filter(contig => (all || isFound(contig)) && (!kind || contig.kind === kind) && (!text || `${contig.label} ${contig.id} ${contig.name} ${Object.values(contig.info ?? {}).join(" ")}`.toLowerCase().includes(text)));
 }
 
 function viewDonors(route) {

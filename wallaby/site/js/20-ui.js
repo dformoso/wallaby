@@ -80,12 +80,13 @@ function block(title, { id, hint, actions, class: name = "" } = {}, ...body) {
   return fillNode(box, body);
 }
 // Something that most readers do not need at first: closed, and named so that one knows what is in it. `draw` makes the inside when it is first opened.
-function fold(title, inside, { id, hint, open = false, remember } = {}) {
+// `counted`: there are numbers in it that lead to lists, so the check of the numbers looks inside although it is closed.
+function fold(title, inside, { id, hint, open = false, remember, counted = false } = {}) {
   const box = h("details", { class: "fold", id, open: remember ? store.get(`fold.${remember}`, open) : openFolds.has(id) || open }, h("summary", null, h("span", { class: "t" }, title), hint ? h("span", { class: "hint" }, hint) : null));
   const body = h("div", { class: "inside" });
   let made = false;
   const make = () => { if (!made) { made = true; fillNode(body, [typeof inside === "function" ? inside() : inside]); if (box.isConnected) later(redrawAll); } };
-  if (box.open) make();
+  if (box.open || (counted && checking)) make();
   let last = box.open; // a fold made open says "toggle" too: only what the reader does is remembered
   box.addEventListener("toggle", () => {
     if (box.open) make();
@@ -93,7 +94,7 @@ function fold(title, inside, { id, hint, open = false, remember } = {}) {
     last = box.open;
     if (remember) store.set(`fold.${remember}`, last); else if (id) { if (last) openFolds.add(id); else openFolds.delete(id); }
   });
-  addEventListener("beforeprint", make, { once: true });
+  box.make = make; // for printing, which shows what is in every fold
   box.append(body);
   return box;
 }
@@ -221,8 +222,10 @@ function notices() {
 
 let liveStages = new Map(); // what status.json says each sample is doing, which is newer than results.json
 let following = false;
+let stalled = false; // the run has been silent for so long that it has probably stopped
 const stageOf = sample => liveStages.get(sample.name)?.stage ?? sample.stage ?? "done";
 const noteOf = sample => liveStages.get(sample.name)?.note ?? sample.note ?? "";
 const messageOf = sample => liveStages.get(sample.name)?.message || sample.message || FAILURES[sample.name] || "";
 const stageKind = stage => (stage === "done" || stage === "failed" ? stage : stage === "waiting" ? "" : "work");
-const stageMark = stage => h("span", { class: "stage" }, h("i", { class: stageKind(stage), "aria-hidden": "true" }), stage);
+// What a sample was doing when the run fell silent is not what it is doing now
+const stageMark = stage => { const kind = stageKind(stage), halted = stalled && kind === "work"; return h("span", { class: "stage" }, h("i", { class: halted ? "" : kind, "aria-hidden": "true" }), halted ? `stopped? (${stage})` : stage); };

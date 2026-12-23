@@ -187,7 +187,24 @@ function drawFoot() {
 // ---------- A run in progress: status.json each second, and results.json when it has changed ----------
 
 const served = location.protocol === "http:" || location.protocol === "https:";
-let changed = performance.now(), lastTime = null, pendingRender = false;
+let changed = performance.now(), lastTime = null, moving = false, pendingRender = false; // moving: the time in status.json has changed while this page watched
+const SKEW = 120; // seconds that the clock of the reader's machine may differ from the engine's, and that a busy run may be silent
+
+// How long the run has been silent, in seconds. A page that has just been opened has only the engine's own time to go by. Once that time has been seen
+// to change, this page's own stopwatch says it better, whatever the two clocks think.
+function silence(status) {
+  const watched = (performance.now() - changed) / 1000;
+  return moving || !finite(status.time) ? watched : Math.max(watched, Date.now() / 1000 - status.time);
+}
+function ago(seconds) {
+  const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  return days ? `${plural(days, "day")}${hours % 24 ? ` ${hours % 24} h` : ""}` : hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+// The time of the last news, with the date when that was not today
+function newsTime(seconds) {
+  const when = new Date(seconds * 1000), today = when.toDateString() === new Date().toDateString();
+  return when.toLocaleString(undefined, { ...(today ? {} : { day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}
 
 function follow() {
   if (!served || META.finished !== false || following) return;
@@ -228,8 +245,12 @@ function poll(url, every, use, { ask = false } = {}) {
 
 function paintStatus(status) {
   const entries = Object.entries(status.samples ?? {}), total = entries.length, count_ = stage => entries.filter(([, each]) => each.stage === stage).length, done = count_("done"), failed = count_("failed");
-  if (status.time !== lastTime) [lastTime, changed] = [status.time, performance.now()];
-  say($("live-state"), "Running");
+  if (status.time !== lastTime) { moving = lastTime != null; [lastTime, changed] = [status.time, performance.now()]; }
+  const silent = silence(status), was = stalled;
+  stalled = silent > SKEW;
+  $("live").classList.toggle("stalled", stalled);
+  $("live-more").hidden = stalled; // what the machine did when the run was last heard of is not what it does now
+  say($("live-state"), stalled ? "Stopped?" : "Running");
   say($("live-count"), `${number(done)} of ${plural(total, "sample")} done${failed ? `, ${number(failed)} failed` : ""}.`);
   const bar = $("live-bar");
   if (bar.children.length !== total) bar.replaceChildren(...entries.map(() => h("span", null, h("b"))));
@@ -240,14 +261,14 @@ function paintStatus(status) {
     segment.title = `${name}: ${each.stage}${each.note ? `, ${each.note}` : ""}`;
   });
   bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${count_(stage)} ${stage}`).join(", ")}.`);
-  const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["waiting", "done", "failed"].includes(each.stage), quiet = performance.now() - changed > 8000;
+  const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["waiting", "done", "failed"].includes(each.stage), quiet = performance.now() - changed > 8000, open = total - done - failed;
   const words = ([name, each]) => `${name} ${each.stage}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
-  say($("live-active"), quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(", ") || (done + failed === total && total ? "Finishing up." : "Starting."));
+  say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(", ") || (done + failed === total && total ? "Finishing up." : "Starting."));
   paintGauges(status, now, readings);
   // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed
   const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);
   liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, message: each.message, note: each.note }]));
-  if (different && ["", "insertions", "samples", "sample", "quality"].includes(route.name)) renderSoon();
+  if ((different || was !== stalled) && ["", "insertions", "samples", "sample", "quality"].includes(route.name)) renderSoon();
 }
 function paintGauges(status, now, readings) {
   const box = $("gauges"), memory = META.machine?.memory_gb ?? RUN.memory_gb;
@@ -277,7 +298,7 @@ function update(next) {
   lastInsertion = again(last)?.id ?? null;
   const now = again(seen);
   if (now && now.id !== seen.id) { try { history.replaceState(null, "", insertionHref(now, Object.fromEntries(route.query))); } catch { /* the address keeps the old number */ } }
-  if (META.finished !== false) { following = false; liveStages.clear(); $("live").hidden = true; }
+  if (META.finished !== false) { following = stalled = false; liveStages.clear(); $("live").hidden = true; }
   drawFoot();
   renderSoon();
 }
@@ -306,6 +327,14 @@ drawFoot();
 render();
 window.__boot.firstView = Math.round(performance.now()); // milliseconds since the page began to load
 follow();
+
+// On paper every fold is open and the drawings are as wide as the paper (A4 or Letter, upright): they are made again for it, and once more for the screen
+addEventListener("beforeprint", () => {
+  document.documentElement.classList.add("printing");
+  for (const box of document.querySelectorAll("#view details.fold")) box.make?.();
+  redrawAll();
+});
+addEventListener("afterprint", () => { document.documentElement.classList.remove("printing"); redrawAll(); });
 
 let width = 0;
 const resized = debounce(() => { hideTip(); closeTerms(); redrawAll(); }, 60); // after the observer has finished, so that a redraw that changes the page does not loop

@@ -97,13 +97,15 @@ function searchField(filter, at = listHref) {
   return h("label", { class: "menu grow" }, h("span", null, "Find in this table"), input);
 }
 function moreFilters(filter, at = listHref) {
-  const f = tidy(filter), on = conditions(f).filter(({ field }) => ["where", "caution", "shared"].includes(field)).length;
+  const f = tidy(filter), on = conditions(f).filter(({ field }) => ["sample", "chr", "where", "caution", "shared"].includes(field)).length;
   const codes = unique(TRANSFERS.flatMap(transfer => transfer.v.flags.map(flag => flag.code)));
   return fold("More filters", () => h("div", { class: "menus" },
+    SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), f, at) : null,
+    fieldMenu("Chromosome", "chr", "All chromosomes", [...unique(TRANSFERS.map(transfer => transfer.chr))].sort((a, b) => (CHROM.get(a)?.index ?? 999) - (CHROM.get(b)?.index ?? 999)).map(chr => ({ value: chr, text: chr })), f, at),
     ANNOTATED ? fieldMenu("Lies in", "where", "Anywhere", unique(TRANSFERS.map(transfer => transfer.v.where).filter(Boolean)).sort().map(where => ({ value: where, text: upper(WHERE[where] ?? where) })), f, at) : null,
     SAMPLES.length > 1 ? fieldMenu("Seen in", "shared", "Any number of samples", [{ value: true, text: "2 or more samples" }], f, at) : null,
     codes.length ? fieldMenu("Cautions", "caution", "With or without", [{ value: "none", text: "Without cautions" }, { value: "any", text: "With a caution" }, ...codes.map(code => ({ value: code, text: upper(cautionWord(code)) }))], f, at) : null,
-    ANNOTATED ? watchField() : null), { id: "more-filters", hint: on ? `${on} on` : "where in a gene, samples, cautions, genes to watch", open: on > 0 });
+    ANNOTATED ? watchField() : null), { id: "more-filters", hint: on ? `${on} on` : `${SAMPLES.length > 1 ? "sample, " : ""}chromosome, ${ANNOTATED ? "place in a gene, " : ""}cautions`, counted: true });
 }
 // Genes to watch: their rows come first, with a star. No row comes or goes.
 function watchField() {
@@ -115,11 +117,7 @@ function watchField() {
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
   return h("div", { class: "filters" }, levelChips(f, at), donorChips(f, at),
-    h("div", { class: "menus line" },
-      SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), f, at) : null,
-      fieldMenu("Chromosome", "chr", "All chromosomes", [...unique(TRANSFERS.map(transfer => transfer.chr))].sort((a, b) => (CHROM.get(a)?.index ?? 999) - (CHROM.get(b)?.index ?? 999)).map(chr => ({ value: chr, text: chr })), f, at),
-      searchField(f, at)),
-    moreFilters(f, at));
+    h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 
 // ---------- The first page ----------
@@ -135,7 +133,7 @@ function howToRead() {
   return fold("How to read this page", () => h("ol", { class: "how" },
     h("li", null, bold("Each row is one putative insertion: "), `a place in the ${host} genome where reads suggest that DNA of ${donors} is built in.`),
     h("li", null, bold("Evidence says how sure the reads make us. "), "The table opens with ", levelled({}), "; the buttons above it show the others."),
-    h("li", null, bold("Click a row to see its reads, "), `drawn as ${upper(host)} | Donor | ${upper(host)}. A read that changes colour shows the base where the two genomes meet. `, h("a", { href: address("help") }, "What the words mean"))), { id: "how", open: innerWidth > 760, remember: "how" });
+    h("li", null, bold("Click a row to see its reads, "), `drawn as ${upper(host)} | Donor | ${upper(host)}. A read that changes colour shows the base where the two genomes meet. `, h("a", { href: address("help") }, "What the words mean"))), { id: "how", remember: "how" });
 }
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));

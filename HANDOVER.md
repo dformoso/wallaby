@@ -2,7 +2,7 @@
 
 Written on the afternoon of 2026-12-23 (UTC+11) by the Claude agent (Sonnet 5.5) that led the work for the last two days, for the agent that takes over (Gemini). Facts about files, tools and processes were checked on 2026-12-23 between 16:00 and 17:15. Items marked [volatile] can change; check them before you rely on them. This file is the map. The detail is in `docs/handover/`.
 
-**Status of this file: first complete version.** Eight detailed sections (`docs/handover/01-engine.md` to `08-website.md`) are being written and cross-checked by independent agents at the time of writing; the folder lists what exists. Everything in this file was verified by the author; the detailed sections will add depth, not change the picture.
+**Status of this file:** complete, and every number in it was checked on 2026-12-23. Detailed per-area sections (`01-engine.md` to `07-history.md`) were planned but **not written**: the agent survey that was to write them was stopped to save the owner's token budget. What exists instead: `docs/handover/08-website.md` (the website, finished and verified), `docs/handover/memory/` (the previous agent's notes), `docs/handover/history/` (the owner's messages in order, the previous agent's own summaries, the dialogue with the other session; kept out of git on purpose), `docs/` (assessment, GPU, human reference, transposons, results format) and the code with its tests. For the engine, read the code: `wallaby/` is about 1 MB and its docstrings say what each part is for.
 
 ## 0. Read this first
 
@@ -22,24 +22,26 @@ What that means, as the previous agent reads it (the owner has not said more):
 
 ### 0.2 What you are taking over, in one paragraph
 
-Wallaby finds lateral gene transfer: pieces of a donor genome (viruses such as HIV-1, HPV, EBV, KSHV; transposons of other organisms) built into a recipient genome (human hg38), found from paired-end sequencing reads. The owner's 2021 version was a WDL pipeline on Cromwell (`workflows/`). On 2026-12-22 and 2026-12-23 it was rewritten as a Python engine (`wallaby/`, Docker image `dformoso/wallaby-engine:2026.12`) with a CPU k-mer gate in front, donor-first alignment, four evidence tiers, a library of 79 donor sequences (13 viruses and 66 non-human transposons) masked against the human reference, multi-sample runs that download, scan and delete, streaming conversion of SRA files, and a one-file results page. Two real genomes were screened overnight; a run of 32 more is paused with 7 done. The owner wants it fast, using the whole PC, showing the putative insertions sharply, and clean and clear.
+Wallaby finds lateral gene transfer: pieces of a donor genome (viruses such as HIV-1, HPV, EBV, KSHV; transposons of other organisms) built into a recipient genome (human hg38), found from paired-end sequencing reads. The owner's 2021 version was a WDL pipeline on Cromwell (`workflows/`). On 2026-12-22 and 2026-12-23 it was rewritten as a Python engine (`wallaby/`, Docker image `dformoso/wallaby-engine:2026.12`) with a CPU k-mer gate in front, donor-first alignment, four evidence tiers, a library of 79 donor sequences (13 viruses and 66 non-human transposons) masked against the human reference, multi-sample runs that download, scan and delete, streaming conversion of SRA files, and a one-file results page. Two real genomes were screened overnight; a run of 32 more is running (it was paused at 7 done and resumed on 2026-12-23 at 21:25). The owner wants it fast, using the whole PC, showing the putative insertions sharply, and clean and clear.
 
 ### 0.3 The ten minutes that matter
 
-1. **Almost none of the rewrite is in git.** 22 tracked files are modified and 175 files are untracked: all of `wallaby/` (engine and website), `tests/`, `docs/`, `tools/`, `datasets/`, `compose.yaml`, `compose.gpu.yaml`, `wallaby.ps1`, `docker/engine/`, `docker/runner/`, `docker/tools/`, the donor library under `data/ref_genomes/`, and **`.gitignore` itself**. All of it is 8.5 MB. A dry run of `git clean -fd -n` on 2026-12-23 listed `.gitignore`, `compose.yaml`, `datasets/`, `docker/engine/` and the rest as "Would remove". Do not run `git clean`, `git checkout .`, `git reset --hard`, `git stash -u` or `git stash -a`.
-2. **The folder `outputs/` is ignored by git and holds results that cannot be regenerated cheaply** (section 6.2). `.gitignore` is untracked, so a first `git clean` would delete it and un-ignore `outputs/`, and a second would take `outputs/` with it.
-3. **A verified copy of everything unprotected exists:** `outputs/rescue_2026-12-23/` and `outputs/rescue_2026-12-23.zip`. From the repository root: `powershell -ExecutionPolicy Bypass -File outputs\rescue_2026-12-23\verify.ps1`. It checks the copy against its manifest and lists what has changed since (DIFFERS, GONE, NEW).
-4. **The durable fix is to commit.** It is cheap (8.5 MB; the largest file is 2.3 MB) and the owner's old rule (no commit unless asked) was for the previous agent. Suggested: `git switch -c rewrite-2026-12`, `git add -A` (the new `.gitignore` goes in, so `outputs/` and the big human reference stay out), review `git status`, commit. Stay on that branch or merge it: after `git switch master` the committed files disappear from the working tree (they are safe on the branch). Pushing is a separate decision.
-5. Docker Desktop and the WSL VM are **stopped** [volatile]. Windows has 15.5 GB of 63.7 GB free and kernel non-paged memory at 26.9 GB [volatile; section 5].
-6. Several things run on this PC that are not yours: the owner's other AI session ("Rollie v2": 21 Python processes), a dozen `node` processes of other tools, the owner's browser. Never stop them by name.
-7. The shell is PowerShell 5.1. `python` and `python3` are Windows Store stubs; use `python3.14`. Git Bash is also installed.
+1. **The rewrite is committed, on a branch.** On 2026-12-23 it was committed as `20ff268` on the branch `rewrite-2026-12` (203 files), with a second commit for the website completion and the new tools. `master` does not have it. **Stay on `rewrite-2026-12`** (or merge it into `master`): after `git switch master` the engine disappears from the working tree (it stays safe on the branch). Nothing is pushed; `origin` is `https://github.com/dformoso/wallaby.git`.
+2. **Left untracked on purpose:** `docs/handover/history/` (the owner's informal messages, a sign-in incident, and a security note about another of the owner's projects). Do not commit or push it without reading it. It is in the rescue copy.
+3. **`outputs/` is git-ignored and holds what cannot be rebuilt cheaply** (section 6.2): the real results, 32 GB of SRA files for the run, the Docker backup. `git clean -fdx` would delete all of it. Do not run it.
+4. **Verified copies:** `outputs/rescue_2026-12-23/` and `.zip` (code, small results, history, checksums; `verify.ps1` lists what changed since) and `outputs/docker-backup/` (the engine image, 0.7 GB, and the 14.4 GB volume `wallaby_scratch`; restore steps in the header of `tools/backup-docker.ps1`).
+5. **The 32-genome run is running** (resumed 21:25 on 2026-12-23; 9 of 32 samples done at 21:27). `.\tools\resume-virus-wgs.ps1 -Status` shows progress on one screen; `-Stop` stops it (finished samples are kept; a later start resumes). Docker Desktop is up for it. Rollie v2 was told.
+6. Windows was restarted at 17:24 on 2026-12-23: kernel non-paged memory fell from 26.9 GB to 3.1 GB and about 29 GB of RAM was free at 21:25. The old watchdog process died with the restart; `wallaby.ps1` starts a new one.
+7. Several things on this PC are not yours: the owner's other AI session ("Rollie v2", with many Python workers), a dozen `node` processes of other tools, the owner's browser. Never stop them by name.
+8. The shell is PowerShell 5.1. `python` and `python3` are Windows Store stubs; use `python3.14`. Git Bash is also installed.
 
 ### 0.4 Reading order
 
 1. This file, sections 1 to 4 (what, state, what the owner asked, what waits for them).
-2. `docs/handover/` for the area you work on (section 8 lists the files).
-3. `docs/handover/history/owner-messages.md`: every message the owner typed, in order (35 messages, short). It is the best statement of what they want.
-4. `docs/handover/history/compaction-summaries.md`: the previous agent's own running summaries; the densest record of facts and lessons.
+2. `docs/handover/history/owner-messages.md`: every message the owner typed, in order (35 messages, short). It is the best statement of what they want.
+3. `docs/handover/memory/wallaby-engine-rewrite.md`: the previous agent's own notes: decisions, measured facts, lessons that are not obvious from the code.
+4. `docs/handover/08-website.md` if you work on the page; `docs/assessment.md`, `docs/gpu.md`, `docs/human-reference.md`, `docs/transposons.md`, `docs/results-format.md` and `README.md` for the engine; then the code.
+5. `docs/handover/history/compaction-summaries.md`: the previous agent's running summaries (long; search it, do not read it end to end).
 
 ## 1. The project in one page
 
@@ -54,22 +56,22 @@ Wallaby finds lateral gene transfer: pieces of a donor genome (viruses such as H
 - *One results page* (`wallaby/report.py`, `wallaby/site/`): the putative insertions first, the reads behind each, samples, quality, donors, the library with sequences and genes.
 - *The GPU:* the card can do the gate's work but only as fast as about four CPU threads; it wins 2 to 4 times only for look-ups in libraries above about 17 million k-mers (`docs/gpu.md`).
 
-**Findings so far** (`docs/assessment.md` and the runs; details in `docs/handover/05-runs.md`).
+**Findings so far** (`docs/assessment.md` and the runs).
 
 - The owner's HPV16 RNA-seq sample SRR5090597: HPV16 in MCL1 (chr1:150,577,493 and 150,578,493, both to HPV16 base 7,269) and, weaker, PVT1.
 - BCBL-1 (SRR18286498, a KSHV lymphoma line): KSHV at 2,350 reads per million pairs and four KSHV-to-human junctions worth checking. CD4 T cells of an HIV-1 patient (SRR2086429): 740 HIV-1 reads; the two HIV-to-human calls (one in PGK1, whose promoter lentiviral vectors carry) are most likely the laboratory vector. No transposon in either genome.
 - The first 7 of the 32-genome run: the known HeLa HPV18 integration at chr8:127.2 Mb (PCAT1/CASC19, near MYC) and the known adenovirus 5 integration in HEK293T at PSG4 (chr19:43.19 Mb).
 
-## 2. State of each workstream, 2026-12-23 about 17:00
+## 2. State of each workstream, 2026-12-23 about 21:30
 
-1. **Engine** (`wallaby/*.py`, `tests/`): complete. The last full test run, before the website redo finished, was 322 passed, 1 failed (a half-written test), 2 skipped; the page tests were fixed and pass (109 passed in the four page-related test files). The full suite has not been run since (Docker is off). Two code reviews of the engine were done on 2026-12-22 (`outputs/review/`). A third review, of the streaming conversion and the run code, was stopped by the pause and not rerun.
+1. **Engine** (`wallaby/*.py`, `tests/`): complete. Tests run in Docker on 2026-12-23: 283 passed, 1 skipped in 5 minutes (everything except the two page-test files) and 86 passed, 1 skipped in 14 s for the page tests. Two code reviews of the engine were done on 2026-12-22 (`outputs/review/`); a third, of the streaming conversion and the run code, was stopped by the pause and never rerun.
 2. **Library and reference** (`data/ref_genomes/`, `tools/`): complete and verified. Open: the HIV-1 reference is the RNA form (AF033819.3; a proviral reference such as HXB2 K03455.1 would be cleaner), and nine of the 66 transposons belong to superfamilies with ancient human relics.
-3. **Operations** (`wallaby/pipeline.py`, `fetch.py`, `stream.py`, `scheduler.py`, `wallaby.ps1`, Docker): complete. Streaming conversion was validated byte for byte against `fasterq-dump`. The Docker disk problem was found and fixed (section 6.3).
-4. **Runs**: the two-genome overnight screen is done (`outputs/overnight_screen/out/`). The 32-genome run (`datasets/virus_wgs.toml`, 449 GB of SRA) is **paused** at 7 of 32 samples (`outputs/virus_wgs/out/`); 32.6 GB of SRA files for two further samples wait in `outputs/.reads/`. Resume command in section 7.
-5. **Website** (`wallaby/site/`, `wallaby/report.py`): redone on 2026-12-23 after the owner found it hard to read and found a bug; finished; **not yet reviewed by the owner**; open items in `docs/handover/08-website.md` (the first: a stopped run still looks like a running one).
-6. **The original pipeline** (`workflows/`, `docker/*`, `dash/`, `notebooks/`): kept as a reference. 22 tracked files carry uncommitted modifications (WDL tasks, `local_cpu.conf`, `sizes.json`, `docker/overlaps/*`, `hiv1.gff`, `README.md`); `docs/handover/06-legacy.md` explains each.
-7. **Docs and tests**: 24 test files; `docs/` holds the assessment, GPU, human-reference, transposon and results-format notes. `README.md` describes the engine but still describes the old results page.
-8. **Coordination**: the owner's other AI session, Rollie v2, shares the PC (section 6.4).
+3. **Operations** (`wallaby/pipeline.py`, `fetch.py`, `stream.py`, `scheduler.py`, `wallaby.ps1`, Docker): complete. Streaming conversion was validated byte for byte against `fasterq-dump`. The Docker disk problem was found and fixed (section 6.3). The engine image and the volume `wallaby_scratch` are exported to `outputs/docker-backup/`.
+4. **Runs:** the two-genome overnight screen is done (`outputs/overnight_screen/out/`). The 32-genome run (`datasets/virus_wgs.toml`, 449 GB of SRA) was paused at 7 of 32 and **resumed at 21:25 on 2026-12-23**; it should take about 5 to 8 hours, mostly download (my estimate: about 370 GB left at about 25 MB/s). Results and the live page are written to `outputs/virus_wgs/out/`.
+5. **Website** (`wallaby/site/`, `wallaby/report.py`): redone on the morning of 2026-12-23 and completed in the evening by an Opus 5.6 agent: the stopped-run banner, a lighter first screen, polish, light-theme and print checks, README text, a fresh-clone test fixture. The previous agent checked it (the real pages are byte-identical to a rebuild from the sources; the page tests pass; the "Stopped?" banner was seen on the real page). **The owner has not reviewed it.** Never checked: other browsers, a real phone, real paper, and the live view during a real run (watch `http://127.0.0.1:8765/` now). Per-base IGV-style reads need engine changes. Details: `docs/handover/08-website.md`.
+6. **The original pipeline** (`workflows/`, `docker/*`, `dash/`, `notebooks/`): kept as a reference. 22 of its tracked files carried uncommitted edits (WDL tasks, `local_cpu.conf`, `sizes.json`, `docker/overlaps/*`, `hiv1.gff`; their origin was not traced); they are committed with the rest.
+7. **Docs and tests:** 24 test files; `docs/` holds the assessment, GPU, human-reference, transposon and results-format notes and `docs/website-redo.md`; `README.md` was brought up to date for the page.
+8. **Coordination:** the owner's other AI session, Rollie v2, shares the PC (section 6.4).
 
 ## 3. What the owner asked for, in order
 
@@ -90,60 +92,60 @@ All 35 messages, verbatim, are in `docs/handover/history/owner-messages.md`. In 
 
 Decisions that were the owner's and are now yours (consult the owner where you can):
 
-- **Resume the 32-genome run** (and when, given Rollie v2 and the memory situation in section 5).
-- **Commit the rewrite** (section 0.3), and whether to push to `origin` (`https://github.com/dformoso/wallaby.git`).
+- **Push `rewrite-2026-12` to `origin`**, and whether to merge it into `master`. Check first that the repository is private and what is in the commits (the history digests are not).
 - **`.wslconfig` memory** (about 52 GB; Docker's VM cap is 33.5 GB now; the hg38 alignment needs 7 GB and could not overlap the second genome's scan under the 8 GB budget), then `wsl --shutdown`.
 - **A proviral HIV-1 reference** (HXB2 K03455.1) in place of `data/ref_genomes/hiv/hiv1.fa` (AF033819.3, RNA form; junctions land at donor 8,632 and 180).
 - **Whether the nine transposons with human relics stay** in the library (`docs/human-reference.md`).
 - **Whether to screen all of Dfam and RefSeq** (the library would grow above 17 million k-mers, where the GPU pays).
-- **A Windows restart** to return the kernel pool (section 5); Rollie v2 is to say when it is safe for its jobs.
-- The website's open items and the README (`docs/handover/08-website.md`).
+- **IGV-style per-base reads in the page** (R1 and R2, bases, mismatches): the engine must store them when a sample is scanned, so decide before the 32-genome run gets far; samples scanned before would need scanning again. What is needed, function by function, is in `docs/website-redo.md` section 5.
+- **The owner's review of the website** (section 2, item 5).
 
-Promised and not done: a message to Rollie v2 when the long run resumes and when it ends; the stopped code review (`review-streaming-run`, script in the session folder); the README's text for the new page (ready in `outputs/website_redo/NOTES.md` section 8).
+Promised and not done: a message to Rollie v2 when the long run ends (it was told at 21:25 that the run resumed); the stopped code review of the streaming and run code (`review-streaming-run`; its script is in the previous agent's session folder).
 
 ## 5. The machine and what else is on it [volatile]
 
-Checked on 2026-12-23 at 16:49:
+Checked on 2026-12-23 between 16:49 and 21:30:
 
-- AMD Ryzen 9 9950X3D (16 cores, 32 threads), 63.7 GB RAM, NVIDIA GeForce RTX 5080 (16 GB, driver 621.47), Windows 11 Home build 26300. The disk C: has 1,404 GB free of 1,862 GB. Home Wi-Fi of about 100 to 130 Mbit/s.
-- Tools on the host: git 2.55, Node v24.20.0, Python 3.14.6 as `python3.14` (installed by `uv` 0.11.23, at `C:\Users\gaming\.local\bin`; `uv` also has CPython 3.12.13), Docker CLI 29.10.2, PowerShell 5.1, `tar`, `robocopy`, `curl.exe`, `nvidia-smi`. `python3.14` has only the standard library; the engine's Python dependencies live in the Docker image (`docker/engine/environment.yml`).
-- Docker Desktop (WSL2 backend) is installed and **stopped**; `wsl -l --running` says no distribution runs. The engine runs only inside the image `dformoso/wallaby-engine:2026.12` with the repository bind-mounted at `/wallaby`.
-- Running now: the **disk watchdog** (a PowerShell process, pid 28656, started 05:35; `tools/disk-watchdog.ps1`; writes `outputs/.host/disk.csv` every 15 s; stops the engine's containers if C: falls under 100 GB). It is harmless; `outputs\.host\watchdog.pid` holds its id.
-- Not yours, running: 21 `python` processes (about 3.7 GB) of the owner's other AI session, **Rollie v2**; 25 `claude` processes (the Claude desktop app and its sessions); 12 `node` processes of other tools; a `llama-server` process; the owner's Chrome. CPU load was 23% to 28% with the engine stopped.
-- **Windows kernel non-paged pool: 26.9 GB** at 16:50 (the previous agent logged about 18 GB at 08:00 and a growth of 0.6 GB an hour; the real rate since is about 1 GB an hour). The pool holds NTFS file-cache entries that Windows does not give back; only a restart returns them. Rollie v2 is to say when a restart is safe for its jobs; the previous agent promised not to push a restart on the owner.
+- AMD Ryzen 9 9950X3D (16 cores, 32 threads), 63.7 GB RAM, NVIDIA GeForce RTX 5080 (16 GB, driver 621.47), Windows 11 Home build 26300. C: had 1,390 GB free of 1,862 GB at 21:25. Home Wi-Fi of about 100 to 130 Mbit/s.
+- Tools on the host: git 2.55, Node v24.20.0, Python 3.14.6 as `python3.14` (installed by `uv` 0.11.23, at `C:\Users\gaming\.local\bin`; `uv` also has CPython 3.12.13), Docker CLI 29.10.2, PowerShell 5.1, `tar`, `robocopy`, `curl.exe`, `nvidia-smi`. `python3.14` has only the standard library; the engine's Python dependencies live in the Docker image (`docker/engine/environment.yml`). The repository has no git user name or e-mail set: the commits were made as "Claude <noreply@anthropic.com>".
+- Docker Desktop (WSL2 backend, VM memory cap 33.5 GB) is **up**, started at about 21:10 for the tests, the backup and the run. Images: `dformoso/wallaby-engine:2026.12` (2.8 GB), `-overlaps`, `-runner`, `-tools`. Volumes: `wallaby_scratch` (14.4 GB), `wallaby_work`, `wallaby_pkgs`. The engine runs only inside the image, with the repository bind-mounted at `/wallaby`.
+- Windows was restarted at 17:24 on 2026-12-23. Kernel non-paged pool was 26.9 GB at 16:50 (growing about 1 GB an hour: NTFS cache entries that only a restart returns) and 3.1 GB at 21:20. Expect it to grow again.
+- Running now, yours to watch: the run (`.\tools\resume-virus-wgs.ps1 -Status`), its cache-dropping loop (Git Bash, `outputs/overnight/dropcache_loop.sh`), and the host sampler and disk watchdog that `wallaby.ps1` starts (the watchdog writes `outputs/.host/disk.csv` every 15 s and stops the engine's containers if C: falls under 100 GB).
+- Not yours: the Python workers of the owner's other AI session, **Rollie v2**; the Claude desktop app and its sessions; a dozen `node` processes of other tools; a `llama-server` process; the owner's Chrome.
 
 ## 6. Hazards, in full
 
 ### 6.1 Git
 
-- See 0.3. `git clean -fd -n` (dry run) is the safe way to see what a clean would delete.
-- `git add -A` is safe as long as `.gitignore` is in the same commit (it ignores `outputs/*` except `outputs/example/`, `data/ref_genomes/human/` and `data/annotation/`). Check `git status --short` before committing: no file over a few MB should be there.
-- The repository's remote is `origin https://github.com/dformoso/wallaby.git`; `HEAD` is `28729d9`, 2022-05-27, "working after move to cloudtop"; the branch is `master`.
-- `data/ref_genomes/hiv/hiv1.gff` is modified with CRLF line endings; git warns that it will convert them.
+- The rewrite is committed on `rewrite-2026-12` (see 0.3). `git status` should show only `docs/handover/history/` as untracked. Stay on the branch, or merge it: `git switch master` removes the rewrite from the working tree (it stays on the branch).
+- `.gitignore` is tracked now. It ignores `outputs/*` (except `outputs/example/`), `data/ref_genomes/human/` and `data/annotation/`; check `git status --short` before any `git add -A`: nothing over a few MB should be new.
+- `git clean -fdx` deletes ignored files too, which means `outputs/`. Never run it. A plain `git clean -fd` now only removes `docs/handover/history/`. `git clean -n` is the safe dry run.
+- The repository's remote is `origin https://github.com/dformoso/wallaby.git`; `master` is at `28729d9` (2022-05-27, "working after move to cloudtop"). Nothing was pushed.
+- `data/ref_genomes/hiv/hiv1.gff` has CRLF line endings; git warns that it will convert them.
 
 ### 6.2 What is in `outputs/` and what it costs to lose it
 
 - `outputs/overnight_screen/out/` (15.7 MB) and `outputs/virus_wgs/out/` (5 MB) hold the real results (`results.json`, `status.json`, csv files, the pages). The reads they came from were deleted to free disk, so they are the only record. Regenerating the two-genome screen means downloading about 100 GB again and 17 minutes of compute; the 32-genome run is 449 GB of downloads and many hours.
-- `outputs/.reads/` (32.6 GB: SRR14695819 13.1 GB, SRR4340311 19.6 GB) are SRA files for the paused run. They can be downloaded again (about 12 to 25 MB/s from NCBI's open copy).
-- `outputs/overnight/` holds the helper scripts and logs of the overnight run (including `dropcache_loop.sh`); `outputs/review/` the two engine code reviews; `outputs/website_redo/` the website redo's notes (`NOTES.md`), the pre-redo copy of the site and a 34-sample test fixture; `outputs/sim-*` and `outputs/e2e` are simulated data (regenerable with `wallaby simulate`); `outputs/fixtures`, `outputs/example*`, `outputs/screen`, `outputs/multi` are test and example outputs. `docs/handover/05-runs.md` classifies every folder.
+- `outputs/.reads/` (32.6 GB: SRR14695819 13.1 GB, SRR4340311 19.6 GB) are SRA files for the long run (it deletes each after its scan). They can be downloaded again (about 12 to 25 MB/s from NCBI's open copy).
+- `outputs/overnight/` holds the helper scripts and logs of the overnight run (including `dropcache_loop.sh`); `outputs/review/` the two engine code reviews; `outputs/website_redo/` the website redo's notes (`NOTES.md`), the pre-redo copy of the site and a 34-sample test fixture; `outputs/sim-*` and `outputs/e2e` are simulated data (regenerable with `wallaby simulate`); `outputs/fixtures`, `outputs/example*`, `outputs/screen`, `outputs/multi` are test and example outputs. `outputs/rescue_2026-12-23/inventory/outputs-inventory.txt` lists every folder with its size.
 
 ### 6.3 Docker and WSL
 
-- `docker volume prune -a` or `docker system prune --volumes` would delete the volume `wallaby_scratch` (about 33 GB: the bwa indexes of the human genome and the library, the human reference, and the stamps that let a second run skip finished scans) and `wallaby_work`. They take hours to rebuild [volatile: check `docker volume ls` when Docker runs].
-- Docker's disk image (`docker_data.vhdx`) only grows: it went 447 to 674.5 GB in one night of conversions and C: filled up. It was shrunk to 34.7 GB (recipe in `docs/handover/04-fetch-stream-ops.md`; needs an administrator's UAC click). Keep heavy file churn out of Docker volumes: reads go to the Windows disk (`outputs/.reads`, bind-mounted).
+- `docker volume prune -a` or `docker system prune --volumes` would delete the volume `wallaby_scratch` (14.4 GB: the bwa indexes of the human genome and the library, the human reference, and the stamps that let a second run skip finished scans) and `wallaby_work`. They take hours to rebuild; a copy is in `outputs/docker-backup/`.
+- Docker's disk image (`docker_data.vhdx`) only grows: it went 447 to 674.5 GB in one night of conversions and C: filled up. It was shrunk to 34.7 GB (recipe in `docs/handover/memory/wallaby-engine-rewrite.md` and `tools/shrink-docker-disk.ps1`; needs an administrator's UAC click). Keep heavy file churn out of Docker volumes: reads go to the Windows disk (`outputs/.reads`, bind-mounted).
 - Docker's VM keeps what containers cache and balloons (cap 33.5 GB); it once starved the owner's other session and Windows. The compose file caps the engine at 14 GB; a loop that drops the file cache every 90 s (`outputs/overnight/dropcache_loop.sh`) kept the PC alive.
 - `wsl --shutdown` ends every WSL distribution. Check `wsl -l --running` first.
 
 ### 6.4 Other sessions and processes
 
-- **Rollie v2** is another Claude session of the owner with dozens of Python workers on this PC. The owner told it "Run yours fully. Accelerate as possible. I'm prioritising you" (as it relayed). The previous agent agreed to run at most 14 threads and an 8 GB budget, to wait for its windows, and to message it when the long run resumes and ends. Its jobs run at below-normal priority and pause when free memory falls under 3 GB. The message channel is specific to Claude Code; you can coordinate through the owner. Details: `docs/handover/07-history.md` and `docs/handover/history/cross-session-dialogue.md`.
+- **Rollie v2** is another Claude session of the owner with dozens of Python workers on this PC. The owner told it "Run yours fully. Accelerate as possible. I'm prioritising you" (as it relayed). The previous agent agreed to run at most 14 threads and an 8 GB budget, to wait for its windows, and to message it when the long run resumes and ends. Its jobs run at below-normal priority and pause when free memory falls under 3 GB. The message channel is specific to Claude Code; you can coordinate through the owner. Details: `docs/handover/history/cross-session-dialogue.md`.
 - Never `Stop-Process -Name python` or `-Name node`. Stop only what you started, by process id; write the id down at once (variables do not survive between separate shell calls).
 
 ### 6.5 Browsers and the Windows sign-in lock
 
 On 2026-12-22 at 16:17 the owner was locked out of Windows ("temporarily locked this account because of too many failed sign-in attempts"; the account stayed locked on and off until 17:19). Another Claude session investigated read-only, with two independent checkers, and confirmed the cause: **automation that starts a new Microsoft Edge (or Chromium) profile makes Windows test a blank password, and each start counts as one failed sign-in.** The policy locks the account for 10 minutes after 10 failures within 10 minutes (`net accounts`). The sources were the owner's "teleport" Claude session and the scripts of Rollie v2 (16 new profiles in one minute); the Wallaby sessions were not implicated. The fix that was tested: copy the file `Local State` from an already-used profile into each new profile; it must be refreshed if the Windows password changes. The owner then asked that no other browsers be launched, and page checks used only a browser pane that was already there.
 
-For you: do not start new automated browser profiles (Chrome, Edge, Playwright, Puppeteer, Selenium, computer-use tools) without allowing for this. A read-only check of the counter, which was 0 on 2026-12-23 at 17:15: `(Get-CimInstance Win32_NetworkLoginProfile | Where-Object Name -like '*\gaming').BadPasswordCount`. Details: `docs/handover/07-history.md` and the first lines of `docs/handover/history/assistant-messages.md`.
+For you: do not start new automated browser profiles (Chrome, Edge, Playwright, Puppeteer, Selenium, computer-use tools) without allowing for this. A read-only check of the counter, which was 0 on 2026-12-23 at 17:15: `(Get-CimInstance Win32_NetworkLoginProfile | Where-Object Name -like '*\gaming').BadPasswordCount`. Details: the first lines of `docs/handover/history/assistant-messages.md`.
 
 ### 6.6 Model safety filters
 
@@ -161,34 +163,40 @@ The previous agent's Opus 5.6 model has a biosafety classifier that flagged legi
 All from the repository root, PowerShell 5.1.
 
 ```powershell
+# the long run: status on one screen, stop (finished samples are kept), start or resume
+.\tools\resume-virus-wgs.ps1 -Status
+.\tools\resume-virus-wgs.ps1 -Stop
+.\tools\resume-virus-wgs.ps1
+
 # the rescue copy: is it intact, and what changed since?
 powershell -ExecutionPolicy Bypass -File outputs\rescue_2026-12-23\verify.ps1
 
-# what would git clean delete (dry run)?
-git clean -fd -n
-
-# rebuild a results page without Docker (0.5 s)
+# rebuild a results page without Docker (0.5 s); the live run does this itself after each sample
 python3.14 -c "import json; from wallaby.report import write_page; write_page(json.load(open('outputs/overnight_screen/out/results.json', encoding='utf-8')), 'outputs/overnight_screen/out/index.html')"
 
 # serve outputs/ read-only on 127.0.0.1:8770, for a browser tool (keep the process id; stop it by id)
 $server = Start-Process node -ArgumentList 'tools\serve-outputs.mjs','8770','outputs' -WindowStyle Hidden -PassThru; $server.Id | Set-Content "$env:TEMP\wallaby-serve.pid"
 Stop-Process -Id ([int](Get-Content "$env:TEMP\wallaby-serve.pid"))
 
-# the paused 32-genome run (needs Docker running: docker desktop start, then wait for docker info)
-.\wallaby.ps1 run datasets/virus_wgs.toml --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --out outputs/virus_wgs/out --serve 8765
+# tests in Docker: the whole suite (about 6 minutes) and the page tests only (14 s)
+docker run --rm --memory 6g -v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby --entrypoint python dformoso/wallaby-engine:2026.12 -m pytest tests -q -p no:cacheprovider
+docker run --rm --memory 4g -v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby --entrypoint python dformoso/wallaby-engine:2026.12 -m pytest tests/test_report.py tests/test_results.py -q -p no:cacheprovider
+
+# back up the Docker image and the volume again (to outputs\docker-backup)
+.\tools\backup-docker.ps1
 ```
 
-More commands (tests, planning, simulation, reports, Docker maintenance) are in `docs/handover/03-pipeline.md` and `docs/handover/04-fetch-stream-ops.md`. Before resuming the run, start `outputs/overnight/dropcache_loop.sh` as a background job (it drops the container's file cache every 90 s; without it the PC ran down to 1.7 GB free), and see the section on resuming in `docs/handover/05-runs.md`.
+The run's log is `outputs\virus_wgs\run-<time>.log`; its process ids are in `outputs\virus_wgs\run.pids.txt`; the live page is `http://127.0.0.1:8765/`. More about the engine's commands: `wallaby/cli.py`, or `python -m wallaby --help` inside the image.
 
 ## 8. Where everything is
 
 - `HANDOVER.md` (this file), `GEMINI.md` and `AGENTS.md` (pointers for agents that load a context file).
-- `docs/handover/`: `01-engine.md`, `02-library.md`, `03-pipeline.md`, `04-fetch-stream-ops.md`, `05-runs.md`, `06-legacy.md`, `07-history.md`, `08-website.md`; `history/` (the owner's messages, the previous agent's summaries, the dialogue with the other session, what was reported); `memory/` (the previous agent's own notes). Files still being written may be missing; the folder is the truth.
-- The engine: `wallaby/` (Python package), `tests/`, `tools/`, `datasets/`, `docker/engine/`, `compose.yaml`, `wallaby.ps1`. The website: `wallaby/site/`, `wallaby/report.py`. The library: `data/ref_genomes/`. The original pipeline: `workflows/`, `docker/*`, `dash/`, `notebooks/`, `binaries/`.
+- `docs/handover/`: `08-website.md` (the website), `memory/` (the previous agent's own notes), `history/` (the owner's messages, the previous agent's summaries, the dialogue with the other session; untracked on purpose). `docs/website-redo.md` is the website redo's own notes.
+- The engine: `wallaby/` (Python package), `tests/`, `tools/` (including `resume-virus-wgs.ps1`, `backup-docker.ps1`, `serve-outputs.mjs`, `disk-watchdog.ps1`, `host-sampler.ps1`, `shrink-docker-disk.ps1` and the library builders), `datasets/`, `docker/engine/`, `compose.yaml`, `wallaby.ps1`. The website: `wallaby/site/`, `wallaby/report.py`. The library: `data/ref_genomes/`. The original pipeline: `workflows/`, `docker/*`, `dash/`, `notebooks/`, `binaries/`.
 - Results and data (git-ignored; read them by exact path, because search tools that honour `.gitignore` skip them): `outputs/`, `data/ref_genomes/human/`, `data/annotation/`.
-- The rescue copy: `outputs/rescue_2026-12-23/` and `.zip`.
+- Copies: `outputs/rescue_2026-12-23/` and `.zip`; `outputs/docker-backup/`.
 - The previous agent's session transcripts (not copied, they hold the owner's e-mail address): `C:\Users\gaming\.claude\projects\C--Users-gaming-programming-wallaby\*.jsonl`.
 
 ## 9. How far to trust this handover
 
-This file was written from the repository, the machine and the previous agent's records, and every number in it was checked against them on 2026-12-23. The full test suite was **not** run again at the end (Docker is off). The previous agent could not look at the website on a real phone, in the light theme, or in print. Statements that could not be checked are marked "(unverified)" in the detailed sections.
+This file was written from the repository, the machine and the previous agent's records, and every number in it was checked on 2026-12-23. The tests were run at the end (section 2). Not checked: the website on other browsers, a real phone or paper, and its live view during a real run; the whole suite was not run after the website's last change (only the page tests were; the rest does not touch the site). Detailed per-area write-ups of the engine, library and operations do not exist: the code and the notes in `docs/handover/memory/` are the sources.

@@ -67,7 +67,7 @@ button, select, input { font: inherit; color: inherit; }
 .stack { display: grid; gap: var(--s-5); grid-template-columns: minmax(0, 1fr); }
 .stack-s { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
-main { display: block; padding-block: var(--s-5) var(--s-8); min-height: 70vh; }
+main { display: block; padding-block: var(--s-4) var(--s-8); min-height: 70vh; }
 
 /* ---------- The top bar ---------- */
 .top { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -99,7 +99,8 @@ main { display: block; padding-block: var(--s-5) var(--s-8); min-height: 70vh; }
 
 /* ---------- Heads of pages ---------- */
 .answer h1 { font-size: var(--f-5); }
-.dataset { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); margin-top: var(--s-3); color: var(--ink-2); }
+#view:has(> .stack > .answer) > .stack { gap: var(--s-4); }
+.dataset { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); margin-top: var(--s-1); color: var(--ink-2); }
 .dataset div { display: flex; gap: 6px; }
 .dataset dt { color: var(--ink-3); }
 .pagehead { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-4) var(--s-6); }
@@ -137,8 +138,13 @@ main { display: block; padding-block: var(--s-5) var(--s-8); min-height: 70vh; }
 /* the menus above the first table say themselves what they are ("All samples"), so their labels are for those who hear the page */
 .menus.line .menu > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .menus.line .menu { position: relative; }
-.filters > .fold > summary { padding: var(--s-1) 0; }
-.filters > .fold > .inside { padding: var(--s-2) 0; }
+/* More filters and the search field share a line; what the fold holds opens under it, beside the field */
+.finder { align-items: start; }
+.finder > .fold { flex: 1 1 340px; }
+.finder > .menu.grow { flex: 0 1 300px; }
+.finder > .fold > summary { min-height: 38px; align-items: center; padding: 0; }
+.finder > .fold > .inside { padding: var(--s-2) 0 0; }
+.finder .fold .menu > span { position: static; width: auto; height: auto; clip-path: none; }
 .choice .menu > span { display: none; }
 .choice .menu select { height: 36px; border-radius: 999px; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--tint-2); }
@@ -221,6 +227,7 @@ a.main { color: var(--ink); font-weight: 600; text-decoration-color: var(--line-
 .sheet.cards .c-chr { width: 92px; }
 .sheet.cards .c-pairs { min-width: 98px; }
 .sheet.cards .c-gene { min-width: 120px; }
+.sheet.cards .c-donor { min-width: 84px; }
 .sheet.cards .c-evidence { min-width: 190px; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding-top: var(--s-4); color: var(--ink-2); }
 .after { display: grid; gap: var(--s-2); color: var(--ink-2); }
@@ -280,6 +287,12 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .reads > header .menu { position: relative; margin-left: calc(-1 * var(--s-2)); }
 .reads > header .menu select { max-width: 380px; font-weight: 600; }
 .views { display: flex; gap: var(--s-1) var(--s-4); margin-left: auto; overflow-x: auto; scrollbar-width: none; }
+.viewstrip { position: relative; margin-left: auto; }
+.viewstrip .views { margin-left: 0; }
+.viewstrip .more { position: absolute; top: 0; bottom: 0; display: none; align-items: center; width: 44px; padding: 0 2px; border: 0; color: var(--ink); cursor: pointer; }
+.viewstrip .left { left: 0; background: linear-gradient(to left, transparent, var(--bg) 55%); }
+.viewstrip .right { right: 0; justify-content: end; background: linear-gradient(to right, transparent, var(--bg) 55%); }
+.viewstrip.before .left, .viewstrip.after .right { display: flex; }
 .views a { flex: none; padding: 6px 2px; border-bottom: 2px solid transparent; color: var(--ink-2); text-decoration: none; }
 .views a:hover { color: var(--ink); }
 .views a[aria-current="true"] { border-bottom-color: var(--ink); color: var(--ink); font-weight: 650; }
@@ -407,6 +420,8 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .live p { max-width: none; font-variant-numeric: tabular-nums; }
 .pulse { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--ok); }
 .live.lost .pulse { background: var(--warn); }
+.live.stalled .pulse { border: 2px solid var(--warn); background: none; }
+.live.stalled #live-state { color: var(--warn); }
 .progress { display: flex; gap: 2px; height: 7px; }
 .progress span { position: relative; flex: 1; max-width: 60px; overflow: hidden; border-radius: 2px; background: var(--line-2); }
 .progress b { position: absolute; inset: 0 auto 0 0; width: calc(var(--fill, 0) * 100%); background: var(--ink-2); }
@@ -437,6 +452,14 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .top .wrap { min-height: 0; }
   .pop { top: 92px; }
   main { padding-top: var(--s-5); }
+}
+/* on a phone only the line of pages stays in view: the name and the search go up with the page */
+@media (max-width: 760px) {
+  :root { --bar: 45px; }
+  .top { top: calc(-1 * var(--namebar)); --namebar: 46px; }
+  .top .wrap { padding-top: var(--s-1); }
+  .search input { height: 42px; }
+  .search .lens { top: 13px; }
 }
 /* the table of insertions as entries, for a window too narrow for its ten columns: three lines each, or two columns on a phone */
 @media (max-width: 1000px) {
@@ -477,7 +500,8 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .menus > .menu { flex: 1 1 140px; }
   .menu select { max-width: none; width: 100%; }
   .verdict { grid-template-columns: 1fr; }
-  .views { margin-left: 0; flex-basis: 100%; }
+  .viewstrip { margin-left: 0; flex: 1 0 100%; }
+  .finder > .menu.grow { flex: 1 1 100%; }
   .steps { width: 100%; }
   .steps select { flex: 1 1 100%; max-width: none; order: 5; }
   .words, .levels, .keylist { grid-template-columns: 1fr; gap: 2px; }
@@ -501,10 +525,19 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .btn, .chip, .seg button { min-height: 42px; }
   .menu select, .menu input, .steps select, .search input { height: 42px; }
 }
+.printing body { width: 700px; }
+.printing .fold::details-content { content-visibility: visible; block-size: auto; }
 @media print {
-  .top, .live, .filters, .pager, .stepper, .views, .graphfoot .row, .listhead .btn, .skip, .goon { display: none !important; }
+  @page { margin: 12mm; }
+  :root { color-scheme: light !important; } /* ink on white paper, whatever the screen shows */
+  #tip, #explain, .toast, .viewstrip, .chartblock .seg, .seqtools, .top, .live, .filters, .pager, .stepper, .views, .graphfoot .row, .listhead .btn, .skip, .goon { display: none !important; }
   main { padding: 0; }
   .fold > .inside { display: block; }
+  .fold > summary::before { display: none; }
+  .tablewrap, .matrixwrap { overflow: visible; }
+  .tablewrap table, .tablewrap small { font-size: 12px; }
+  .tablewrap th, .tablewrap td { padding: 5px 6px; white-space: normal; overflow-wrap: anywhere; }
+  h2, h3, .fold > summary { break-after: avoid; }
   .fold::details-content { content-visibility: visible; block-size: auto; }
   .rhead { position: static; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }

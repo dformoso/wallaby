@@ -479,7 +479,8 @@ def test_the_first_paint_names_the_virus_only_when_there_are_several(made):
 
 # ---------- The numbers written into the page ----------
 
-REDO = ROOT / "outputs" / "website_redo"  # real results of two genomes, and 34 samples made from them; not in the repository, so a copy without them skips
+REDO = ROOT / "outputs" / "website_redo"  # real results of two genomes, and 34 samples made from them; not in the repository
+REAL = ROOT / "tests" / "fixtures" / "real_results.json"  # a small part of the same real results, which is (made by make_real_results.py beside it)
 
 
 def check_plain_numbers(document, text):
@@ -501,12 +502,42 @@ def test_the_numbers_written_into_a_made_up_page_are_those_of_its_results(made, 
     assert numbers or not document["transfers"]
 
 
-@pytest.mark.skipif(not (REDO / "work" / "results.json").exists(), reason="the real results are not here")
+def real_page(source, folder):
+    """The page of real results: the numbers of its plain answer, checked, and its text."""
+    document = json.loads(source.read_text(encoding="utf-8"))
+    report.write_page(document, folder / "index.html")
+    text = (folder / "index.html").read_text(encoding="utf-8")
+    assert recover(text) == document
+    return check_plain_numbers(document, without_data(text)), without_data(text)
+
+
 def test_the_numbers_written_into_the_real_page_are_those_of_its_results(tmp_path):
-    document = json.loads((REDO / "work" / "results.json").read_text(encoding="utf-8"))
-    report.write_page(document, tmp_path / "index.html")
-    numbers = check_plain_numbers(document, without_data((tmp_path / "index.html").read_text(encoding="utf-8")))
-    assert numbers == {"": 7, "tier=1": 4, "tier=2": 3, "tier=3": 811, "tier=4": 1223, "donor=kshv": 4, "donor=HIV-1": 2, "donor=hhv6a": 1}
+    whole = REDO / "work" / "results.json"
+    numbers, _ = real_page(whole if whole.exists() else REAL, tmp_path)
+    few = {"tier=3": 811, "tier=4": 1223} if whole.exists() else {ask: numbers[ask] for ask in ("tier=3", "tier=4")}
+    assert numbers == {"": 7, "tier=1": 4, "tier=2": 3, **few, "donor=kshv": 4, "donor=HIV-1": 2, "donor=hhv6a": 1}
+
+
+def test_the_small_real_results_follow_the_contract_and_have_every_part(tmp_path):
+    document = json.loads(REAL.read_text(encoding="utf-8"))
+    assert check_document(document) == [] and REAL.stat().st_size < 500_000
+    assert set(document) >= {"meta", "donor", "recipient", "samples", "transfers", "loci", "genes", "hotspots", "donor_junctions", "cohort", "screen", "library", "failures", "run"}
+    numbers, _ = real_page(REAL, tmp_path)
+    assert numbers[""] == 7 and numbers["tier=3"] and numbers["tier=4"]
+
+
+def test_viruses_are_written_as_people_write_them(tmp_path):
+    """The library calls some viruses by the name of their file (kshv). The page says KSHV, in the plain answer and in what the script draws."""
+    _, text = real_page(REAL, tmp_path)
+    assert "</b> KSHV</li>" in text and "<td>HHV-6A</td>" in text and "<td>hhv6a</td>" not in text
+    listed = re.search(r"const VIRUS_NAMES = \{(.*?)\};", (report.SITE / "js" / "10-model.js").read_text(encoding="utf-8"))[1]
+    assert dict(re.findall(r'(\w+): "([^"]+)"', listed)) == report.VIRUS_NAMES
+
+
+def test_a_run_that_fell_silent_is_not_called_running():
+    """The page of a stopped run once said "Running" for ever, because it only counted the seconds since it was opened."""
+    code = (report.SITE / "app.js").read_text(encoding="utf-8")
+    assert "Date.now() / 1000 - status.time" in code and 'stalled ? "Stopped?" : "Running"' in code
 
 
 @pytest.mark.skipif(not (REDO / "scale" / "results.json").exists(), reason="the file of 34 samples is not here: outputs/website_redo/scale/make_scale.py makes it")

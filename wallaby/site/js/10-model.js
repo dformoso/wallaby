@@ -18,7 +18,7 @@ let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECI
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
 let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
 let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = []; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
-const CONTIG = new Map(); // name: {name, label, kind, length, circular, index, genes, info, sequence}
+const CONTIG = new Map(); // name: {name, id: as the results call it, label: as the page writes it, kind, length, circular, index, genes, info, sequence}
 let PAIRS = new Map(), READS = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
 let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
 const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
@@ -56,6 +56,10 @@ function adopt(doc) {
   resetLists();
 }
 
+// The library calls some viruses by the name of their file. The page writes them as people do; the other name stays in the results and the CSV, and addresses and searches understand both.
+// The same list is in report.py, for the plain-HTML answer.
+const VIRUS_NAMES = { hpv16: "HPV16", hpv18: "HPV18", hbv: "HBV", htlv1: "HTLV-1", ebv: "EBV", kshv: "KSHV", hhv6a: "HHV-6A", hhv6b: "HHV-6B", mcpyv: "MCPyV", sv40: "SV40", aav2: "AAV2", hadv5: "HAdV-5" };
+
 // The donor's sequences, with what the document says of each. With one sequence the donor's own name is its label.
 function buildContigs(doc) {
   const listed = [...(doc.donor?.contigs ?? [])], seen = new Set(listed.map(each => each.name));
@@ -70,7 +74,8 @@ function buildContigs(doc) {
     const lib = library.get(each.name) ?? {}, scr = screened.get(each.name) ?? {};
     const length = each.length ?? lib.length ?? scr.length ?? DONOR.length, circular = Boolean(each.circular ?? lib.circular ?? DONOR.circular);
     const mine = MULTI ? genes.get(each.name) ?? [] : doc.donor?.genes ?? [];
-    const contig = { name: each.name, label: MULTI ? (each.label || lib.label || scr.label || each.name) : DONOR.name, kind: each.kind ?? lib.kind ?? scr.kind ?? "donor", length, circular, index,
+    const id = MULTI ? (each.label || lib.label || scr.label || each.name) : DONOR.name; // as the results call it
+    const contig = { name: each.name, id, label: VIRUS_NAMES[id] ?? id, kind: each.kind ?? lib.kind ?? scr.kind ?? "donor", length, circular, index,
       genes: mine.map(gene => withPieces(gene, length, circular)), info: lib.info ?? each.info ?? null, sequence: lib.sequence ?? "" };
     CONTIG.set(contig.name, contig);
     return contig;
@@ -103,7 +108,7 @@ const donorLabel = name => (MULTI ? CONTIG.get(name)?.label ?? name ?? "" : DONO
 const kindName = kind => KIND_NAMES[kind] ?? `${upper(kind)} sequences`;
 // How a donor is written in an address: its label, unless two share one
 const donorKey = name => { const label = donorLabel(name); return CONTIGS.filter(contig => contig.label === label).length > 1 ? name : label; };
-const donorFromKey = key => CONTIGS.find(contig => contig.name === key)?.name ?? CONTIGS.find(contig => contig.label === key)?.name ?? CONTIGS.find(contig => contig.label.toLowerCase() === key.toLowerCase())?.name ?? null;
+const donorFromKey = key => CONTIGS.find(contig => contig.name === key)?.name ?? CONTIGS.find(contig => contig.label === key)?.name ?? CONTIGS.find(contig => contig.id === key)?.name ?? CONTIGS.find(contig => contig.label.toLowerCase() === key.toLowerCase())?.name ?? null;
 // The place on a donor sequence as it is written: "HPV16:223" (with one sequence, the donor's name)
 const donorPlace = (point, fallback) => (point?.donor != null ? `${donorLabel(point.donor_chrom ?? fallback)}:${number(point.donor)}` : "");
 
@@ -296,7 +301,7 @@ function insertionsCsv(list, sample = "") {
     "chimeric", "hybrid", "significant", "chance", "cautions", "why", ...(sample ? ["tier_from_this_sample_alone"] : [])];
   const rows = list.map(transfer => {
     const v = transfer.v;
-    return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.rank,
+    return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.rank,
       v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
   });
   return `${header.join(",")}\n${rows.join("\n")}\n`;
