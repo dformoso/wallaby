@@ -1,40 +1,80 @@
 # Wallaby
-A set of .wdl pipelines for finding Lateral Gene Transfer from a donor organism into a recipient.
+Finds lateral gene transfer: where DNA of a small donor genome (a virus such as HIV-1 or HPV16, a transposon from another species) has been inserted into a large recipient genome (human), from paired-end sequencing reads. The donor can be one virus or a whole library of viruses and transposons, looked for in one pass. The results page leads with the putative insertions, the surest first, each with the exact base where the two genomes join.
 
-## Overview
-This repository is not complete yet. The intention is to have users be able to run both local CPU and or GPU pipelines, as well as running the pipeline in google Cloud Platform.
+## Run it
+Everything runs in one container, with every CPU thread Docker has, and as much memory as it has.
 
-For running the pipelines locally, it is assumed that the local machine has a GPU, the drivers have been installed correctly, nvidia-docker is funcional and can access CUDA drivers from a docker container, on Ubuntu 18.04.
-
-This project uses the following tools for its deployment:
-- Docker
-- Docker Hub
-- WDL Pipelines
-- Cromwell Runner
-- Womtool
-
-## Run your first local pipeline
-- Clone this repository to a local directory
-~~~
-git clone https://github.com/dformoso/wallaby.git
+~~~powershell
+docker compose build engine                         # once
+.\wallaby.ps1 run smoke                              # a few seconds
+.\wallaby.ps1 run hpv16_rnaseq --serve 8765          # the live page is at http://localhost:8765/
+.\wallaby.ps1 plan datasets/hiv1_public_wgs.toml --verify   # when each sample is fetched, scanned and deleted; checks the files can be had
+.\wallaby.ps1 run datasets/overnight_screen.toml --keep --threads 14 --memory-gb 8   # two real genomes (BCBL-1, an HIV patient's CD4 cells) against 13 viruses and 66 transposons
+.\wallaby.ps1 run datasets/virus_wgs.toml --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --serve 8765   # 32 public genomes with HBV, HPV, EBV, HTLV-1, KSHV, HHV-6, SV40 or adenovirus, 449 GB of SRA files, each deleted after its scan
+.\wallaby.ps1 datasets                               # the datasets in workflows/inputs
+.\wallaby.ps1 doctor                                 # what the engine sees: CPUs, memory, disk, tools
+.\wallaby.ps1 bench                                  # how many samples to scan at once on this PC (run it when the PC is idle)
 ~~~
 
-- Change directory to the scripts and binaries folder, and run the following
-~~~
-./scripts_and_binaries/download_cromwell_and_womtool_binaries.sh
-~~~
+Results go to `outputs/<dataset>/`: `index.html` (open it; it needs no server), `results.json` (everything, for other programs; see `docs/results-format.md`), `insertions.csv` (the ranked putative insertions), `samples.csv`, and `putative_insertion_table.csv` (the old pipeline's table, with columns added). A page appears as soon as the first sample finishes and grows as the others do.
 
-- Your test pipeline locally
-~~~
-./scripts_and_binaries/run_donor_recipient.sh
-~~~
+`wallaby.ps1` also starts `tools/host-sampler.ps1`, which records what Windows sees of the CPU, memory and graphics card once a second. The engine merges that into the run page. Inside Docker's Linux machine the graphics card's load cannot be read, so without the sampler the page has no GPU figure. The card is passed to the engine through `compose.gpu.yaml`, which `wallaby.ps1` adds when `nvidia-smi` exists, so the engine also starts on a PC without one. The page is published on `localhost` only when you ask for it with `--serve PORT`.
 
-## About Me
-Twitter:
-> https://twitter.com/danielmartinezf
+### Many samples
+A dataset can list any number of samples (a TOML file with `[[runs]]`, each an accession with its size; see `docs/`). The run keeps the machine fed without filling the disk:
 
-Linkedin:
-> https://www.linkedin.com/in/danielmartinezformoso/
+- **Downloads go in the order of the list, ahead of the scans.** A sample's reads come from the European Nucleotide Archive's gzipped FASTQ (8 connections, checked against the archive's checksums, picked up again where they stopped if cut off), two samples at a time (`--downloads`). Where that archive is slow (it gave 100 KB/s to this PC, which gets 10 to 20 MB/s from NCBI) the run fetches NCBI's open copy of the SRA instead, in 48 pieces (`--source auto`, which probes the European archive once; `--source sra` or `ena` forces one), and **streams** it through the scan: `fastq-dump` turns slices of the file into plain FASTQ in memory, one decoder for each thread of the scan, and the gate reads the slices in order through two named pipes, so nothing but the SRA file is on disk and nothing is compressed on the way (`wallaby/stream.py`; `--convert stream`, the default wherever the gate runs). It reads exactly what `fasterq-dump` writes, byte for byte, and checks that every spot of the file went through once. `--convert files` converts with `fasterq-dump` and gzip instead, which needs room for up to 12 times the SRA file (600 GB for a 50 GB one), and the disk budget counts what is needed. `--reads-dir` puts the reads somewhere other than under `--work`: on Windows use a folder of the Windows disk (`/wallaby/outputs/.reads`), which gives space back when a file is deleted, unlike Docker's own disk image, which grows with what is written to it and never shrinks (`tools/shrink-docker-disk.ps1` gives its unused space back).
+- **A disk budget keeps them from running too far ahead** (`--disk-gb`, default 80% of the free space; `--in-flight` limits how many samples have reads on disk at once). A sample's reads leave the disk the moment its scan ends, so the disk never holds more than a few samples' reads. `wallaby.ps1` also starts `tools/disk-watchdog.ps1`, which writes the free space of C: to `outputs/.host/disk.csv` every 15 seconds and stops the engine's container if it falls under 100 GB (`WALLABY_DISK_FLOOR_GB`); a stopped run carries on where it stopped.
+- **Scans share the threads**: a lone scan takes the machine, several share it (`--scan-threads`, default chosen from the threads and the number of samples). The human genome's index is built once, while the first samples are being scanned.
+- **An interrupted run carries on.** Each step leaves a stamp of what it was made from (the reads, the genomes, the settings, the versions of the tools) and a step whose stamp still fits is not done again, so a second run with the same settings does nothing, a changed calling rule redoes only the loci, and a changed alignment score redoes the alignment to the recipient but not the scan. `--no-reuse` redoes everything.
+- **A sample that fails does not stop the others.** Its reason is on the page (reads that do not pair by name, files of unequal length, a download that keeps failing) and in `scratch/.../error.txt`.
 
-Email:
-> daniel.martinez.formoso@gmail.com
+`wallaby plan` plays these rules before anything is fetched: it prints when each sample would be downloaded, scanned and done, the most disk it would take, and what limits the run (the line, the CPU, or the disk). `--verify` asks the archive for each run's files and checks each with a HEAD request, so nothing is downloaded.
+
+### Using the memory
+Docker Desktop gives Linux half of the PC's memory unless a `.wslconfig` in your user folder says otherwise (`[wsl2]` then `memory=52GB`, then `wsl --shutdown`). For scratch files and genome indexes held in memory instead of on disk, add `--work /dev/shm/wallaby`; an estimate of what they take comes off the memory the run may use.
+
+### A human recipient
+`data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz` is UCSC's hg38 analysis set without its chrEBV contig (the Epstein-Barr virus is one of the donors, so it cannot also be in the recipient; `docs/human-reference.md` says how that was found and what else is checked). A genome over 1 GB is aligned with `bwa`, whose index takes about 5 GB and one hour to build, once, while the first samples are already being scanned. (The `bwa-mem2` index of a human genome needs about 72 GB to build.) Gene names come from a GTF or GFF3 file given as `recipient_annotation` in a dataset's TOML file, such as GENCODE.
+
+### Many donors: viruses and transposons
+`python tools/make_donor_library.py data/ref_genomes/screen` joins the virus genomes (`data/ref_genomes/viruses`, HIV-1) and the transposon library (`data/ref_genomes/transposons`: elements that exist only in other organisms, see `docs/transposons.md`) into `donors.fa`, `donors.gff` and `donors.json`, and **takes out what the human genome has too**: every 25-mer of a donor that is also in the human genome becomes `N`, then every stretch of 35 or more bases that aligns to it, and the build fails if any window of the written library is still shared. Without this every human sample seems to hold HPV16, HPV18 and HHV-6 (one simple repeat, or their telomere repeats, each) and the mouse and rat elements that resemble human ones. A dataset names the library and its manifest (`donor_manifest`), and each donor has its own label, kind and circularity. `python tools/check_human.py LIBRARY.fa HUMAN.fa.gz` repeats the check by itself (every window of the human genome aligned to the library, and with `--human-index` every window of the library to the genome).
+
+The page then has a **Screen** (every donor against every sample; a donor counts as present from reads that align with a score of 30 or more, because a human genome has hundreds of thousands that reach 20), a **Library** (the facts, genes and sequence of each donor, and what was masked) and links in both directions between donors, samples, insertions and genes.
+
+### HIV-1
+`data/ref_genomes/hiv/hiv1.fa` is AF033819.3, the RNA-genome form of HIV-1: R-U5 at the start (bases 1 to 180) and U3-R at the end (8,632 to 9,181), with no complete LTR. In a provirus the host meets HIV at base 8,632 (5' LTR) and at base 180 (3' LTR), so junctions land there and not at the ends; `hiv1.gff` marks the two parts. A reference in provirus form (HXB2, K03455.1, with both LTRs whole) would put junctions at its two ends.
+
+## The page
+It opens on the answer: the putative insertions, ranked. **Tier** says how sure the evidence makes us, from 1 (confirmed: the two genomes meet at one exact base in several separate fragments, with a read pair spanning the join) to 4 (weak: one read or pair), and the page gives the reasons and the cautions in words. Within a tier the order is the number of samples that show the place, then the fragments behind the best join. A cut where reads merely stop matching the recipient never reaches tier 2 without spanning pairs, because a stretch of the recipient that resembles the donor makes such cuts on its own.
+
+Views, all in the one file: the overview, all insertions of the cohort (sort, filter, search, a watchlist of genes), one insertion in depth, one sample, all samples with the sample-by-site matrix, genes and hotspots, the donor genome, and the run.
+
+### What counts as evidence, and what is shown
+The page opens on the relevant part: tiers 1 and 2 (confirmed, probable). Possible and weak calls, places that chance could explain, and loci that make no transfer are kept and shown on request ("Show N weaker calls"). Three separate questions decide what is relevant (the model is in `wallaby/significance.py`).
+
+- **In one read: how long must a match be?** A short end of a read that matches the donor is cheap: for a 9 kb donor, the chance that an end of 20 bases matches by coincidence is 3×10⁻⁸ per read, so a 30× human genome (600 million reads) has about 20 such reads by chance, 1 at 22 bases, 0.08 at 24 and 0.005 at 26; RNA-seq with 20 million reads gets to 0.04 at 22. On its own a stretch under about 25 bases (22 for RNA) proves nothing, which is why it never counts alone. What makes it count is that it happens again, at the same base, in another fragment. (A short end on the human side is cheap too: a random end finds a match somewhere in the genome with probability 0.006 at 20 bases, 0.36 at 17 and 5.8 at 15, so it is only trusted when the aligner places it in one spot, mapping quality 20 or more, and the read has `min_unique` bases (15) that only that side explains.) Measured on simulated data, making the per-read rules stricter only costs evidence: `--min-unique` 25 instead of 15 loses 4 points of the planted fragments and `min_segment` 30 loses 6, with no call fewer that was wrong.
+- **At one place: how many fragments?** Fragments that cross between the genomes but are not an insertion land one by one; the sample shows how many in `samples[].alone`. If they landed at random, the chance that `k` of them chain together is a closed formula, and a place is significant when the expected number of such places in the whole genome is below `--alpha` (0.05). The count needed grows only as the logarithm of the noise: 2 fragments up to about 300 stray ones, 3 up to about 10,000, 5 at 100,000, 10 at a million. In the real HPV16 sample here, 27 fragments landed alone, so 2 fragments at one place would be chance once in 10,000 genomes and 3 once in 2×10⁹; its real findings have 8, 301 and 369.
+- **Is it chance at all?** The commonest false call is not chance but a stretch of the recipient that resembles the donor: it piles up fragments just like an insertion and is very "significant". Counts cannot tell it apart (on simulated reads with 12 such stretches, raising the fragments a locus needs from 1 to 5 left every false locus in place), but the shape of the evidence can: a real join gives split reads and spanning pairs in comparable numbers and reads through to the base on both genomes; a lookalike gives many reads that merely stop matching the recipient and hardly a spanning pair. So a cut without a join never reaches tier 1 or 2; in the two simulated sets run here every false call is at tier 3 and the first two tiers contain only real sites.
+
+`wallaby run --min-fragments N --alpha A` and `Rules`/`Calling` in code change these; `python tools/sweep_filters.py` repeats the evidence step on stored simulated alignments under many settings and prints how each changes what is found and what is false.
+
+## How it works
+For each sample, with several samples going side by side:
+
+1. **Scan.** A first pass, the **gate** (`wallaby/gate.py`), reads the raw reads once and keeps a pair only if a mate shares a k-mer with the donor (k from 15 for one virus to 19 for a library of a million bases, chosen by `--donor-seed 0`); it also measures the whole sample (pairs, quality per cycle, GC, duplication). The kept pairs, about 1 in 200, stream through `fastp` (adapters found in a first look at the reads, quality) into `bwa` aligning to the donor, and only the pairs with a mate on the donor are kept. Every crossing needs one, so nothing is lost, and the human genome is never asked about the other 99% of the reads. The donor alignment uses `-T 20`, lower than bwa's default, so that reads with a short stretch of donor are kept (see `--donor-score`; the recipient's score is `--recipient-score`; `--gate off` scans without the gate, about 30 times the CPU).
+2. **Recipient.** The kept pairs, and only those, are aligned to the recipient.
+3. **Evidence.** Each pair is sorted by how its mates match the two genomes (the old pipeline's three kinds, judged from each read's own alignment), split reads are found where one read passes from one genome into the other, and reads cut short at the same base are counted. Copies of one molecule count once.
+4. **Loci and transfers.** Reads pile up into loci, loci of all samples that sit together become transfers, each with its breakpoint, orientation, donor position, genes, tier and rank. A transfer needs a uniquely placed split read or a pair with one mate on each genome; matches that a repeat or a stretch shared by the genomes explain are listed as loci but are not called.
+
+Circular donors (papillomaviruses) are aligned with their start repeated at their end, so reads that cross the origin still match in one piece. A GFF with `Is_circular=true` turns this on; otherwise `--circular`.
+
+For RNA-seq (datasets named `*_rnaseq`, or `library = "rna"`) a join is where a transcript passes from one genome into the other, and the page says so: the insertion itself can be some distance from it.
+
+LINE-1 does not fit this design. About 17% of a human genome is LINE-1, so a LINE-1 "donor" keeps a large share of all pairs and most are old copies already in the reference. The engine runs, but its calls need the care that retrotransposon-insertion tools exist for.
+
+## Checking it
+`python tools/check_human.py` says whether anything of the donors is in the human genome (`tests/test_check_human.py` plants one, and an EBV contig in the recipient). `wallaby simulate` writes reads with transfers planted at known places, and `wallaby score` says how many were found, how many calls were wrong (overall and by tier) and how far off the breakpoints were. `pytest tests` runs the tests (in the engine container). They compare the filters with the real prinseq on 20,000 reads, the clustering with the old pipeline's table for the real example in `outputs/example`, how insertions are ranked, and whole simulated runs with their planted truth, including a second run that must repeat nothing, reads that do not pair, a worker that dies, and downloads that must follow the list and the disk budget.
+
+## The old pipeline
+`workflows/` is the 2022 WDL pipeline for Cromwell, kept for comparison (`docker compose run --rm wallaby run <dataset>`). `wallaby report outputs/example` turns its results folders into the new page. It bucketed reads by exact SAM flags (73, 133, 69, 137), which describe only mates that matched the forward strand, so it lost the reverse-strand half of its one-mate-matched pairs.

@@ -1,0 +1,7 @@
+{
+    "multi_donor_recipient.donor_ref_genome": "../../data/smoke/ref_a.fa",
+    "multi_donor_recipient.donor_ref_genome_fai": "../../data/smoke/ref_a.fa.fai",
+    "multi_donor_recipient.donor_ref_genome_gff": "../../data/smoke/ref_a.gff",
+    "multi_donor_recipient.recipient_ref_genome": "../../data/smoke/ref_b.fa",
+    "multi_donor_recipient.fastqs": ["../../data/smoke/smoke.tar.gz"]
+}

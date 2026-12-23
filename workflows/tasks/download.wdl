@@ -12,7 +12,7 @@ task srr {
 
     command <<<
         prefetch ~{srr} --max-size 100G
-        fasterq-dump -c 4000MB -b 4000MB -m 4000MB --split-files --threads 8  ~{srr}
+        fasterq-dump -c 4000MB -b 4000MB -m 4000MB --split-files --threads ~{resources.cpu} ~{srr}
         if [ "~{sample}" = "true" ]; then
             seqtk sample -s 11 "~{srr}_1.fastq" ~{sampling_factor} > "~{srr}_1_sampled.fastq"
             seqtk sample -s 11 "~{srr}_2.fastq" ~{sampling_factor} > "~{srr}_2_sampled.fastq"
@@ -33,7 +33,7 @@ task srr {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/sratoolkit:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

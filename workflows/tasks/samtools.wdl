@@ -16,8 +16,8 @@ task view {
 
     command <<<
         samtools view \
-            ~{"-f " + include} \
-            ~{"-F " + exclude} \
+            ~{if include != "" then "-f " + include else ""} \
+            ~{if exclude != "" then "-F " + exclude else ""} \
             ~{true="-h" false="" include_header} \
             ~{true="-b" false="" output_file} \
             ~{true="-c" false="" output_count} \
@@ -34,7 +34,7 @@ task view {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -53,6 +53,7 @@ task sort {
     command <<<
         samtools sort \
             ~{"-@ " + resources.cpu} \
+            -m 512M \
             ~{file} \
             > ~{out_file}
     >>>
@@ -65,7 +66,7 @@ task sort {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -96,7 +97,7 @@ task index {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -127,7 +128,7 @@ task merge {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -160,7 +161,7 @@ task merge_if_exists {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -191,7 +192,7 @@ task mpileup {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -225,7 +226,7 @@ task stats {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -255,7 +256,7 @@ task flagstats {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -274,7 +275,7 @@ task extract_qnames {
         samtools view \
             ~{"-@ " + resources.cpu} \
             ~{file} \
-            | cut -f1 | sort | uniq \
+            | cut -f1 | sort -S 1G | uniq \
             > ~{out_file}
     >>>
 
@@ -286,7 +287,7 @@ task extract_qnames {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -311,8 +312,8 @@ task count {
         if [ -s "~{file}" ]
         then
         samtools view \
-            ~{"-f " + include} \
-            ~{"-F " + exclude} \
+            ~{if include != "" then "-f " + include else ""} \
+            ~{if exclude != "" then "-F " + exclude else ""} \
             ~{true="-h" false="" include_header} \
             ~{true="-b" false="" output_file} \
             ~{true="-c" false="" output_count} \
@@ -330,7 +331,7 @@ task count {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -362,7 +363,7 @@ task bam_to_fasta {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -391,7 +392,7 @@ task bam_to_bed {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

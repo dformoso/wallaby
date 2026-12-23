@@ -1,0 +1,27 @@
+# One whole genome from each of the two open projects, against every donor in the library: the viruses (data/ref_genomes/screen, which holds the
+# transposons that exist only in other organisms as well once the library is built) and the human genome without its Epstein-Barr contig.
+#   SRR18286498  PRJNA814425  BCBL-1 primary effusion lymphoma cell line from an HIV-positive man (KSHV-positive), 29x NovaSeq, 298 M pairs
+#   SRR2086429   PRJNA287747  CD4+ T cells from an HIV-1 infected patient, the control lentiviral-vector arm, 39x HiSeq 2000
+# The first run (22 December 2026) used FASTQ files converted from NCBI's open copy of the SRA (outputs/overnight/get_genomes.sh), 155 GB in Docker's scratch volume. They were deleted
+# on 23 December to give Docker's disk back (its results stay in outputs/overnight_screen/out). A new run fetches the SRA files and streams them through the scan, one at a time:
+#   .\wallaby.ps1 run datasets/overnight_screen.toml --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --out outputs/overnight_screen/out
+name = "overnight_screen"
+donor = "data/ref_genomes/screen/donors.fa"
+donor_annotation = "data/ref_genomes/screen/donors.gff"
+donor_manifest = "data/ref_genomes/screen/donors.json"
+recipient = "data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz"  # UCSC's analysis set, minus chrEBV: the virus is a donor here, so it cannot also be in the recipient
+recipient_annotation = "data/annotation/gencode.v50.genes_exons.gtf.gz"
+library = "dna"
+donor_title = "viruses and transposons"
+recipient_title = "human (hg38)"
+
+[[runs]]
+accession = "SRR18286498"
+study = "PRJNA814425"
+pairs = 298218714
+note = "BCBL-1 whole genome: a lymphoma cell line from an HIV-positive man, KSHV-positive (a tumour genome with no matched normal); 29x, NovaSeq 6000"
+
+[[runs]]
+accession = "SRR2086429"
+study = "PRJNA287747"
+note ="CD4+ T cells from one HIV-1 infected patient, treated with the control lentiviral vector in the laboratory, so HIV-like reads need not be the patient's own virus; 39x, HiSeq 2000"

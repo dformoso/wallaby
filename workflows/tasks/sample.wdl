@@ -25,7 +25,7 @@ task fastq {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/seqtk:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

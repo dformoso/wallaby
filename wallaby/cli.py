@@ -1,0 +1,493 @@
+"""Command line of wallaby."""
+import argparse
+import asyncio
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import replace
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import datasets, fetch, plan as planning, report, results as results_module
+from .annotate import load_genes
+from .evidence import Rules
+from .loci import Calling
+from .pipeline import Run, Settings, free_gb, gate_usable, make_pool
+from .scheduler import Budget
+from .stages import StageError
+from .telemetry import Telemetry
+from .versions import package_versions
+
+HOST_FILE = Path("outputs/.host/host.csv")  # written by tools/host-sampler.ps1 while wallaby.ps1 runs the engine
+SCAN_COST_GATE = 3  # CPU seconds a million pairs costs a scan that starts with the gate: 1.2 for the gate itself, 7 end to end on small samples
+SCAN_COST_CLASSIC = 45  # and one that does not, measured 43 to 50
+
+
+def first_line(*command):
+    """First line a command prints, for the version of a tool."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return "missing"
+    lines = (done.stdout + done.stderr).strip().splitlines()
+    return next((line.strip() for line in lines if any(char.isdigit() for char in line)), "unknown")
+
+
+def tool_versions():
+    """Versions of what a result is made with: those of the installed packages, or else what the programs say."""
+    import numpy
+    import polars
+    import pysam
+    found = package_versions()
+    return {
+        "fastp": found.get("fastp") or first_line("fastp", "--version").removeprefix("fastp "),
+        "bwa-mem2": found.get("bwa-mem2") or first_line("bwa-mem2", "version"),
+        "bwa": found.get("bwa") or first_line("bwa").removeprefix("Version: "),
+        "samtools": found.get("samtools") or first_line("samtools", "--version").removeprefix("samtools "),
+        "pysam": pysam.__version__, "polars": polars.__version__, "numpy": numpy.__version__,
+        "numba": found.get("numba", ""), "python": platform.python_version(),
+    }
+
+
+def machine(telemetry):
+    import psutil
+    return {"cpus": os.cpu_count(), "memory_gb": round(psutil.virtual_memory().total / 1e9, 1),
+            "gpu": telemetry.gpu_name(), "system": platform.platform()}
+
+
+def default_memory():
+    """Memory a run may use: nearly all that is free now."""
+    import psutil
+    memory = psutil.virtual_memory()
+    return round(min(memory.total * 0.9, memory.available * 0.95) / 1e9, 1)
+
+
+def memory_after_shm(work, memory_gb, recipient, in_flight):
+    """Scratch files kept in memory (/dev/shm) use memory that the schedule would hand to jobs: a guess at them comes off."""
+    if not str(Path(work).resolve()).startswith("/dev/shm"):
+        return memory_gb
+    ballast = 3 * (in_flight or 3) + 2.7 * Path(recipient).stat().st_size / 1e9  # reads in flight, and the genome with its index
+    return round(max(memory_gb - ballast, memory_gb * 0.4), 1)
+
+
+def serve(folder, port):
+    """Serves the results folder in a background thread so that the page can read status.json while a run goes on."""
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *arguments):
+            pass
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+    server = ThreadingHTTPServer(("0.0.0.0", port), partial(Quiet, directory=str(folder)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+class Publisher:
+    """Writes the results, their tables and the page when samples finish, in a thread, so that the schedule never waits
+    for it, and never two at a time. Asking while one is being written makes another follow it."""
+
+    def __init__(self, snapshot, write, pause=2.0):
+        self.snapshot, self.write, self.pause = snapshot, write, pause
+        self.wanted = asyncio.Event()
+        self.found = None
+        self.task = asyncio.create_task(self.loop())
+
+    def ask(self):
+        self.wanted.set()
+
+    async def once(self):
+        try:
+            findings = self.snapshot()  # quick, and made on the event loop so that nothing changes while it is made
+            self.found = await asyncio.to_thread(self.write, findings)
+        except Exception as error:  # a page that cannot be written must not lose the samples
+            print(f"could not write the results: {error!r}", file=sys.stderr)
+
+    async def loop(self):
+        while True:
+            await self.wanted.wait()
+            self.wanted.clear()
+            await self.once()
+            await asyncio.sleep(self.pause)
+
+    async def close(self):
+        """Stops the loop, writes the results once more, and returns them (None if they could not be written)."""
+        self.task.cancel()
+        try:
+            await self.task
+        except asyncio.CancelledError:
+            pass
+        await self.once()
+        return self.found
+
+
+async def execute(dataset, settings, port=0, quiet=False):
+    settings.out.mkdir(parents=True, exist_ok=True)
+    telemetry = Telemetry()
+    telemetry.start()
+    budget = Budget(settings.threads, settings.memory_gb)
+    genes = await asyncio.to_thread(load_genes, dataset.recipient_annotation) if dataset.recipient_annotation else None
+    run = Run(dataset, settings, budget, make_pool(settings.threads), genes)
+    versions, where = await asyncio.to_thread(tool_versions), machine(telemetry)
+    if port:
+        serve(settings.out, port)
+    say = (lambda *words, **more: None) if quiet else print
+
+    def write(findings):
+        found = results_module.assemble(findings)
+        results_module.write(found, settings.out)
+        report.write_page(found, settings.out / "index.html.tmp")
+        results_module.replace_file(settings.out / "index.html.tmp", settings.out / "index.html")
+        return found
+
+    publisher = Publisher(lambda: run.findings(telemetry, versions, where), write)
+
+    async def heartbeat():
+        """Writes status.json each second: what each sample is doing and the latest machine readings."""
+        complained = False
+        while True:
+            try:
+                await asyncio.to_thread(telemetry.attach_host, HOST_FILE)
+                status = {"time": time.time(), "started": telemetry.begun_epoch, "dataset": dataset.name,
+                          "threads": settings.threads, "busy": budget.busy_threads(), "samples": dict(run.status),
+                          "telemetry": telemetry.merged(telemetry.samples[-120:])}
+                await asyncio.to_thread(results_module.write_json, settings.out / "status.json", status)
+                complained = False
+            except Exception as error:  # a reading that cannot be taken or written must not end the readings
+                if not complained:
+                    print(f"could not update status.json: {error!r}", file=sys.stderr)
+                complained = True
+            await asyncio.sleep(1)
+
+    def changed(name, result):
+        if result is None:
+            say(f"  {name}: FAILED {run.failures.get(name, '')[:140]}", flush=True)
+        else:
+            say(f"  {name}: {len(result['loci'])} loci" + (" (from an earlier run)" if run.status[name].get("reused") else ""),
+                flush=True)
+        publisher.ask()
+
+    beat = asyncio.create_task(heartbeat())
+    run_settings = run.settings
+    say(f"{dataset.name}: {len(dataset.samples)} samples, {run_settings.threads} threads, {run_settings.memory_gb} GB memory, "
+        f"{run_settings.samples_in_flight} samples in flight, {run_settings.disk_gb:.0f} GB of disk for reads, "
+        f"{run_settings.aligner}" + (f", live at http://localhost:{port}/" if port else ""), flush=True)
+    try:
+        seconds = await run.go(on_change=changed)
+    finally:
+        beat.cancel()
+        telemetry.stop()
+    await asyncio.sleep(1.5)  # the Windows sampler writes once a second, so let its last reading land
+    telemetry.attach_host(HOST_FILE)
+    found = await publisher.close()
+    if found is None:
+        print("The results could not be written.", file=sys.stderr)
+        return 1
+    usage = found["run"]["usage"]
+    say(f"done in {seconds:.1f} s; the engine's Linux machine was {usage.get('cpu_mean', 0)}% busy on average, "
+        f"memory peak {usage.get('memory_peak_gb', 0)} GB")
+    if "host_cpu_mean" in usage:
+        say(f"Windows saw the CPU {usage['host_cpu_mean']}% busy, memory peak {usage.get('host_memory_peak_gb', 0)} GB"
+            + (f", GPU {usage['gpu_mean']}% (peak {usage['gpu_peak']}%)" if "gpu_mean" in usage else ""))
+    else:
+        say("no Windows readings: start the engine with wallaby.ps1 to record the graphics card's load")
+    say(found["meta"]["headline"] + "\n" + found["meta"]["summary"])
+    for warning in found["meta"]["warnings"]:
+        say("note: " + warning)
+    for name, message in run.failures.items():
+        print(f"FAILED {name}: {message}", file=sys.stderr)
+    return 1 if run.failures else 0
+
+
+def at_least(minimum, kind=int):
+    """An argparse type for a number of at least `minimum`."""
+    def check(text):
+        value = kind(text)
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f"must be at least {minimum}, not {text}")
+        return value
+    return check
+
+
+def load_dataset(arguments):
+    dataset = datasets.load(arguments.dataset)
+    if getattr(arguments, "samples", None):
+        dataset = replace(dataset, samples=dataset.samples[:arguments.samples])
+    if getattr(arguments, "circular", None) is not None:
+        dataset = replace(dataset, donor_circular=arguments.circular)
+    return dataset
+
+
+def command_run(arguments):
+    dataset = load_dataset(arguments)
+    memory = memory_after_shm(arguments.work, arguments.memory_gb or default_memory(), dataset.recipient, arguments.in_flight)
+    settings = Settings(
+        threads=arguments.threads or os.cpu_count(), memory_gb=memory,
+        work=Path(arguments.work), out=Path(arguments.out or f"outputs/{dataset.name}"), aligner=arguments.aligner,
+        trim=not arguments.no_trim, scan_threads=arguments.scan_threads, samples_in_flight=arguments.in_flight,
+        downloads=arguments.downloads, source=arguments.source, disk_gb=arguments.disk_gb, donor_seed=arguments.donor_seed,
+        reads=Path(arguments.reads_dir) if arguments.reads_dir else None, convert=arguments.convert,
+        donor_score=arguments.donor_score, recipient_score=arguments.recipient_score,
+        recipient_aligner=arguments.recipient_aligner, gate=arguments.gate, rules=Rules(legacy_flags=arguments.legacy),
+        calling=Calling(min_reads=arguments.min_reads, gap=arguments.gap, min_fragments=arguments.min_fragments, alpha=arguments.alpha),
+        keep=arguments.keep, reuse=arguments.reuse)
+    try:
+        return asyncio.run(execute(dataset, settings, arguments.serve))
+    except StageError as error:
+        print(f"Cannot run: {error}", file=sys.stderr)
+        return 2
+
+
+def command_report(arguments):
+    """Builds the page of a results folder: of a run of the engine, or of the old pipeline."""
+    folder = Path(arguments.folder)
+    if (folder / "results.json").exists():
+        found = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    else:
+        from .legacy import findings_from_old_folder
+        old = findings_from_old_folder(folder)
+        old.library = arguments.library
+        found = results_module.assemble(old)
+        results_module.write(found, folder)
+    report.write_page(found, folder / "index.html")
+    print(folder / "index.html")
+    return 0
+
+
+async def describe_samples(dataset, offline, verify, assume_gb):
+    """For each sample of a dataset: its size, and, if asked, whether the archive serves its files (HEAD requests only)."""
+    gate = asyncio.Semaphore(8)
+
+    async def one(sample):
+        info = {"name": sample.name, "accession": sample.accession, "study": sample.study, "note": sample.note,
+                "gb": sample.bytes / 1e9, "pairs": sample.pairs, "known": bool(sample.bytes), "urls": [], "problems": []}
+        if sample.accession and (verify or not (offline or info["known"])):
+            async with gate:
+                try:
+                    files = await fetch.file_report(sample.accession)
+                except Exception as error:
+                    files = None
+                    info["problems"].append(f"the archive could not be asked: {error}")
+            if files:
+                info.update(gb=sum(size for _, _, size in files) / 1e9, known=True, urls=[(url, size) for url, _, size in files])
+            elif files == []:
+                info["problems"].append("the archive holds no paired FASTQ files for this run")
+        elif sample.fastq:
+            info.update(gb=sum(Path(each).stat().st_size for each in sample.fastq if Path(each).exists()) / 1e9, known=True)
+        if verify:
+            for url, size in info["urls"]:
+                problem = await fetch.check_file(url, size)
+                if problem:
+                    info["problems"].append(f"{url.rsplit('/', 1)[1]}: {problem}")
+        if not info["known"]:
+            info["gb"] = assume_gb
+        if not info["pairs"]:
+            info["pairs"] = int(info["gb"] * 1e9 / planning.BYTES_PER_PAIR)
+        return info
+
+    return await asyncio.gather(*(one(each) for each in dataset.samples))
+
+
+def command_plan(arguments):
+    """Prints when each sample would be fetched, scanned and deleted, and what limits the run, before anything is fetched."""
+    dataset = load_dataset(arguments)
+    threads = arguments.threads or os.cpu_count()
+    gate = arguments.gate == "on" or (arguments.gate == "auto" and gate_usable())
+    settings = Settings(threads=threads, memory_gb=default_memory(), work=Path(arguments.work), out=Path("outputs/plan"),
+                        scan_threads=arguments.scan_threads, samples_in_flight=arguments.in_flight, downloads=arguments.downloads,
+                        disk_gb=arguments.disk_gb).resolved(len(dataset.samples), gate)
+    scan_cost = arguments.scan_cpu_s or (SCAN_COST_GATE if gate else SCAN_COST_CLASSIC)
+    described = asyncio.run(describe_samples(dataset, arguments.offline, arguments.verify, arguments.assume_gb))
+    samples = [{"name": each["name"], "gb": each["gb"], "pairs": each["pairs"]} for each in described]
+    plan = planning.simulate(
+        samples, mbit=arguments.mbit, threads=threads, scan_threads=settings.scan_threads, downloads=settings.downloads,
+        disk_gb=settings.disk_gb, in_flight=settings.samples_in_flight, scan_cpu_s_per_mpair=scan_cost)
+    unknown = sum(not each["known"] for each in described)
+    print(planning.format_plan(plan, (
+        f"{dataset.name}: {len(samples)} samples on {threads} threads ({settings.scan_threads} a scan, {plan['summary']['scans_at_once']} "
+        f"scans at once), a {arguments.mbit:,.0f} Mbit/s line, {settings.downloads} downloads at once, {settings.samples_in_flight} samples "
+        f"in flight, {settings.disk_gb:,.0f} GB of disk for reads, {'a scan with the gate' if gate else 'the classic scan'} costing {scan_cost} CPU seconds a million pairs."
+        + (f" {unknown} sizes are not known and were taken as {arguments.assume_gb} GB." if unknown else ""))))
+    problems = [(each["name"], problem) for each in described for problem in each["problems"]]
+    table = Path(arguments.csv or f"outputs/{dataset.name}-plan.csv")
+    table.parent.mkdir(parents=True, exist_ok=True)
+    results_module.write_table(os.fspath(table), [
+        "order", "sample", "accession", "study", "gb", "pairs", "download_start", "download_end", "scan_end", "done", "note", "problems"],
+        [[number, each["name"], each["accession"], each["study"], round(each["gb"], 2), each["pairs"],
+          planning.clock(row["download_start"]), planning.clock(row["download_end"]), planning.clock(row["scan_end"]),
+          planning.clock(row["done"]), each["note"], "; ".join(each["problems"])]
+         for number, (each, row) in enumerate(zip(described, plan["rows"]), 1)])
+    print(f"\nThe plan is also in {table}.")
+    if arguments.verify:
+        print(f"\nChecked {len(described)} samples against the archive (list of files, then a HEAD request for each file): "
+              f"{len(described) - len({name for name, _ in problems})} can be downloaded.")
+    for name, problem in problems:
+        print(f"  {name}: {problem}", file=sys.stderr)
+    return 1 if problems and arguments.verify else 0
+
+
+def command_bench(arguments):
+    """Runs the same simulated samples with one, two, three... scans at once, and prints how fast each setting goes.
+
+    It shows how many samples to scan at once for this machine, and whether the machine is kept busy. Run it when
+    nothing else is using the PC: anything else that is running takes its share and the figures show it.
+    """
+    from . import simulate
+    base = Path(arguments.work) / "bench"
+    data = base / "data"
+    if not (data / "truth.json").exists():
+        simulate.main([str(data), "--recipient-mbp", "20", "--samples", "1", "--pairs", str(arguments.pairs), "--sites", "6",
+                       "--seed", "3", "--threads", "0"])
+    for mate in ("R1", "R2"):  # more samples from the one that was simulated: copies cost nothing in disk
+        source = data / f"sample_01_{mate}.fastq.gz"
+        for number in range(2, arguments.samples + 1):
+            link = data / f"sample_{number:02d}_{mate}.fastq.gz"
+            if not link.exists():
+                link.symlink_to(source.name)
+    dataset = datasets.from_simulation(data)
+    threads = arguments.threads or os.cpu_count()
+    print(f"{arguments.samples} samples of {arguments.pairs:,} pairs, {threads} threads, gate {arguments.gate}. Each setting runs them all.")
+    print(f"{'scans at once':>13} {'threads each':>12} {'seconds':>8} {'pairs/s':>10} {'Linux CPU%':>11} {'Windows CPU%':>13} {'GPU%':>6} {'peak GB':>8}")
+    for at_once in arguments.at_once:
+        shutil.rmtree(base / "work" / "samples", ignore_errors=True)  # the indexes stay, the scans are done afresh
+        settings = Settings(threads=threads, memory_gb=arguments.memory_gb or default_memory(), work=base / "work",
+                            out=base / f"run-{at_once}", scan_threads=max(2, threads // at_once), samples_in_flight=at_once + 1,
+                            reuse=False, gate=arguments.gate)
+        asyncio.run(execute(dataset, settings, quiet=True))
+        usage = json.loads((settings.out / "results.json").read_text(encoding="utf-8"))["run"]["usage"]
+        seconds = usage["seconds"]
+        print(f"{at_once:>13} {settings.scan_threads:>12} {seconds:>8.1f} {arguments.samples * arguments.pairs / seconds:>10,.0f} "
+              f"{usage['cpu_mean']:>11} {usage.get('host_cpu_mean', '-'):>13} {usage.get('gpu_mean', '-'):>6} {usage['memory_peak_gb']:>8}")
+    return 0
+
+
+def command_doctor(arguments):
+    import psutil
+    telemetry = Telemetry()
+    memory = psutil.virtual_memory()
+    print(f"CPUs        {os.cpu_count()}  (load {os.getloadavg()[0]:.1f} now)")
+    print(f"Memory      {memory.total / 1e9:.1f} GB, {memory.available / 1e9:.1f} GB free")
+    print(f"GPU         {telemetry.gpu_name() or 'none visible'}")
+    print(f"/dev/shm    {psutil.disk_usage('/dev/shm').total / 1e9:.1f} GB")
+    print(f"Disk        {free_gb(arguments.work):,.0f} GB free where --work {arguments.work} lives")
+    for name, version in tool_versions().items():
+        print(f"{name:<11} {version}")
+    return 0
+
+
+def command_datasets(arguments):
+    print("\n".join(datasets.names()))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="wallaby")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def add_plan_options(each):
+        each.add_argument("--threads", type=at_least(1), help="threads to use in all, default every one")
+        each.add_argument("--work", default="/work", help="where scratch files and genome indexes go, best on fast disk")
+        each.add_argument("--scan-threads", type=at_least(0), default=0, help="most threads one sample's scan may use, default shares the machine")
+        each.add_argument("--in-flight", type=at_least(0), default=0, help="samples whose reads are on disk at once, default chosen from the threads")
+        each.add_argument("--downloads", type=at_least(1), default=2, help="samples downloaded at once")
+        each.add_argument("--source", choices=["auto", "ena", "sra"], default="auto",
+                          help="where reads come from: the European archive's FASTQ files (ena), NCBI's copy of the SRA converted here (sra), "
+                               "or sra where the European archive is slow from here (auto)")
+        each.add_argument("--disk-gb", type=at_least(0, float), default=0, help="disk that the reads in flight may take, default 80%% of what is free")
+
+    run = commands.add_parser("run", help="find gene transfers in a dataset")
+    run.add_argument("dataset", help="a name from `wallaby datasets`, a folder of the old pipeline, a TOML file, or a simulated folder")
+    add_plan_options(run)
+    run.add_argument("--memory-gb", type=at_least(1, float), help="memory to use in all, default nearly all that is free")
+    run.add_argument("--out", help="where results go, default outputs/<dataset>")
+    run.add_argument("--reads-dir", help="a folder for the reads of the samples in flight, default a folder for each sample under --work. Best on a disk that gives "
+                                         "space back as soon as files are deleted (Docker's own disk image grows with what is written to it and never shrinks)")
+    run.add_argument("--convert", choices=["auto", "stream", "files"], default="auto",
+                     help="how an SRA file becomes reads: stream it through the scan in slices, so that nothing but the SRA file is on disk (stream), "
+                          "convert it to FASTQ files first, which takes up to 12 times its size on disk (files), or stream where the gate runs (auto)")
+    run.add_argument("--samples", type=at_least(1), help="use only the first this many samples")
+    run.add_argument("--aligner", choices=["auto", "bwa-mem2", "bwa"], default="auto",
+                     help="for the donor: auto is bwa behind the gate (bwa-mem2 can drop a read that is alone in its batch) and bwa-mem2 without it")
+    run.add_argument("--circular", action=argparse.BooleanOptionalAction, default=None,
+                     help="treat the donor as circular or linear, where the dataset does not say")
+    run.add_argument("--donor-seed", type=int, default=0,
+                     help="shortest exact match that starts an alignment to the donor (bwa's own default is 19); the default chooses it from the size "
+                          "of the donor: 15 for a virus, 19 or more for a library of many")
+    run.add_argument("--donor-score", type=int, default=20, help="lowest alignment score the donor scan reports (bwa's own default is 30)")
+    run.add_argument("--recipient-score", type=int, default=20, help="the same for the recipient (bwa's own default is 30)")
+    run.add_argument("--recipient-aligner", choices=["auto", "bwa-mem2", "bwa"], default="auto",
+                     help="auto uses bwa for a genome over 1 GB, as a bwa-mem2 index of one would need far more memory to build")
+    run.add_argument("--gate", choices=["auto", "on", "off"], default="auto",
+                     help="look at the raw reads first and trim and align only the pairs that share a stretch with the donor "
+                          "(about 30 times less CPU); auto uses it where it can run")
+    run.add_argument("--no-trim", action="store_true", help="do not trim reads")
+    run.add_argument("--legacy", action="store_true", help="count pairs the way the old pipeline did")
+    run.add_argument("--min-reads", type=int, default=3, help="alignments a locus needs (the old pipeline asked for 5)")
+    run.add_argument("--gap", type=int, default=300, help="bases that may separate the reads of one locus (the old pipeline used 0)")
+    run.add_argument("--min-fragments", type=at_least(1), default=2, help="distinct molecules a locus needs")
+    run.add_argument("--alpha", type=at_least(0.0, float), default=0.05,
+                     help="the expected number of places in the genome that chance may give: a place above it is marked not significant")
+    run.add_argument("--serve", type=int, default=0, metavar="PORT", help="serve the results page and live status here")
+    run.add_argument("--keep", action="store_true", help="keep downloaded reads after the scan")
+    run.add_argument("--reuse", action=argparse.BooleanOptionalAction, default=True,
+                     help="skip steps that an earlier run finished with the same settings (default)")
+    run.set_defaults(handler=command_run)
+
+    planned = commands.add_parser("plan", help="when each sample would be downloaded, scanned and deleted, and what limits the run")
+    planned.add_argument("dataset")
+    add_plan_options(planned)
+    planned.add_argument("--samples", type=at_least(1), help="plan only the first this many samples")
+    planned.add_argument("--mbit", type=at_least(1, float), default=1000, help="speed of your internet line, in megabits a second")
+    planned.add_argument("--scan-cpu-s", type=at_least(0.01, float), default=None,
+                         help=f"CPU seconds a scan spends on a million pairs (default {SCAN_COST_GATE} with the gate, {SCAN_COST_CLASSIC} without: "
+                              "measured 1.2 to 7, and 43 to 50)")
+    planned.add_argument("--gate", choices=["auto", "on", "off"], default="auto", help="plan for a scan with the read gate or without it")
+    planned.add_argument("--assume-gb", type=at_least(0.1, float), default=10, help="size to assume for a sample whose size is unknown")
+    planned.add_argument("--offline", action="store_true", help="do not ask the archive for sizes")
+    planned.add_argument("--csv", help="where to write the plan as a table, default outputs/<dataset>-plan.csv")
+    planned.add_argument("--verify", action="store_true",
+                         help="ask the archive for each run's files and check each with a HEAD request (nothing is downloaded)")
+    planned.set_defaults(handler=command_plan)
+
+    page = commands.add_parser("report", help="build the web page of a results folder")
+    page.add_argument("folder")
+    page.add_argument("--library", choices=["dna", "rna"], default="dna",
+                      help="for results of the old pipeline, whether the reads were DNA or RNA")
+    page.set_defaults(handler=command_report)
+
+    bench = commands.add_parser("bench", help="time simulated samples with different numbers of scans at once")
+    bench.add_argument("--pairs", type=int, default=1_000_000, help="read pairs in each sample")
+    bench.add_argument("--samples", type=int, default=12)
+    bench.add_argument("--at-once", type=int, nargs="+", default=[1, 2, 3, 4, 6], help="numbers of scans at once to try")
+    bench.add_argument("--threads", type=at_least(1), help="threads to use in all, default every one")
+    bench.add_argument("--memory-gb", type=float)
+    bench.add_argument("--gate", choices=["auto", "on", "off"], default="auto", help="scan with the read gate, or the classic way")
+    bench.add_argument("--work", default="/work")
+    bench.set_defaults(handler=command_bench)
+
+    doctor = commands.add_parser("doctor", help="show what this machine offers")
+    doctor.add_argument("--work", default="/work")
+    doctor.set_defaults(handler=command_doctor)
+    commands.add_parser("datasets", help="list the datasets of the old pipeline").set_defaults(handler=command_datasets)
+
+    commands.add_parser("simulate", help="write reads with planted gene transfers", add_help=False)
+    commands.add_parser("score", help="compare results with the planted truth", add_help=False)
+
+    arguments, rest = parser.parse_known_args(argv)
+    if arguments.command == "simulate":
+        from . import simulate
+        return simulate.main(rest)
+    if arguments.command == "score":
+        from . import score
+        return score.main(rest)
+    if rest:
+        parser.error(f"unrecognised arguments: {' '.join(rest)}")
+    return arguments.handler(arguments)

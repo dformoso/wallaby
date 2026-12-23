@@ -1,0 +1,228 @@
+// 20-ui: the parts that the views are made of: the evidence mark, numbers that lead to their list, chips and menus, tables, folds, notices.
+
+// ---------- How sure: the evidence level in a word, with a mark like the bars of a signal ----------
+
+function strength(tier) {
+  const mark = s("svg", { class: "strength", viewBox: "0 0 19 12", "aria-hidden": "true" });
+  for (let bar = 0; bar < 4; bar++) mark.append(s("rect", { x: bar * 5, y: 12 - (3 + bar * 3), width: 3.4, height: 3 + bar * 3, rx: 0.8, class: bar < 5 - tier && tier ? `on t${tier}` : "off" }));
+  return mark;
+}
+function evidence(tier, more) {
+  return h("span", { class: "ev" }, strength(tier), h("span", { class: "w" }, tier ? tierInfo(tier).label : "Not graded"), more ? h("small", null, more) : null);
+}
+// The four levels as a key for charts, with whatever else a chart needs to say
+function levelLegend(...extra) {
+  return h("div", { class: "legend" }, [1, 2, 3, 4].map(tier => h("span", null, h("i", { class: `sw t${tier}` }), tierInfo(tier).label)), ...extra);
+}
+const tierFill = tier => `var(--t${tier >= 1 && tier <= 4 ? tier : 0})`;
+
+// ---------- Numbers that lead to a list ----------
+
+// Every list that a number can lead to: the function that picks its rows, and its address
+const LISTS = {
+  insertions: { rows: filter => select(filter), href: filter => listHref(filter) },
+  places: { rows: filter => selectPlaces(filter), href: filter => placesHref(filter) },
+  samples: { rows: () => SAMPLES, href: () => address("samples") },
+  donors: { rows: ask => selectDonors(ask), href: ask => address("donors", donorAsk(ask)) },
+  genes: { rows: filter => selectGenes(filter), href: filter => address("genes", askOf(filter)) },
+  hotspots: { rows: filter => hotspotsOf(filter), href: filter => address("genes", askOf(filter)) },
+};
+const sizeOf = (list, filter) => LISTS[list].rows(filter).length; // the rows of any of these lists under a filter
+// A number of rows as a link to those rows. `words` is what stands beside the number, or a function that makes the whole text from it.
+// `at` keeps the reader on a page that shows the same list; `none` is what stands there when there is nothing, which is never a link.
+function tally(filter, words = "", { list = "insertions", at, none = "none", ...props } = {}) {
+  const found = sizeOf(list, filter);
+  if (!found) return h("span", { class: "none" }, none);
+  const text = typeof words === "function" ? words(found) : [bold(number(found)), words ? ` ${words}` : ""];
+  return h("a", { href: (at ?? LISTS[list].href)(filter), "data-count": found, "data-list": list, ...props }, text);
+}
+const insertionWord = count => (count === 1 ? "putative insertion" : "putative insertions");
+const insertionTally = (filter, props) => tally(filter, found => [bold(number(found)), ` ${insertionWord(found)}`], props);
+
+// ---------- Choices: each is a link to the address with that choice made ----------
+// The number on a choice counts the rows of the list on the page that it leads to: insertions as a rule, genes on the page of genes. `list` says which.
+
+function chip(label, { href, count: found, current = false, key, mark, title, list = "insertions" } = {}) {
+  const inside = [mark ?? null, h("span", { class: "l" }, label), " ", found != null ? h("span", { class: "n" }, number(found)) : null]; // the space is for those who hear the page
+  if (!found && found != null && !current) return h("span", { class: "chip zero", title: "None under these conditions" }, inside);
+  return h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, title, ...(found != null ? { "data-count": found, "data-list": list } : {}) }, inside);
+}
+// A menu whose entries are addresses. options: [{text, href, current, count}]
+function menu(label, options, { key, wide, list = "insertions" } = {}) {
+  const control = h("select", { "data-key": key, onchange: () => goTo(options[control.selectedIndex].href, { keep: true }) },
+    options.map(option => h("option", { value: option.href, selected: option.current, ...(option.count != null ? { "data-count": option.count, "data-list": list } : {}) }, option.count != null ? `${option.text} (${number(option.count)})` : option.text)));
+  control.selectedIndex = Math.max(0, options.findIndex(option => option.current));
+  return h("label", { class: `menu${wide ? " wide" : ""}` }, h("span", null, label), control);
+}
+// The same kind of choice for what only changes a drawing: nothing is counted, so it stays out of the address
+function seg(label, options, value, onChange) {
+  const box = h("div", { class: "seg", role: "group", "aria-label": label });
+  for (const [key, text] of options) box.append(h("button", { type: "button", "aria-pressed": String(key === value), onclick: () => onChange(key) }, text));
+  return box;
+}
+function choose(label, options, value, onChange) {
+  const control = h("select", { onchange: event => onChange(event.target.value) }, options.map(([key, text]) => h("option", { value: key }, text)));
+  control.value = value;
+  return h("label", { class: "menu" }, h("span", null, label), control);
+}
+
+// Which evidence levels a page of totals counts, for the pages that are not the list itself. `at` makes the page's address from a filter.
+function levelMenu(filter, at) {
+  if (!GRADED) return null;
+  return menu("Count", tierChoices(filter).map(choice => ({ text: upper(tierWords(choice)), href: at(choice), current: sameFilter(choice, filter) })), { key: "level" });
+}
+
+// ---------- Blocks of a page ----------
+
+function block(title, { id, hint, actions, class: name = "" } = {}, ...body) {
+  const box = h("section", { class: `block ${name}`.trim(), id, "aria-labelledby": id && title ? `${id}-title` : undefined });
+  if (title || actions) box.append(h("header", null, title ? h("h2", { id: id ? `${id}-title` : undefined }, title) : null, hint ? h("p", { class: "hint" }, hint) : null, actions ? h("div", { class: "actions" }, actions) : null));
+  return fillNode(box, body);
+}
+// Something that most readers do not need at first: closed, and named so that one knows what is in it. `draw` makes the inside when it is first opened.
+function fold(title, inside, { id, hint, open = false, remember } = {}) {
+  const box = h("details", { class: "fold", id, open: remember ? store.get(`fold.${remember}`, open) : openFolds.has(id) || open }, h("summary", null, h("span", { class: "t" }, title), hint ? h("span", { class: "hint" }, hint) : null));
+  const body = h("div", { class: "inside" });
+  let made = false;
+  const make = () => { if (!made) { made = true; fillNode(body, [typeof inside === "function" ? inside() : inside]); if (box.isConnected) later(redrawAll); } };
+  if (box.open) make();
+  let last = box.open; // a fold made open says "toggle" too: only what the reader does is remembered
+  box.addEventListener("toggle", () => {
+    if (box.open) make();
+    if (box.open === last) return;
+    last = box.open;
+    if (remember) store.set(`fold.${remember}`, last); else if (id) { if (last) openFolds.add(id); else openFolds.delete(id); }
+  });
+  addEventListener("beforeprint", make, { once: true });
+  box.append(body);
+  return box;
+}
+const openFolds = new Set(); // the folds that the reader opened, kept while the page is redrawn
+
+function pageHead(title, sub, ...actions) {
+  return h("div", { class: "pagehead" }, h("div", null, h("h1", { id: "view-title", tabindex: "-1" }, title), sub ? h("p", { class: "sub" }, sub) : null), actions.length ? h("div", { class: "actions" }, ...actions) : null);
+}
+function facts(items) {
+  const box = h("dl", { class: "facts" });
+  for (const item of items) {
+    if (!item || item.value == null || item.value === "") continue;
+    box.append(h("div", { class: item.odd ? "odd" : "" }, h("dt", null, item.term ? term(item.term, item.label) : item.label), h("dd", null, item.value, item.note ? h("small", null, item.note) : null)));
+  }
+  return box;
+}
+function empty(title, ...content) {
+  return h("div", { class: "empty" }, h("h3", null, title), ...content.map(each => (typeof each === "string" ? h("p", null, each) : each)));
+}
+const finish = (title, node, tab) => ({ title, node, tab });
+const notFound = (title, text, back, tab) => finish("Not found", h("div", { class: "stack" }, pageHead(title, text), h("p", null, back)), tab);
+
+// ---------- A chart, with a table behind it that says the same ----------
+
+const chartMode = new Map(); // which of the two each chart shows, kept across a redraw
+// `draw(host)` draws into host; `table()` gives {head: [..], rows: [[..]], note?}
+function chart(id, title, { hint, note, draw, table, actions, legend, level = "h2" }) {
+  const host = h("div", { class: "chartbody" }), box = h("section", { class: "block chartblock", id, "aria-labelledby": `${id}-title` });
+  let mode = chartMode.get(id) ?? "chart", toggle = null;
+  const redraw = () => { host.replaceChildren(); if (mode === "table" && table) host.append(tableFrom(table())); else draw(host); };
+  const makeToggle = () => seg(`${title}: chart or table`, [["chart", "Chart"], ["table", "Table"]], mode, key => {
+    mode = key;
+    chartMode.set(id, key);
+    const next = makeToggle();
+    toggle.replaceWith(next);
+    toggle = next;
+    redraw();
+  });
+  if (table) toggle = makeToggle();
+  box.append(h("header", null, h(level, { id: `${id}-title` }, title), hint ? h("p", { class: "hint" }, hint) : null, h("div", { class: "actions" }, actions ?? null, toggle)), host);
+  if (legend) box.append(legend);
+  if (note) box.append(h("p", { class: "note" }, note));
+  box.redraw = redraw;
+  registerDraw(redraw, box); // drawn once the view is on the page, where the width is known
+  return box;
+}
+function tableFrom({ head, rows, note }) {
+  const right = head.map((_, at) => at > 0 && rows.length > 0 && rows.slice(0, 20).every(row => typeof row[at] === "number" || row[at] === "" || row[at] === "–"));
+  const box = h("div", null, h("div", { class: "tablewrap" }, h("table", null,
+    h("thead", null, h("tr", null, head.map((text, at) => h("th", { scope: "col", class: right[at] ? "r" : "" }, text)))),
+    h("tbody", null, rows.slice(0, 400).map(row => h("tr", null, row.map((cell, at) => h(at === 0 ? "th" : "td", { class: right[at] ? "r" : "", scope: at === 0 ? "row" : undefined }, cell instanceof Node ? cell : typeof cell === "number" ? number(cell) : cell ?? ""))))))));
+  if (rows.length > 400) box.append(h("p", { class: "note" }, `The first 400 of ${number(rows.length)} rows.`));
+  if (note) box.append(h("p", { class: "note" }, note));
+  return box;
+}
+
+// Charts draw to the width they are given, so they are asked to draw again when the page changes width
+const drawers = new Map();
+const registerDraw = (work, key = work) => { drawers.set(key, work); };
+const forgetDraws = () => { drawers.clear(); };
+function redrawAll() { for (const [key, work] of [...drawers]) if (!(key instanceof Node) || key.isConnected) work(); }
+
+// ---------- A table whose columns sort ----------
+
+// columns: [{key, label, numeric?, render(row), value(row), wrap?}]; `list` names the list it is, for the numbers that lead to it; `rowHref(row)` makes the
+// whole row a way to its page
+const tableStates = new Map(); // how each table is sorted and how much of it is drawn, kept across a redraw
+function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass, rowHref, nothing = "Nothing to show.", label, class: name = "" } = {}) {
+  const state = (id && tableStates.get(id)) || { key: initial?.key ?? null, descending: initial?.descending ?? false, limit };
+  if (id) tableStates.set(id, state);
+  const wrap = h("div", { class: `sheet ${name}`.trim(), "data-list": list, "data-rows": list ? rows.length : undefined });
+  const draw = () => {
+    const column = columns.find(each => each.key === state.key), value = column?.value;
+    const ordered = value ? rows.map((row, at) => [value(row), at, row]).sort(([x, i], [y, j]) => {
+      const order = typeof x === "string" || typeof y === "string" ? String(x ?? "").localeCompare(String(y ?? ""), "en", { numeric: true }) : (x ?? -Infinity) - (y ?? -Infinity);
+      return (state.descending ? -order : order) || i - j; // rows that are equal keep the order they came in
+    }).map(each => each[2]) : rows;
+    const head = h("tr", null, columns.map(each => h("th", { scope: "col", class: `c-${each.key}${each.numeric ? " r" : ""}`, "aria-sort": each.key === state.key ? (state.descending ? "descending" : "ascending") : undefined },
+      each.value ? h("button", { type: "button", "data-key": `${id}-sort-${each.key}`, onclick: () => { state.descending = each.key === state.key ? !state.descending : Boolean(each.numeric); state.key = each.key; draw(); wrap.querySelector(`[data-key="${id}-sort-${each.key}"]`)?.focus(); } }, each.label) : each.label ?? "")));
+    const body = h("tbody", null, ordered.slice(0, state.limit).map(row => {
+      const href = rowHref?.(row), line = h("tr", { class: `${href ? "go " : ""}${rowClass?.(row) ?? ""}`.trim(), "data-id": row.id },
+        columns.map(each => h("td", { class: `c-${each.key}${each.numeric ? " r" : ""}${each.wrap ? " wrapok" : ""}`, "data-label": each.label }, each.render(row))));
+      if (href) line.addEventListener("click", event => { if (!event.target.closest("a, button") && !String(getSelection())) goTo(href); });
+      return line;
+    }));
+    if (!rows.length) body.append(h("tr", null, h("td", { colspan: columns.length }, nothing)));
+    wrap.replaceChildren(h("div", { class: "tablewrap" }, h("table", { "aria-label": label }, h("thead", null, head), body)));
+    if (ordered.length > state.limit) {
+      const more = Math.min(limit, ordered.length - state.limit);
+      wrap.append(h("div", { class: "pager" }, h("span", null, `${number(state.limit)} of ${number(ordered.length)} rows drawn`),
+        h("button", { class: "btn", type: "button", onclick: () => { state.limit += limit; draw(); } }, `Show ${number(more)} more`),
+        ordered.length > state.limit + limit ? h("button", { class: "btn quiet", type: "button", "data-all": "", onclick: () => { state.limit = ordered.length; draw(); } }, "Show all") : null));
+    }
+    shownOrder.set(id, ordered);
+  };
+  draw();
+  return wrap;
+}
+const shownOrder = new Map(); // the rows of each table as the reader last saw them ordered
+
+// ---------- Notices: what the reader must know ----------
+
+function notice(kind, ...content) {
+  return h("div", { class: `notice ${kind}`, role: kind === "bad" ? "alert" : "note" }, icon(kind === "note" ? "info" : "warn"), h("div", null, ...content));
+}
+// The cautions of the document: the note on RNA, samples that failed, a run that has not finished, and the run's own warnings behind a fold
+function notices() {
+  const box = h("div", { class: "notices" });
+  if (META.note) box.append(notice("warn", h("p", null, META.note)));
+  const failed = SAMPLES.filter(sample => stageOf(sample) === "failed");
+  if (failed.length) box.append(notice("bad", h("p", null, bold(`${plural(failed.length, "sample")} failed: `), failed.slice(0, 5).flatMap((sample, at) => [at ? ", " : "", h("a", { href: sampleHref(sample.name) }, sample.name)]), failed.length > 5 ? ` and ${failed.length - 5} more` : "", `. ${failed.length === 1 ? "Its" : "Their"} insertions are missing from every list here.`)));
+  for (const [key, message] of Object.entries(FAILURES)) {
+    if (!BY_SAMPLE.has(key)) box.append(notice("bad", h("p", null, bold(`${upper(key)} failed. `), "This belongs to the run, not to one sample."), h("pre", null, message)));
+  }
+  if (META.finished === false && !following) {
+    const done = SAMPLES.filter(sample => ["done", "failed"].includes(stageOf(sample))).length;
+    box.append(notice("note", h("p", null, `The run had not finished when this page was written: ${number(done)} of ${number(SAMPLES.length)} samples were done, so more insertions may appear.`)));
+  }
+  const warnings = META.warnings ?? [];
+  if (warnings.length) box.append(fold(plural(warnings.length, "note on this run", "notes on this run"), () => h("ul", { class: "plain" }, warnings.map(text => h("li", null, text))), { id: "warnings", open: warnings.length === 1 }));
+  return box.children.length ? box : null;
+}
+
+// ---------- The state of a sample: from the results, or from the run in progress ----------
+
+let liveStages = new Map(); // what status.json says each sample is doing, which is newer than results.json
+let following = false;
+const stageOf = sample => liveStages.get(sample.name)?.stage ?? sample.stage ?? "done";
+const noteOf = sample => liveStages.get(sample.name)?.note ?? sample.note ?? "";
+const messageOf = sample => liveStages.get(sample.name)?.message || sample.message || FAILURES[sample.name] || "";
+const stageKind = stage => (stage === "done" || stage === "failed" ? stage : stage === "waiting" ? "" : "work");
+const stageMark = stage => h("span", { class: "stage" }, h("i", { class: stageKind(stage), "aria-hidden": "true" }), stage);

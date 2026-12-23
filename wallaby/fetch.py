@@ -1,0 +1,246 @@
+"""Gets a sample's reads onto local disk.
+
+Runs from the European Nucleotide Archive are downloaded as the gzipped FASTQ it already holds, in several
+parallel pieces and checked against its checksums. That avoids converting SRA files to FASTQ here, which
+is the slow part of sra-tools. Runs the archive does not hold are fetched with sra-tools instead.
+"""
+import asyncio
+import hashlib
+import re
+import shutil
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+# NCBI's open copy of the SRA: three names for the same bucket (aria2 allows 16 connections to each name, and one connection gets about 0.5 MB/s from a far continent)
+SRA = ("https://sra-pub-run-odp.s3.amazonaws.com/sra/{0}/{0}", "https://s3.amazonaws.com/sra-pub-run-odp/sra/{0}/{0}",
+       "https://sra-pub-run-odp.s3.us-east-1.amazonaws.com/sra/{0}/{0}")
+SRA_TOOLS = ("aria2c", "vdb-validate", "fasterq-dump", "pigz")
+STREAM_TOOLS = ("aria2c", "fastq-dump", "sra-stat")  # to fetch an SRA file and stream it through a scan: no converted copy is ever on disk
+SRA_PEAK = 12  # the plain FASTQ and the temporary parts of the conversion take up to this many times the size of the SRA file (3 to 7 times each)
+FASTQ = re.compile(r"\.f(?:ast)?q(?:\.gz)?$")
+FIRST = re.compile(r"(?:_R1|_1)(?:_001)?\.f(?:ast)?q")
+SECOND = re.compile(r"(?:_R2|_2)(?:_001)?\.f(?:ast)?q")
+ENA = ("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={}&result=read_run"
+       "&fields=run_accession,fastq_ftp,fastq_md5,fastq_bytes&format=tsv")
+
+
+def parse_report(text, accession):
+    """The paired files of a run from ENA's file report: [(url, md5, bytes)] for _1 and _2, or [] if there are none."""
+    lines = [line.split("\t") for line in text.strip().splitlines()]
+    if len(lines) < 2:
+        return []
+    header, row = lines[0], dict(zip(lines[0], lines[1]))
+    if row.get("run_accession") != accession or not row.get("fastq_ftp"):
+        return []
+    files = zip(row["fastq_ftp"].split(";"), row["fastq_md5"].split(";"), row["fastq_bytes"].split(";"))
+    mates = {}
+    for url, md5, size in files:
+        for number in "12":
+            if url.endswith(f"_{number}.fastq.gz"):
+                mates[number] = ("https://" + url, md5, int(size))
+    return [mates["1"], mates["2"]] if len(mates) == 2 else []
+
+
+def md5_of(path, block=1 << 24):
+    digest = hashlib.md5()
+    with open(path, "rb") as file:
+        while chunk := file.read(block):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def aria_command(url, folder, connections=8):
+    """aria2c command for one file, in `connections` pieces. A download that was cut off carries on where it stopped."""
+    return ["aria2c", "-x", str(connections), "-s", str(connections), "-k", "8M", "--file-allocation=none",
+            "--auto-file-renaming=false", "--allow-overwrite=true", "--continue=true", "--max-tries=5", "--retry-wait=5",
+            "--timeout=60", "--connect-timeout=30", "--console-log-level=warn", "--summary-interval=0",
+            "-d", str(folder), "-o", url.rsplit("/", 1)[1], url]
+
+
+async def run(command, folder):
+    process = await asyncio.create_subprocess_exec(*command, cwd=folder, stdout=asyncio.subprocess.DEVNULL,
+                                                   stderr=asyncio.subprocess.PIPE)
+    _, error = await process.communicate()
+    if process.returncode:
+        raise RuntimeError(f"{command[0]} failed: {error.decode()[-500:]}")
+
+
+def transient(error):
+    """Whether asking again may help: the server or the line failed, rather than the request being wrong."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500 or error.code == 429
+    return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
+async def file_report(accession, attempts=4):
+    """The paired FASTQ files that ENA holds for a run, [(url, md5, bytes)] for mates 1 and 2, or [] if it holds none."""
+    for attempt in range(attempts):
+        try:
+            text = await asyncio.to_thread(lambda: urllib.request.urlopen(ENA.format(accession), timeout=60).read().decode())
+            return parse_report(text, accession)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if attempt == attempts - 1 or not transient(error):
+                raise
+            await asyncio.sleep(2 ** (attempt + 1))
+
+
+def head(url, timeout=30):
+    """(status, length) of a file on the server, asked for with HEAD so that nothing is downloaded."""
+    request = urllib.request.Request(url, method="HEAD")
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.status, int(response.headers.get("Content-Length", -1))
+
+
+async def check_file(url, size, attempts=3):
+    """None when the archive serves the file at its listed size, or else what is wrong (HEAD request, nothing downloaded).
+
+    A refusal or a timeout is asked again after a pause, since the archive gives both when it is busy and then gives way.
+    """
+    problem = ""
+    for attempt in range(attempts):
+        try:
+            status, length = await asyncio.to_thread(head, url)
+        except Exception as error:  # a timeout, a reset, a refusal that urllib raises
+            problem = str(error) or type(error).__name__
+        else:
+            if status == 200 and length == size:
+                return None
+            problem = f"the server answered {status} and {length:,} bytes, the archive lists {size:,}"
+            if status not in (403, 408, 429, 500, 502, 503, 504):
+                break
+        if attempt < attempts - 1:
+            await asyncio.sleep(2 * (attempt + 1))
+    return problem
+
+
+async def fetch_file(url, md5, size, folder, connections):
+    """One file from ENA, in pieces, checked against its checksum; fetched again once if the checksum fails."""
+    path = Path(folder) / url.rsplit("/", 1)[1]
+    for attempt in range(2):
+        if not path.exists() or path.stat().st_size != size:
+            await run(aria_command(url, folder, connections), folder)
+        if await asyncio.to_thread(md5_of, path) == md5:
+            return path
+        path.unlink()
+    raise RuntimeError(f"{path.name} still fails its checksum after a second download")
+
+
+async def fetch_run(accession, folder, connections=8, files=None):
+    """(mate 1 path, mate 2 path) of a run, downloaded into `folder`. `files` is ENA's report for it, if already known."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    files = await file_report(accession) if files is None else files
+    if files:  # the two mates at the same time, each in fewer pieces
+        return tuple(await asyncio.gather(*(fetch_file(url, md5, size, folder, max(2, connections // 2))
+                                            for url, md5, size in files)))
+    await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
+    await run(["fasterq-dump", "--split-files", "--threads", str(connections), "-O", str(folder), str(folder / accession)],
+              folder)
+    return folder / f"{accession}_1.fastq", folder / f"{accession}_2.fastq"
+
+
+async def sra_bytes(accession):
+    """Bytes of the run's SRA file in NCBI's open copy, or 0 when it has none (a HEAD request, nothing is downloaded)."""
+    try:
+        status, length = await asyncio.to_thread(head, SRA[0].format(accession))
+    except Exception:
+        return 0
+    return length if status == 200 and length > 0 else 0
+
+
+def sra_usable():
+    """Whether the tools that fetch and convert an SRA file are here."""
+    return all(shutil.which(each) for each in SRA_TOOLS)
+
+
+def probe(url, size, seconds=15, patience=20):
+    """Bytes a second that one connection gets from the middle of a file, reading for up to `seconds`; 0 when it cannot read at all."""
+    start = max(0, size // 2)
+    request = urllib.request.Request(url, headers={"Range": f"bytes={start}-{start + 32_000_000}"})
+    began, got = time.monotonic(), 0
+    try:
+        with urllib.request.urlopen(request, timeout=patience) as response:
+            while time.monotonic() - began < seconds:
+                block = response.read(1 << 16)
+                if not block:
+                    break
+                got += len(block)
+    except Exception:
+        pass
+    return got / max(1e-3, time.monotonic() - began)
+
+
+async def ena_is_slow(files, floor=1.5e6):
+    """Whether the European archive gives one connection under `floor` bytes a second from here (it gave 100 KB/s to a PC in Australia)."""
+    url, _, size = files[0]
+    return await asyncio.to_thread(probe, url, size) < floor
+
+
+@dataclass
+class Streamed:
+    """An SRA file that is downloaded and waits to be turned into reads as the scan reads them (wallaby.stream), not into files."""
+    sra: Path
+
+
+def stream_usable():
+    """Whether the programs that fetch an SRA file and stream it through a scan are here."""
+    return all(shutil.which(each) for each in STREAM_TOOLS)
+
+
+async def download_sra(accession, folder, validate=True):
+    """The SRA file of a run in NCBI's open copy, fetched in 48 pieces into `folder`, and its path. A file that is there whole is not fetched
+    again, which is how a download that was cut off, or made ahead of the run, is carried on. `validate` also reads all of it once with
+    vdb-validate, which takes about 100 seconds a gigabyte: a scan that converts it (wallaby.stream) checks every block as it reads it instead."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    sra = folder / f"{accession}.sra"
+    expected = await sra_bytes(accession)
+    whole = sra.exists() and not Path(f"{sra}.aria2").exists() and expected and sra.stat().st_size == expected
+    if not whole:
+        await run(["aria2c", "-x", "16", "-s", "48", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
+                   "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",
+                   "--summary-interval=0", "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
+    if validate:
+        await run(["vdb-validate", str(sra)], folder)
+    return sra
+
+
+async def fetch_run_sra(accession, folder, threads=6):
+    """(mate 1 path, mate 2 path) of a run, as gzipped FASTQ made from NCBI's SRA file: fetched in 48 pieces, checked, converted and compressed.
+
+    The SRA file is smaller than the FASTQ the European archive holds (a third less) and NCBI's copy is often the faster of the two, but the
+    conversion needs room for the plain FASTQ and its temporary parts (SRA_PEAK times the SRA file) until it is done. Read names are
+    `ACCESSION.spot/1` and `/2`. A scan that starts with the gate does better to stream the file instead (download_sra and wallaby.stream).
+    """
+    folder = Path(folder)
+    sra = await download_sra(accession, folder)
+    temporary = folder / "temporary"
+    # the default buffer sizes: asking for larger ones made fasterq-dump 25 times slower
+    await run(["fasterq-dump", str(sra), "--split-3", "--skip-technical", "--threads", str(threads), "--mem", "512MB", "-t", str(temporary),
+               "-O", str(folder), "--seq-defline", "@$ac.$si/$ri", "--qual-defline", "+", "--force"], folder)
+    shutil.rmtree(temporary, ignore_errors=True)
+    sra.unlink(missing_ok=True)
+    Path(f"{sra}.aria2").unlink(missing_ok=True)
+    mates = [folder / f"{accession}_{number}.fastq" for number in (1, 2)]
+    if not all(each.exists() for each in mates):
+        raise RuntimeError(f"{accession} is not a paired run: the conversion made {sorted(each.name for each in folder.glob('*.fastq'))}")
+    (folder / f"{accession}.fastq").unlink(missing_ok=True)  # the reads whose mate is missing
+    for each in mates:
+        await run(["pigz", "-p", str(threads), "-3", "-f", str(each)], folder)
+    return tuple(each.with_name(each.name + ".gz") for each in mates)
+
+
+async def unpack(archive, folder):
+    """(mate 1 path, mate 2 path) from a tar.gz that holds a pair of FASTQ files."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    await run(["tar", "-xzf", str(archive), "-C", str(folder)], folder)
+    found = sorted(each for each in folder.rglob("*") if each.is_file() and FASTQ.search(each.name))
+    first = [each for each in found if FIRST.search(each.name)]
+    second = [each for each in found if SECOND.search(each.name)]
+    if len(first) != 1 or len(second) != 1:
+        raise RuntimeError(f"{archive} should hold one file for each mate, found {[each.name for each in found]}")
+    return first[0], second[0]

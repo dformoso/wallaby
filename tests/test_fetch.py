@@ -1,0 +1,141 @@
+"""Checks what is asked of the archive, without asking it: the file lists it gives, and the checks of its files."""
+import asyncio
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+from wallaby import fetch
+
+REAL_SLEEP = asyncio.sleep  # the pauses between asks are skipped in these tests; the patched name would call itself
+REPORT = ("run_accession\tfastq_ftp\tfastq_md5\tfastq_bytes\n"
+          "SRR1\tftp.x/vol1/SRR1/SRR1.fastq.gz;ftp.x/vol1/SRR1/SRR1_1.fastq.gz;ftp.x/vol1/SRR1/SRR1_2.fastq.gz\ta;b;c\t10;20;30\n")
+
+
+def test_the_pair_is_taken_from_a_list_that_also_holds_the_unpaired_reads():
+    assert fetch.parse_report(REPORT, "SRR1") == [("https://ftp.x/vol1/SRR1/SRR1_1.fastq.gz", "b", 20), ("https://ftp.x/vol1/SRR1/SRR1_2.fastq.gz", "c", 30)]
+
+
+def test_a_run_without_a_pair_or_with_another_name_has_no_files():
+    single = "run_accession\tfastq_ftp\tfastq_md5\tfastq_bytes\nSRR1\tftp.x/SRR1.fastq.gz\ta\t10\n"
+    assert fetch.parse_report(single, "SRR1") == [] and fetch.parse_report(REPORT, "SRR2") == [] and fetch.parse_report("", "SRR1") == []
+
+
+def test_a_busy_archive_is_asked_again_and_a_missing_file_is_not(monkeypatch):
+    answers = iter([(403, 0), (200, 20)])
+    monkeypatch.setattr(fetch, "head", lambda url, timeout=30: next(answers))
+    monkeypatch.setattr(fetch.asyncio, "sleep", lambda seconds: REAL_SLEEP(0))
+    assert asyncio.run(fetch.check_file("https://x/f", 20)) is None
+    calls = []
+    monkeypatch.setattr(fetch, "head", lambda url, timeout=30: calls.append(1) or (404, 0))
+    assert "404" in asyncio.run(fetch.check_file("https://x/f", 20)) and len(calls) == 1
+
+
+def test_a_file_of_another_size_is_reported_with_both_sizes(monkeypatch):
+    monkeypatch.setattr(fetch, "head", lambda url, timeout=30: (200, 21))
+    problem = asyncio.run(fetch.check_file("https://x/f", 20))
+    assert "21" in problem and "20" in problem
+
+
+def test_a_timeout_is_tried_three_times_then_reported(monkeypatch):
+    calls = []
+
+    def timeout(url, timeout=30):
+        calls.append(1)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(fetch, "head", timeout)
+    monkeypatch.setattr(fetch.asyncio, "sleep", lambda seconds: REAL_SLEEP(0))
+    assert asyncio.run(fetch.check_file("https://x/f", 20)) == "timed out" and len(calls) == 3
+
+
+def test_transient_errors_are_told_from_wrong_requests():
+    import urllib.error
+    assert fetch.transient(urllib.error.HTTPError("u", 503, "m", {}, None)) and fetch.transient(TimeoutError())
+    assert not fetch.transient(urllib.error.HTTPError("u", 404, "m", {}, None))
+
+
+def fake_tools(monkeypatch, made=None, unpaired=False):
+    """Stands in for aria2c, vdb-validate, fasterq-dump and pigz: records each command and leaves the files they would leave."""
+    seen = made if made is not None else []
+
+    async def fake(command, folder):
+        seen.append(command)
+        folder = Path(folder)
+        if command[0] == "aria2c":
+            (folder / command[command.index("-o") + 1]).write_text("sra")
+        elif command[0] == "fasterq-dump":
+            accession = Path(command[1]).stem
+            (folder / "temporary").mkdir(exist_ok=True)
+            (folder / "temporary" / "part").write_text("temporary")
+            for name in ([f"{accession}.fastq"] if unpaired else [f"{accession}_1.fastq", f"{accession}_2.fastq", f"{accession}.fastq"]):
+                (folder / name).write_text("@x/1\nA\n+\nI\n")
+        elif command[0] == "pigz":
+            target = Path(command[-1])
+            target.with_name(target.name + ".gz").write_bytes(b"gz")
+            target.unlink()
+
+    async def no_size(accession):
+        return 0  # the size of the file in NCBI's copy is not asked
+
+    monkeypatch.setattr(fetch, "run", fake)
+    monkeypatch.setattr(fetch, "sra_bytes", no_size)
+    return seen
+
+
+def test_an_sra_file_that_is_there_whole_is_not_fetched_again_and_one_that_is_not_is_carried_on(tmp_path, monkeypatch):
+    seen = fake_tools(monkeypatch)
+
+    async def size(accession):
+        return 3
+
+    monkeypatch.setattr(fetch, "sra_bytes", size)
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    (folder / "SRR5.sra").write_text("sra")  # three bytes: the whole file, as it was fetched ahead of the run
+    assert asyncio.run(fetch.download_sra("SRR5", folder, validate=False)) == folder / "SRR5.sra"
+    assert seen == []  # nothing was fetched and nothing was validated
+    (folder / "SRR5.sra.aria2").write_text("control")  # aria2 has not finished: it carries on where it stopped
+    asyncio.run(fetch.download_sra("SRR5", folder, validate=True))
+    assert [command[0] for command in seen] == ["aria2c", "vdb-validate"]
+    (folder / "SRR5.sra").write_text("sr")  # a file of another size than the archive's is fetched again
+    (folder / "SRR5.sra.aria2").unlink()
+    seen.clear()
+    asyncio.run(fetch.download_sra("SRR5", folder, validate=False))
+    assert [command[0] for command in seen] == ["aria2c"]
+
+
+def test_a_run_is_fetched_as_an_sra_file_converted_and_compressed(tmp_path, monkeypatch):
+    seen = fake_tools(monkeypatch)
+    mates = asyncio.run(fetch.fetch_run_sra("SRR1", tmp_path / "reads", threads=4))
+    assert [each.name for each in mates] == ["SRR1_1.fastq.gz", "SRR1_2.fastq.gz"] and all(each.exists() for each in mates)
+    assert [command[0] for command in seen] == ["aria2c", "vdb-validate", "fasterq-dump", "pigz", "pigz"]
+    assert [url for url in seen[0] if url.startswith("https://")] == [url.format("SRR1") for url in fetch.SRA]  # three names of one bucket: 48 pieces
+    assert seen[0][seen[0].index("-s") + 1] == "48"
+    assert "--bufsize" not in seen[2] and "--curcache" not in seen[2]  # larger buffers made fasterq-dump 25 times slower
+    left = sorted(each.name for each in (tmp_path / "reads").iterdir())
+    assert left == ["SRR1_1.fastq.gz", "SRR1_2.fastq.gz"]  # the SRA file, the temporary parts, the plain text and the unpaired reads are gone
+
+
+def test_a_run_that_is_not_paired_is_refused_with_what_was_made(tmp_path, monkeypatch):
+    fake_tools(monkeypatch, unpaired=True)
+    with pytest.raises(RuntimeError, match="not a paired run"):
+        asyncio.run(fetch.fetch_run_sra("SRR2", tmp_path / "reads"))
+
+
+def test_the_european_archive_is_slow_when_one_connection_gets_under_a_megabyte_and_a_half(monkeypatch):
+    monkeypatch.setattr(fetch, "probe", lambda url, size: 100_000.0)
+    assert asyncio.run(fetch.ena_is_slow([("https://example.org/a_1.fastq.gz", "x", 10**9)]))
+    monkeypatch.setattr(fetch, "probe", lambda url, size: 9_000_000.0)
+    assert not asyncio.run(fetch.ena_is_slow([("https://example.org/a_1.fastq.gz", "x", 10**9)]))
+
+
+def test_the_size_of_an_sra_file_is_asked_with_head_and_is_zero_when_there_is_none(monkeypatch):
+    monkeypatch.setattr(fetch, "head", lambda url, timeout=30: (200, 5_000_000))
+    assert asyncio.run(fetch.sra_bytes("SRR3")) == 5_000_000
+
+    def missing(url, timeout=30):
+        raise urllib.error.HTTPError(url, 404, "not found", {}, None)
+
+    monkeypatch.setattr(fetch, "head", missing)
+    assert asyncio.run(fetch.sra_bytes("SRR4")) == 0

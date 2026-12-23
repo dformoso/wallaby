@@ -1,0 +1,12 @@
+# Adds the graphics card to the engine. wallaby.ps1 includes this file when nvidia-smi is found, so that
+# the engine still starts on a PC without an NVIDIA card or its Docker runtime:
+#   docker compose -f compose.yaml -f compose.gpu.yaml run --rm engine doctor
+services:
+  engine:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

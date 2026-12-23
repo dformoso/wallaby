@@ -26,7 +26,7 @@ task inner_join {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -57,7 +57,7 @@ task seq_ids_from_fastq {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -78,7 +78,7 @@ task concat_text {
         cat \
             ~{file_1} \
             ~{file_2} \
-            | sort ~{"--parallel=" + resources.cpu} \
+            | sort -S 1G ~{"--parallel=" + resources.cpu} \
             > ~{out_file}
     >>>
 
@@ -90,7 +90,7 @@ task concat_text {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -117,7 +117,7 @@ task merge_csvs {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -154,7 +154,7 @@ task summary_and_inputs {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -193,7 +193,7 @@ task untar_fastqs {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/sratoolkit:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

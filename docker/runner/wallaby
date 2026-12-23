@@ -1,0 +1,80 @@
+#!/bin/bash
+# Entry point of the runner container: runs datasets and checks the workflows.
+set -euo pipefail
+
+usage() {
+    cat <<'END'
+Usage: docker compose run --rm wallaby <command>
+
+  run <dataset>...  run one or more datasets, one after the other
+  list              list the datasets in workflows/inputs
+  check             validate every workflow and its inputs
+END
+}
+
+# Prints the workflow and the inputs folder of a dataset
+find_dataset() {
+    if [ -d "../inputs/srrs/$1" ]; then
+        echo "../srrs_multi_donor_recipient.wdl ../inputs/srrs/$1"
+    elif [ -d "../inputs/fastqs/$1" ]; then
+        echo "../fastqs_multi_donor_recipient.wdl ../inputs/fastqs/$1"
+    else
+        echo "No dataset is called '$1'. The 'list' command shows them." >&2
+        return 1
+    fi
+}
+
+datasets() {
+    local folder
+    for folder in ../inputs/*/*/; do basename "$folder"; done
+}
+
+# All of Docker's CPUs, and its memory less 3 GB for Cromwell and Docker itself
+set_limits() {
+    local cpus bytes
+    read -r cpus bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}')
+    WALLABY_MEMORY_GB=${WALLABY_MEMORY_GB:-$(( bytes / 1024 ** 3 - 3 ))}
+    export WALLABY_CPUS=${WALLABY_CPUS:-$cpus}
+    export WALLABY_MEMORY_MB=$(( WALLABY_MEMORY_GB * 1024 ))
+    echo "Tasks may use up to $WALLABY_CPUS CPUs and $WALLABY_MEMORY_GB GB of memory together"
+}
+
+run() {
+    (( $# )) || { usage >&2; exit 1; }
+    local dataset workflow inputs
+    for dataset in "$@"; do find_dataset "$dataset" > /dev/null; done
+
+    exec 8> /work/run.lock
+    flock -n 8 || { echo "Another run is in progress. Wait for it to finish first." >&2; exit 1; }
+
+    set_limits
+    for dataset in "$@"; do
+        read -r workflow inputs < <(find_dataset "$dataset")
+        java -Xmx2g -DLOG_MODE=pretty -Dconfig.file=../config/local_cpu.conf -jar /opt/cromwell.jar \
+            run "$workflow" --inputs "$inputs/inputs.json" --options "$inputs/options.json"
+    done
+}
+
+# Validates each dataset's workflow and inputs, then every other WDL file
+check() {
+    local dataset workflow inputs
+    {
+        for dataset in $(datasets); do
+            read -r workflow inputs < <(find_dataset "$dataset")
+            echo "$workflow --inputs $inputs/inputs.json"
+        done
+        printf '%s\n' ../subworkflows/*.wdl ../tasks/*.wdl
+    } | xargs -P 8 -L 1 bash -c '
+        if message=$(java -jar /opt/womtool.jar validate "$@" 2>&1); then
+            echo "ok      $*"
+        else
+            echo "FAILED  $*"; echo "$message"; exit 1
+        fi' _
+}
+
+case ${1:-help} in
+    run | check) "$@" ;;
+    list) datasets ;;
+    help | -h | --help) usage ;;
+    *) usage >&2; exit 1 ;;
+esac

@@ -1,12 +1,60 @@
 {
     "size": {
-        "local_instance": {
-            "cpu": 24,
-            "memory_gb": "50G",
+        "light": {
+            "cpu": 2,
+            "memory_gb": "2G",
+            "disks": "local-disk 100 SSD",
+            "zones": "australia-southeast1-b",
+            "preemptible": 3,
+            "maxRetries": 1
+        },
+        "java": {
+            "cpu": 2,
+            "memory_gb": "3G",
+            "disks": "local-disk 100 SSD",
+            "zones": "australia-southeast1-b",
+            "preemptible": 3,
+            "maxRetries": 1
+        },
+        "trim": {
+            "cpu": 8,
+            "memory_gb": "4G",
+            "disks": "local-disk 100 SSD",
+            "zones": "australia-southeast1-b",
+            "preemptible": 3,
+            "maxRetries": 1
+        },
+        "download": {
+            "cpu": 8,
+            "memory_gb": "4G",
             "disks": "local-disk 100 SSD",
             "zones": "australia-southeast1-b",
             "preemptible": 3,
             "maxRetries": 3
+        },
+        "index": {
+            "cpu": 1,
+            "memory_gb": "8G",
+            "disks": "local-disk 100 SSD",
+            "zones": "australia-southeast1-b",
+            "preemptible": 3,
+            "maxRetries": 1
+        },
+        "align": {
+            "cpu": 16,
+            "memory_gb": "14G",
+            "disks": "local-disk 100 SSD",
+            "zones": "australia-southeast1-b",
+            "preemptible": 3,
+            "maxRetries": 1
+        },
+        "table": {
+            "cpu": 1,
+            "memory_gb": "6G",
+            "disks": "local-disk 100 SSD",
+            "zones": "australia-southeast1-b",
+            "preemptible": 3,
+            "maxRetries": 1
         },
         "2cpu_8mem_128disk": {
             "cpu": 2,

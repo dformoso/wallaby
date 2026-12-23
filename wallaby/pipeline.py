@@ -1,0 +1,891 @@
+"""Runs a dataset from reads to results, with every sample going through its steps side by side.
+
+For each sample:
+    download   the reads are fetched, in the order the samples are listed, while there is room on the disk
+    scan       the reads are trimmed and checked by fastp and aligned to the donor as they stream past,
+               and only the pairs with a mate on it are kept (every crossing needs one); the reads are then deleted
+    recipient  those pairs, and only those, are aligned to the recipient
+    evidence   mates are sorted by which genome they match, junctions are found, loci are called
+
+Aligning the few pairs that touch the donor, not every pair, to the large recipient is what makes this fast.
+Downloads run ahead of the scans by as much as the disk and the number of samples in flight allow (see
+scheduler.Space), so the scans do not wait for reads and the disk does not fill. Each step leaves a stamp of
+what it was made from, and a step whose stamp still fits is not done again: an interrupted run carries on.
+"""
+import asyncio
+import ctypes
+import hashlib
+import importlib.util
+import json
+import re
+import shlex
+import shutil
+import sys
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+
+from . import fetch, stream
+from .annotate import read_gene_track
+from .datasets import circular_names, genome_name, open_text, read_labels
+from .evidence import Rules, read_evidence
+from .loci import Calling, alone_fragments, find_loci
+from .results import Findings
+from .scheduler import Space
+from .stages import StageError, run_chain
+from .versions import package_versions
+
+SCHEMA = 4  # raise it when what a step makes changes its meaning, so that results of the old kind are not reused
+EVIDENCE = 6  # the same for the last step alone (5: how far the reads of a breakpoint reach into each genome; 6: a reused gated scan is counted from the gate's report); 2 added the count of fragments that landed alone, 3 the virus of each locus and depth by sequence, 4 the reads of a donor that score 30 or more
+TRIM = [
+    "--detect_adapter_for_pe",
+    "--cut_front", "--cut_front_window_size", "1", "--cut_front_mean_quality", "3",
+    "--cut_tail", "--cut_tail_window_size", "1", "--cut_tail_mean_quality", "3",
+    "--cut_right", "--cut_right_window_size", "4", "--cut_right_mean_quality", "20",
+    "--length_required", "10", "--disable_quality_filtering", "--n_base_limit", "50",
+]  # what the old pipeline asked of Trimmomatic: LEADING:3 TRAILING:3 SLIDINGWINDOW:4:20 MINLEN:10
+NO_TRIM = ["--disable_adapter_trimming", "--disable_quality_filtering", "--disable_length_filtering",
+           "--n_base_limit", "50"]
+BATCH = "100000000"  # bases the aligner takes at a time, which also fixes its results whatever the thread count
+SCAN_GB = 6  # memory one scan reserves
+GATE_GB = 3  # and one that starts with the gate, which holds a few blocks of text and a bitmap
+GATE = 1  # raise it when the gate changes what it keeps, so that scans made with an older one are not reused
+GATE_THREADS = 10  # least that a scan with the gate may be given at most, even when scans share the machine (a lone scan may use every thread). Unpacking two files is most of its work for a small donor, but a library of
+# many viruses, or a sample with a virus in it by the hundred copies (BCBL-1 has KSHV), lets 1% of the pairs through, and the aligner behind the gate
+# (6,700 reads a second a thread) then holds the gate back: a lone scan with one aligner thread needed 24 minutes for a 30x genome
+FIRST = 200_000  # pairs that fastp reads as files before a gated scan: it finds the adapters in them, which it cannot on a pipe (1 M gave the same answers at three times the cost)
+TWO_COLOURS = ("@FS", "@MN", "@SH", "@NS", "@NB", "@NDX", "@VL", "@VH", "@A", "@NA", "@LH")  # instruments that read G where there is no signal
+UNKNOWN_GB = 20  # disk a download of unknown size is given
+STREAM_HOLD = 1.05  # an SRA file that is streamed through its scan holds its own size on disk, and nothing else: the slices are in memory
+STREAM_MARGIN_GB = 2  # and some to spare for the pieces of a download that is still being put together
+DEPTH_BIN = 100  # bases of the donor in one figure of a sample's depth
+PRESENCE_SCORE = 30  # the scan keeps alignments to the donor from a score of 20, to find the short overhangs of a junction, but only reads that score
+# 30 or more say that the donor is in the sample: by chance a 20 to 29 base match turns up about as often as a read is long, and in a human genome
+# 500,000 pairs reach 20 while about 150 reach 30, once what the human genome shares with the donors is masked
+LIBRARY_BASES = 8_000_000  # most bases of donor sequence that the page carries: beyond it the library is listed without its sequences
+TOOLS = ("fastp", "bwa", "bwa-mem2", "samtools")
+
+
+@dataclass
+class Settings:
+    threads: int
+    memory_gb: float
+    work: Path
+    out: Path
+    rules: Rules = field(default_factory=Rules)
+    calling: Calling = field(default_factory=Calling)
+    donor_seed: int = 0  # shortest exact match that starts an alignment to the donor (bwa's own default is 19); 0 chooses it from the size of the donor
+    donor_score: int = 20  # lowest alignment score the donor scan reports (bwa's own default is 30)
+    recipient_score: int = 20  # the same for the recipient, so that an overhang of 20 to 29 bases on it is found (bwa's own is 30)
+    scan_threads: int = 0  # most threads one scan may take; 0 shares the machine between the scans that run at once
+    samples_in_flight: int = 0  # samples whose reads are on disk at once; 0 chooses from the threads
+    downloads: int = 2  # samples downloaded at once
+    source: str = "auto"  # where a run's reads come from: "ena" (the European archive's FASTQ files), "sra" (NCBI's open copy of the SRA, converted here),
+    #                       "auto" is "sra" where the European archive gives one connection under 1.5 MB/s and the tools for it are here
+    disk_gb: float = 0  # disk the reads of all samples in flight may take; 0 takes most of what is free
+    reads: Path | None = None  # a folder for the reads of the samples in flight, in place of each sample's folder under `work`. Best on a disk that gives
+    #                            space back when files are deleted: Docker's own disk image grows with what is written to it and never shrinks
+    convert: str = "auto"  # how an SRA file becomes reads: "stream" (in slices, through the scan, so that nothing but the SRA file is on disk: see wallaby.stream),
+    #                        "files" (fasterq-dump makes gzipped FASTQ files, which takes up to 12 times the SRA file on disk), "auto" streams where the gate runs
+    aligner: str = "auto"  # for the donor: "auto" is bwa behind the gate, bwa-mem2 without it. bwa-mem2 can drop a read that is the only one with a
+    #                         match in its batch of 512, which behind the gate only the last batch of a file can have, and bwa has no such flaw
+    recipient_aligner: str = "auto"  # "auto" is bwa for a genome over 1 GB, whose bwa-mem2 index would need 28 bytes a base to build
+    trim: bool = True
+    gate: str = "auto"  # "on" starts every scan with the gate (wallaby.gate), "off" without it, "auto" with it where it can run
+    keep: bool = False  # keep the reads after the scan
+    reuse: bool = True  # do not repeat a step whose result from an earlier run still fits
+
+    def __post_init__(self):
+        for name in ("threads", "downloads"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be at least 1, not {getattr(self, name)}")
+        if self.memory_gb <= 0:
+            raise ValueError(f"memory_gb must be more than 0, not {self.memory_gb}")
+        for name in ("scan_threads", "samples_in_flight", "disk_gb"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} cannot be negative")
+        if self.convert not in ("auto", "stream", "files"):
+            raise ValueError(f"convert must be auto, stream or files, not {self.convert!r}")
+
+    def resolved(self, samples, gate=False, donor_bases=0):
+        """The settings with the automatic ones decided for a dataset of `samples` samples and a donor of `donor_bases` bases."""
+        in_flight = self.samples_in_flight or max(2, min(6, self.threads // 8 + 1))
+        at_once = max(1, min(in_flight, samples, 4))  # scans that will share the machine
+        scan_threads = min(self.threads, self.scan_threads or max(GATE_THREADS if gate else 8, self.threads // at_once))
+        disk = self.disk_gb or round(free_gb(self.reads or self.work) * 0.8, 1)
+        aligner = self.aligner if self.aligner != "auto" else ("bwa" if gate else "bwa-mem2")
+        return replace(self, samples_in_flight=in_flight, scan_threads=scan_threads, disk_gb=disk, aligner=aligner,
+                       donor_seed=self.donor_seed or auto_seed(donor_bases))
+
+
+def auto_seed(donor_bases, share=0.005):
+    """The shortest exact match (15 to 31 bases) that lets chance pass no more than `share` of unrelated pairs on to the aligner.
+
+    A pair has about 2 mates x 136 stretches x 2 strands x the donor's bases / 4**k chances to share a stretch of k bases with
+    the donor. A virus of 9 kb stays at 15 (half a percent); all the viruses and transposons that are known, some megabases, need 19 or more.
+    """
+    seed = 15
+    while 2 * 136 * 2 * donor_bases / 4 ** seed > share and seed < 31:
+        seed += 1
+    return seed
+
+
+def free_gb(path):
+    """Free space in gigabytes on the disk that holds `path`, which need not exist yet."""
+    path = Path(path)
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return shutil.disk_usage(path).free / 1e9
+
+
+async def shell(command, log, label):
+    """Runs a pipe of commands, and fails if any one of them fails."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "wb") as handle:
+        process = await asyncio.create_subprocess_exec("bash", "-c", "set -o pipefail\n" + command,
+                                                       stdout=asyncio.subprocess.DEVNULL, stderr=handle)
+        code = await process.wait()
+    if code:
+        tail = log.read_bytes()[-1500:].decode(errors="replace")
+        raise StageError(f"{label} failed with exit code {code}:\n{tail}")
+
+
+def pipe(*commands):
+    return " | ".join(shlex.join(map(str, command)) for command in commands)
+
+
+def split_threads(threads):
+    """Threads for fastp, the aligner and samtools within one scan."""
+    fastp = min(16, max(2, round(threads * 0.3)))
+    samtools = 2 if threads > 4 else 1
+    return fastp, max(1, threads - fastp - samtools), samtools
+
+
+def digest(*parts):
+    """A short fingerprint of what a step is made from: the step is redone when it changes."""
+    return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:20]
+
+
+def finished(folder, key):
+    """What a folder recorded when its work was finished with this key, or None, when the step has to run."""
+    mark = Path(folder) / "done.json"
+    if mark.exists():
+        try:
+            found = json.loads(mark.read_text())
+        except ValueError:  # cut off by a crash while it was written
+            return None
+        if found.get("key") == key:
+            return found
+    return None
+
+
+def finish(folder, key, **info):
+    """Records that a folder's work is complete. The file appears whole or not at all."""
+    mark = Path(folder) / "done.json"
+    mark.with_suffix(".tmp").write_text(json.dumps({"key": key, **info}))
+    mark.with_suffix(".tmp").replace(mark)
+
+
+def file_key(*paths):
+    return [[str(path), Path(path).stat().st_size, Path(path).stat().st_mtime_ns] for path in paths]
+
+
+def fasta_sequences(path):
+    """{name: sequence} of a small FASTA file, plain or gzipped."""
+    sequences, name = {}, None
+    with open_text(path) as file:
+        for line in file:
+            if line.startswith(">"):
+                name = line[1:].split()[0]
+                sequences[name] = []
+            elif name:
+                sequences[name].append(line.strip())
+    return {name: "".join(parts) for name, parts in sequences.items()}
+
+
+def fasta_lengths(path):
+    """{name: length} of each sequence in a small FASTA file."""
+    return {name: len(sequence) for name, sequence in fasta_sequences(path).items()}
+
+
+def write_extended(source, destination, padding=500, only=None):
+    """Copies a small FASTA file with the first bases of each circular sequence repeated at its end.
+
+    Reads that run over the end of a circular genome and on to its start then match in one piece. `only` names the
+    sequences that are circular; the others are copied as they are, and None means all of them.
+    """
+    with open(destination, "w") as file:
+        for name, sequence in fasta_sequences(source).items():
+            extra = sequence[:padding] if only is None or name in only else ""
+            file.write(f">{name}\n{sequence + extra}\n")
+
+
+def check_fasta(path):
+    """Fails with the reason when a genome file is not a FASTA file, before anything is made from it."""
+    try:
+        with open_text(path) as file:
+            first = file.readline()
+    except (OSError, EOFError, UnicodeDecodeError) as error:
+        raise StageError(f"{path} cannot be read as a text file: {error}") from error
+    if not first.startswith(">"):
+        raise StageError(f"{path} does not look like a FASTA file: it should start with a line beginning with '>'")
+
+
+def estimated_bases(path):
+    """Bases in a genome file, judged from its size, as a gzipped one is not read to count them."""
+    path = Path(path)
+    return path.stat().st_size * (3.3 if path.suffix == ".gz" else 1)
+
+
+class Index:
+    """The aligner's index of one genome, built once and kept for later runs."""
+
+    def __init__(self, fasta, cache, aligner, circular=False):
+        fasta = Path(fasta)
+        stamped = f"{fasta.resolve()}-{fasta.stat().st_size}-{fasta.stat().st_mtime_ns}-{aligner}-{circular}"
+        self.folder = Path(cache) / f"{fasta.name.split('.')[0]}-{hashlib.sha1(stamped.encode()).hexdigest()[:10]}"
+        self.fasta, self.aligner, self.circular = fasta, aligner, circular
+        self.prefix = self.folder / fasta.name.removesuffix(".gz")
+
+    @property
+    def finished(self):
+        return (self.folder / "done").exists()
+
+    def memory_needed_gb(self):
+        """Memory to build the index: bwa-mem2 needs about 28 bytes a base, bwa about 1.2 and some to spare."""
+        bases = estimated_bases(self.fasta) / 1e9
+        return 28 * bases if self.aligner == "bwa-mem2" else 2 + 1.2 * bases
+
+    def check(self, budget):
+        """Fails now, with the reason, if this index could not be built within the memory of the run."""
+        needed = self.memory_needed_gb()
+        if not self.finished and needed > budget.memory_gb:
+            raise StageError(f"indexing {self.fasta.name} with {self.aligner} needs about {needed:.0f} GB, more than the "
+                             f"{budget.memory_gb:.0f} GB this run may use. For a genome this size use bwa, which needs far less.")
+
+    async def build(self, budget, settings):
+        """Builds the index if it is missing, as a job in the schedule."""
+        if self.finished:
+            return self
+        self.check(budget)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        async with budget.reserve(f"index {self.fasta.stem}", least=1, most=1, memory_gb=max(2, self.memory_needed_gb())):
+            if self.circular:
+                write_extended(self.fasta, self.prefix, only=None if self.circular is True else set(self.circular))
+            elif self.fasta.suffix == ".gz":  # the aligners need the plain text
+                await shell(f"gzip -dc {shlex.quote(str(self.fasta))} > {shlex.quote(str(self.prefix))}",
+                            self.folder / "unzip.log", "unzipping the genome")
+            elif not self.prefix.exists():
+                self.prefix.symlink_to(self.fasta.resolve())
+            await shell(pipe(["samtools", "faidx", self.prefix]), self.folder / "faidx.log", "samtools faidx")
+            tool = ["bwa-mem2", "index"] if self.aligner == "bwa-mem2" else ["bwa", "index"]
+            await shell(pipe([*tool, self.prefix]), self.folder / "index.log", f"{tool[0]} index")
+        (self.folder / "done").write_text("")
+        return self
+
+    def size_gb(self):
+        """What the aligner loads: the index files, without the genome's own copy."""
+        return sum(each.stat().st_size for each in self.folder.iterdir()
+                   if each.is_file() and not each.is_symlink() and each != self.prefix and each.suffix not in (".fai", ".log")) / 1e9
+
+    def chromosomes(self):
+        """[(name, length)] from the index's .fai file."""
+        return [(line.split("\t")[0], int(line.split("\t")[1])) for line in Path(f"{self.prefix}.fai").read_text().splitlines()]
+
+
+def aligner_command(aligner, threads, prefix, seed=None, score=None):
+    """bwa mem reading interleaved pairs from stdin. `seed` is its shortest exact match, `score` the least it reports."""
+    tool = "bwa-mem2" if aligner == "bwa-mem2" else "bwa"
+    options = (["-k", seed] if seed else []) + (["-T", score] if score else [])
+    return [tool, "mem", "-t", threads, "-p", "-Y", "-K", BATCH, *options, prefix, "-"]
+
+
+def gate_usable():
+    """Whether the gate can run here: numba's compiler and the ISA-L library it unpacks gzip with are both present."""
+    if importlib.util.find_spec("llvmlite") is None or importlib.util.find_spec("numba") is None:
+        return False
+    try:
+        ctypes.CDLL("libisal.so.2")
+    except OSError:
+        return False
+    return True
+
+
+def gate_threads(granted):
+    """Threads for the gate, fastp, the aligner and samtools in a scan that starts with the gate."""
+    unpacking = 4 if granted >= 6 else 2 if granted >= 3 else 1
+    return unpacking, 1, max(1, granted - unpacking - 1), 1
+
+
+def told(report, first_file):
+    """What fastp must be told when it reads from a pipe, where it finds neither adapters nor the kind of instrument:
+    the adapters that it found in the first pairs, and poly-G trimming for instruments that read G where there is no signal."""
+    found = json.loads(Path(report).read_text())["adapter_cutting"]
+    with open_text(first_file) as file:
+        options = ["--trim_poly_g"] if file.readline().startswith(TWO_COLOURS) else []
+    for option, name in (("--adapter_sequence", "read1_adapter_sequence"), ("--adapter_sequence_r2", "read2_adapter_sequence")):
+        if re.fullmatch("[ACGT]+", found.get(name, "")):
+            options += [option, found[name]]
+    return options
+
+
+def check_scan_log(log, name):
+    """fastp ignores the reads of the longer of two files that differ in length, and says so only in its log."""
+    size = Path(log).stat().st_size
+    with open(log, "rb") as file:
+        file.seek(max(0, size - 5_000_000))
+        text = file.read().decode(errors="replace")
+    if "different read numbers" in text:
+        raise StageError(f"the two read files of {name} do not hold the same number of reads, so they are not a matched "
+                         "pair: fastp would ignore the extra reads of the longer one")
+
+
+async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None):
+    """Trims and checks the reads, aligns them to the donor, keeps the pairs with a mate on it.
+
+    With the gate the reads are first looked at as they are, and only the pairs that share a stretch with the donor are trimmed and
+    aligned, so fastp and the aligner see about 1 pair in 200. The gate also counts the whole sample, which fastp then cannot.
+
+    With a `feed` (wallaby.stream) the reads are not files: `mates` are its named pipes, and the scan's threads are lent to the decoders that fill them,
+    so that the file is turned into reads as the gate reads them. Only the first slice is a file, for the first look.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "done.json").unlink(missing_ok=True)  # an earlier attempt that did not finish is not a finished one
+    slim = TRIM if settings.trim else NO_TRIM
+    async with budget.reserve("scan", name, least=min(4 if gate else 8, settings.scan_threads), most=settings.scan_threads,
+                              memory_gb=GATE_GB if gate else SCAN_GB) as granted:
+        try:
+            first_files = await feed.start(granted) if feed else mates  # the files that fastp looks at first
+            if gate:
+                reading, trimming, aligning, writing = gate_threads(granted)
+                first = ["fastp", "-i", first_files[0], "-I", first_files[1], "--reads_to_process", FIRST, "--thread", max(2, reading), "--json",
+                         folder / "fastp.json", "--html", "/dev/null", *TRIM]
+                await run_chain([first], folder / "first.log", f"first look at the reads of {name}")
+                extra = told(folder / "fastp.json", first_files[0]) if settings.trim else []
+                kept = [each for each in slim if each != "--detect_adapter_for_pe"]
+                commands = [
+                    [sys.executable, "-m", "wallaby.gate", mates[0], mates[1], "--donor", donor.prefix, "-k", settings.donor_seed,
+                     "--threads", reading, "--out", "-", "--stats", folder / "gate.json"],
+                    ["fastp", "--stdin", "--interleaved_in", "--stdout", "--thread", trimming, "--dont_eval_duplication", "--json",
+                     "/dev/null", "--html", "/dev/null", *extra, *kept]]
+            else:
+                trimming, aligning, writing = split_threads(granted)
+                commands = [["fastp", "-i", mates[0], "-I", mates[1], "--stdout", "--thread", trimming, "--json", folder / "fastp.json",
+                             "--html", "/dev/null", *slim]]
+            stages = await run_chain([
+                *commands,
+                aligner_command(settings.aligner, aligning, donor.prefix, settings.donor_seed, settings.donor_score),
+                ["samtools", "view", "-@", writing, "-b", "-1", "-G", "12", "-o", folder / "donor_hits.bam", "-"],
+            ], folder / "scan.log", f"scan of {name}")
+            if feed:
+                streamed = await feed.finish()
+                counted = json.loads((folder / "gate.json").read_text())["pairs"]
+                if counted != streamed["pairs"]:
+                    raise StageError(f"{name}: {streamed['pairs']:,} pairs were converted and the gate counted {counted:,}")
+        except BaseException as error:
+            problem = feed.problem() if feed else None
+            if feed:
+                await feed.abort()
+            if problem and isinstance(error, Exception) and not isinstance(error, asyncio.CancelledError):
+                raise StageError(f"the reads of {name} could not be streamed: {problem}") from error  # that, and not the reader's complaint of a cut stream
+            raise
+    if not gate:
+        check_scan_log(folder / "scan.log", name)
+    profile = [each.summary() for each in stages]
+    finish(folder, key, stages=profile, gate=gate)
+    return folder / "donor_hits.bam", folder / ("gate.json" if gate else "fastp.json"), profile
+
+
+async def flagstat(bam):
+    """What a BAM file holds: {records, primary, paired}, where paired counts the primary records that are one of a pair."""
+    process = await asyncio.create_subprocess_exec("samtools", "flagstat", "-@", "2", "-O", "json", str(bam),
+                                                   stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    out, error = await process.communicate()
+    if process.returncode:
+        raise StageError(f"samtools flagstat failed on {Path(bam).name}: {error.decode(errors='replace')[-300:]}")
+    counts = json.loads(out)["QC-passed reads"]
+    return {"records": counts["total"], "primary": counts["primary"], "paired": counts["paired in sequencing"]}
+
+
+def check_pairing(name, counts):
+    """bwa pairs reads by name. When the two files name a pair's reads differently it aligns every read alone, and
+    the scan would then keep every read as if it were a hit."""
+    unpaired = counts["primary"] - counts["paired"]
+    if counts["primary"] and unpaired > 0.005 * counts["primary"]:
+        raise StageError(f"{unpaired:,} of the {counts['primary']:,} reads kept for {name} are not part of a pair. bwa "
+                         "pairs reads by name, so the two files must name the two reads of a pair alike (a /1 and /2 at "
+                         "the end is fine) and list the pairs in the same order.")
+    return unpaired
+
+
+async def align_recipient(name, hits, recipient, budget, settings, folder, key):
+    """Aligns the pairs kept by the scan to the recipient, in the same order."""
+    folder.mkdir(parents=True, exist_ok=True)
+    done = finished(folder, key) if settings.reuse else None
+    if done:
+        return folder / "recipient_hits.bam", done.get("stages", [])
+    (folder / "done.json").unlink(missing_ok=True)
+    needed = recipient.size_gb() * 1.1 + 1
+    # bwa against a human genome takes about a millisecond a read a thread, and a sample with a virus in it by the hundred copies sends millions of reads here:
+    # take every thread that is free (the budget gives what the others leave), not half of them
+    async with budget.reserve("recipient", name, least=min(4, settings.threads), most=settings.threads,
+                              memory_gb=min(needed, budget.memory_gb)) as granted:
+        samtools = 2 if granted > 4 else 1
+        stages = await run_chain([
+            ["samtools", "fastq", "-@", samtools, "-F", "0x900", hits],
+            aligner_command(recipient.aligner, max(1, granted - 2 * samtools), recipient.prefix, score=settings.recipient_score),
+            ["samtools", "view", "-@", samtools, "-b", "-1", "-o", folder / "recipient_hits.bam", "-"],
+        ], folder / "recipient.log", f"recipient alignment of {name}")
+    profile = [each.summary() for each in stages]
+    finish(folder, key, stages=profile)
+    return folder / "recipient_hits.bam", profile
+
+
+def donor_depth(bam, circular, size=DEPTH_BIN, keep=25):
+    """The mean depth of the reads aligned to the donor, for each `size` bases of each of its sequences, for drawing:
+    {bin, mean, contigs: [{name, length, reads, strong, mean}]}, where `mean` is all the sequences one after the other and `strong` counts the reads
+    that score PRESENCE_SCORE or more.
+
+    A circular sequence is aligned with its first bases repeated at the end, so the depth there is folded back.
+    """
+    import numpy as np
+    import pysam
+
+    real = dict(circular)
+    with pysam.AlignmentFile(str(bam)) as file:
+        names = list(file.references)
+        lengths = {name: real.get(name, length) for name, length in zip(file.references, file.lengths)}
+        change = {name: np.zeros(lengths[name] + 1) for name in names}
+        reads = dict.fromkeys(names, 0)
+        strong = dict.fromkeys(names, 0)
+        for read in file.fetch(until_eof=True):
+            if read.is_unmapped or read.is_secondary or read.is_supplementary or read.reference_name not in change:
+                continue
+            name, length = read.reference_name, lengths[read.reference_name]
+            begin, end = read.reference_start, read.reference_end
+            pieces = [(begin, end)]
+            if end > length:  # runs on past the end of a circular sequence
+                pieces = [(begin, length), (0, end - length)] if begin < length else [(begin - length, end - length)]
+            reads[name] += 1
+            if read.has_tag("AS") and read.get_tag("AS") >= PRESENCE_SCORE:
+                strong[name] += 1
+            for left, right in pieces:
+                change[name][left] += 1
+                change[name][min(right, length)] -= 1
+    contigs, joined = [], []
+    crowded = len(names) > 50  # a screen of very many sequences: only those with reads are listed, and only the busiest keep their depth
+    busiest = set(sorted(names, key=lambda name: -reads[name])[:keep]) if crowded else set(names)
+    for name in names:
+        if crowded and not reads[name]:
+            continue
+        means = []
+        if name in busiest:
+            depth = np.cumsum(change[name])[:lengths[name]]
+            bins = -(-lengths[name] // size)
+            padded = np.zeros(bins * size)
+            padded[:lengths[name]] = depth
+            means = [round(float(each), 2) for each in padded.reshape(bins, size).mean(axis=1)]
+        contigs.append({"name": name, "length": lengths[name], "reads": reads[name], "strong": strong[name], "mean": means})
+        joined += means
+    return {"bin": size, "mean": joined, "contigs": contigs}
+
+
+def analyse(name, donor_bam, recipient_bam, rules, calling):
+    """Evidence, loci and the donor's depth for one sample. Runs in a worker process."""
+    evidence, totals = read_evidence(name, donor_bam, recipient_bam, rules)
+    loci = find_loci(evidence, calling)
+    totals["passing"] = sum(each.passes for each in evidence)
+    totals["alone"] = alone_fragments(evidence, calling)
+    return loci, totals, donor_depth(donor_bam, rules.circular)
+
+
+def read_gate_quality(path):
+    """The figures of a whole sample from the gate's statistics: counts are exact, the rest is measured on a sample of the reads.
+    The insert size is that of the first million pairs, which fastp read as files."""
+    stats = json.loads(Path(path).read_text())
+    first = Path(path).with_name("fastp.json")
+    insert = json.loads(first.read_text())["insert_size"]["peak"] if first.exists() else None
+    return {
+        "sequenced": stats["pairs"], "trimmed": None, "mean_length": [stats["mean_length"][0], None],
+        "gc": stats["gc"], "q30": stats["q30"], "duplication": stats["duplication"], "insert_peak": insert, "adapter_trimmed": None,
+        "quality": [{"mate": mate, "trimmed": False, "points": [[cycle + 1, value] for cycle, value in enumerate(curve)]}
+                    for mate, curve in enumerate(stats["quality"], 1)],
+        "gate": {"k": stats["k"], "passed": stats["passed"], "expected_by_chance": stats["expected_by_chance"]},
+    }
+
+
+def read_quality(path):
+    """Counts and per-base mean quality from fastp's JSON report, or from the gate's when the scan began with it."""
+    if Path(path).name == "gate.json":
+        return read_gate_quality(path)
+    report = json.loads(Path(path).read_text())
+    before, after = report["summary"]["before_filtering"], report["summary"]["after_filtering"]
+    first, second = (report.get(f"read{mate}_before_filtering", {}).get("total_reads") for mate in (1, 2))
+    if first != second:
+        raise StageError(f"mate 1 has {first or 0:,} reads and mate 2 has {second or 0:,}: the files are not a matched pair")
+    curves = []
+    for mate in (1, 2):
+        for trimmed, side in ((False, "before"), (True, "after")):
+            found = report.get(f"read{mate}_{side}_filtering")
+            if found:
+                mean = found["quality_curves"]["mean"]
+                curves.append({"mate": mate, "trimmed": trimmed,
+                               "points": [[at + 1, round(value, 1)] for at, value in enumerate(mean)]})
+    return {
+        "sequenced": before["total_reads"] // 2, "trimmed": after["total_reads"] // 2,
+        "mean_length": [before["read1_mean_length"], after["read1_mean_length"]],
+        "gc": round(before["gc_content"], 4), "q30": round(before["q30_rate"], 4),
+        "duplication": round(report["duplication"]["rate"], 4),
+        "insert_peak": report["insert_size"]["peak"],
+        "adapter_trimmed": report["adapter_cutting"]["adapter_trimmed_reads"] // 2,
+        "quality": curves,
+        "fastp": report["summary"]["fastp_version"],
+    }
+
+
+def failure_text(error):
+    """What to show for a failed sample: a step's own message, or the kind of error and its message."""
+    return str(error) if isinstance(error, StageError) else f"{type(error).__name__}: {error}"
+
+
+class Run:
+    """One run of a dataset: its settings, its schedule, and a record of how each sample is getting on."""
+
+    def __init__(self, dataset, settings, budget, pool, genes=None):
+        self.dataset, self.budget, self.pool, self.genes = dataset, budget, pool, genes
+        self.gate = settings.gate == "on" or (settings.gate == "auto" and gate_usable())
+        self.settings = settings.resolved(len(dataset.samples), self.gate, sum(fasta_lengths(dataset.donor).values()))
+        # an SRA file is streamed through the scan, not converted to files, where the gate runs (it reads plain text from a pipe) and the tools are here
+        self.streaming = self.settings.convert != "files" and self.gate and stream.usable() and fetch.stream_usable()
+        self.donor_name = dataset.donor_title or genome_name(dataset.donor)
+        self.recipient_name = dataset.recipient_title or genome_name(dataset.recipient)
+        self.donor_length, self.chromosomes, self.contigs, self.library = 0, [], [], []
+        self.donor_genes = read_gene_track(dataset.donor_annotation)
+        self.status = {sample.name: {"stage": "waiting"} for sample in dataset.samples}
+        self.results = {}  # finished samples, by name
+        self.failures = {}
+        self.warnings = []
+        self._earlier = None  # the run record already on disk, read once, for a run that redoes nothing
+        self._source = None  # "ena" or "sra", decided once for the whole run
+        self.sra = {}  # {accession: bytes of its SRA file} for the runs that are fetched that way
+        self.begun = time.monotonic()
+        self.on_change = None  # called with a sample's name and its result, or None when it failed
+        self.space = Space(self.settings.disk_gb, self.settings.samples_in_flight)
+        self.downloads = asyncio.Semaphore(self.settings.downloads)
+        self.lookups = asyncio.Semaphore(8)  # questions to the archive at once
+        self.files = {}  # the archive's list of files for each run, once asked
+        self.tools = package_versions(TOOLS)
+
+    def stage(self, name, stage, **more):
+        self.status[name] = {"stage": stage, "since": round(time.monotonic() - self.begun, 1), **more}
+
+    def earlier_run(self):
+        """The record, in the results already on disk, of the run that did the work: {jobs, telemetry, usage}, or None."""
+        if self._earlier is None:
+            self._earlier = False
+            try:
+                document = json.loads((self.settings.out / "results.json").read_text(encoding="utf-8"))
+                if document["meta"].get("dataset") == self.dataset.name and document["run"].get("jobs"):
+                    self._earlier = {key: document["run"][key] for key in ("jobs", "telemetry", "usage")}
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return self._earlier or None
+
+    def findings(self, telemetry, versions, machine):
+        """What the run has found so far, with how it used the machine. Copies what is still changing, so that the
+        document can be built in another thread. A run that redid nothing (every sample was already finished) keeps the
+        record of the run that did the work, so that asking for the page again does not replace it with an empty one."""
+        jobs = [dict(job) for job in self.budget.jobs]
+        earlier = self.earlier_run() if not jobs and self.results and len(self.results) == len(self.dataset.samples) else None
+        span = (min((job["start"] for job in jobs), default=0), max((job["end"] or 0 for job in jobs), default=0))
+        settings = self.settings
+        return Findings(
+            dataset=self.dataset.name, samples=[each.name for each in self.dataset.samples], results=dict(self.results),
+            donor_name=self.donor_name, donor_length=self.donor_length, donor_genes=self.donor_genes,
+            recipient_name=self.recipient_name, chromosomes=list(self.chromosomes), calling=settings.calling,
+            status={name: dict(each) for name, each in self.status.items()}, failures=dict(self.failures), genes=self.genes,
+            settings={"threads": settings.threads, "memory_gb": settings.memory_gb, "aligner": settings.aligner,
+                      "scan_threads": settings.scan_threads, "samples_in_flight": settings.samples_in_flight,
+                      "downloads": settings.downloads, "disk_gb": settings.disk_gb, "gate": self.gate},
+            jobs=earlier["jobs"] if earlier else jobs, series=earlier["telemetry"] if earlier else telemetry.series(),
+            usage=earlier["usage"] if earlier else telemetry.summary(*span), versions=versions, machine=machine,
+            library=self.dataset.library, warnings=list(self.warnings), circular=bool(self.dataset.donor_circular),
+            contigs=[dict(each) for each in self.contigs], donor_library=self.library)
+
+    def keys(self, sample, donor, recipient):
+        """What each step of a sample is made from. A step is redone when its key is not the one it was stamped with."""
+        settings = self.settings
+        source = sample.accession or file_key(*sample.fastq)
+        scan_key = digest("scan", SCHEMA, source, donor.folder.name, settings.trim, settings.aligner, settings.donor_seed,
+                          settings.donor_score, BATCH, TRIM if settings.trim else NO_TRIM, self.tools, self.gate and GATE)
+        recipient_key = digest("recipient", SCHEMA, scan_key, recipient.folder.name, recipient.aligner,
+                               settings.recipient_score, BATCH, self.tools)
+        evidence_key = digest("evidence", SCHEMA, EVIDENCE, recipient_key, asdict(settings.rules), asdict(settings.calling))
+        return {"scan": scan_key, "recipient": recipient_key, "evidence": evidence_key}
+
+    async def size_of(self, sample):
+        """Gigabytes of disk the reads of a sample take while they wait for their scan."""
+        if sample.accession:
+            async with self.lookups:
+                if sample.accession not in self.files:
+                    self.files[sample.accession] = await fetch.file_report(sample.accession)
+            files = self.files[sample.accession]
+            if await self.source_of(sample) == "sra":
+                self.sra[sample.accession] = await fetch.sra_bytes(sample.accession)
+                if self.sra[sample.accession]:
+                    if self.streaming:
+                        return self.sra[sample.accession] * STREAM_HOLD / 1e9 + STREAM_MARGIN_GB  # the file, which is all that stays on disk
+                    return self.sra[sample.accession] * fetch.SRA_PEAK / 1e9  # the most the conversion holds at once
+            if files:
+                return sum(size for _, _, size in files) / 1e9 * 1.02
+            return sample.bytes / 1e9 if sample.bytes else UNKNOWN_GB
+        if len(sample.fastq) == 1:  # an archive that is unpacked, to roughly four times its size
+            return Path(sample.fastq[0]).stat().st_size * 4 / 1e9
+        return 0.0
+
+    async def source_of(self, sample):
+        """"ena" or "sra": where the reads of this run come from. Decided once, from the setting or from how fast the European archive is."""
+        if self._source is None:
+            wanted = self.settings.source
+            if wanted == "auto":
+                files = self.files.get(sample.accession)
+                slow = bool(files) and await fetch.ena_is_slow(files)
+                wanted = "sra" if slow and (self.streaming or fetch.sra_usable()) else "ena"
+                if wanted == "sra":
+                    print("the European archive is slow from here: reads are fetched as SRA files from NCBI's open copy and "
+                          + ("streamed through the scan" if self.streaming else "converted"))
+            elif wanted == "sra" and not (self.streaming or fetch.sra_usable()):
+                raise StageError("reads are to be fetched from NCBI's copy of the SRA, but aria2c, vdb-validate, fasterq-dump or pigz is missing")
+            self._source = wanted
+        return self._source
+
+    def owns_reads(self, sample):
+        """Whether the reads are copies made for this run, and so may be deleted, rather than the user's own files."""
+        return bool(sample.accession) or len(sample.fastq) == 1
+
+    def reads_folder(self, sample, scratch):
+        """Where the reads of a sample are put: a folder of its own under the run's `reads` folder, or under the sample's scratch folder."""
+        return self.settings.reads / self.dataset.name / sample.name if self.settings.reads else scratch / "reads"
+
+    async def reads(self, sample, scratch, size):
+        """Paths of the mates, downloading or unpacking them when needed. For an SRA file that is streamed through the scan: the file, as fetch.Streamed."""
+        folder = self.reads_folder(sample, scratch)
+        if sample.accession:
+            async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
+                if self.sra.get(sample.accession):
+                    if self.streaming:
+                        return fetch.Streamed(await fetch.download_sra(sample.accession, folder, validate=False))
+                    return await fetch.fetch_run_sra(sample.accession, folder, threads=max(2, min(8, self.settings.threads // 2)))
+                return await fetch.fetch_run(sample.accession, folder, files=self.files.get(sample.accession))
+        if len(sample.fastq) == 1:
+            async with self.budget.reserve("unpack", sample.name, least=1, memory_gb=0.5, gb=round(size, 2)):
+                return await fetch.unpack(sample.fastq[0], folder)
+        return sample.fastq
+
+    async def read_and_scan(self, index, sample, donor, scratch, key):
+        """Fetches the reads when it is the sample's turn and there is room, scans them, and deletes them."""
+        name = sample.name
+        size = await self.size_of(sample)
+        self.stage(name, "reading", note="waiting for disk")
+        async with self.space.hold(index, size):
+            self.stage(name, "reading", note=f"{size:.1f} GB")
+            mates = await self.reads(sample, scratch, size)  # a download that fails keeps its pieces, to carry on from
+            self.stage(name, "scanning")
+            feed, ticker = None, None
+            try:
+                if isinstance(mates, fetch.Streamed):
+                    feed = await stream.Feed.open(mates.sra, stream.slices_folder(self.settings.work))
+                    mates = feed.mates
+
+                    async def report():  # how far the file has come, for the page, while the scan is on
+                        while True:
+                            await asyncio.sleep(5)
+                            self.stage(name, "scanning", note=feed.progress())
+                    ticker = asyncio.create_task(report())
+                found = await scan(name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed)
+            except Exception:  # the reads of a failed sample do not stay on a disk that is counted as free
+                self.delete_reads(sample, scratch)
+                raise
+            finally:
+                if ticker:
+                    ticker.cancel()
+                if feed:
+                    feed.close()
+            self.delete_reads(sample, scratch)  # a run that is stopped keeps them, to carry on from
+        return (*found, size)
+
+    def delete_reads(self, sample, scratch):
+        if self.owns_reads(sample) and not self.settings.keep:
+            folder = self.reads_folder(sample, scratch)
+            shutil.rmtree(folder, ignore_errors=True)
+            if self.settings.reads:  # the dataset's folder goes with its last sample
+                try:
+                    folder.parent.rmdir()
+                except OSError:
+                    pass
+
+    async def evidence(self, name, hits, found, primary):
+        """Loci of one sample, found in a worker process. If that dies, the pool is made again and the work tried once more."""
+        memory = min(self.budget.memory_gb * 0.5, 1 + primary / 2 * 1.8e-6)  # about 1.1 KB a pair, with room to spare
+        async with self.budget.reserve("evidence", name, least=1, memory_gb=memory):
+            for attempt in (1, 2):
+                pool = self.pool
+                try:
+                    return await asyncio.get_running_loop().run_in_executor(
+                        pool, analyse, name, hits, found, self.settings.rules, self.settings.calling)
+                except BrokenProcessPool:
+                    if attempt == 2:
+                        raise
+                    if self.pool is pool:
+                        self.pool = make_pool(self.settings.threads)
+
+    async def process(self, index, sample, donor, recipient, scratch):
+        """Takes one sample through every step and returns its result."""
+        name, settings = sample.name, self.settings
+        missing = [str(each) for each in sample.fastq if not Path(each).exists()]
+        if missing:
+            raise StageError(f"missing read files: {', '.join(missing)}")
+        keys = self.keys(sample, donor, recipient)
+        earlier = finished(scratch / "result", keys["evidence"]) if settings.reuse else None
+        if earlier:  # the whole sample was done by an earlier run with these very settings
+            await self.space.skip(index)
+            self.stage(name, "done", loci=len(earlier["result"]["loci"]), reused=True)
+            return earlier["result"]
+        if recipient.ready.done() and recipient.ready.exception():
+            raise recipient.ready.exception()  # no point in fetching reads for a run that cannot finish
+        scanned = finished(scratch / "scan", keys["scan"]) if settings.reuse else None
+        if scanned:
+            await self.space.skip(index)
+            # a scan that began with the gate counted the whole sample in gate.json; fastp.json is then only the first look at the first pairs
+            hits, profile = scratch / "scan" / "donor_hits.bam", scanned["stages"]
+            report = scratch / "scan" / ("gate.json" if scanned.get("gate") and (scratch / "scan" / "gate.json").exists() else "fastp.json")
+            size = 0.0
+        else:
+            hits, report, profile, size = await self.read_and_scan(index, sample, donor, scratch, keys["scan"])
+        quality = read_quality(report)
+        counts = await flagstat(hits)
+        unpaired = check_pairing(name, counts)
+        profiles = {"scan": profile}
+        pairs = counts["primary"] // 2
+        if pairs:
+            self.stage(name, "aligning")
+            await recipient.ready
+            found, profiles["recipient"] = await align_recipient(
+                name, hits, recipient, self.budget, settings, scratch / "recipient", keys["recipient"])
+            self.stage(name, "evidence")
+            loci, totals, depth = await self.evidence(name, hits, found, counts["primary"])
+        else:
+            loci, totals, depth = [], {"pairs": 0, "crossing": 0, "split": 0, "passing": 0}, None
+        result = {"name": name, "status": "done", "quality": quality, "totals": totals, "loci": loci,
+                  "donor_pairs": pairs, "profile": profiles, "donor_depth": depth, "accession": sample.accession,
+                  "input_gb": round(size or sample.bytes / 1e9, 2), "unpaired": unpaired}
+        (scratch / "result").mkdir(parents=True, exist_ok=True)
+        finish(scratch / "result", keys["evidence"], result=result)
+        return result
+
+    def notify(self, name, result):
+        if self.on_change:
+            try:
+                self.on_change(name, result)
+            except Exception as error:  # reporting a sample must never undo it
+                print(f"could not report {name}: {error!r}", file=sys.stderr)
+
+    async def sample(self, index, sample, donor, recipient):
+        """Takes one sample through every step. Failures are kept so that other samples carry on."""
+        name = sample.name
+        scratch = self.settings.work / "samples" / self.dataset.name / name
+        result = None
+        try:
+            result = await self.process(index, sample, donor, recipient, scratch)
+            self.results[name] = result
+            if self.status[name].get("stage") != "done":
+                self.stage(name, "done", loci=len(result["loci"]))
+        except Exception as error:  # a failure in one sample must not stop the others
+            self.failures[name] = failure_text(error)
+            self.stage(name, "failed", message=self.failures[name][-400:])
+            try:
+                scratch.mkdir(parents=True, exist_ok=True)
+                (scratch / "error.txt").write_text(traceback.format_exc())
+            except OSError:
+                pass
+        finally:
+            await self.space.skip(index)  # does nothing if the sample has had its turn
+        self.notify(name, result)
+
+    def recipient_aligner(self):
+        settings = self.settings
+        if settings.recipient_aligner != "auto":
+            return settings.recipient_aligner
+        return "bwa" if estimated_bases(self.dataset.recipient) > 1e9 else settings.aligner
+
+    def check_inputs(self):
+        """Fails before anything is fetched when the run cannot work."""
+        dataset, settings = self.dataset, self.settings
+        if not dataset.samples:
+            raise StageError(f"{dataset.name} lists no samples")
+        names = [each.name for each in dataset.samples]
+        if len(set(names)) != len(names):
+            raise StageError(f"{dataset.name} lists a sample name more than once")
+        need = GATE_GB if self.gate else SCAN_GB
+        if self.budget.memory_gb < need + 1:
+            raise StageError(f"a scan needs {need} GB of memory and the run may use {self.budget.memory_gb:.1f}")
+        if settings.convert == "stream" and not self.streaming:
+            raise StageError("streaming the reads was asked for, but it needs the gate and the programs aria2c, fastq-dump and sra-stat")
+        for each in (dataset.donor, dataset.recipient):
+            if not Path(each).exists():
+                raise StageError(f"genome file not found: {each}")
+            check_fasta(each)
+        known = [each.bytes / 1e9 for each in dataset.samples if each.bytes]
+        if known and max(known) > settings.disk_gb:
+            self.warnings.append(f"The largest sample needs {max(known):.0f} GB of disk and only {settings.disk_gb:.0f} GB "
+                                 "was allowed for reads, so it will be fetched alone.")
+        if str(settings.work.resolve()).startswith("/dev/shm"):
+            self.warnings.append("The scratch files are kept in memory (/dev/shm): reads and indexes count against "
+                                 "the memory the run may use.")
+
+    async def prepare_recipient(self, recipient):
+        await recipient.build(self.budget, self.settings)
+        self.chromosomes = recipient.chromosomes()
+        return recipient
+
+    async def go(self, on_change=None):
+        """Runs all samples and returns how long it took."""
+        self.on_change = on_change
+        dataset, settings = self.dataset, self.settings
+        self.check_inputs()
+        cache = settings.work / "indexes"
+        donor = Index(dataset.donor, cache, settings.aligner, dataset.donor_circular)  # circular: True, False, or the names
+        recipient = Index(dataset.recipient, cache, self.recipient_aligner())
+        donor.check(self.budget)
+        recipient.check(self.budget)
+        await donor.build(self.budget, settings)
+        recipient.ready = asyncio.create_task(self.prepare_recipient(recipient))
+        sequences = fasta_sequences(dataset.donor)
+        lengths = {name: len(sequence) for name, sequence in sequences.items()}
+        self.donor_length = sum(lengths.values())
+        labels = {**read_labels(dataset.donor), **(dataset.donor_labels or {})}
+        circular = circular_names(dataset.donor_circular, lengths)
+        kinds = dataset.donor_kinds or {}
+        self.contigs = [{"name": name, "label": labels.get(name, name), "kind": kinds.get(name, "donor"), "length": length,
+                         "circular": name in circular} for name, length in lengths.items()]
+        if circular:
+            settings.rules = replace(settings.rules, circular=tuple((name, lengths[name]) for name in circular))
+        carried = self.donor_length <= LIBRARY_BASES
+        info = dataset.donor_info or {}
+        self.library = [{**each, "info": info.get(each["name"], {}), "sequence": sequences[each["name"]] if carried else ""} for each in self.contigs]
+        if not carried:
+            self.warnings.append(f"The donor holds {self.donor_length:,} bases, more than the page carries ({LIBRARY_BASES:,}): the library lists "
+                                 "its sequences without their bases.")
+        await asyncio.gather(*(self.sample(number, each, donor, recipient) for number, each in enumerate(dataset.samples)))
+        try:
+            await recipient.ready
+        except Exception as error:  # each sample has already failed with the same message
+            self.failures.setdefault("recipient index", failure_text(error))
+        return time.monotonic() - self.begun
+
+
+def make_pool(threads):
+    return ProcessPoolExecutor(max_workers=max(1, threads))

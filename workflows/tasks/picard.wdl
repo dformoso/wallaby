@@ -34,7 +34,7 @@ task filter_reads {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/picard-tools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -74,7 +74,7 @@ task filter_valid_reads {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/picard-tools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -96,7 +96,7 @@ task sam_to_fastq {
         set -e
         if [ -s "~{file}" ] 
         then 
-        java -Xmx40G -jar /usr/picard/picard.jar SamToFastq \
+        java -jar /usr/picard/picard.jar SamToFastq \
             ~{"INPUT=" + file} \
             ~{"FASTQ=" + out_fastq_1} \
             ~{"SECOND_END_FASTQ=" + out_fastq_2} \
@@ -113,7 +113,7 @@ task sam_to_fastq {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/picard-tools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

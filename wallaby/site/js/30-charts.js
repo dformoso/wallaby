@@ -1,0 +1,258 @@
+// 30-charts: charts of the whole run: where the insertions lie, which sample has which, the samples side by side.
+// A chart is drawn into a host element at the width the host has, and again when the width changes.
+
+const widthOf = host => Math.max(300, Math.floor(host.clientWidth || 600));
+
+// Round positions between two ends, at most one per `gap` pixels
+function ticks(from, to, pixels, gap = 110) {
+  const rough = Math.max(1e-9, (to - from) / Math.max(1, Math.floor(pixels / gap)));
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map(times => times * power).find(each => each >= rough);
+  const found = [];
+  for (let tick = Math.ceil(from / step) * step; tick <= to; tick += step) found.push(tick);
+  return found;
+}
+const median = list => { const sorted = [...list].sort((a, b) => a - b), mid = sorted.length >> 1; return sorted.length ? (sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2) : 0; };
+// Indices of values far from the rest, by distance from the median in units of the median absolute deviation
+function outliers(values, { log = false, floor = 0.15, limit = 4 } = {}) {
+  const used = values.map(value => (finite(value) && (!log || value > 0) ? (log ? Math.log10(value) : value) : null));
+  const known = used.filter(value => value != null);
+  if (known.length < 6) return new Set();
+  const centre = median(known), spread = Math.max(1.4826 * median(known.map(value => Math.abs(value - centre))), log ? floor : Math.abs(centre) * floor);
+  return new Set(used.flatMap((value, at) => (value != null && Math.abs(value - centre) > limit * spread ? [at] : [])));
+}
+
+// A dot that is the mark of one insertion on a chart: its tier's colour, a ring of the page's colour around it so that neighbours stay apart
+function dot(parent, x, y, tier, radius = 5) {
+  return parent.appendChild(s("circle", { cx: x, cy: y, r: radius, fill: tierFill(tier), stroke: "var(--bg)", "stroke-width": 2 }));
+}
+function insertionTip(transfer) {
+  const v = transfer.v;
+  return [`${donorLabel(v.donor)} at ${v.locusText}`, `${tierInfo(v.tier).label}, ${plural(v.nsamples, "sample")}, ${plural(v.crossing, "read pair")}`, spotText(transfer)].filter(Boolean);
+}
+
+// ---------- Where the insertions lie ----------
+
+let genomeMode = store.get("genome-mode", "band");
+// The mark nearest the pointer, or the one that the arrow keys have come to, says what it is
+function attachMarks(svg, marks, { ring = 5 } = {}) {
+  let chosen = -1;
+  const focus = svg.appendChild(s("circle", { class: "focusring", r: ring + 5, hidden: "" }));
+  const show = (index, event) => {
+    chosen = index;
+    if (index < 0) { focus.setAttribute("hidden", ""); svg.style.cursor = ""; hideTip(); return; }
+    const mark = marks[index];
+    focus.removeAttribute("hidden");
+    focus.setAttribute("cx", mark.x);
+    focus.setAttribute("cy", mark.y);
+    svg.style.cursor = "pointer";
+    if (event) showTip(event.clientX, event.clientY, insertionTip(mark.transfer));
+    else { const box = svg.getBoundingClientRect(); showTip(box.left + mark.x, box.top + mark.y + 12, insertionTip(mark.transfer)); }
+  };
+  const near = event => {
+    const box = svg.getBoundingClientRect();
+    const px = event.clientX - box.left, py = event.clientY - box.top;
+    let best = -1, away = 18;
+    marks.forEach((mark, at) => {
+      const gap = Math.hypot(mark.x - px, mark.y - py) - (mark.pull ?? 0);
+      if (gap < away || (gap === away && best >= 0 && mark.transfer.v.rank < marks[best].transfer.v.rank)) { away = gap; best = at; }
+    });
+    return best;
+  };
+  svg.addEventListener("pointermove", event => show(near(event), event));
+  svg.addEventListener("pointerleave", () => show(-1));
+  svg.addEventListener("click", event => { const at = near(event); if (at >= 0) goTo(insertionHref(marks[at].transfer)); });
+  const order = marks.map((mark, at) => at).sort((a, b) => marks[a].x - marks[b].x || marks[a].transfer.v.rank - marks[b].transfer.v.rank);
+  svg.addEventListener("keydown", event => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step && order.length) { const now = order.indexOf(chosen); show(order[clamp((now < 0 ? (step > 0 ? -1 : order.length) : now) + step, 0, order.length - 1)]); event.preventDefault(); }
+    else if (event.key === "Enter" && chosen >= 0) goTo(insertionHref(marks[chosen].transfer));
+    else if (event.key === "Escape") show(-1);
+  });
+  svg.addEventListener("focus", () => { if (chosen < 0 && order.length) show(order[0]); });
+  svg.addEventListener("blur", () => show(-1));
+}
+
+function genomeStrip(host, transfers, mode = "band") {
+  host.replaceChildren();
+  if (!CHROM.size) { host.append(h("p", { class: "muted" }, "The lengths of the chromosomes are not in this document, so the places cannot be drawn.")); return; }
+  const placed = transfers.filter(transfer => CHROM.has(transfer.chr));
+  const off = transfers.length - placed.length;
+  const width = widthOf(host), narrow = width < 560;
+  const marks = [];
+  let svg;
+  if (mode === "tracks") {
+    const names = [...CHROM.keys()].filter(name => CHROM.get(name).length > 1e6 || placed.some(transfer => transfer.chr === name));
+    const row = 26, label = 36, longest = top(names.map(name => CHROM.get(name).length)), scale = (width - label - 10) / longest, height = names.length * row + 12;
+    svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
+    names.forEach((name, at) => {
+      const y = 6 + at * row, base = y + 20, chromosome = CHROM.get(name);
+      svg.append(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num" }, chromosomeLabel(name)), s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)" }));
+    });
+    for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier)) {
+      const at = names.indexOf(transfer.chr), x = label + transfer.v.at * scale, base = 6 + at * row + 20, lift = 5 + 2.4 * Math.min(transfer.v.nsamples, 5);
+      svg.append(s("line", { x1: x, x2: x, y1: base, y2: base - lift, stroke: tierFill(transfer.v.tier), "stroke-width": 1.5 }));
+      dot(svg, x, base - lift, transfer.v.tier, 3.6);
+      marks.push({ transfer, x, y: base - lift });
+    }
+  } else {
+    const left = 8, right = 8, height = narrow ? 138 : 158, base = height - 34, scale = (width - left - right) / GENOME, room = base - 34;
+    svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
+    for (const [name, chromosome] of CHROM) {
+      const x = left + chromosome.offset * scale, wide = chromosome.length * scale;
+      svg.append(s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)" }));
+      if (wide >= 13) svg.append(s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num" }, chromosomeLabel(name)));
+    }
+    for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {
+      const x = left + (CHROM.get(transfer.chr).offset + transfer.v.at) * scale, lift = Math.min(room, 20 + 15 * Math.min(transfer.v.nsamples - 1, 4));
+      svg.append(s("line", { x1: x, x2: x, y1: base, y2: base - lift, stroke: tierFill(transfer.v.tier), "stroke-width": 1.5 }));
+      dot(svg, x, base - lift, transfer.v.tier);
+      marks.push({ transfer, x, y: base - lift });
+    }
+    // names above the strongest marks, as many as fit without touching
+    const taken = [];
+    for (const mark of [...marks].sort((a, b) => a.transfer.v.rank - b.transfer.v.rank)) {
+      const name = mark.transfer.v.genes[0];
+      if (!name || taken.length >= (narrow ? 4 : 9)) continue;
+      const half = name.length * 3.4 + 4, x = clamp(mark.x, left + half, width - right - half);
+      if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
+      taken.push({ x, y: mark.y, half });
+      svg.append(s("text", { x, y: mark.y - 12, "text-anchor": "middle", class: "strong halo" }, name));
+    }
+  }
+  host.append(svg);
+  attachMarks(svg, marks);
+  if (off) host.append(h("p", { class: "note" }, `${plural(off, "insertion")} ${off === 1 ? "lies" : "lie"} on pieces of the reference that are not among the chromosomes drawn here; the table has them.`));
+}
+const ariaOf = (placed, off) => `Where ${plural(placed.length, "insertion")} lie on the chromosomes${off ? `, and ${off} elsewhere` : ""}. Each mark is one insertion, coloured by its evidence level and taller for more samples. The table view lists them. Use the arrow keys to step from one to the next and Enter to open one.`;
+
+function genomeChart(transfers) {
+  const modes = [["band", "In one line"], ["tracks", "One line each"]];
+  const holder = chart("genome", "Where they lie", {
+    legend: levelLegend(h("span", null, "taller: in more samples")),
+    draw: host => genomeStrip(host, transfers, genomeMode),
+    table: () => ({
+      head: ["Place", "Donor", "Gene", "Evidence", "Samples", "Read pairs"],
+      rows: [...transfers].sort((a, b) => a.v.position - b.v.position).map(transfer => [h("a", { href: insertionHref(transfer) }, transfer.v.locusText), donorLabel(transfer.v.donor), transfer.v.genes[0] ?? "–", tierInfo(transfer.v.tier).label, transfer.v.nsamples, transfer.v.crossing]),
+    }),
+    actions: (() => {
+      let box = null;
+      const make = () => seg("How to lay out the chromosomes", modes, genomeMode, key => { genomeMode = key; store.set("genome-mode", key); const next = make(); box.replaceWith(next); box = next; holder.redraw(); });
+      return box = make();
+    })(),
+  });
+  return holder;
+}
+
+// ---------- Which sample has which insertion ----------
+
+// rows and columns are lists of anything; `cell(row, col)` gives {tier, ...} or null.
+// `row` and `col`: {items, label(item), href(item), size} ; `tip(row, col, cell)` gives the tooltip
+function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colHref, tip, cellHref, size = 16, hideColLabels = false, fit = false, ariaLabel }) {
+  host.replaceChildren();
+  const narrow = widthOf(host) < 520;
+  const longest = labels => top(labels.map(text => Math.min(text.length, 22)));
+  const left = clamp(longest(rows.map(rowLabel)) * 6.4 + 16, 80, 190), headRoom = hideColLabels ? 8 : clamp(longest(cols.map(colLabel)) * 5.9 + 20, 40, 150);
+  if (fit) size = clamp(Math.floor((widthOf(host) - left - 12) / Math.max(1, cols.length)) - 3, 10, 24);
+  const step = size + 3;
+  const width = left + cols.length * step + 8, height = headRoom + rows.length * step + 8;
+  const holder = h("div", { class: "matrixwrap" });
+  const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "group", tabindex: "0", style: { width: `${width}px`, maxWidth: "none" }, "aria-label": ariaLabel });
+  const defs = svg.appendChild(s("defs"));
+  defs.append(s("pattern", { id: "empty-cell", x: left, y: headRoom, width: step, height: step, patternUnits: "userSpaceOnUse" }, s("circle", { cx: step / 2 - 1.5, cy: step / 2 - 1.5, r: 1.2, fill: "var(--line-2)" })));
+  svg.append(s("rect", { x: left, y: headRoom, width: cols.length * step, height: rows.length * step, fill: "url(#empty-cell)" }));
+  const band = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" })), band2 = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" }));
+  rows.forEach((row, at) => {
+    const label = rowLabel(row), clipped = label.length > 22 ? `${label.slice(0, 21)}…` : label;
+    const text = s("text", { x: left - 8, y: headRoom + at * step + size - 3, "text-anchor": "end", class: "num" }, clipped);
+    svg.append(rowHref ? s("a", { href: rowHref(row) }, text) : text);
+  });
+  if (!hideColLabels) {
+    cols.forEach((col, at) => {
+      const label = colLabel(col), clipped = label.length > 20 ? `${label.slice(0, 19)}…` : label;
+      const x = left + at * step + size / 2;
+      const text = s("text", { x, y: headRoom - 6, transform: `rotate(-55 ${x} ${headRoom - 6})`, "text-anchor": "start", class: "num", style: { fill: "var(--ink-2)" } }, clipped);
+      svg.append(colHref ? s("a", { href: colHref(col) }, text) : text);
+    });
+  }
+  const filled = [];
+  rows.forEach((row, r) => cols.forEach((col, c) => {
+    const value = cell(row, col);
+    if (!value) return;
+    const x = left + c * step, y = headRoom + r * step;
+    filled.push({ r, c, value });
+    svg.append(s("rect", { x, y, width: size, height: size, rx: 4, fill: tierFill(value.tier), stroke: value.weak ? "var(--ink-3)" : "none", "stroke-dasharray": value.weak ? "2 2" : "none" }));
+  }));
+  const ring = svg.appendChild(s("rect", { class: "focusring", rx: 5, hidden: "" }));
+  let at = null;
+  const mark = (r, c, event) => {
+    at = r == null ? null : { r, c };
+    if (r == null) { ring.setAttribute("hidden", ""); band.setAttribute("hidden", ""); band2.setAttribute("hidden", ""); svg.style.cursor = ""; hideTip(); return; }
+    band.removeAttribute("hidden"); band2.removeAttribute("hidden");
+    Object.entries({ x: left, y: headRoom + r * step - 1.5, width: cols.length * step, height: step }).forEach(([k, v]) => band.setAttribute(k, v));
+    Object.entries({ x: left + c * step - 1.5, y: headRoom, width: step, height: rows.length * step }).forEach(([k, v]) => band2.setAttribute(k, v));
+    const value = cell(rows[r], cols[c]);
+    ring.removeAttribute("hidden");
+    Object.entries({ x: left + c * step - 1, y: headRoom + r * step - 1, width: size + 2, height: size + 2 }).forEach(([k, v]) => ring.setAttribute(k, v));
+    svg.style.cursor = value ? "pointer" : "";
+    const content = tip(rows[r], cols[c], value);
+    if (event) showTip(event.clientX, event.clientY, content);
+    else { const box = svg.getBoundingClientRect(); showTip(box.left + left + c * step, box.top + headRoom + r * step + step, content); }
+  };
+  const locate = event => {
+    const box = svg.getBoundingClientRect(), c = Math.floor((event.clientX - box.left - left) / step), r = Math.floor((event.clientY - box.top - headRoom) / step);
+    return r >= 0 && r < rows.length && c >= 0 && c < cols.length ? [r, c] : [null, null];
+  };
+  svg.addEventListener("pointermove", event => mark(...locate(event), event));
+  svg.addEventListener("pointerleave", () => mark(null));
+  svg.addEventListener("click", event => { const [r, c] = locate(event); if (r != null) { const value = cell(rows[r], cols[c]); if (value && cellHref) goTo(cellHref(rows[r], cols[c], value)); } });
+  svg.addEventListener("keydown", event => {
+    const move = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[event.key];
+    if (move) { const now = at ?? { r: 0, c: -1 }; mark(clamp(now.r + move[0], 0, rows.length - 1), clamp(now.c + move[1], 0, cols.length - 1)); event.preventDefault(); }
+    else if (event.key === "Enter" && at) { const value = cell(rows[at.r], cols[at.c]); if (value && cellHref) goTo(cellHref(rows[at.r], cols[at.c], value)); }
+    else if (event.key === "Escape") mark(null);
+  });
+  svg.addEventListener("focus", () => { if (!at && filled.length) mark(filled[0].r, filled[0].c); });
+  svg.addEventListener("blur", () => mark(null));
+  holder.append(svg);
+  host.append(holder);
+  if (width > widthOf(host)) host.append(h("p", { class: "note" }, "Scroll sideways for the rest."));
+}
+
+// ---------- The samples side by side: reads and how much of them reach the donor ----------
+
+function qcStrip(host, samples) {
+  host.replaceChildren();
+  const width = widthOf(host), left = 2, right = 2, count = samples.length, panelHeight = 92, gap = 34;
+  const height = 2 * panelHeight + gap + 34;
+  const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-label": `Read pairs sequenced and the share of them that reach a donor, for each of ${plural(count, "sample")}. The table view has the numbers.` });
+  const column = (width - left - right) / Math.max(1, count), barWidth = clamp(column * 0.68, 3, 22);
+  const reads = samples.map(sample => sample.sequenced), shares = samples.map(sample => sample.viral_fraction);
+  const oddReads = outliers(reads, { log: true, floor: 0.2 }), oddShares = outliers(shares, { log: true, floor: 0.35 });
+  const panels = [
+    { title: "Read pairs sequenced", values: reads, odd: oddReads, y: 24, format: value => `${fixed(value / 1e6, 0)} M`, scale: value => value / Math.max(1, top(reads.filter(finite))) },
+    { title: "Pairs that reach a donor, as a share of all (each step up is ten times more)", values: shares, odd: oddShares, y: 24 + panelHeight + gap, format: fractionText,
+      scale: value => { const known = shares.filter(share => finite(share) && share > 0), low = Math.log10(Math.min(...known) / 2), high = Math.log10(Math.max(...known)); return value > 0 ? (Math.log10(value) - low) / Math.max(1e-6, high - low) : 0; } },
+  ];
+  for (const panel of panels) {
+    svg.append(s("text", { x: left, y: panel.y - 8, class: "strong" }, panel.title), s("line", { class: "axis", x1: left, x2: width - right, y1: panel.y + panelHeight, y2: panel.y + panelHeight }));
+    samples.forEach((sample, at) => {
+      const value = panel.values[at], x = left + at * column + (column - barWidth) / 2;
+      const link = s("a", { href: qualityHref(sample.name) });
+      const tall = finite(value) ? Math.max(2, panel.scale(value) * (panelHeight - 24)) : 0;
+      if (tall) link.append(s("rect", { x, y: panel.y + panelHeight - tall, width: barWidth, height: tall, rx: Math.min(3, barWidth / 3), fill: panel.odd.has(at) ? "var(--warn)" : "var(--ink-3)" }));
+      link.append(s("rect", { x: left + at * column, y: panel.y, width: column, height: panelHeight, fill: "transparent" }));
+      tipOn(link, () => [sample.name, `${plural(sample.sequenced ?? 0, "pair")} sequenced`, `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, "pair")})`, panel.odd.has(at) ? "unlike most samples" : ""].filter(Boolean));
+      svg.append(link);
+      if (panel.odd.has(at) && tall) svg.append(s("text", { x: clamp(x + barWidth / 2, 40, width - 40), y: panel.y + panelHeight - tall - 6, "text-anchor": "middle", class: "strong halo" }, sample.name.length > 14 ? `${sample.name.slice(0, 13)}…` : sample.name));
+    });
+  }
+  host.append(svg);
+}
+function qcTable(samples) {
+  return {
+    head: ["Sample", "Read pairs", "Pairs that reach a donor", "Their share"],
+    rows: samples.map(sample => [h("a", { href: qualityHref(sample.name) }, sample.name), sample.sequenced ?? "", sample.donor_pairs ?? "", fractionText(sample.viral_fraction)]),
+  };
+}

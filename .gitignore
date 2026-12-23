@@ -1,0 +1,10 @@
+# what runs write: results, simulated data, scratch
+outputs/*
+!outputs/example/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# large public data, fetched on request
+data/ref_genomes/human/
+data/annotation/

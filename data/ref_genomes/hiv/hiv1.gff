@@ -1,0 +1,29 @@
+##gff-version 3
+##sequence-region AF033819.3 1 9181
+# HIV-1 reference AF033819.3 (9,181 bases; the sequence of RefSeq NC_001802.1), as the RNA genome: R-U5 at the 5' end, U3-R at the 3' end.
+# Genes and coding regions from the NCBI feature tables of AF033819.3 and NC_001802.1, checked against hiv1.fa: every coding
+# region starts with ATG (pol is made by a frameshift, so its start is TTT), ends at a stop, and translates to the length of
+# its protein record. The two LTR rows are derived: this reference holds no complete LTR (it has R-U5 at one end and U3-R at
+# the other). In a provirus the host meets U3 at base 8,632 (5' LTR) and the end of U5 at base 180 (3' LTR).
+AF033819.3	NCBI	gene	336	1838	.	+	.	ID=gene-gag;Name=gag;gene=gag;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	336	1838	.	+	0	ID=cds-gag;Parent=gene-gag;Name=gag;gene=gag;product=Gag polyprotein
+AF033819.3	NCBI	gene	1631	4642	.	+	.	ID=gene-pol;Name=pol;gene=pol;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	1631	4642	.	+	0	ID=cds-pol;Parent=gene-pol;Name=pol;gene=pol;product=Pol polyprotein (made by a frameshift from gag)
+AF033819.3	NCBI	gene	4587	5165	.	+	.	ID=gene-vif;Name=vif;gene=vif;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	4587	5165	.	+	0	ID=cds-vif;Parent=gene-vif;Name=vif;gene=vif;product=Vif
+AF033819.3	NCBI	gene	5105	5341	.	+	.	ID=gene-vpr;Name=vpr;gene=vpr;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	5105	5341	.	+	0	ID=cds-vpr;Parent=gene-vpr;Name=vpr;gene=vpr;product=Vpr
+AF033819.3	NCBI	gene	5377	7970	.	+	.	ID=gene-tat;Name=tat;gene=tat;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	5377	5591	.	+	0	ID=cds-tat;Parent=gene-tat;Name=tat;gene=tat;product=Tat (two exons)
+AF033819.3	NCBI	CDS	7925	7970	.	+	1	ID=cds-tat;Parent=gene-tat;Name=tat;gene=tat;product=Tat (two exons)
+AF033819.3	NCBI	gene	5516	8199	.	+	.	ID=gene-rev;Name=rev;gene=rev;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	5516	5591	.	+	0	ID=cds-rev;Parent=gene-rev;Name=rev;gene=rev;product=Rev (two exons)
+AF033819.3	NCBI	CDS	7925	8199	.	+	2	ID=cds-rev;Parent=gene-rev;Name=rev;gene=rev;product=Rev (two exons)
+AF033819.3	NCBI	gene	5608	5856	.	+	.	ID=gene-vpu;Name=vpu;gene=vpu;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	5608	5856	.	+	0	ID=cds-vpu;Parent=gene-vpu;Name=vpu;gene=vpu;product=Vpu
+AF033819.3	NCBI	gene	5771	8341	.	+	.	ID=gene-env;Name=env;gene=env;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	5771	8341	.	+	0	ID=cds-env;Parent=gene-env;Name=env;gene=env;product=Env polyprotein gp160
+AF033819.3	NCBI	gene	8343	8714	.	+	.	ID=gene-nef;Name=nef;gene=nef;gene_biotype=protein_coding
+AF033819.3	NCBI	CDS	8343	8714	.	+	0	ID=cds-nef;Parent=gene-nef;Name=nef;gene=nef;product=Nef
+AF033819.3	derived	long_terminal_repeat	1	180	.	+	.	ID=ltr-1;Name=R-U5;Note=Derived. The right part of an LTR; the left part, U3, is at the other end of this reference
+AF033819.3	derived	long_terminal_repeat	8632	9181	.	+	.	ID=ltr-8632;Name=U3-R;Note=Derived. The left part of an LTR; the right part, U5, is at the other end of this reference

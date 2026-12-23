@@ -78,7 +78,7 @@ task putative_insertions {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/overlaps:latest"
+        docker: "dformoso/wallaby-overlaps:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

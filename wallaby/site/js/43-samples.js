@@ -1,0 +1,138 @@
+// 43-samples: what each sample holds, which insertions samples share, and one sample in full.
+
+const ofPage = filter => tidy({ tier: filter.tier, donor: filter.donor }); // what a page of totals can be asked: the evidence level and the donor
+
+function viewSamples(route) {
+  const filter = ofPage(filterFrom(route.query)), at = other => address("samples", askOf(ofPage(other))), root = h("div", { class: "stack" });
+  const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stage}`).join(", ");
+  root.append(pageHead("Samples", SAMPLES.length ? `${plural(SAMPLES.length, "sample")}, ${state}. Counting the ${levelled(filter)}.` : "This run has no samples.", levelMenu(filter, at)));
+  const warn = notices();
+  if (warn) root.append(warn);
+  if (!SAMPLES.length) return finish("Samples", root, "samples");
+  const donorsOf = sample => unique(select({ ...filter, sample: sample.name }).map(transfer => donorLabel(transfer.v.donor)));
+  root.append(sortableTable([
+    { key: "name", label: "Sample", render: sample => [h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null], value: sample => sample.name },
+    { key: "found", label: "Putative insertions", numeric: true, render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => count({ ...filter, sample: sample.name }) },
+    ...(MULTI ? [{ key: "donors", label: "Donors in them", wrap: true, render: sample => listOf(donorsOf(sample), 3) || "–", value: sample => donorsOf(sample).length }] : []),
+    { key: "reach", label: "Reads that reach a donor, per million", numeric: true, render: sample => (sample.viral_fraction == null ? "–" : perMillion(sample.viral_fraction * 1e6)), value: sample => sample.viral_fraction ?? -1 },
+    { key: "pairs", label: "Read pairs sequenced", numeric: true, render: sample => number(sample.sequenced), value: sample => sample.sequenced ?? -1 },
+    { key: "state", label: "State", render: sample => [stageMark(stageOf(sample)), noteOf(sample) ? h("small", null, noteOf(sample)) : null], value: sample => STAGES.indexOf(stageOf(sample)) },
+    { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a", { class: "see", href: qualityHref(sample.name) }, "Quality")) },
+  ], SAMPLES, { id: "samples", list: "samples", limit: 60, rowHref: sample => sampleHref(sample.name), rowClass: sample => (stageOf(sample) === "failed" ? "failed" : ""), label: "All samples" }));
+  if (SAMPLES.length > 1 && TRANSFERS.length) root.append(sharedBlock(filter, at), matrixBlock(filter));
+  return finish("Samples", root, "samples");
+}
+
+// The insertions that more than one sample has: the nearest thing to a place that is hit again and again
+function sharedBlock(filter, at) {
+  const shared = { ...filter, shared: true }, rows = select(shared), box = block("Insertions that samples share", { id: "shared" });
+  if (!rows.length) {
+    const more = count({ ...shared, tier: "all" });
+    box.append(h("p", null, count(filter) ? count(filter) === 1 ? `The one ${levelled(filter, 1)} is seen in one sample only.` : `None of the ${number(count(filter))} ${levelled(filter)} is seen in more than one sample.` : "There is none at this level.", more ? [" At every evidence level there ", more === 1 ? "is " : "are ", tally({ ...shared, tier: "all" }), "."] : null));
+    return box;
+  }
+  const best = [...rows].sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank);
+  box.append(h("p", null, tally(shared, found => plural(found, "insertion")), ` ${rows.length === 1 ? "is" : "are"} seen in 2 or more samples. A place that many samples share can be a real site they have in common, or a stretch where reads go wrong in every sample.`),
+    sortableTable([
+      { key: "place", label: "Place", render: transfer => h("a", { class: "main", href: insertionHref(transfer) }, transfer.v.locusText), value: transfer => transfer.v.position },
+      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: transfer => transfer.v.genes[0] ?? "~" }] : []), ...(MULTI ? [{ key: "donor", label: "Donor", render: transfer => donorLabel(transfer.v.donor), value: transfer => donorLabel(transfer.v.donor) }] : []),
+      { key: "evidence", label: "Evidence", render: transfer => evidence(transfer.v.tier), value: transfer => transfer.v.rank },
+      { key: "samples", label: "Samples", numeric: true, render: transfer => number(transfer.v.nsamples), value: transfer => transfer.v.nsamples },
+    ], best, { id: "shared", limit: 10, rowHref: insertionHref, label: "Insertions that samples share, most samples first" }));
+  return box;
+}
+
+// Which sample has which insertion: a row for each sample, a column for each of the best places, a square where the sample has it
+const matrixState = { top: 40, columns: "rank", rows: "dataset" };
+function matrixBlock(filter) {
+  const shown = select(filter);
+  if (!shown.length) return h("div");
+  const sizes = [20, 40, 80, 150].filter(size_ => size_ < shown.length), sites = () => {
+    const list = shown.slice(0, matrixState.top);
+    return matrixState.columns === "shared" ? list.sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank) : matrixState.columns === "position" ? list.sort((a, b) => a.v.position - b.v.position) : list;
+  };
+  const lines = () => {
+    const list = [...SAMPLES], has = new Map(list.map(sample => [sample.name, sites().filter(transfer => transfer.v.own.has(sample.name)).length]));
+    return matrixState.rows === "found" ? list.sort((a, b) => has.get(b.name) - has.get(a.name)) : matrixState.rows === "name" ? list.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })) : list;
+  };
+  const again = (key, value) => { matrixState[key] = value; box.redraw(); };
+  const siteName = transfer => `${donorLabel(transfer.v.donor)} ${transfer.v.genes[0] ?? `${chromosomeLabel(transfer.chr)}:${fixed(transfer.v.at / 1e6, 1)}M`}`;
+  const box = chart("matrix", "Which sample has which insertion", {
+    hint: shown.length > matrixState.top ? `The best ${number(matrixState.top)} of ${number(shown.length)}.` : "",
+    legend: levelLegend(h("span", null, "each square in the level of that sample alone")),
+    draw: host => matrixChart(host, { rows: lines(), cols: sites(), size: 16, fit: true, rowLabel: sample => sample.name, colLabel: siteName, rowHref: sample => sampleHref(sample.name), colHref: transfer => insertionHref(transfer),
+      cellHref: (sample, transfer) => insertionHref(transfer, { sample: sample.name }), cell: (sample, transfer) => { const row = transfer.v.own.get(sample.name); return row ? { tier: row.tier ?? transfer.v.tier } : null; },
+      tip: (sample, transfer, value) => [`${siteName(transfer)} in ${sample.name}`, value ? `${tierInfo(value.tier).label} from this sample alone, ${plural(transfer.v.own.get(sample.name).fragments, "fragment")}` : "not found in this sample", transfer.v.locusText],
+      ariaLabel: `Which of ${plural(SAMPLES.length, "sample")} has each of ${plural(sites().length, "insertion")}. Arrow keys move over the squares and Enter opens the insertion. The table view lists the same.` }),
+    table: () => ({ head: ["Insertion", "Place", "Evidence", "Samples that have it, each with its own level"], rows: sites().map(transfer => [h("a", { href: insertionHref(transfer) }, siteName(transfer)), transfer.v.locusText, tierInfo(transfer.v.tier).label, h("span", { class: "wrapok" }, transfer.v.rows.map(row => `${row.sample} (${tierWord(row.tier)})`).join(", "))]) }),
+    actions: h("div", { class: "menus" }, sizes.length ? choose("Show", [...sizes.map(size_ => [String(size_), `The best ${size_}`]), [String(shown.length), `All ${number(shown.length)}`]], String(sizes.includes(matrixState.top) ? matrixState.top : shown.length <= matrixState.top ? shown.length : sizes.at(-1)), value => again("top", Number(value))) : null,
+      choose("Columns by", [["rank", "Evidence"], ["shared", "Samples that have it"], ["position", "Position"]], matrixState.columns, value => again("columns", value)), choose("Rows by", [["dataset", "Order of the run"], ["found", "Most of these"], ["name", "Name"]], matrixState.rows, value => again("rows", value))) });
+  return box;
+}
+
+// ---------- One sample ----------
+
+// The way to the other samples: back to all, the previous and the next, and a menu
+function sampleSteps(sample, href, all, text) {
+  const at = SAMPLES.indexOf(sample), one = (offset, label) => { const other = SAMPLES[at + offset]; return h("a", { class: "btn", href: other ? href(other.name) : undefined, "aria-disabled": other ? undefined : "true", "aria-label": `${label} sample${other ? `: ${other.name}` : ""}`, "data-key": `sample${offset}` }, offset < 0 ? icon("left") : null, label, offset > 0 ? icon("right") : null); };
+  const jump = h("select", { "aria-label": "Jump to another sample", "data-key": "jump", onchange: event => goTo(href(event.target.value)) }, SAMPLES.map(each => h("option", { value: each.name }, each.name)));
+  jump.value = sample.name;
+  return h("div", { class: "stepper" }, h("a", { class: "back", href: all }, icon("left"), text), SAMPLES.length > 1 ? h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(SAMPLES.length)}`), one(-1, "Previous"), jump, one(1, "Next")) : null);
+}
+function stageNotice(sample) {
+  const stage = stageOf(sample);
+  if (stage === "failed") return notice("bad", h("p", null, bold("This sample failed. "), "Nothing of it is in the results."), h("pre", null, messageOf(sample) || "No message was recorded."));
+  if (stage !== "done") return notice("note", h("p", null, `This sample is still being worked on (${stage}${noteOf(sample) ? `, ${noteOf(sample)}` : ""}). What it holds will appear here when it is done.`));
+  return null;
+}
+
+function viewSample(route) {
+  const sample = BY_SAMPLE.get(route.args[0]);
+  if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("samples") }, "All samples"), "samples");
+  const name = sample.name, fixed_ = { sample: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`sample/${encodeURIComponent(name)}`, { ...askOf(other), sample: "" }), root = h("div", { class: "stack" });
+  fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, name), h("p", { class: "sub" }, [sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : "", sample.sequenced ? `${number(sample.sequenced)} read pairs sequenced` : ""].filter(Boolean).join(" · "), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "Quality control of this sample")] : null)), stageNotice(sample)]);
+  if (sample.sequenced === undefined) return finish(name, root, "samples");
+  root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, "Its putative insertions"), h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
+  const own = sample.tiers ?? {}, mine = [1, 2, 3, 4].filter(tier => own[tier]);
+  if (SAMPLES.length > 1 && mine.length) root.append(h("p", { class: "note" }, "The level of an insertion pools the reads of all its samples. ", term("own", "From this sample alone"), ` they would be ${mine.map(tier => `${number(own[tier])} ${tierWord(tier)}`).join(", ")}.`));
+  if (MULTI) root.append(donorsHere(sample, filter));
+  const jobs = (RUN.jobs ?? []).filter(job => job.sample === name);
+  if (jobs.length) root.append(h("div", { class: "folds" }, fold("Its steps in the run", () => { const host = h("div"); registerDraw(() => sampleTimeline(host, jobs), host); return h("div", null, host, tableFrom(jobsTable(jobs))); }, { id: "steps", hint: duration(wallTime(name)) })));
+  return finish(name, root, "samples");
+}
+// The reads of a donor in a sample, as a cell: their number, or that there are only matches too short to say that it is there
+const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sample)?.reads; return reads ? number(reads) : onlyShort(donor, sample) ? h("span", { class: "muted" }, "only short matches") : "0"; };
+// The donors that this sample has reads of: joined to human or only there
+function donorsHere(sample, filter) {
+  const rows = CONTIGS.map(contig => ({ contig, reads: READS.get(contig.name)?.get(sample.name), found: count({ tier: filter.tier, sample: sample.name, donor: [contig.name] }) })).filter(row => row.reads || row.found).sort((a, b) => b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
+  return block("Donors found in it", { id: "donors-here", hint: rows.length ? `A donor with reads and no insertion is in the DNA without being joined to ${HOST()} DNA.` : "" }, sortableTable([
+    { key: "name", label: "Donor", render: row => h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, row.contig.label), value: row => row.contig.label },
+    { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
+    { key: "reads", label: "Reads", numeric: true, render: row => readsCell(row.contig.name, sample.name), value: row => row.reads?.reads ?? 0 },
+    { key: "rate", label: "Per million read pairs", numeric: true, render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
+  ], rows, { id: "donors-here", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));
+}
+
+// ---------- The steps of a sample in the run ----------
+
+const JOBS = {
+  download: ["Download", "var(--line-2)"], unpack: ["Unpacking", "var(--quiet)"], scan: ["Search for donor reads", "var(--donor)"],
+  recipient: ["Alignment to human", "var(--human)"], evidence: ["Evidence and places", "var(--ink)"], index: ["Genome index", "var(--edge)"],
+};
+const jobKind = job => job.job.split(" ")[0];
+const wallTime = name => { const jobs = (RUN.jobs ?? []).filter(job => job.sample === name); return jobs.length ? top(jobs.map(job => job.end)) - least(jobs.map(job => job.start)) : null; };
+function sampleTimeline(host, jobs) {
+  host.replaceChildren();
+  const width = widthOf(host), first = least(jobs.map(job => job.start)), last = top(jobs.map(job => job.end)), span = Math.max(1, last - first), x = moment => 2 + (moment - first) / span * (width - 4);
+  const svg = s("svg", { class: "chart", width, height: 56, viewBox: `0 0 ${width} 56`, role: "img", "aria-label": `The steps of this sample in the run: ${jobs.map(job => `${job.job} took ${clock(job.end - job.start)}`).join(", ")}.` });
+  for (const job of jobs) {
+    const [name, fill] = JOBS[jobKind(job)] ?? [job.job, "var(--quiet)"], from = x(job.start), bar = s("rect", { x: from, y: 8, width: Math.max(3, x(job.end) - from - 1), height: 20, rx: 3, fill, "fill-opacity": job.threads === 0 ? 0.5 : 1 });
+    tipOn(bar, () => [name, `${clock(job.start)} to ${clock(job.end)}, took ${clock(job.end - job.start)}`, job.threads === 0 ? "uses no threads: it waits on the line" : plural(job.threads, "thread"), job.gb ? size(job.gb) : ""].filter(Boolean));
+    svg.append(bar);
+  }
+  svg.append(s("line", { class: "axis", x1: 2, x2: width - 2, y1: 36, y2: 36 }));
+  for (const tick of ticks(first, last, width, 120)) svg.append(s("line", { class: "axis", x1: x(tick), x2: x(tick), y1: 36, y2: 40 }), s("text", { x: clamp(x(tick), 16, width - 20), y: 53, "text-anchor": "middle", class: "num" }, clock(tick)));
+  host.append(svg, h("div", { class: "legend" }, unique(jobs.map(jobKind)).map(kind => h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)" } }), JOBS[kind]?.[0] ?? kind))));
+}
+const jobsTable = jobs => ({ head: ["Step", "Threads", "Start", "End", "Took"], rows: jobs.map(job => [JOBS[jobKind(job)]?.[0] ?? job.job, job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) });

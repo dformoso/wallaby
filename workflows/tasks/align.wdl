@@ -23,7 +23,7 @@ task index {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/aligners:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -71,9 +71,6 @@ task align {
             ~{fastq_1} \
             ~{fastq_2} \
             > ~{out_file}
-
-            mv Aligned.out.bam ~{out_file}
-        fi
     >>>
 
     output {
@@ -84,7 +81,7 @@ task align {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/aligners:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -140,8 +137,8 @@ task align_convert_index {
                 > "~{base_filename}.sam"
 
             samtools view \
-                ~{"-f " + include} \
-                ~{"-F " + exclude} \
+                ~{if include != "" then "-f " + include else ""} \
+                ~{if exclude != "" then "-F " + exclude else ""} \
                 ~{true="-h" false="" include_header} \
                 ~{true="-b" false="" output_file} \
                 ~{true="-c" false="" output_count} \
@@ -153,6 +150,7 @@ task align_convert_index {
 
             samtools sort \
                 ~{"-@ " + resources.cpu} \
+                -m 512M \
                 "~{base_filename}_raw.bam" \
                 > "~{base_filename}.bam"
 
@@ -168,7 +166,7 @@ task align_convert_index {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/bwa_samtools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

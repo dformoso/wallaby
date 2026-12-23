@@ -1,0 +1,32 @@
+# Everything the Wallaby engine runs: aligners, read trimming, BAM tools and the
+# Python it is written in. After changing a version here, regenerate
+# environment.lock with docker/lock.sh engine.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.14
+  - aria2=1.37.0
+  - bwa=0.7.19
+  - bwa-mem2=2.3
+  - curl
+  - fastp=1.4.0
+  - isa-l=2.32.1
+  - minimap2=2.31
+  - numba=0.68.1
+  - numpy=2.5.5
+  - nvidia-ml-py=13.620.70
+  - orjson=3.13.0
+  - pigz=2.8
+  - polars=2.2.0
+  - psutil=7.2.2
+  - pyarrow=26.0.1
+  - pysam=0.24.1
+  - pytest
+  - python-duckdb=2.0.1
+  - rapidgzip=0.16.2
+  - samtools=1.24
+  - seqkit=2.14.0
+  - sra-tools=3.4.1
+  - strobealign=0.20.0
+  - zstd=1.6.0

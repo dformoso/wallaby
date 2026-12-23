@@ -1,0 +1,80 @@
+##gff-version 3
+#!gff-spec-version 1.21
+#!processor NCBI annotwriter
+##sequence-region NC_001669.1 1 5243
+##species https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=1891767
+NC_001669.1	RefSeq	region	1	5243	.	+	.	ID=NC_001669.1:1..5243;Dbxref=taxon:1891767;Is_circular=true;gbkey=Src;genome=genomic;mol_type=genomic DNA;old-name=Polyomavirus maccacae
+NC_001669.1	RefSeq	protein_binding_site	13	52	.	-	.	ID=id-NC_001669.1:13..52;bound_moiety=large T-antigen;gbkey=protein_bind
+NC_001669.1	RefSeq	regulatory_region	21	27	.	-	.	ID=id-NC_001669.1:21..27;Note=early mRNA promoter element%3B 0.66 [66]%2C[78]%2C[79];gbkey=regulatory;regulatory_class=other
+NC_001669.1	RefSeq	primary_transcript	31	2599	.	-	.	ID=id-NC_001669.1:31..2599;Note=early mRNA (alt.) [23]%2C[71]%2C[75];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	31	2599	.	-	.	ID=exon-id-NC_001669.1:31..2599-1;Parent=id-NC_001669.1:31..2599;Note=early mRNA (alt.) [23]%2C[71]%2C[75];gbkey=prim_transcript
+NC_001669.1	RefSeq	primary_transcript	31	2587	.	-	.	ID=id-NC_001669.1:31..2587;Note=early mRNA (alt.) [3]%2C[39]%2C[46]%2C[71]%2C[75];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	31	2587	.	-	.	ID=exon-id-NC_001669.1:31..2587-1;Parent=id-NC_001669.1:31..2587;Note=early mRNA (alt.) [3]%2C[39]%2C[46]%2C[71]%2C[75];gbkey=prim_transcript
+NC_001669.1	RefSeq	origin_of_replication	32	83	.	+	.	ID=id-NC_001669.1:32..83;Note=replication origin auxiliary region%3B 0.67 [89];gbkey=rep_origin
+NC_001669.1	RefSeq	protein_binding_site	36	61	.	-	.	ID=id-NC_001669.1:36..61;bound_moiety=large T-antigen;gbkey=protein_bind
+NC_001669.1	RefSeq	repeat_region	40	60	.	-	.	ID=id-NC_001669.1:40..60;Note=21 bp non-tandem repeat I [110]%2C[102]%2C[112];gbkey=repeat_region
+NC_001669.1	RefSeq	repeat_region	62	82	.	-	.	ID=id-NC_001669.1:62..82;Note=21 bp tandem repeat II [110]%2C[102]%2C[112];gbkey=repeat_region
+NC_001669.1	RefSeq	repeat_region	83	103	.	-	.	ID=id-NC_001669.1:83..103;Note=21 bp tandem repeat III [110]%2C[102]%2C[112];gbkey=repeat_region
+NC_001669.1	RefSeq	repeat_region	107	178	.	-	.	ID=id-NC_001669.1:107..178;Note=72 bp tandem repeat enhancer sequence A [83]%2C[78]%2C [81]%2C[110];gbkey=repeat_region
+NC_001669.1	RefSeq	sequence_alteration	164	182	.	+	.	ID=id-NC_001669.1:164..182;Note=gggactttccacacctggt in strain 776 [44]%3B gt in strain 777%3B 0.69 [41]%2C[34];gbkey=variation;replace=gt
+NC_001669.1	RefSeq	repeat_region	179	250	.	-	.	ID=id-NC_001669.1:179..250;Note=72 bp tandem repeat enhancer sequence B [83]%2C[78]%2C [81]%2C[110];gbkey=repeat_region
+NC_001669.1	RefSeq	primary_transcript	264	2676	.	+	.	ID=id-NC_001669.1:264..2676;Note=minor late 19s mRNA [38]%2C[71]%2C[75];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	264	2676	.	+	.	ID=exon-id-NC_001669.1:264..2676-1;Parent=id-NC_001669.1:264..2676;Note=minor late 19s mRNA [38]%2C[71]%2C[75];gbkey=prim_transcript
+NC_001669.1	RefSeq	intron	295	434	.	+	.	ID=id-NC_001669.1:295..434;Note=late 19s intron [32]%2C[38];gbkey=intron
+NC_001669.1	RefSeq	primary_transcript	325	2676	.	+	.	ID=id-NC_001669.1:325..2676;Note=major late 19s mRNA [17]%2C[30]%2C[38]%2C[35]%2C[Proc. Natl. Acad. Sci. U.S.A. 76%2C 731-735 (1979;gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	325	2676	.	+	.	ID=exon-id-NC_001669.1:325..2676-1;Parent=id-NC_001669.1:325..2676;Note=major late 19s mRNA [17]%2C[30]%2C[38]%2C[35]%2C[Proc. Natl. Acad. Sci. U.S.A. 76%2C 731-735 (1979;gbkey=prim_transcript
+NC_001669.1	RefSeq	region	328	331	.	+	.	ID=id-NC_001669.1:328..331;gbkey=old_sequence
+NC_001669.1	RefSeq	gene	335	523	.	+	.	ID=gene-SV40gp2;Dbxref=GeneID:29031015;Name=SV40gp2;gbkey=Gene;gene_biotype=protein_coding;locus_tag=SV40gp2
+NC_001669.1	RefSeq	CDS	335	523	.	+	0	ID=cds-NP_043123.1;Parent=gene-SV40gp2;Dbxref=GenBank:NP_043123.1,GeneID:29031015;Name=NP_043123.1;gbkey=CDS;locus_tag=SV40gp2;product=hypothetical protein;protein_id=NP_043123.1
+NC_001669.1	RefSeq	intron	527	1462	.	+	.	ID=id-NC_001669.1:527..1462;Note=late 16s intron [30]%2C[38]%2C[19];gbkey=intron
+NC_001669.1	RefSeq	gene	562	1620	.	+	.	ID=gene-SV40gp3;Dbxref=GeneID:29031016;Name=SV40gp3;gbkey=Gene;gene_biotype=protein_coding;locus_tag=SV40gp3
+NC_001669.1	RefSeq	CDS	562	1620	.	+	0	ID=cds-NP_043124.1;Parent=gene-SV40gp3;Dbxref=GenBank:NP_043124.1,GeneID:29031016;Name=NP_043124.1;gbkey=CDS;locus_tag=SV40gp3;product=hypothetical protein;protein_id=NP_043124.1
+NC_001669.1	RefSeq	gene	916	1620	.	+	.	ID=gene-SV40gp4;Dbxref=GeneID:29031017;Name=SV40gp4;gbkey=Gene;gene_biotype=protein_coding;locus_tag=SV40gp4
+NC_001669.1	RefSeq	CDS	916	1620	.	+	0	ID=cds-NP_043125.1;Parent=gene-SV40gp4;Dbxref=GenBank:NP_043125.1,GeneID:29031017;Name=NP_043125.1;gbkey=CDS;locus_tag=SV40gp4;product=hypothetical protein;protein_id=NP_043125.1
+NC_001669.1	RefSeq	gene	1499	2593	.	+	.	ID=gene-SV40gp5;Dbxref=GeneID:29031018;Name=SV40gp5;gbkey=Gene;gene_biotype=protein_coding;locus_tag=SV40gp5
+NC_001669.1	RefSeq	CDS	1499	2593	.	+	0	ID=cds-NP_043126.1;Parent=gene-SV40gp5;Dbxref=GenBank:NP_043126.1,GeneID:29031018;Name=NP_043126.1;gbkey=CDS;locus_tag=SV40gp5;product=hypothetical protein;protein_id=NP_043126.1
+NC_001669.1	RefSeq	sequence_alteration	1626	1626	.	+	.	ID=id-SV40gp5;Dbxref=GeneID:29031018;Note=g in wild-type%3B a in temperature-sensitive mutant tsC260;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	1667	1667	.	+	.	ID=id-SV40gp5-2;Dbxref=GeneID:29031018;Note=c in wild-type%3B a in temperature-sensitive mutant tsB228;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	1680	1680	.	+	.	ID=id-SV40gp5-3;Dbxref=GeneID:29031018;Note=c in wild-type%3B g in temperature-sensitive mutant tsB218;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	1718	1718	.	+	.	ID=id-SV40gp5-4;Dbxref=GeneID:29031018;Note=g in wild-type%3B a in temperature-sensitive mutant tsB[204%2C211%2C265];gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	1719	1719	.	+	.	ID=id-SV40gp5-5;Dbxref=GeneID:29031018;Note=c in wild-type%3B t in temperature-sensitive mutant tsB8;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	1756	1756	.	+	.	ID=id-SV40gp5-6;Dbxref=GeneID:29031018;Note=a in wild-type%3B c in temperature-sensitive mutant tsB8;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	1995	1995	.	+	.	ID=id-SV40gp5-7;Dbxref=GeneID:29031018;Note=g in wild-type%3B c in temperature-sensitive mutant tsB221;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2003	2003	.	+	.	ID=id-SV40gp5-8;Dbxref=GeneID:29031018;Note=g in wild-type%3B a in temperature-sensitive mutant tsB201;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2084	2084	.	+	.	ID=id-SV40gp5-9;Dbxref=GeneID:29031018;Note=c in wild-type%3B t in temperature-sensitive mutant tsBC223;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2091	2091	.	+	.	ID=id-SV40gp5-10;Dbxref=GeneID:29031018;Note=c in wild-type%3B c in temperature-sensitive mutant tsB4;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2141	2141	.	+	.	ID=id-SV40gp5-11;Dbxref=GeneID:29031018;Note=c in wild-type%3B t in temperature-sensitive mutant tsC219;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2237	2237	.	+	.	ID=id-SV40gp5-12;Dbxref=GeneID:29031018;Note=c in wild-type%3B a in temperature-sensitive mutant tsC240;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2262	2262	.	+	.	ID=id-SV40gp5-13;Dbxref=GeneID:29031018;Note=c in wild-type%3B t in temperature-sensitive mutant tsC260;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2354	2354	.	+	.	ID=id-SV40gp5-14;Dbxref=GeneID:29031018;Note=c in wild-type%3B t in temperature-sensitive mutant tsBC[208%2C214%2C216%2C217%2C248%2C274];gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	sequence_alteration	2367	2367	.	+	.	ID=id-SV40gp5-15;Dbxref=GeneID:29031018;Note=a in wild-type%3B c in temperature-sensitive mutant tsBC11;gbkey=variation;locus_tag=SV40gp5
+NC_001669.1	RefSeq	primary_transcript	2587	5236	.	-	.	ID=id-NC_001669.1:2587..5236;Note=early mRNA (alt.) [3]%2C[8]%2C[39]%2C[46]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	2587	5236	.	-	.	ID=exon-id-NC_001669.1:2587..5236-1;Parent=id-NC_001669.1:2587..5236;Note=early mRNA (alt.) [3]%2C[8]%2C[39]%2C[46]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	primary_transcript	2587	5230	.	-	.	ID=id-NC_001669.1:2587..5230;Note=early mRNA (alt.) [3]%2C[39]%2C[46]%2C[78];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	2587	5230	.	-	.	ID=exon-id-NC_001669.1:2587..5230-1;Parent=id-NC_001669.1:2587..5230;Note=early mRNA (alt.) [3]%2C[39]%2C[46]%2C[78];gbkey=prim_transcript
+NC_001669.1	RefSeq	primary_transcript	2587	5225	.	-	.	ID=id-NC_001669.1:2587..5225;Note=early mRNA (alt.) [3]%2C[39]%2C[46]%2C[50]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	2587	5225	.	-	.	ID=exon-id-NC_001669.1:2587..5225-1;Parent=id-NC_001669.1:2587..5225;Note=early mRNA (alt.) [3]%2C[39]%2C[46]%2C[50]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	primary_transcript	2599	5236	.	-	.	ID=id-NC_001669.1:2599..5236;Note=early mRNA (alt.) [8]%2C[23]%2C[46]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	2599	5236	.	-	.	ID=exon-id-NC_001669.1:2599..5236-1;Parent=id-NC_001669.1:2599..5236;Note=early mRNA (alt.) [8]%2C[23]%2C[46]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	primary_transcript	2599	5230	.	-	.	ID=id-NC_001669.1:2599..5230;Note=early mRNA (alt.) [23]%2C[78];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	2599	5230	.	-	.	ID=exon-id-NC_001669.1:2599..5230-1;Parent=id-NC_001669.1:2599..5230;Note=early mRNA (alt.) [23]%2C[78];gbkey=prim_transcript
+NC_001669.1	RefSeq	primary_transcript	2599	5225	.	-	.	ID=id-NC_001669.1:2599..5225;Note=early mRNA (alt.) [23]%2C[50]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	exon	2599	5225	.	-	.	ID=exon-id-NC_001669.1:2599..5225-1;Parent=id-NC_001669.1:2599..5225;Note=early mRNA (alt.) [23]%2C[50]%2C[63];gbkey=prim_transcript
+NC_001669.1	RefSeq	polyA_signal_sequence	2608	2613	.	-	.	ID=id-NC_001669.1:2608..2613;Note=early mRNA polyadenyation signal on the comp strand%3B 0.16 [23]%2C[120];gbkey=regulatory;regulatory_class=polyA_signal_sequence
+NC_001669.1	RefSeq	polyA_signal_sequence	2637	2642	.	-	.	ID=id-NC_001669.1:2637..2642;Note=early mRNA polyadenyation signal on the comp strand%3B 0.16 [23]%2C[120];gbkey=regulatory;regulatory_class=polyA_signal_sequence
+NC_001669.1	RefSeq	polyA_signal_sequence	2657	2662	.	+	.	ID=id-NC_001669.1:2657..2662;Note=late mRNA polyadenyation signal%3B 0.17 [23]%2C[68]%2C [120];gbkey=regulatory;regulatory_class=polyA_signal_sequence
+NC_001669.1	RefSeq	gene	2691	5163	.	-	.	ID=gene-SV40gp6;Dbxref=GeneID:29031019;Name=SV40gp6;gbkey=Gene;gene_biotype=protein_coding;locus_tag=SV40gp6
+NC_001669.1	RefSeq	CDS	4918	5163	.	-	0	ID=cds-NP_043127.1;Parent=gene-SV40gp6;Dbxref=GenBank:NP_043127.1,GeneID:29031019;Name=NP_043127.1;Note=putative;gbkey=CDS;locus_tag=SV40gp6;product=large T antigen;protein_id=NP_043127.1
+NC_001669.1	RefSeq	CDS	2691	4571	.	-	0	ID=cds-NP_043127.1;Parent=gene-SV40gp6;Dbxref=GenBank:NP_043127.1,GeneID:29031019;Name=NP_043127.1;Note=putative;gbkey=CDS;locus_tag=SV40gp6;product=large T antigen;protein_id=NP_043127.1
+NC_001669.1	RefSeq	intron	4572	4917	.	-	.	ID=id-SV40gp6;Parent=gene-SV40gp6;Dbxref=GeneID:29031019;Note=large T antigen (18s) intron [32]%2C[38]%3B does not fit consensus;gbkey=intron;locus_tag=SV40gp6
+NC_001669.1	RefSeq	intron	4572	4636	.	-	.	ID=id-SV40gp6-2;Parent=gene-SV40gp6;Dbxref=GeneID:29031019;Note=early 19s mRNA (small t antigen) intron [32]%2C[38]%3B does not fit consensus;gbkey=intron;locus_tag=SV40gp6
+NC_001669.1	RefSeq	gene	2842	2907	.	-	.	ID=gene-SV40gs1;Dbxref=GeneID:29031020;Name=SV40gs1;gbkey=Gene;gene_biotype=misc_RNA;locus_tag=SV40gs1
+NC_001669.1	RefSeq	transcript	2842	2907	.	-	.	ID=rna-SV40gs1;Parent=gene-SV40gs1;Dbxref=GeneID:29031020;Note=SV40-associated small (SAS) RNA%3B 0.21 [64];gbkey=misc_RNA;locus_tag=SV40gs1
+NC_001669.1	RefSeq	exon	2842	2907	.	-	.	ID=exon-SV40gs1-1;Parent=rna-SV40gs1;Dbxref=GeneID:29031020;Note=SV40-associated small (SAS) RNA%3B 0.21 [64];gbkey=misc_RNA;locus_tag=SV40gs1
+NC_001669.1	RefSeq	gene	4639	5163	.	-	.	ID=gene-SV40gp7;Dbxref=GeneID:29031021;Name=SV40gp7;gbkey=Gene;gene_biotype=protein_coding;locus_tag=SV40gp7
+NC_001669.1	RefSeq	CDS	4639	5163	.	-	0	ID=cds-NP_043128.1;Parent=gene-SV40gp7;Dbxref=GenBank:NP_043128.1,GeneID:29031021;Name=NP_043128.1;gbkey=CDS;locus_tag=SV40gp7;product=hypothetical protein;protein_id=NP_043128.1
+NC_001669.1	RefSeq	protein_binding_site	5184	5209	.	-	.	ID=id-NC_001669.1:5184..5209;bound_moiety=large T-antigen;gbkey=protein_bind
+NC_001669.1	RefSeq	gene	5188	5259	.	-	.	ID=gene-SV40gp1;Dbxref=GeneID:29031022;Name=SV40gp1;gbkey=Gene;gene_biotype=protein_coding;locus_tag=SV40gp1
+NC_001669.1	RefSeq	CDS	5188	5259	.	-	0	ID=cds-NP_043122.1;Parent=gene-SV40gp1;Dbxref=GenBank:NP_043122.1,GeneID:29031022;Name=NP_043122.1;gbkey=CDS;locus_tag=SV40gp1;product=hypothetical protein;protein_id=NP_043122.1
+NC_001669.1	RefSeq	origin_of_replication	5191	5274	.	+	.	ID=id-NC_001669.1:1..5243;Note=replication origin core region%3B 0.67 [89];gbkey=rep_origin
+

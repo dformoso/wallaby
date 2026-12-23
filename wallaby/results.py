@@ -1,0 +1,321 @@
+"""Puts a run's findings into the one document that the results page and other programs read.
+
+The document is results.json. It lists the transfers first, then the loci behind them sample by sample,
+the quality of each sample's reads, and how the run used the machine.
+"""
+import csv
+import json
+import os
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+
+from .annotate import annotate
+from .loci import Calling, merge_samples
+import math
+from collections import Counter
+
+from .rank import LABELS, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers
+from .significance import chain_reach, log10_chains
+
+VERSION = 3
+MAIN_CHROMOSOME = re.compile(r"(chr)?(\d{1,2}|X|Y|M|MT)")
+RNA_NOTE = ("These reads come from RNA, so a join marks where a transcript passes from one genome into the other. "
+            "The DNA insertion itself can lie some distance away, in an intron or beside the gene.")
+SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; those of confirmed and probable insertions keep theirs beyond it
+
+
+def timeline(jobs):
+    """The scheduled jobs, with the ones still going given an end of now."""
+    now = max((job["end"] or job["start"] for job in jobs), default=0)
+    return [{**job, "end": round(job["end"] if job["end"] is not None else now, 2), "start": round(job["start"], 2)}
+            for job in jobs]
+
+
+def keep_reads(loci, transfers, most=SHOWN_LOCI):
+    """Lets `most` loci keep the read pairs behind them (`detail`), for the page to draw, and empties the rest.
+
+    The page of an insertion shows its reads first, so the loci of the insertions come before all others, in the order of their rank, and those of the
+    confirmed and the probable ones keep theirs however many they are. By score alone a run of many samples would spend them all on the pile-ups of its
+    noisiest samples. Loci that make no insertion follow in the order given (strongest first). Only what is kept for drawing depends on this.
+    """
+    by_key = {each["key"]: each for each in loci}
+    ordered = dict.fromkeys(key for each in sorted(transfers, key=lambda found: found["rank"]) for key in each["loci"] if key in by_key)
+    always = {key for each in transfers if each["tier"] <= 2 for key in each["loci"]}
+    ordered.update(dict.fromkeys(by_key))
+    room = most - sum(bool(by_key[key]["detail"]) for key in always if key in by_key)
+    for key in ordered:
+        if key in always or not by_key[key]["detail"]:
+            continue
+        if room > 0:
+            room -= 1
+        else:
+            by_key[key]["detail"] = []
+
+
+def screen_table(found, samples, transfers):
+    """Every donor sequence against every sample, for a run that looks for many at once: how many reads of each sample matched each
+    donor with a score of 30 or more, per million pairs (`weak` counts those that score 20 to 29, which a human genome has by the hundred thousand
+    and which only say something at a junction), and how many insertions of it were found. None when the donor is a single sequence.
+
+    Only cells with reads or an insertion are listed, so that a screen of thousands of sequences stays small. `by_donor` ranks the
+    donors: most insertions first, then most samples with reads.
+    """
+    if len(found.contigs) < 2:
+        return None
+    relevant = [each for each in transfers if each["tier"] <= 2]
+    insertions = Counter((each.get("virus"), name) for each in relevant for name in each["samples"])
+    cells, totals = [], {}
+    for sample in samples:
+        done = found.results.get(sample["name"])
+        depth = (done or {}).get("donor_depth") or {}
+        sequenced = max(1, (done or {}).get("quality", {}).get("sequenced", 0))
+        for contig in depth.get("contigs", []):
+            found_here = insertions.get((contig["name"], sample["name"]), 0)
+            strong = contig.get("strong", contig["reads"])  # reads that score enough to say the donor is there; a sample made before that was counted has them all
+            if strong or found_here:
+                cells.append({"donor": contig["name"], "sample": sample["name"], "reads": strong, "weak": contig["reads"] - strong,
+                              "per_million": round(strong / sequenced * 1e6, 2), "insertions": found_here})
+                total = totals.setdefault(contig["name"], {"donor": contig["name"], "samples": 0, "reads": 0, "insertions": 0})
+                total["samples"] += 1 if strong else 0
+                total["reads"] += strong
+                total["insertions"] += found_here
+    by_donor = sorted(totals.values(), key=lambda each: (-each["insertions"], -each["samples"], -each["reads"], each["donor"]))
+    return {"donors": [dict(each) for each in found.contigs], "cells": cells, "by_donor": by_donor}
+
+
+def cohort_summary(transfers, samples, tables):
+    """Figures for the whole run, for the first page: what the relevant (tier 1 and 2) insertions add up to."""
+    relevant = [each for each in transfers if each["tier"] <= 2]
+    ids = {each["id"] for each in relevant}
+    return {
+        "samples": len(samples), "samples_done": sum(each.get("stage") == "done" for each in samples),
+        "samples_with_insertions": len({name for each in relevant for name in each["samples"]}),
+        "by_tier": {str(tier): sum(each["tier"] == tier for each in transfers) for tier in LABELS},
+        "where": dict(Counter(each.get("where") or "unknown" for each in relevant)),
+        "orientation": dict(Counter(each.get("orientation") or "unknown" for each in relevant)),
+        "by_virus": {name: {"insertions": count, "samples": len({sample for each in relevant if each.get("virus") == name for sample in each["samples"]})}
+                     for name, count in Counter(each.get("virus") or "" for each in relevant).most_common()},
+        "recurrent_sites": sum(each["n_samples"] > 1 for each in relevant),
+        "recurrent_genes": sum(1 for each in tables["genes"] if each["n_samples"] > 1 and ids & set(each["transfers"])),
+        "in_gene": sum(bool(each["genes"]) for each in relevant),
+    }
+
+
+def describe(transfers, donor, recipient, samples, loci=(), annotated=True, labels=None):
+    """The headline of the page and the sentence under it. The headline counts the insertions that are confirmed or probable;
+    the weaker ones are in the sentence, so that a long tail of weak calls does not make the first figure look bigger."""
+    if not transfers:
+        if loci:
+            return (f"No gene transfers from {donor} found",
+                    f"{len(loci):,} places have reads from both genomes, but only where a read could belong to several "
+                    f"places, so none counts as a transfer.")
+        return f"No gene transfers from {donor} found", "No place in the genome has enough reads from both genomes."
+    sure = [each for each in transfers if each["tier"] <= 2]
+    weaker = len(transfers) - len(sure)
+    top = transfers[0]
+    if sure:
+        positive = {name for each in sure for name in each["samples"]}
+        where = samples[0]["name"] if len(samples) == 1 else f"{len(positive)} of {len(samples)} samples"
+        counts = Counter(each.get("virus") or "" for each in sure)
+        named = (labels or {})
+        if len(counts) > 1:  # several viruses: say how many of each
+            each_of = ", ".join(f"{named.get(name, name) or 'unknown'} {count}" for name, count in counts.most_common())
+            headline = f"{len(sure):,} putative gene transfers ({each_of}) into {recipient}, in {where}"
+        else:
+            only = named.get(next(iter(counts), ""), donor) if len(named) > 1 else donor
+            headline = f"{len(sure):,} putative {only} gene transfer{'s' * (len(sure) > 1)} into {recipient}, in {where}"
+        sentence = f"{weaker:,} more {'is' if weaker == 1 else 'are'} only possible or weak. " if weaker else ""
+    else:
+        headline = f"No confirmed or probable {donor} gene transfers found"
+        sentence = (f"{len(transfers):,} place{'s' * (len(transfers) > 1)} {'has' if len(transfers) == 1 else 'have'} weaker "
+                    "evidence (possible or weak). ")
+    if top["genes"]:
+        place = f"in {top['genes']} on {top['chr']}"
+    else:
+        place = f"outside any gene, on {top['chr']}" if annotated else f"on {top['chr']}"
+    sentence += f"The top-ranked ({top['tier_label'].lower()}) is {place}. "
+    sentence += ". ".join(f"{each[0].upper()}{each[1:]}" for each in top["why"][:3])
+    sentence += "." if top["why"] else ""
+    return headline, sentence
+
+
+@dataclass
+class Findings:
+    """Everything the results document is made from."""
+    dataset: str
+    samples: list  # names, in order
+    results: dict  # per finished sample: loci, quality, totals, donor_pairs
+    donor_name: str
+    donor_length: int
+    donor_genes: list
+    recipient_name: str
+    chromosomes: list
+    calling: Calling = field(default_factory=Calling)
+    status: dict = field(default_factory=dict)
+    failures: dict = field(default_factory=dict)
+    genes: object = None  # the recipient's genes, to name loci with
+    settings: dict = field(default_factory=dict)  # threads, memory_gb and aligner
+    jobs: list = field(default_factory=list)  # scheduled jobs, for the timeline
+    series: list = field(default_factory=list)  # machine readings over time
+    usage: dict = field(default_factory=dict)  # their averages
+    versions: dict = field(default_factory=dict)
+    machine: dict = field(default_factory=dict)
+    library: str = "dna"
+    warnings: list = field(default_factory=list)  # things the reader must know, from the run itself
+    circular: bool = False  # the donor's two ends are joined
+    contigs: list = field(default_factory=list)  # the donor's sequences: [{name, label, length, circular}], one for each virus
+    donor_library: list = field(default_factory=list)  # the same with what is known of each and its bases: [{..., info, sequence}]
+
+
+def assemble(found):
+    """The results document for a Findings."""
+    names = found.samples
+    loci = []
+    for name in names:
+        done = found.results.get(name)
+        for locus in done["loci"] if done else []:
+            loci.append({**locus, "sample": name, "key": f"{name}:{locus['id']}"})
+    warnings = list(found.warnings)
+    if found.genes:
+        unknown = annotate(loci, found.genes)
+        # unplaced and unlocalised scaffolds are not in an annotation such as GENCODE's, and that is no mismatch of names: warn when a whole chromosome is missing
+        unknown = {each for each in unknown if re.fullmatch(r"(chr)?([0-9]{1,2}|X|Y|M|MT)", each)}
+        if unknown:
+            warnings.append(f"The gene file has no chromosome {', '.join(sorted(unknown))}, so the genes there are not named. "
+                            "Check that the genome and the gene file name their chromosomes alike.")
+    loci.sort(key=lambda each: (-each["score"], -each["reads"], each["sample"], each["chr"], each["start"]))
+    genome = sum(length for _, length in found.chromosomes) or 3.1e9
+    reach = chain_reach(found.calling.gap)
+    noise = {"alone": {name: done["totals"].get("alone", 0) for name, done in found.results.items()}, "genome": genome, "reach": reach}
+    for locus in loci:  # how unlikely it is that unrelated fragments would pile up like this in the sample
+        locus["log10_e"] = round(log10_chains(locus["fragments"], noise["alone"].get(locus["sample"], 0), genome, reach), 1)
+        locus["significant"] = locus["log10_e"] < math.log10(found.calling.alpha)
+    transfers = merge_samples(loci, found.calling)
+    by_key = {each["key"]: each for each in loci}
+    for transfer in transfers:
+        members = [by_key[key] for key in transfer["loci"]]
+        transfer["genes"] = ", ".join(dict.fromkeys(gene for each in members for gene in each.get("genes", "").split(", ") if gene))
+        transfer["where"] = members[0].get("where", "")
+        point = transfer["breakpoint"]
+        if point:
+            transfer["breakpoint_genes"] = point.get("genes", "")
+        transfer["gene_models"] = found.genes.models(transfer["chr"], transfer["start"], transfer["stop"]) if found.genes else []
+    labels = {each["name"]: each["label"] for each in found.contigs}
+    rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels)
+    keep_reads(loci, transfers)
+    tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
+    insertions = {name: [each for each in transfers if name in each["samples"]] for name in names}
+    own_tiers = {name: [row["tier"] for each in insertions[name] for row in each["by_sample"] if row["sample"] == name]
+                 for name in names}
+    samples = []
+    for name in names:
+        done = found.results.get(name)
+        entry = {"name": name, **found.status.get(name, {"stage": "done" if done else "waiting"})}
+        if done:
+            quality = done["quality"]
+            sequenced = quality.get("sequenced", 0)
+            entry.update(
+                sequenced=sequenced, trimmed=quality.get("trimmed", 0), donor_pairs=done["donor_pairs"],
+                viral_fraction=float(f'{done["donor_pairs"] / sequenced:.4g}') if sequenced else None,
+                crossing=done["totals"]["crossing"], split=done["totals"]["split"],
+                loci=sum(each["sample"] == name for each in loci), quality=quality.get("quality", []),
+                insert_peak=quality.get("insert_peak"), duplication=quality.get("duplication"), gc=quality.get("gc"),
+                q30=quality.get("q30"), adapter_trimmed=quality.get("adapter_trimmed"), profile=done.get("profile"),
+                accession=done.get("accession", ""), input_gb=done.get("input_gb") or None,
+                donor_depth=done.get("donor_depth"), alone=done["totals"].get("alone"), insertions=[each["id"] for each in insertions[name]],
+                tiers={str(tier): own_tiers[name].count(tier) for tier in LABELS},
+            )
+        samples.append(entry)
+    chromosomes = [(name, length) for name, length in found.chromosomes
+                   if MAIN_CHROMOSOME.fullmatch(name) or any(each["chr"] == name for each in loci)]
+    headline, sentence = describe(transfers, found.donor_name, found.recipient_name, samples, loci, found.genes is not None, labels)
+    return {
+        "version": VERSION,
+        "meta": {
+            "title": f"{found.donor_name} into {found.recipient_name}", "headline": headline, "summary": sentence,
+            "dataset": found.dataset, "library": found.library, "note": RNA_NOTE if found.library == "rna" else "",
+            "warnings": warnings, "calling": asdict(found.calling), "annotated": found.genes is not None,
+            "tiers": legend(found.calling),
+            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "finished": not any(each.get("stage") not in ("done", "failed") for each in samples),
+            "machine": found.machine, "versions": found.versions,
+        },
+        "donor": {"name": found.donor_name, "length": found.donor_length, "genes": found.donor_genes,
+                  "circular": found.circular, "contigs": found.contigs},
+        "recipient": {"name": found.recipient_name,
+                      "chromosomes": sorted(chromosomes, key=lambda each: chromosome_order(each[0]))},
+        "samples": samples,
+        "transfers": transfers,
+        "loci": loci,
+        **tables,
+        "cohort": cohort_summary(transfers, samples, tables),
+        "screen": screen_table(found, samples, transfers),
+        "library": found.donor_library,
+        "failures": found.failures,
+        "run": {**found.settings, "jobs": timeline(found.jobs), "telemetry": found.series, "usage": found.usage},
+    }
+
+
+def replace_file(source, target, attempts=6):
+    """Moves a finished file over an older one. On Windows the older one may be open in a reader for a moment, which
+    refuses the move, so a refusal is tried again a few times before it is believed."""
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
+def write_json(path, document):
+    """A JSON file that appears whole or not at all."""
+    path = os.fspath(path)
+    with open(path + ".tmp", "w", encoding="utf-8") as file:
+        json.dump(document, file, separators=(",", ":"))
+    replace_file(path + ".tmp", path)
+
+
+def write_table(path, header, rows):
+    """A CSV file that appears whole or not at all."""
+    with open(path + ".tmp", "w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(header)
+        writer.writerows(rows)
+    replace_file(path + ".tmp", path)
+
+
+def write(results, folder):
+    """Writes results.json, the ranked insertions and the samples as tables, and the table in the old pipeline's layout,
+    replacing any earlier ones atomically."""
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "results.json")
+    write_json(path, results)
+    write_table(os.path.join(folder, "insertions.csv"),
+                ["rank", "tier", "label", "chr", "start", "stop", "join_recipient", "join_donor", "orientation", "genes",
+                 "where", "n_samples", "samples", "fragments", "split", "discordant", "flags", "why"],
+                [[each["rank"], each["tier"], each["tier_label"], each["chr"], each["start"], each["stop"],
+                  (each["breakpoint"] or {}).get("recipient", ""), (each["breakpoint"] or {}).get("donor", ""),
+                  each["orientation"] or "", each["genes"], each["where"], each["n_samples"], "|".join(each["samples"]),
+                  each["fragments"], each["split"], each["discordant"], "|".join(flag["code"] for flag in each["flags"]),
+                  "; ".join(each["why"])] for each in results["transfers"]])
+    write_table(os.path.join(folder, "samples.csv"),
+                ["sample", "accession", "stage", "input_gb", "sequenced_pairs", "viral_pairs", "viral_fraction", "insertions",
+                 "confirmed", "probable", "possible", "weak"],
+                [[each["name"], each.get("accession", ""), each.get("stage", ""), each.get("input_gb") or "",
+                  each.get("sequenced", ""), each.get("donor_pairs", ""), each.get("viral_fraction", ""),
+                  len(each.get("insertions", [])), *(each.get("tiers", {}).get(str(tier), "") for tier in (1, 2, 3, 4))]
+                 for each in results["samples"]])
+    rows = []
+    for each in results["loci"]:
+        point = each["breakpoints"][0] if each["breakpoints"] else None
+        rows.append([each["sample"], each["id"], each["chr"], each["start"], each["stop"], len(each["types"]),
+                     "|".join(each["types"]), each["reads"], each.get("genes", ""), each["split"], each["discordant"],
+                     f"{each['chr']}:{point['recipient']}" if point else "", each["confidence"]])
+    write_table(os.path.join(folder, "putative_insertion_table.csv"),
+                ["srr", "id", "chr", "start", "stop", "num_crossings", "unique_crossings", "num_reads", "gene_name",
+                 "split_fragments", "discordant_fragments", "breakpoint", "confidence"], rows)
+    return path

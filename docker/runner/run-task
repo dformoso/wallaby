@@ -1,0 +1,49 @@
+#!/bin/bash
+# Runs one workflow task in its own container, once the CPUs and memory it asks
+# for are free. Cromwell starts many tasks at a time; this holds them back so
+# that together they never use more than WALLABY_CPUS and WALLABY_MEMORY_MB.
+#
+# Usage: run-task <cpus> <memory in MB> <image> <task folder> <script> <container id file>
+set -uo pipefail
+shopt -s nullglob
+
+cpus=$1 memory=$2 image=$3 folder=$4 script=$5 cid_file=$6
+(( cpus > WALLABY_CPUS )) && cpus=$WALLABY_CPUS
+(( memory > WALLABY_MEMORY_MB )) && memory=$WALLABY_MEMORY_MB
+
+# One file per running task, named after its process: "<cpus> <memory>"
+claims=/run/wallaby
+mkdir -p "$claims"
+trap 'rm -f "$claims/$$"' EXIT
+
+fits() {
+    local claim claimed_cpus claimed_memory used_cpus=0 used_memory=0
+    for claim in "$claims"/*; do
+        kill -0 "${claim##*/}" 2>/dev/null || { rm -f "$claim"; continue; }
+        read -r claimed_cpus claimed_memory 2>/dev/null < "$claim" || continue
+        (( used_cpus += claimed_cpus, used_memory += claimed_memory ))
+    done
+    (( used_cpus + cpus <= WALLABY_CPUS && used_memory + memory <= WALLABY_MEMORY_MB ))
+}
+
+# Tasks claim in turn, so small ones can't keep a big one waiting forever
+exec 9> /run/wallaby.lock
+flock 9
+until fits; do sleep 0.2; done
+echo "$cpus $memory" > "$claims/$$"
+exec 9>&-
+
+rm -f "$cid_file"
+docker run --rm \
+    --cidfile "$cid_file" \
+    --cpus "$cpus" \
+    --memory "${memory}m" --memory-swap "${memory}m" \
+    --mount "type=volume,src=wallaby_work,dst=$folder,volume-subpath=${folder#/work/}" \
+    --entrypoint /bin/bash \
+    "$image" "$script"
+code=$?
+
+# The script records its own exit code, unless the container was killed first,
+# for example for going over its memory. Without one, Cromwell would wait forever.
+[ -e "$folder/execution/rc" ] || echo "$code" > "$folder/execution/rc"
+exit "$code"

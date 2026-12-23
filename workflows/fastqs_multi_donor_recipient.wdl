@@ -28,13 +28,13 @@ workflow multi_donor_recipient {
     call align.index as donor_index { 
         input: 
             fasta = donor_ref_genome,
-            resources = server.size["local_instance"]
+            resources = server.size["index"]
     }
 
     call align.index as recipient_index { 
         input: 
             fasta = recipient_ref_genome,
-            resources = server.size["local_instance"]
+            resources = server.size["index"]
     }
 
     # Process the FASTQ files
@@ -48,7 +48,7 @@ workflow multi_donor_recipient {
                 fastq_tar = fastq,
                 sample = "false",
                 sampling_factor = 1,
-                resources = server.size["local_instance"]
+                resources = server.size["light"]
         }
 
         # SRRs Quality Control metrics
@@ -56,7 +56,7 @@ workflow multi_donor_recipient {
             input:
                 fastq_1 = untarred_fastqs.out_1,
                 fastq_2 = untarred_fastqs.out_2,
-                resources = server.size["local_instance"]
+                resources = server.size["java"]
         }
 
         # Quality trim the SRR reads
@@ -74,7 +74,7 @@ workflow multi_donor_recipient {
                 sliding_window_length = 4,
                 min_length = 36,
                 is_phred33 = true,
-                resources = server.size["local_instance"]
+                resources = server.size["trim"]
         }
 
         # SRRs Quality control metrics after trimmomatic
@@ -82,7 +82,7 @@ workflow multi_donor_recipient {
             input:
                 fastq_1 = srr_trim_adapters.fastq_1_paired,
                 fastq_2 = srr_trim_adapters.fastq_2_paired,
-                resources = server.size["local_instance"]
+                resources = server.size["java"]
         }
 
         # Compare quality control SRRs metrics before and after trimmomatic
@@ -95,7 +95,7 @@ workflow multi_donor_recipient {
                     ]),
                 report_name = "${fastq_name}_multiqc_report.html",
                 include = "../inputs/*",            
-                resources = server.size["local_instance"]
+                resources = server.size["light"]
         }
 
         # Launch Donor to Recipient main workflow 
@@ -117,7 +117,7 @@ workflow multi_donor_recipient {
     call tools.merge_csvs as overlap_loci_table {
         input:
             csvs = select_all(donor_recipient.overlap_loci_csv),
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
 
     # Adding files neede for the downstream visualization tools
@@ -128,7 +128,7 @@ workflow multi_donor_recipient {
             donor_ref_genome_fai = donor_ref_genome_fai,
             donor_ref_genome_gff = donor_ref_genome_gff,
             recipient_name = recipient_name,
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
 
     output {

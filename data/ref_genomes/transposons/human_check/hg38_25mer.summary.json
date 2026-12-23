@@ -1,0 +1,23 @@
+{
+ "k": 25,
+ "dust": 2.0,
+ "max_shared_share": 0.02,
+ "max_masked_fraction": 0.5,
+ "library": "data/ref_genomes/transposons/candidates_unmasked.fa",
+ "genomes": [
+  {
+   "file": "hg38.analysisSet.fa.gz",
+   "bytes": 949157663
+  }
+ ],
+ "genome_bases_read": 3099922541,
+ "sequences": 72,
+ "kept": 37,
+ "masked": 29,
+ "removed": 6,
+ "windows": 339314,
+ "windows_shared": 1163,
+ "windows_shared_in_written": 428,
+ "masked_bases": 2081,
+ "seconds": 229.3
+}

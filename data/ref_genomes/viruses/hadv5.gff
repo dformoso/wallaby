@@ -1,0 +1,56 @@
+##gff-version 3
+#!gff-spec-version 1.21
+#!processor NCBI annotwriter
+##sequence-region AC_000008.1 1 35938
+##species https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=28285
+AC_000008.1	RefSeq	region	1	35938	.	+	.	ID=AC_000008.1:1..35938;Dbxref=taxon:28285;gbkey=Src;genome=genomic;mol_type=genomic DNA;note=Human adenovirus C;old-name=Human adenovirus type 5;serotype=Human adenovirus type 5
+AC_000008.1	RefSeq	inverted_repeat	1	103	.	+	.	ID=id-AC_000008.1:1..103;Note=ITR;gbkey=repeat_region;rpt_type=inverted
+AC_000008.1	RefSeq	CDS	560	1112	.	+	0	ID=cds-AP_000197.1;Dbxref=GenBank:AP_000197.1;Name=AP_000197.1;Note=other spliced forms exist with larger introns;gbkey=CDS;product=E1A;protein_id=AP_000197.1
+AC_000008.1	RefSeq	CDS	1229	1545	.	+	2	ID=cds-AP_000197.1;Dbxref=GenBank:AP_000197.1;Name=AP_000197.1;Note=other spliced forms exist with larger introns;gbkey=CDS;product=E1A;protein_id=AP_000197.1
+AC_000008.1	RefSeq	CDS	1714	2244	.	+	0	ID=cds-AP_000198.1;Dbxref=GenBank:AP_000198.1;Name=AP_000198.1;gbkey=CDS;product=E1B 19K;protein_id=AP_000198.1
+AC_000008.1	RefSeq	CDS	2019	3509	.	+	0	ID=cds-AP_000199.1;Dbxref=GenBank:AP_000199.1;Name=AP_000199.1;gbkey=CDS;product=E1B 55K;protein_id=AP_000199.1
+AC_000008.1	RefSeq	CDS	3609	4031	.	+	0	ID=cds-AP_000200.1;Dbxref=GenBank:AP_000200.1;Name=AP_000200.1;gbkey=CDS;product=IX;protein_id=AP_000200.1
+AC_000008.1	RefSeq	CDS	5706	5718	.	-	0	ID=cds-AP_000201.1;Dbxref=GenBank:AP_000201.1;Name=AP_000201.1;gbkey=CDS;product=IVa2;protein_id=AP_000201.1
+AC_000008.1	RefSeq	CDS	4091	5427	.	-	2	ID=cds-AP_000201.1;Dbxref=GenBank:AP_000201.1;Name=AP_000201.1;gbkey=CDS;product=IVa2;protein_id=AP_000201.1
+AC_000008.1	RefSeq	CDS	14111	14119	.	-	0	ID=cds-AP_000202.1;Dbxref=GenBank:AP_000202.1;Name=AP_000202.1;gbkey=CDS;product=pol;protein_id=AP_000202.1
+AC_000008.1	RefSeq	CDS	5197	8784	.	-	0	ID=cds-AP_000202.1;Dbxref=GenBank:AP_000202.1;Name=AP_000202.1;gbkey=CDS;product=pol;protein_id=AP_000202.1
+AC_000008.1	RefSeq	CDS	14111	14119	.	-	0	ID=cds-AP_000203.1;Dbxref=GenBank:AP_000203.1;Name=AP_000203.1;gbkey=CDS;product=pTP;protein_id=AP_000203.1
+AC_000008.1	RefSeq	CDS	8583	10589	.	-	0	ID=cds-AP_000203.1;Dbxref=GenBank:AP_000203.1;Name=AP_000203.1;gbkey=CDS;product=pTP;protein_id=AP_000203.1
+AC_000008.1	RefSeq	CDS	11050	12297	.	+	0	ID=cds-AP_000204.1;Dbxref=GenBank:AP_000204.1;Name=AP_000204.1;gbkey=CDS;product=52K;protein_id=AP_000204.1
+AC_000008.1	RefSeq	CDS	12318	14075	.	+	0	ID=cds-AP_000205.1;Dbxref=GenBank:AP_000205.1;Name=AP_000205.1;gbkey=CDS;product=pIIIa;protein_id=AP_000205.1
+AC_000008.1	RefSeq	CDS	14156	15871	.	+	0	ID=cds-AP_000206.1;Dbxref=GenBank:AP_000206.1;Name=AP_000206.1;gbkey=CDS;product=III;protein_id=AP_000206.1
+AC_000008.1	RefSeq	CDS	15878	16474	.	+	0	ID=cds-AP_000207.1;Dbxref=GenBank:AP_000207.1;Name=AP_000207.1;gbkey=CDS;product=pVII;protein_id=AP_000207.1
+AC_000008.1	RefSeq	CDS	16544	17650	.	+	0	ID=cds-AP_000208.1;Dbxref=GenBank:AP_000208.1;Name=AP_000208.1;gbkey=CDS;product=V;protein_id=AP_000208.1
+AC_000008.1	RefSeq	CDS	17678	17920	.	+	0	ID=cds-AP_000209.1;Dbxref=GenBank:AP_000209.1;Name=AP_000209.1;gbkey=CDS;product=pX;protein_id=AP_000209.1
+AC_000008.1	RefSeq	CDS	18003	18755	.	+	0	ID=cds-AP_000210.1;Dbxref=GenBank:AP_000210.1;Name=AP_000210.1;gbkey=CDS;product=pVI;protein_id=AP_000210.1
+AC_000008.1	RefSeq	CDS	18842	21700	.	+	0	ID=cds-AP_000211.1;Dbxref=GenBank:AP_000211.1;Name=AP_000211.1;gbkey=CDS;product=hexon;protein_id=AP_000211.1
+AC_000008.1	RefSeq	CDS	21733	22347	.	+	0	ID=cds-AP_000212.1;Dbxref=GenBank:AP_000212.1;Name=AP_000212.1;gbkey=CDS;product=protease;protein_id=AP_000212.1
+AC_000008.1	RefSeq	CDS	22443	24032	.	-	0	ID=cds-AP_000213.1;Dbxref=GenBank:AP_000213.1;Name=AP_000213.1;gbkey=CDS;product=DBP;protein_id=AP_000213.1
+AC_000008.1	RefSeq	CDS	24061	26484	.	+	0	ID=cds-AP_000214.1;Dbxref=GenBank:AP_000214.1;Name=AP_000214.1;gbkey=CDS;product=100K;protein_id=AP_000214.1
+AC_000008.1	RefSeq	CDS	26195	26510	.	+	0	ID=cds-AP_000215.1;Dbxref=GenBank:AP_000215.1;Name=AP_000215.1;gbkey=CDS;product=33K;protein_id=AP_000215.1
+AC_000008.1	RefSeq	CDS	26713	27086	.	+	2	ID=cds-AP_000215.1;Dbxref=GenBank:AP_000215.1;Name=AP_000215.1;gbkey=CDS;product=33K;protein_id=AP_000215.1
+AC_000008.1	RefSeq	CDS	26195	26785	.	+	0	ID=cds-AP_000216.1;Dbxref=GenBank:AP_000216.1;Name=AP_000216.1;gbkey=CDS;product=22K;protein_id=AP_000216.1
+AC_000008.1	RefSeq	CDS	27174	27857	.	+	0	ID=cds-AP_000217.1;Dbxref=GenBank:AP_000217.1;Name=AP_000217.1;gbkey=CDS;product=pVIII;protein_id=AP_000217.1
+AC_000008.1	RefSeq	CDS	27858	28181	.	+	0	ID=cds-AP_000218.1;Dbxref=GenBank:AP_000218.1;Name=AP_000218.1;gbkey=CDS;product=E3 12.5K;protein_id=AP_000218.1
+AC_000008.1	RefSeq	CDS	28547	28738	.	+	0	ID=cds-AP_000219.1;Dbxref=GenBank:AP_000219.1;Name=AP_000219.1;gbkey=CDS;product=E3 CR1-alpha0;protein_id=AP_000219.1
+AC_000008.1	RefSeq	CDS	28735	29217	.	+	0	ID=cds-AP_000220.1;Dbxref=GenBank:AP_000220.1;Name=AP_000220.1;gbkey=CDS;product=E3 gp19K;protein_id=AP_000220.1
+AC_000008.1	RefSeq	CDS	29491	29772	.	+	0	ID=cds-AP_000221.2;Dbxref=GenBank:AP_000221.2;Name=AP_000221.2;gbkey=CDS;product=10.5 kD protein;protein_id=AP_000221.2
+AC_000008.1	RefSeq	CDS	29784	30059	.	+	0	ID=cds-AP_000222.1;Dbxref=GenBank:AP_000222.1;Name=AP_000222.1;gbkey=CDS;product=E3 RID-alpha;protein_id=AP_000222.1
+AC_000008.1	RefSeq	CDS	30062	30460	.	+	0	ID=cds-AP_000223.1;Dbxref=GenBank:AP_000223.1;Name=AP_000223.1;gbkey=CDS;product=E3 RID-beta;protein_id=AP_000223.1
+AC_000008.1	RefSeq	CDS	30453	30839	.	+	0	ID=cds-AP_000224.1;Dbxref=GenBank:AP_000224.1;Name=AP_000224.1;gbkey=CDS;product=E3 14.7K;protein_id=AP_000224.1
+AC_000008.1	RefSeq	CDS	30868	31031	.	-	0	ID=cds-AP_000225.1;Dbxref=GenBank:AP_000225.1;Name=AP_000225.1;Note=spliced to an unidentified coding region downstream;gbkey=CDS;partial=true;product=U exon;protein_id=AP_000225.1;start_range=.,30868
+AC_000008.1	RefSeq	CDS	31042	32787	.	+	0	ID=cds-AP_000226.1;Dbxref=GenBank:AP_000226.1;Name=AP_000226.1;gbkey=CDS;product=fiber;protein_id=AP_000226.1
+AC_000008.1	RefSeq	CDS	33904	34077	.	-	0	ID=cds-AP_000227.1;Dbxref=GenBank:AP_000227.1;Name=AP_000227.1;gbkey=CDS;product=E4 ORF6/7;protein_id=AP_000227.1
+AC_000008.1	RefSeq	CDS	32914	33192	.	-	0	ID=cds-AP_000227.1;Dbxref=GenBank:AP_000227.1;Name=AP_000227.1;gbkey=CDS;product=E4 ORF6/7;protein_id=AP_000227.1
+AC_000008.1	RefSeq	CDS	33193	34077	.	-	0	ID=cds-AP_000228.1;Dbxref=GenBank:AP_000228.1;Name=AP_000228.1;gbkey=CDS;product=E4 34K;protein_id=AP_000228.1
+AC_000008.1	RefSeq	CDS	33998	34342	.	-	0	ID=cds-AP_000229.1;Dbxref=GenBank:AP_000229.1;Name=AP_000229.1;gbkey=CDS;product=E4 ORF4;protein_id=AP_000229.1
+AC_000008.1	RefSeq	CDS	34353	34703	.	-	0	ID=cds-AP_000230.1;Dbxref=GenBank:AP_000230.1;Name=AP_000230.1;gbkey=CDS;product=E4 ORF3;protein_id=AP_000230.1
+AC_000008.1	RefSeq	CDS	34700	35092	.	-	0	ID=cds-AP_000231.1;Dbxref=GenBank:AP_000231.1;Name=AP_000231.1;gbkey=CDS;product=E4 ORFB;protein_id=AP_000231.1
+AC_000008.1	RefSeq	sequence_alteration	34860	34860	.	+	.	ID=id-AC_000008.1:34860..34860;Note=compared to sequence presented in GenBank Accession Number M73260;gbkey=variation;replace=t
+AC_000008.1	RefSeq	sequence_alteration	34935	34935	.	+	.	ID=id-AC_000008.1:34935..34935;Note=compared to sequence presented in GenBank Accession Number M73260;gbkey=variation;replace=t
+AC_000008.1	RefSeq	CDS	35140	35526	.	-	0	ID=cds-AP_000232.1;Dbxref=GenBank:AP_000232.1;Name=AP_000232.1;gbkey=CDS;product=E4 ORF1;protein_id=AP_000232.1
+AC_000008.1	RefSeq	sequence_alteration	35320	35321	.	+	.	ID=id-AC_000008.1:35320..35321;gbkey=variation;replace=
+AC_000008.1	RefSeq	sequence_alteration	35512	35512	.	+	.	ID=id-AC_000008.1:35512..35512;gbkey=variation;replace=
+AC_000008.1	RefSeq	sequence_alteration	35525	35525	.	+	.	ID=id-AC_000008.1:35525..35525;gbkey=variation;replace=
+AC_000008.1	RefSeq	inverted_repeat	35836	35938	.	+	.	ID=id-AC_000008.1:35836..35938;Note=ITR;gbkey=repeat_region;rpt_type=inverted
+

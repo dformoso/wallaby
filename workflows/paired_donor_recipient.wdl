@@ -38,7 +38,7 @@ workflow main {
             fastq_1 = fastq_1,
             fastq_2 = fastq_2,
             base_filename = "${srr_name}-to-${donor_name}",
-            resources = server.size["local_instance"]
+            resources = server.size["align"]
     }
 
     ## Bucketize
@@ -46,7 +46,7 @@ workflow main {
         input:
             bam = donor_align.bam,
             base_filename = "${srr_name}-to-${donor_name}",
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
 
     # Recipient Reference Genome
@@ -58,7 +58,7 @@ workflow main {
             fastq_1 = fastq_1,
             fastq_2 = fastq_2,
             base_filename = "${srr_name}-to-${recipient_name}",
-            resources = server.size["local_instance"]
+            resources = server.size["align"]
     }
 
     ## Bucketize
@@ -66,7 +66,7 @@ workflow main {
         input:
             bam = recipient_align.bam,
             base_filename = "${srr_name}-to-${recipient_name}",
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
 
     # Cross BAM files buckets
@@ -81,7 +81,7 @@ workflow main {
             donor_name = "${donor_name}",
             recipient_name = "${recipient_name}",
             srr_name = "${srr_name}",
-            resources = server.size["local_instance"]
+            resources = server.size["java"]
     }
 
     # Filter out low complexity sequences
@@ -99,7 +99,7 @@ workflow main {
                 low_complexity_method = 'dust',
                 low_complexity_threshold = '7',
                 filter_type = "includeReadList",
-                resources = server.size["local_instance"]
+                resources = server.size["java"]
         }
     }
 
@@ -110,7 +110,7 @@ workflow main {
         call samtools.index as filtered_bam_to_bai {
             input:
                 file = bam,
-                resources = server.size["local_instance"]
+                resources = server.size["light"]
         }
     }
 
@@ -119,7 +119,7 @@ workflow main {
         call samtools.bam_to_bed as filtered_bam_to_bed {
             input:
                 file = bam,
-                resources = server.size["local_instance"]
+                resources = server.size["light"]
         }
     }
 
@@ -127,13 +127,13 @@ workflow main {
     call metrics.main as crossing_metrics {
         input:
             bams = crossing.bams,
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
     
     call metrics.main as filtered_metrics {
         input:
             bams = all_filtered_bams,
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
 
     # Compare quality control between crossed and filtered donor files
@@ -151,7 +151,7 @@ workflow main {
             report_name = "${srr_name}-to-${donor_name}_multiqc_report.html",
             enable_fullnames = false,
             include = "../inputs/*/*${donor_name}*",
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
 
     # Compare quality control between crossed and filtered recipient files
@@ -169,7 +169,7 @@ workflow main {
             report_name = "${srr_name}-to-${recipient_name}_multiqc_report.html",
             enable_fullnames = false,
             include = "../inputs/*/*${recipient_name}*",
-            resources = server.size["local_instance"]
+            resources = server.size["light"]
     }
 
     # Create putative insertion table and bam files for loci of interest
@@ -185,7 +185,7 @@ workflow main {
             recipient_ref_genome = recipient_ref_genome,
             min_num_crossings = "1",
             min_num_reads = "5",
-            resources = server.size["local_instance"]
+            resources = server.size["table"]
     }
 
     output {

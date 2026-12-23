@@ -21,8 +21,17 @@ library("pacman", character.only = TRUE)
 pacman::p_load(stringr, data.table, install = FALSE)
 
 # List of Bioconductor packages to either Load, or Install and Load
-pacman::p_load(rtracklayer, TxDb.Hsapiens.UCSC.hg38.knownGene, Repitools,
+pacman::p_load(rtracklayer, TxDb.Hsapiens.UCSC.hg38.knownGene,
                Organism.dplyr, install = FALSE)
+
+# Convert a GRanges object to a data frame, the way Repitools::annoGR2DF did
+# before that package left Bioconductor
+annoGR2DF <- function(granges) {
+    df <- as.data.frame(granges)
+    colnames(df)[1] <- "chr"
+    if ("*" %in% df$strand) df <- df[, -match("strand", colnames(df))]
+    df
+}
 
 # Load all .bed files for all srrs created by the cromwell workflow
 load_beds <- function(srr_names, crossings, name) {

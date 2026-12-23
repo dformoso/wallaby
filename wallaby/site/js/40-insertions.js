@@ -1,0 +1,183 @@
+// 40-insertions: the first page: what was found, in one line, and the one table of putative insertions.
+
+// ---------- The table: the columns of the first Wallaby, in its order, then the donor and how sure it is ----------
+
+const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such as chr17_KI270729v1_random may go over two lines
+// `fixed`: what the page of the table is about, and so does not need a column of its own
+function insertionColumns(fixed = {}) {
+  const small = text => (text ? h("small", null, text) : null);
+  return [
+    fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
+      : { key: "sample", label: "Sample", render: ({ v }) => [breakable(v.samples[0] ?? "–"), v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null], value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+    { key: "id", label: "Locus ID", render: ({ id }) => String(id), value: ({ id }) => id },
+    { key: "chr", label: "Chromosome", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
+    { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
+    { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
+    { key: "pairs", label: "Read pairs that cross", numeric: true, render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
+    ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
+    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => donorLabel(v.donor), value: ({ v }) => donorLabel(v.donor) }] : []),
+    { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flags.slice(0, 2).map(flag => cautionWord(flag.code)).join(", ") + (v.flags.length > 2 ? `, ${v.flags.length - 2} more` : "")), value: ({ v }) => v.rank },
+    { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
+  ].filter(Boolean);
+}
+function geneCell(transfer) {
+  const { genes, where, nearest } = transfer.v;
+  if (!genes.length) return [h("span", { class: "muted" }, "between genes"), nearest ? h("small", null, `near ${nearest}`) : null];
+  return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, h("span", { title: genes[0].length > 22 ? genes[0] : undefined }, short(genes[0], 22)), h("small", null, [WHERE[where] ?? where, genes.length > 1 ? `and ${plural(genes.length - 1, "more gene")}` : ""].filter(Boolean).join(" "))];
+}
+
+// The list the reader last looked at, for "previous", "next" and the way back from an insertion: {filter, href}
+let lastList = { filter: {}, href: "" };
+// The insertions that a filter keeps, as the table. `at` makes an address of the page the table is on; `fixed` is what that page itself asks.
+function insertionsTable(filter, { at = listHref, fixed = {}, limit = 100 } = {}) {
+  const found = select(filter), rows = watch.names.length ? [...found.filter(watch.has), ...found.filter(transfer => !watch.has(transfer))] : found;
+  lastList = { filter: tidy(filter), href: at(filter) };
+  if (!rows.length) { shownOrder.set("insertions", []); return h("div", { "data-list": "insertions", "data-rows": 0 }, noInsertions(filter, { at, fixed })); }
+  return sortableTable(insertionColumns(fixed), rows, { id: "insertions", list: "insertions", limit, rowHref: insertionHref, class: "cards", label: `Putative insertions, ${tierWords(filter)}` });
+}
+// An empty list says why it is empty, and leads to what there is
+function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
+  const f = tidy(filter), ways = waysOut(f, fixed), asked = conditions(f).map(each => each.text), sample = f.sample && BY_SAMPLE.get(f.sample), text = [];
+  if (f.sample && !sample) text.push(`No sample is called ${f.sample} in these results.`);
+  else if (sample && stageOf(sample) !== "done") text.push(stageOf(sample) === "failed" ? "This sample failed, so nothing of it is in the results." : `This sample is not finished yet (${stageOf(sample)}).`);
+  for (const name of f.donor) if (!CONTIG.has(name)) text.push(`No donor is called ${name} in these results.`);
+  if (!TRANSFERS.length) { // nothing at all: say what was looked at
+    const done = SAMPLES.filter(each => stageOf(each) === "done");
+    return empty("Nothing to list", done.length ? `${plural(done.length, "sample")} ${done.length === 1 ? "was" : "were"} checked. ${plural(sum(done, "donor_pairs"), "read pair")} reach ${MULTI ? "a donor" : DONOR.name}, and ${number(sum(done, "crossing"))} of them also match ${HOST()} DNA, but no place in the genome has enough of these to count as an insertion.` : "No sample has finished yet.");
+  }
+  if (!ways.length && TRANSFERS.length) { // nothing here at any level: then the way is out of this page
+    const all = count({}) ? {} : { tier: "all" };
+    text.push("There is none at any evidence level.");
+    ways.push({ filter: all, count: count(all), text: `the ${number(count(all))} of the whole run`, href: listHref(all) });
+  }
+  return empty(`0 ${GRADED ? tierWords(f) : "found"}${asked.length ? ` for ${listOf(asked)}` : ""}`, ...text,
+    ways.length ? h("p", { class: "ways" }, "There are: ", ways.slice(0, 5).map(way => h("a", { class: "btn", href: way.href ?? at(way.filter), "data-count": way.count, "data-list": "insertions" }, `Show ${way.text}`))) : "");
+}
+
+// ---------- What the list shows, and the choices ----------
+
+function listHead(filter, { at = listHref, fixed = {} } = {}) {
+  const f = tidy(filter), found = count(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
+  return h("div", { class: "listhead" },
+    h("p", { role: "status", "data-total": found }, bold(number(found)), ` ${insertionWord(found)}`, GRADED ? `: ${tierWords(f)}` : ""),
+    loose.map(({ field, text }) => h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x"))),
+    loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
+    found ? h("button", { class: "btn quiet end", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "Download as CSV") : null);
+}
+
+const DONOR_CHIPS = 5;
+function levelChips(filter, at = listHref) {
+  if (!GRADED) return null;
+  return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
+    tierChoices(filter).map(choice => { const tiers = tiersOf(choice); return chip(tiers ? upper(tierWords(choice)) : "All", { href: at(choice), count: count(choice), current: sameFilter(choice, filter), key: `tier-${choice.tier}`, mark: tiers?.length === 1 ? strength(tiers[0]) : null }); }));
+}
+function donorChips(filter, at = listHref, list = "insertions") {
+  if (!MULTI || byDonor.size < 2) return null;
+  const f = tidy(filter), rest = without(f, "donor"), all = donorChoices(f, list), rows = all.filter(row => row.count || row.usual), chosen = f.donor.length === 1 ? f.donor[0] : "";
+  let shown = rows.slice(0, DONOR_CHIPS);
+  if (chosen && !shown.some(row => row.name === chosen)) shown = [...shown.slice(0, DONOR_CHIPS - 1), rows.find(row => row.name === chosen) ?? { name: chosen, count: sizeOf(list, f) }];
+  const more = all.filter(row => row.count && !shown.some(each => each.name === row.name));
+  return h("div", { class: "choice", role: "group", "aria-label": "Donor" }, h("span", { class: "label" }, "Donor"),
+    chip("All", { href: at(rest), count: sizeOf(list, rest), current: !f.donor.length, key: "donor-", list }),
+    shown.map(row => chip(donorLabel(row.name), { href: at({ ...f, donor: [row.name] }), count: row.count, current: row.name === chosen, key: `donor-${row.name}`, list })),
+    f.donor.length > 1 ? chip(f.donor.map(donorLabel).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, key: "donor-several", list }) : null,
+    more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorLabel(row.name), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
+}
+// A menu of one field of the filter: everything, then each value with the rows it would leave
+function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {
+  const f = tidy(filter), rest = without(f, field);
+  const options = [{ text: everything, href: at(rest), count: sizeOf(list, rest), current: !f[field] }, ...values.map(({ value, text }) => { const other = { ...f, [field]: value }; return { text, href: at(other), count: sizeOf(list, other), current: String(f[field]) === String(value) }; })];
+  if (!options.some(option => option.current)) options.push({ text: conditions(f).find(each => each.field === field)?.text ?? String(f[field]), href: at(f), count: sizeOf(list, f), current: true });
+  return menu(label, options.filter(option => option.count || option.current), { key: `menu-${field}`, list });
+}
+function searchField(filter, at = listHref) {
+  const f = tidy(filter);
+  const input = h("input", { type: "search", value: f.q, "data-key": "list-search", placeholder: "Gene, place, sample or ID", autocomplete: "off", spellcheck: "false",
+    oninput: debounce(event => { if (input.isConnected) goTo(at({ ...f, q: input.value }), { keep: true, replace: true }); }, 220) });
+  return h("label", { class: "menu grow" }, h("span", null, "Find in this table"), input);
+}
+function moreFilters(filter, at = listHref) {
+  const f = tidy(filter), on = conditions(f).filter(({ field }) => ["where", "caution", "shared"].includes(field)).length;
+  const codes = unique(TRANSFERS.flatMap(transfer => transfer.v.flags.map(flag => flag.code)));
+  return fold("More filters", () => h("div", { class: "menus" },
+    ANNOTATED ? fieldMenu("Lies in", "where", "Anywhere", unique(TRANSFERS.map(transfer => transfer.v.where).filter(Boolean)).sort().map(where => ({ value: where, text: upper(WHERE[where] ?? where) })), f, at) : null,
+    SAMPLES.length > 1 ? fieldMenu("Seen in", "shared", "Any number of samples", [{ value: true, text: "2 or more samples" }], f, at) : null,
+    codes.length ? fieldMenu("Cautions", "caution", "With or without", [{ value: "none", text: "Without cautions" }, { value: "any", text: "With a caution" }, ...codes.map(code => ({ value: code, text: upper(cautionWord(code)) }))], f, at) : null,
+    ANNOTATED ? watchField() : null), { id: "more-filters", hint: on ? `${on} on` : "where in a gene, samples, cautions, genes to watch", open: on > 0 });
+}
+// Genes to watch: their rows come first, with a star. No row comes or goes.
+function watchField() {
+  const box = h("div", { class: "watch" }), add = text => { for (const name of text.split(/[\s,;]+/)) watch.add(name); render({ keep: true }); };
+  box.append(h("label", { class: "menu" }, h("span", null, "Genes to watch, listed first"), h("input", { type: "text", "data-key": "watch", placeholder: "Such as MYC, then Enter", autocomplete: "off", spellcheck: "false", onkeydown: event => { if (event.key === "Enter" && event.target.value.trim()) { const text = event.target.value; event.target.value = ""; add(text); } } })),
+    ...watch.names.map(name => h("button", { class: "pill", type: "button", "aria-label": `Stop watching ${name}`, onclick: () => { watch.remove(name); render({ keep: true }); } }, icon("star"), name, icon("x"))));
+  return box;
+}
+function filterBar(filter, { at = listHref } = {}) {
+  const f = tidy(filter);
+  return h("div", { class: "filters" }, levelChips(f, at), donorChips(f, at),
+    h("div", { class: "menus line" },
+      SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), f, at) : null,
+      fieldMenu("Chromosome", "chr", "All chromosomes", [...unique(TRANSFERS.map(transfer => transfer.chr))].sort((a, b) => (CHROM.get(a)?.index ?? 999) - (CHROM.get(b)?.index ?? 999)).map(chr => ({ value: chr, text: chr })), f, at),
+      searchField(f, at)),
+    moreFilters(f, at));
+}
+
+// ---------- The first page ----------
+
+// The answer in one line
+function headline() {
+  const rows = select({}), samples = unique(rows.flatMap(transfer => transfer.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(samples)} of ${plural(SAMPLES.length, "sample")}`;
+  if (!rows.length) return TRANSFERS.length ? "No confirmed, probable or possible insertion" : "No putative insertion found";
+  return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
+}
+function howToRead() {
+  const host = HOST(), donors = MULTI ? "a donor" : DONOR.name;
+  return fold("How to read this page", () => h("ol", { class: "how" },
+    h("li", null, bold("Each row is one putative insertion: "), `a place in the ${host} genome where reads suggest that DNA of ${donors} is built in.`),
+    h("li", null, bold("Evidence says how sure the reads make us. "), "The table opens with ", levelled({}), "; the buttons above it show the others."),
+    h("li", null, bold("Click a row to see its reads, "), `drawn as ${upper(host)} | Donor | ${upper(host)}. A read that changes colour shows the base where the two genomes meet. `, h("a", { href: address("help") }, "What the words mean"))), { id: "how", open: innerWidth > 760, remember: "how" });
+}
+function datasetLine() {
+  const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
+  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, part("Donor", MULTI ? `${DONOR.name} (${number(CONTIGS.length)} sequences)` : DONOR.name), part("Recipient", RECIP.name));
+}
+
+function viewInsertions(route) {
+  const filter = filterFrom(route.query), root = h("div", { class: "stack" });
+  root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
+    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null));
+  const warn = notices();
+  if (warn) root.append(warn);
+  root.append(howToRead());
+  if (TRANSFERS.length) {
+    root.append(filterBar(filter));
+    if (!select({}).length && sameFilter(filter, {})) root.append(insertionsTable(filter)); // nothing worth listing: the empty table says what there is
+    else root.append(h("section", { class: "stack-s", "aria-label": "Putative insertions" }, listHead(filter), insertionsTable(filter)));
+  } else root.append(insertionsTable(filter));
+  const loose = selectPlaces(filter).length;
+  root.append(h("div", { class: "after" },
+    TRANSFERS.length ? h("p", null, bold("Read pairs that cross "), `are pairs whose two reads, taken together, match both genomes: ${HOST()} and donor.`) : null,
+    loose ? h("p", null, "Not in this table: ", tally(filter, found => plural(found, "more place"), { list: "places" }), ` where reads of both genomes gather. Every one of those reads fits several places in the ${HOST()} genome, so none of them counts as an insertion.`) : null,
+    TRANSFERS.length ? h("p", null, "The same insertions, seen another way: ", h("a", { href: address("samples") }, "sample by sample"), ", ", h("a", { href: address("donors") }, "donor by donor"), ANNOTATED ? [", ", h("a", { href: address("genes") }, "gene by gene")] : null, ", ", h("a", { href: address("genome") }, "along the chromosomes"), ".") : null));
+  return finish("Putative insertions", root, "insertions");
+}
+
+// ---------- Places where reads of both genomes gather but nothing counts as an insertion ----------
+
+function viewPlaces(route) {
+  const filter = filterFrom(route.query), rows = selectPlaces(filter), asked = conditions(filter), root = h("div", { class: "stack" });
+  root.append(pageHead("Places that do not count as insertions", `Reads of both genomes gather here, but every read fits several places in the ${HOST()} genome, so they cannot say where the donor DNA sits. They are kept so that nothing is hidden.`),
+    h("div", { class: "listhead" }, h("p", { role: "status", "data-total": rows.length }, bold(number(rows.length)), ` ${rows.length === 1 ? "place" : "places"}`), asked.map(({ field, text }) => h("a", { class: "pill", href: placesHref(without(filter, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")))),
+    rows.length ? sortableTable([
+      { key: "sample", label: "Sample", render: locus => breakable(locus.sample), value: locus => locus.sample },
+      { key: "chr", label: "Chromosome", render: locus => breakable(locus.chr), value: locus => (CHROM.get(locus.chr)?.index ?? 999) * 1e10 + locus.start },
+      { key: "start", label: "Start", numeric: true, render: locus => number(locus.start), value: locus => locus.start },
+      { key: "end", label: "End", numeric: true, render: locus => number(locus.stop), value: locus => locus.stop },
+      { key: "pairs", label: "Read pairs that cross", numeric: true, render: locus => number(locus.pairs), value: locus => locus.pairs },
+      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: locus => (locus.genes ? short(locus.genes, 40) : h("span", { class: "muted" }, locus.nearest ? `near ${locus.nearest}` : "between genes")), value: locus => locus.genes || `~${locus.nearest ?? ""}` }] : []),
+      ...(MULTI ? [{ key: "donor", label: "Donor", render: locus => donorLabel(donorOfLocus(locus)), value: locus => donorLabel(donorOfLocus(locus)) }] : []),
+      { key: "reads", label: "", render: locus => h("a", { class: "see", href: placeHref(locus) }, "See reads") },
+    ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Places that do not count as insertions" })
+      : h("div", { "data-list": "places", "data-rows": 0 }, empty("No such place", h("p", { class: "ways" }, asked.length ? h("a", { class: "btn", href: placesHref({}) }, "Show all of them") : h("a", { class: "btn", href: listHref({}) }, "The putative insertions")))));
+  return finish("Places that do not count", root, "insertions");
+}

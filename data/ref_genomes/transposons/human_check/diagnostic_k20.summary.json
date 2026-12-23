@@ -1,0 +1,23 @@
+{
+ "k": 20,
+ "dust": 2.0,
+ "max_shared_share": 1.0,
+ "max_masked_fraction": 1.0,
+ "library": "/sp/pass1/library.fa",
+ "genomes": [
+  {
+   "file": "hg38.analysisSet.fa.gz",
+   "bytes": 949157663
+  }
+ ],
+ "genome_bases_read": 3099922541,
+ "sequences": 66,
+ "kept": 0,
+ "masked": 66,
+ "removed": 0,
+ "windows": 314969,
+ "windows_shared": 6852,
+ "windows_shared_in_written": 6852,
+ "masked_bases": 62577,
+ "seconds": 301.5
+}

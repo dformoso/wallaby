@@ -1,0 +1,175 @@
+// 11-filter: which rows a list holds.
+//
+// There is one filter, and it is kept in the address and nowhere else. One function, select(), applies it. Every number on the page that counts
+// insertions is made by count(): the length of what select() returns for the filter of the list that the number leads to. A choice (a chip, an
+// entry of a menu) is a link to the address with that choice made. So a number, the list it opens and what is marked as chosen cannot disagree:
+// they are the same filter, put to the same function. 90-check.js follows every number of the page and proves it for the results at hand.
+
+let MAIN = [1, 2]; // the evidence levels that a list shows when none is asked for
+const kept = new Map(); // what select() has worked out, until the document changes
+let byDonor = new Map(), bySample = new Map();
+
+function resetLists() {
+  kept.clear();
+  const have = tier => TRANSFERS.some(transfer => transfer.v.tier === tier);
+  MAIN = !GRADED ? null : !have(1) && !have(2) && have(3) ? [3] : [1, 2]; // nothing is confirmed or probable: the possible ones are what there is
+  byDonor = groupedBy(TRANSFERS, transfer => transfer.v.donor);
+  bySample = new Map();
+  for (const transfer of TRANSFERS) for (const name of transfer.v.samples) { const list = bySample.get(name); if (list) list.push(transfer); else bySample.set(name, [transfer]); }
+}
+
+// ---------- The filter ----------
+
+const NO_FILTER = { tier: "", donor: [], sample: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "" };
+const FIELDS = Object.keys(NO_FILTER);
+
+// A filter in its one form: every field there, and the same question always written the same way, so that two filters can be compared
+function tidy(filter = {}) {
+  const f = { ...NO_FILTER, ...filter };
+  const asked = String(f.tier ?? "");
+  if (asked !== "all") {
+    const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 4)).sort();
+    f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 4 ? "all" : String(tiers);
+  } else f.tier = GRADED ? "all" : "";
+  f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
+  f.shared = Boolean(f.shared);
+  f.q = (f.q ?? "").trim();
+  return f;
+}
+// The filter that an address asks for. A name that the results do not have is kept, so that the list is empty and says why, and never shows more than was asked.
+function filterFrom(query) {
+  const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
+  return tidy({
+    tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
+    sample: get("sample"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : ""), shared: get("shared", "multi") === "1", q: get("q"),
+  });
+}
+// The filter as the parts of an address, without what is not asked
+function askOf(filter) {
+  const f = tidy(filter);
+  return { ...f, donor: f.donor.map(donorKey) };
+}
+const sameFilter = (a, b) => address("", askOf(a)) === address("", askOf(b));
+const listHref = filter => address("insertions", askOf(filter));
+const placesHref = filter => address("places", askOf({ ...filter, tier: "" }));
+const without = (filter, field) => ({ ...filter, [field]: field === "tier" ? "all" : NO_FILTER[field] });
+const tiersOf = filter => (filter.tier === "all" ? null : filter.tier ? filter.tier.split(",").map(Number) : MAIN); // null: every level
+
+// ---------- What passes it ----------
+
+// One test for each field; null where the field asks nothing
+const TESTS = {
+  tier: f => { const tiers = tiersOf(f); return tiers && (transfer => tiers.includes(transfer.v.tier)); },
+  donor: f => (f.donor.length ? transfer => f.donor.includes(transfer.v.donor) : null),
+  sample: f => (f.sample ? transfer => transfer.v.samples.includes(f.sample) : null),
+  chr: f => (f.chr ? transfer => transfer.chr === f.chr : null),
+  where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
+  gene: f => { const wanted = f.gene.toUpperCase(); return wanted ? transfer => transfer.v.genes.some(name => name.toUpperCase() === wanted) : null; },
+  region: f => { if (!f.region) return null; const area = parseRegion(f.region); return transfer => Boolean(area) && overlaps(transfer, area); },
+  caution: f => (!f.caution ? null : f.caution === "any" ? transfer => transfer.v.flags.length > 0 : f.caution === "none" ? transfer => !transfer.v.flags.length : transfer => transfer.v.flags.some(flag => flag.code === f.caution)),
+  shared: f => (f.shared ? transfer => transfer.v.nsamples >= 2 : null),
+  q: f => wordTest(f.q),
+};
+// Every word has to be found: in a gene, a donor, a sample, a place or an ID; "chr5:161,246,409" finds what lies there
+function wordTest(text) {
+  const words = text.toLowerCase().replaceAll(",", "").split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const tests = words.map(word => { const area = parseRegion(word); return area ? item => overlaps(item, area, 600) : item => searchText(item).includes(word); });
+  return item => tests.every(test => test(item));
+}
+// What the search looks in, made when it is first asked for: with tens of thousands of insertions, most are never searched
+function searchText(item) {
+  if (item.searched) return item.searched;
+  const v = item.v, samples = v?.samples ?? [item.sample], donor = v?.donor ?? donorOfLocus(item);
+  const text = [item.genes, donorLabel(donor), donor, v?.nearest ?? item.nearest, item.chr, `${item.chr}:${v?.at ?? item.start}`, ...samples, ...samples.map(name => BY_SAMPLE.get(name)?.accession), v ? `#${item.id} ${item.id}` : ""].filter(Boolean).join(" ").toLowerCase();
+  Object.defineProperty(item, "searched", { value: text, enumerable: false });
+  return text;
+}
+
+// The insertions that a filter keeps, most relevant first. This is the only place where that is decided.
+function select(filter) {
+  const f = tidy(filter), key = address("", askOf(f));
+  if (!kept.has(key)) {
+    const tests = FIELDS.map(field => TESTS[field](f)).filter(Boolean);
+    const pool = f.donor.length === 1 ? byDonor.get(f.donor[0]) ?? [] : f.sample ? bySample.get(f.sample) ?? [] : TRANSFERS; // a smaller pool to start from, tested the same
+    kept.set(key, tests.length ? pool.filter(transfer => tests.every(test => test(transfer))) : [...pool]);
+  }
+  return kept.get(key);
+}
+const count = filter => select(filter).length;
+
+// Places where reads of both genomes pile up but nothing counts as an insertion, because the reads fit several places. They have no evidence
+// level; the other fields of the filter hold for them as for insertions.
+const donorOfLocus = locus => Object.entries(locus.viruses ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? CONTIGS[0]?.name ?? "";
+function selectPlaces(filter) {
+  const f = tidy({ ...filter, tier: "", caution: "", shared: false }), key = `places ${address("", askOf(f))}`;
+  if (!kept.has(key)) {
+    const area = f.region ? parseRegion(f.region) : null, word = wordTest(f.q), wanted = f.where.split(",").filter(Boolean), gene = f.gene.toUpperCase();
+    kept.set(key, LOCI.filter(locus => !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.donor.length || f.donor.includes(donorOfLocus(locus))) && (!f.chr || locus.chr === f.chr)
+      && (!wanted.length || wanted.includes(locus.where || "unknown")) && (!gene || geneNames(locus.genes).some(name => name.toUpperCase() === gene)) && (!f.region || (area && overlaps(locus, area))) && (!word || word(locus))));
+  }
+  return kept.get(key);
+}
+
+// ---------- The filter in words ----------
+
+const CAUTIONS = { // short names of the engine's cautions, whose full text is on the page of an insertion
+  unresolved: "exact base not known", single_fragment: "one fragment only", one_sided: "one end found", duplicates: "many copies", low_uniqueness: "reads fit other places too", shared_junction: "same join in several samples",
+  could_be_chance: "could be chance", short_overhang: "short match", shared_donor_end: "same donor end elsewhere",
+};
+const cautionWord = code => CAUTIONS[code] ?? code.replaceAll("_", " ");
+function tierWords(filter) {
+  const tiers = tiersOf(filter);
+  if (!tiers) return GRADED ? "every evidence level" : "";
+  const words = tiers.map(tierWord);
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
+}
+// The same with its noun: "confirmed and probable insertions", "insertions of every evidence level"; for one, "confirmed or probable insertion"
+function levelled(filter, found = 2) {
+  const words = tierWords(filter), noun = found === 1 ? "insertion" : "insertions";
+  return !GRADED ? `putative ${noun}` : !tiersOf(filter) ? `${noun} of ${found === 1 ? "any" : "every"} evidence level` : `${found === 1 ? words.replace(" and ", " or ") : words} ${noun}`;
+}
+// What a filter asks beyond the evidence level, one entry for each field: {field, text}
+function conditions(filter) {
+  const f = tidy(filter), out = [], put = (field, text) => out.push({ field, text });
+  if (f.donor.length) put("donor", listOf(f.donor.map(donorLabel), 3));
+  if (f.sample) put("sample", f.sample);
+  if (f.chr) put("chr", f.chr);
+  if (f.gene) put("gene", `gene ${f.gene}`);
+  if (f.where) put("where", f.where.split(",").map(where => WHERE[where] ?? where).join(" or "));
+  if (f.region) { const area = parseRegion(f.region); put("region", area ? region(area.chr, area.start, area.stop) : f.region); }
+  if (f.caution) put("caution", f.caution === "any" ? "with a caution" : f.caution === "none" ? "without cautions" : cautionWord(f.caution));
+  if (f.shared) put("shared", "in 2 or more samples");
+  if (f.q) put("q", `“${f.q}”`);
+  return out;
+}
+
+// The choices of evidence level, as filters: what the page opens with, each level, and everything
+function tierChoices(filter) {
+  if (!GRADED) return [];
+  const choices = [...(MAIN.length > 1 ? [String(MAIN)] : []), "1", "2", "3", "4", "all"].map(tier => tidy({ ...filter, tier }));
+  const now = tidy(filter);
+  if (!choices.some(choice => choice.tier === now.tier)) choices.splice(-1, 0, now); // an address can ask for levels that no chip stands for: then that choice gets a chip
+  return choices;
+}
+// The donors that have rows under the other conditions, most first: [{name, count}]
+function donorChoices(filter, list = "insertions") {
+  const rest = without(filter, "donor"), rows = [];
+  for (const contig of CONTIGS) if (byDonor.has(contig.name)) rows.push({ name: contig.name, count: sizeOf(list, { ...rest, donor: [contig.name] }), usual: sizeOf(list, { donor: [contig.name] }) });
+  return rows.sort((a, b) => b.count - a.count || b.usual - a.usual);
+}
+
+// ---------- When a list is empty: what there is instead ----------
+
+// Filters close to this one that do have rows, each {filter, count, text}: never a dead end while there is anything to show. `fixed` is what the
+// page itself asks (the sample of a sample's page), which is not up for change.
+function waysOut(filter, fixed = {}) {
+  const f = tidy(filter), ways = [], put = (other, text) => { const found = count(other); if (found && !ways.some(way => sameFilter(way.filter, other))) ways.push({ filter: tidy(other), count: found, text: text(found) }); };
+  const tiers = tiersOf(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
+  if (tiers) for (const tier of [1, 2, 3, 4]) if (!tiers.includes(tier)) put({ ...f, tier: String(tier) }, found => `${number(found)} ${tierWord(tier)}`);
+  if (ways.length) return ways; // the same question has an answer at another level: that is the nearest
+  for (const { field, text } of loose) put(without(f, field), found => `${number(found)} without the condition ${text}`);
+  if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), tier: "all" }, found => `${number(found)} of any evidence level without the condition ${text}`);
+  put(fixed, found => `all ${number(found)} ${tierWords({ tier: "" })}`);
+  return ways;
+}

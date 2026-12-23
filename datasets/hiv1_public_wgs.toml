@@ -1,0 +1,80 @@
+# Public human whole-genome sequencing runs with HIV-1 present, in the order they are downloaded.
+# Made by tools/make_dataset.py from runs that were checked against the archive's records (a HEAD request for each file, nothing downloaded).
+# Reads are paired Illumina; sizes are the gzipped FASTQ bytes of both files. Run `wallaby plan datasets/hiv1_public_wgs.toml --verify` to see the schedule.
+name = "hiv1_public_wgs"
+donor = "data/ref_genomes/hiv/hiv1.fa"
+donor_annotation = "data/ref_genomes/hiv/hiv1.gff"
+donor_circular = false
+recipient = "data/ref_genomes/human/hg38.fa.gz"
+recipient_annotation = "data/annotation/gencode.v50.basic.annotation.gtf.gz"
+library = "dna"
+
+[[runs]]
+accession = "SRR592257"
+study = "PRJNA170908"
+bytes = 2015641325
+pairs = 24161237
+note = "Same BioSample as SRR582938 (WGS, HiSeq 2000); 2.0 GB FASTQ (sample SAMN01091258); in-vitro HIV-1-infected human cells (cell line not stated in ENA record); hiv infected cells"
+
+[[runs]]
+accession = "SRR583925"
+study = "PRJNA170908"
+bytes = 2224207619
+pairs = 26648583
+note = "[WGS, HiSeq 2000 PE, ~2.2 GB this run; whole sample = 8 runs, ~30.2 GB total] Human cells infected with HIV Genome Sequencing (TNPO3/CPSF6-358, HIV-1 capsid) (sample SAMN01091258); HIV-infected human cells (cell type not stated in ENA record); hiv infected cells"
+
+[[runs]]
+accession = "SRR587396"
+study = "PRJNA170908"
+bytes = 2840103835
+pairs = 34078399
+note = "Same BioSample as SRR582938 (WGS, HiSeq 2000); 2.8 GB FASTQ (sample SAMN01091258); in-vitro HIV-1-infected human cells (cell line not stated in ENA record); hiv infected cells"
+
+[[runs]]
+accession = "SRR582937"
+study = "PRJNA170908"
+bytes = 3311551254
+pairs = 28759975
+note = "Same BioSample as SRR582938 (WGS, HiSeq 2000); 3.3 GB FASTQ (sample SAMN01091258); in-vitro HIV-1-infected human cells (cell line not stated in ENA record); hiv infected cells"
+
+[[runs]]
+accession = "SRR582935"
+study = "PRJNA170908"
+bytes = 3345199695
+pairs = 62602796
+note = "Same BioSample as SRR582938 (WGS, HiSeq 2000); 3.3 GB FASTQ (sample SAMN01091258); in-vitro HIV-1-infected human cells (cell line not stated in ENA record); hiv infected cells"
+
+[[runs]]
+accession = "SRR583930"
+study = "PRJNA170908"
+bytes = 3545118359
+pairs = 64673426
+note = "Same BioSample as SRR582938 (WGS, HiSeq 2000); 3.5 GB FASTQ (sample SAMN01091258); in-vitro HIV-1-infected human cells (cell line not stated in ENA record); hiv infected cells"
+
+[[runs]]
+accession = "SRR582939"
+study = "PRJNA170908"
+bytes = 4649620134
+pairs = 39234812
+note = "Same BioSample as SRR582938 (WGS, HiSeq 2000); 4.6 GB FASTQ (sample SAMN01091258); in-vitro HIV-1-infected human cells (cell line not stated in ENA record); hiv infected cells"
+
+[[runs]]
+accession = "SRR582938"
+study = "PRJNA170908"
+bytes = 8295903771
+pairs = 70515870
+note = "WGS-labelled Illumina HiSeq 2000 2x95 library, HIV-infected human cells (TNPO3/CPSF6 study); 8.3 GB FASTQ (sample SAMN01091258); in-vitro HIV-1-infected human cells (exact cell line not stated in ENA record; paper uses TNPO3-knockdown cells infected with WT/A105T HIV-1); hiv infected cells"
+
+[[runs]]
+accession = "SRR2086429"
+study = "PRJNA287747"
+bytes = 119560140950
+pairs = 599707072
+note = "[WGS, HiSeq 2000 PE, ~120 GB, 600M read pairs] HIV-1-infected CD4+ T cells transduced with LV-Ctr (control vector) (sample SAMN03785618); CD4+ T cells from HIV-1-infected humanized mice; people with hiv"
+
+[[runs]]
+accession = "SRR2075844"
+study = "PRJNA287747"
+bytes = 129397279533
+pairs = 740853106
+note = "[WGS, HiSeq 2000 PE, ~129 GB, 740M read pairs] HIV-1-infected CD4+ T cells transduced with LV-Brec1 (Directed evolution of Brec1, humanized mice) (sample SAMN03785622); CD4+ T cells from HIV-1-infected humanized mice; people with hiv"

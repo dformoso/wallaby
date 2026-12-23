@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hpv16 insertions</title>
+<style>
+/* The recipient genome is always blue and the donor always orange. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#ffffff, #191919);
+  --tint: light-dark(#f5f7f9, #212121);
+  --ink: light-dark(#191919, #efefef);
+  --ink-2: light-dark(#5f5f5f, #a6a6a6);
+  --grid: light-dark(#e7e7e7, #303030);
+  --axis: light-dark(#c2c2c2, #474747);
+  --quiet: light-dark(#d5d9dd, #3a3d40);
+  --recipient: light-dark(#257de0, #338ced);
+  --recipient-soft: light-dark(#84b9f3, #1757ac);
+  --donor: light-dark(#f47230, #e76624);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+}
+.band {
+  padding-block: clamp(24px, 3.5vw, 48px);
+  padding-inline: max(16px, calc((100% - 1240px) / 2));
+}
+.tinted { background: var(--tint); }
+.overview { padding-top: 0; }
+
+h1 {
+  margin: 0;
+  max-width: 24ch;
+  font-size: clamp(30px, 4.4vw, 52px);
+  font-weight: 750;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+h2 { margin: 0; font-size: clamp(21px, 2.2vw, 28px); font-weight: 700; line-height: 1.2; }
+h3 { margin: 0; font-size: 15px; font-weight: 600; }
+p { margin: 8px 0 0; max-width: 72ch; color: var(--ink-2); }
+.lead { margin-top: 14px; font-size: 18px; }
+
+/* Controls */
+.filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-bottom: 12px; }
+label { display: grid; gap: 4px; font-size: 14px; color: var(--ink-2); }
+select, input, button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+input { width: 240px; max-width: 100%; }
+button { cursor: pointer; }
+button:hover { border-color: var(--ink-2); }
+button:disabled { opacity: 0.4; cursor: default; }
+:focus-visible { outline: 3px solid var(--recipient); outline-offset: 2px; }
+output { padding-bottom: 10px; color: var(--ink-2); }
+.heading { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.buttons { display: flex; gap: 8px; }
+#more { margin-top: 16px; }
+
+/* Charts */
+svg { display: block; width: 100%; }
+svg text { fill: var(--ink-2); font-size: 13px; }
+svg text.strong { fill: var(--ink); font-weight: 600; }
+#map { height: 470px; cursor: pointer; }
+#depth { height: 190px; margin-top: 12px; }
+#reads { height: 380px; overflow-y: auto; border-top: 1px solid var(--axis); }
+#reads canvas { position: sticky; top: 0; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 22px; height: 8px; margin-right: 8px; border-radius: 2px; vertical-align: 1px; }
+.legend .recipient { background: var(--recipient); }
+.legend .donor { background: var(--donor); }
+.legend .rest { height: 2px; background: var(--ink-2); vertical-align: 4px; }
+
+/* Tables */
+.scroll { overflow-x: auto; margin-top: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+th, td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--grid); text-align: left; white-space: nowrap; }
+th { color: var(--ink-2); font-size: 14px; font-weight: 500; vertical-align: bottom; }
+th button { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+th[aria-sort] button { color: var(--ink); font-weight: 700; }
+.number { text-align: right; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--tint); }
+.tinted tbody tr:hover { background: var(--page); }
+tbody tr[aria-selected="true"] { font-weight: 700; }
+td svg { width: 120px; height: 24px; }
+#quality { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; margin-top: 24px; }
+#quality svg { height: 200px; }
+
+/* Settings of the run */
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 32px; margin: 20px 0 0; }
+dl div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+dt { color: var(--ink-2); }
+dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+#tip {
+  position: fixed;
+  z-index: 1;
+  max-width: 300px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  #map { height: 400px; }
+  .lead { font-size: 16px; }
+}
+
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>4 putative hpv16 insertions in SRR5090597</h1>
+  <p class="lead">The strongest is at MCL1 on chr1, with 528 reads.</p>
+</header>
+
+<main>
+  <section class="band overview" aria-label="Overview">
+    <div class="filters">
+      <label>Sample <select id="sample"></select></label>
+      <label>Gene or position <input id="search" type="search" placeholder="Such as MCL1 or chr1"></label>
+      <output id="shown"></output>
+    </div>
+    <svg id="map" role="img" aria-label="Every locus on the recipient genome, and where its read pairs sit on the donor genome. The table of loci lists the same values."></svg>
+  </section>
+
+  <section class="band tinted" id="locus" aria-labelledby="locus-title">
+    <div class="heading">
+      <h2 id="locus-title"></h2>
+      <div class="buttons">
+        <button id="previous" type="button">Previous</button>
+        <button id="next" type="button">Next</button>
+      </div>
+    </div>
+    <p id="locus-facts"></p>
+    <ul class="legend">
+      <li><i class="recipient"></i>Part of a read that matches the recipient</li>
+      <li><i class="donor"></i>Part that matches the donor</li>
+      <li><i class="rest"></i>Rest of the read, cut off here</li>
+    </ul>
+    <svg id="depth" role="img" aria-label="Read depth and cut positions of the selected locus on both genomes"></svg>
+    <div id="reads" tabindex="0" role="img" aria-label="Read pairs of the selected locus, one per row"><div><canvas></canvas></div></div>
+  </section>
+
+  <section class="band" aria-labelledby="loci-title">
+    <h2 id="loci-title">All loci</h2>
+    <div class="scroll"><table id="loci"></table></div>
+    <button id="more" type="button" hidden>Show all loci</button>
+  </section>
+
+  <section class="band tinted" aria-labelledby="samples-title">
+    <h2 id="samples-title">Samples</h2>
+    <div class="scroll"><table id="samples"></table></div>
+    <div id="quality"></div>
+  </section>
+
+  <section class="band" id="run" aria-labelledby="run-title" hidden>
+    <h2 id="run-title">Run</h2>
+    <p id="run-facts"></p>
+    <svg id="timeline" role="img" aria-label="Steps of each sample and use of the machine over time"></svg>
+    <dl id="settings"></dl>
+  </section>
+</main>
+
+<div id="tip" hidden></div>
+<script id="data" type="text/plain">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</script>
+<script type="module">
+// Draws the results page from the data that report.py embeds in it.
+const $ = id => document.getElementById(id);
+const bytes = Uint8Array.from(atob($("data").textContent), char => char.charCodeAt(0));
+const unpacked = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+const { donor, recipient, samples, loci } = await new Response(unpacked).json();
+
+// How a read pair can touch both genomes, in the order of KINDS in report.py
+const KINDS = [
+  { short: "One mate on each", long: "One mate on each genome" },
+  { short: "Both on recipient", long: "Both mates on the recipient, one also on the donor" },
+  { short: "Both on donor", long: "Both mates on the donor, one also on the recipient" },
+];
+const ROWS = 100; // loci listed before "Show all loci" is pressed
+
+const state = { sample: "", search: "", sort: "reads", descending: true, all: false, locus: null };
+
+// ---------- Helpers ----------
+
+const number = value => value.toLocaleString("en-US");
+const plural = (count, word) => `${number(count)} ${word}${count === 1 ? "" : "s"}`;
+const place = locus => `${locus.chr}:${number(locus.start)}–${number(locus.stop)}`;
+const highest = list => list.reduce((most, value) => Math.max(most, value), 0);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+const SVG = "http://www.w3.org/2000/svg";
+function add(parent, tag, attributes = {}, text) {
+  const drawing = tag === "svg" || parent.namespaceURI === SVG;
+  const node = drawing ? document.createElementNS(SVG, tag) : document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text !== undefined) node.textContent = text;
+  parent.append(node);
+  return node;
+}
+
+function showTip(event, text) {
+  const tip = $("tip");
+  tip.textContent = text;
+  tip.hidden = false;
+  tip.style.left = `${clamp(event.clientX + 14, 8, innerWidth - tip.offsetWidth - 8)}px`;
+  tip.style.top = `${clamp(event.clientY + 14, 8, innerHeight - tip.offsetHeight - 8)}px`;
+}
+const hideTip = () => { $("tip").hidden = true; };
+
+// Round positions between two ends, at most one per 110 pixels
+function ticks(from, to, pixels) {
+  const rough = (to - from) / Math.max(1, Math.floor(pixels / 110));
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map(times => times * power).find(size => size >= rough);
+  const found = [];
+  for (let tick = Math.ceil(from / step) * step; tick <= to; tick += step) found.push(tick);
+  return found;
+}
+
+// ---------- Which loci are shown ----------
+
+// Where each chromosome sits when all are laid end to end, as shares of the whole
+const chromosomes = new Map();
+{
+  const total = recipient.chromosomes.reduce((sum, [, length]) => sum + length, 0);
+  let before = 0;
+  for (const [name, length] of recipient.chromosomes) {
+    chromosomes.set(name, { left: before / total, share: length / total, length });
+    before += length;
+  }
+}
+function along(locus) {
+  const { left, share, length } = chromosomes.get(locus.chr);
+  return left + share * locus.start / length;
+}
+
+const COLUMNS = [
+  { key: "genes", label: "Gene", text: locus => locus.genes || "None", value: locus => locus.genes || "~" },
+  { key: "position", label: "Position", text: place, value: along },
+  { key: "sample", label: "Sample", text: locus => locus.sample, value: locus => locus.sample },
+  { key: "reads", label: "Reads", text: locus => number(locus.reads), value: locus => locus.reads, number: true },
+  ...KINDS.map((kind, index) => {
+    const value = locus => locus.pairs.filter(pair => pair[0] === index).length;
+    return { key: `kind${index}`, label: `${kind.short} (pairs)`, text: locus => number(value(locus)), value, number: true };
+  }),
+];
+
+function visible() {
+  const search = state.search.trim().toLowerCase().replaceAll(",", "");
+  const { value } = COLUMNS.find(column => column.key === state.sort);
+  const keys = new Map(loci.map(locus => [locus, value(locus)]));
+  const compare = (a, b) => (keys.get(a) < keys.get(b) ? -1 : keys.get(a) > keys.get(b) ? 1 : 0);
+  return loci
+    .filter(locus => !state.sample || locus.sample === state.sample)
+    .filter(locus => `${locus.genes} ${locus.chr}:${locus.start}-${locus.stop}`.toLowerCase().includes(search))
+    .sort((a, b) => (state.descending ? compare(b, a) : compare(a, b)));
+}
+
+function select(locus) {
+  state.locus = locus;
+  render();
+}
+
+// ---------- Read depth and genes, shared by the map and the locus ----------
+
+// Number of reads over each base from one position to another
+function depth(parts, from, to) {
+  const change = new Int32Array(to - from + 2);
+  for (const [start, end] of parts) {
+    if (end < from || start > to) continue;
+    change[Math.max(start, from) - from]++;
+    change[Math.min(end, to) - from + 1]--;
+  }
+  for (let base = 1; base < change.length; base++) change[base] += change[base - 1];
+  return change.subarray(0, -1);
+}
+
+// One point per pixel, showing the deepest base under it
+function drawDepth(svg, depths, left, right, y, color) {
+  const columns = Math.max(1, Math.round(right - left));
+  const points = [];
+  for (let column = 0; column < columns; column++) {
+    const first = Math.floor(depths.length * column / columns);
+    const last = Math.max(first + 1, Math.floor(depths.length * (column + 1) / columns));
+    points.push(`${left + column} ${y(highest(depths.subarray(first, last)))}`);
+  }
+  const line = points.join("L");
+  add(svg, "path", { d: `M${left} ${y(0)}L${line}L${right} ${y(0)}Z`, fill: color, "fill-opacity": 0.15 });
+  add(svg, "path", { d: `M${line}`, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" });
+}
+
+// Donor genes, on up to three lines so that overlapping ones stay readable
+function drawGenes(svg, left, right, top) {
+  const scale = (right - left) / donor.length;
+  const taken = [];
+  for (const gene of donor.genes) {
+    const start = left + gene.start * scale, width = Math.max(3, (gene.end - gene.start) * scale);
+    const label = gene.name.length * 7.5 + 10, fits = width >= label;
+    let line = taken.findIndex(end => end + 3 <= start);
+    if (line < 0) line = taken.length;
+    if (line > 2) continue;
+    taken[line] = start + width + (fits ? 0 : label);
+    const y = top + line * 21;
+    add(svg, "rect", { x: start, y, width, height: 18, rx: 3, fill: "var(--quiet)" });
+    if (fits) add(svg, "text", { x: start + 6, y: y + 14, class: "strong" }, gene.name);
+    else if (start + width + label <= right) add(svg, "text", { x: start + width + 4, y: y + 14 }, gene.name);
+  }
+}
+const genesAt = position =>
+  donor.genes.filter(gene => gene.start <= position && gene.end >= position).map(gene => gene.name).join(", ");
+
+// ---------- Map of both genomes ----------
+
+let dots = []; // where each locus was drawn, for pointing at it
+
+function drawMap(shown) {
+  const svg = $("map"), width = svg.clientWidth, height = svg.clientHeight;
+  svg.replaceChildren();
+  const left = 48, right = width - 10, across = share => left + share * (right - left);
+  const top = 34, floor = height - 252, depthTop = height - 150, depthFloor = height - 92;
+  const selected = state.locus;
+
+  // Recipient genome: one dot per locus, higher with more reads
+  const most = Math.max(20, highest(shown.map(locus => locus.reads))) * 1.5;
+  const y = reads => floor - Math.log(reads / 3) / Math.log(most / 3) * (floor - top);
+  [...chromosomes.values()].forEach(({ left: start, share }, index) => {
+    if (index % 2) return;
+    add(svg, "rect", { x: across(start), y: top, width: share * (right - left), height: floor - top, fill: "var(--tint)" });
+  });
+  for (let tick = 10; tick < most; tick *= 10) {
+    add(svg, "line", { x1: left, x2: right, y1: y(tick), y2: y(tick), stroke: "var(--grid)" });
+    add(svg, "text", { x: left - 8, y: y(tick) + 4, "text-anchor": "end" }, number(tick));
+  }
+  add(svg, "line", { x1: left, x2: right, y1: floor, y2: floor, stroke: "var(--axis)" });
+  add(svg, "text", { x: left, y: 18, class: "strong" }, `Reads at each locus on ${recipient.name}`);
+
+  // Links from the selected locus to its places on the donor, thicker with more reads
+  if (selected) {
+    const from = across(along(selected)), middle = (floor + depthTop) / 2, bins = new Map();
+    for (const [, , , onDonor] of selected.pairs) {
+      for (const [start, end] of onDonor) {
+        const bin = Math.floor((start + end) / 2 / donor.length * 100);
+        bins.set(bin, (bins.get(bin) ?? 0) + 1);
+      }
+    }
+    const largest = highest([...bins.values()]);
+    for (const [bin, count] of bins) {
+      const to = across((bin + 0.5) / 100);
+      add(svg, "path", {
+        d: `M${from} ${floor}C${from} ${middle} ${to} ${middle} ${to} ${depthTop + 6}`, fill: "none",
+        stroke: "var(--donor)", "stroke-width": 1 + 9 * Math.sqrt(count / largest), "stroke-opacity": 0.45,
+      });
+    }
+    add(svg, "line", { x1: from, x2: from, y1: y(selected.reads), y2: floor, stroke: "var(--recipient)", "stroke-width": 2 });
+  }
+  for (const [name, { left: start, share }] of chromosomes) {
+    const label = name.replace("chr", "");
+    if (share * (right - left) < label.length * 8 + 4) continue;
+    add(svg, "text", { x: across(start + share / 2), y: floor + 18, "text-anchor": "middle", class: "halo" }, label);
+  }
+
+  // Donor genome: read depth, then its genes
+  const seen = new Set(), parts = [];
+  for (const locus of shown) {
+    for (const [kind, name, , onDonor] of locus.pairs) {
+      const pair = `${locus.sample} ${kind} ${name}`; // two loci can share a pair
+      if (!seen.has(pair)) parts.push(...onDonor);
+      seen.add(pair);
+    }
+  }
+  if (donor.length) {
+    const all = depth(parts, 1, donor.length), deepest = Math.max(1, highest(all));
+    const down = reads => depthFloor - reads / deepest * (depthFloor - depthTop - 8);
+    drawDepth(svg, all, left, right, down, "var(--axis)");
+    if (selected) drawDepth(svg, depth(selected.pairs.flatMap(pair => pair[3]), 1, donor.length), left, right, down, "var(--donor)");
+    add(svg, "line", { x1: left, x2: right, y1: depthFloor, y2: depthFloor, stroke: "var(--axis)" });
+    drawGenes(svg, left, right, depthFloor + 6);
+    for (const tick of ticks(0, donor.length, right - left)) {
+      const anchor = tick === 0 ? "start" : "middle";
+      add(svg, "text", { x: across(tick / donor.length), y: height - 6, "text-anchor": anchor }, tick ? number(tick) : "0 bases");
+    }
+    const title = selected && shown.length > 1
+      ? `Read depth on ${donor.name}: this locus in orange, all shown in grey` : `Read depth on ${donor.name}`;
+    add(svg, "text", { x: left, y: depthTop - 8, class: "strong halo" }, title);
+  }
+
+  // Dots last, so nothing covers them
+  dots = shown.map(locus => ({ locus, x: across(along(locus)), y: y(locus.reads) }));
+  const front = [...dots].sort((a, b) => (a.locus === selected) - (b.locus === selected));
+  for (const { locus, x, y: up } of front) {
+    const chosen = locus === selected;
+    add(svg, "circle", {
+      cx: x, cy: up, r: chosen ? 8 : 6, stroke: "var(--page)", "stroke-width": 2,
+      fill: chosen ? "var(--recipient)" : "var(--recipient-soft)",
+    });
+  }
+  const labels = [];
+  for (const { locus, x, y: up } of front.reverse().sort((a, b) => (b.locus === selected) - (a.locus === selected) || b.locus.reads - a.locus.reads)) {
+    const text = locus.genes.split(", ")[0], half = text.length * 4.2 + 4;
+    if (!text || labels.length > 7) continue;
+    const center = clamp(x, left + half, right - half);
+    const clash = labels.some(other => other.text === text || (Math.abs(other.center - center) < other.half + half && Math.abs(other.up - up) < 22));
+    if (clash) continue;
+    labels.push({ text, center, half, up });
+    add(svg, "text", { x: center, y: up - 13, "text-anchor": "middle", class: "strong halo" }, text);
+  }
+}
+
+function dotAt(event) {
+  const box = $("map").getBoundingClientRect();
+  let nearest = null, distance = 24;
+  for (const dot of dots) {
+    const away = Math.hypot(dot.x - event.clientX + box.left, dot.y - event.clientY + box.top);
+    if (away < distance) [nearest, distance] = [dot, away];
+  }
+  return nearest?.locus;
+}
+
+// ---------- Evidence at the selected locus ----------
+
+let halves = [], rows = [], pointed = null;
+
+function drawLocus() {
+  const locus = state.locus;
+  $("locus").hidden = !locus;
+  if (!locus) return;
+  $("locus-title").textContent = `${locus.genes || "No gene"}, ${place(locus)}`;
+  $("locus-facts").textContent = `${plural(locus.reads, "read")} in ${locus.sample}, from ${plural(locus.pairs.length, "read pair")}.`;
+
+  // One row per pair, grouped by how the pair touches both genomes
+  rows = [];
+  let y = 4;
+  KINDS.forEach((kind, index) => {
+    const pairs = locus.pairs.filter(pair => pair[0] === index).sort((a, b) => a[2][0][0] - b[2][0][0]);
+    if (!pairs.length) return;
+    rows.push({ y, height: 30, title: `${kind.long}: ${plural(pairs.length, "pair")}` });
+    y += 30;
+    for (const pair of pairs) {
+      rows.push({ y, height: 7, pair });
+      y += 7;
+    }
+    y += 6;
+  });
+  const reads = $("reads");
+  reads.style.height = `${Math.min(380, y)}px`;
+  reads.firstElementChild.style.height = `${y}px`;
+  reads.scrollTop = 0;
+
+  // The recipient on the left, the donor on the right
+  const width = reads.clientWidth, half = (width - 28) / 2;
+  const onDonor = locus.pairs.flatMap(pair => pair[3]);
+  const starts = onDonor.map(part => part[0]).sort((a, b) => a - b);
+  const ends = onDonor.map(part => part[1]).sort((a, b) => a - b);
+  halves = [
+    { side: 2, name: `${recipient.name} ${locus.chr}`, color: "--recipient", from: Math.max(1, locus.start - 150), to: locus.stop + 150, left: 0, right: half },
+    {
+      side: 3, name: donor.name, color: "--donor", left: width - half, right: width,
+      from: Math.max(1, starts[Math.floor(starts.length * 0.02)] - 150),
+      to: Math.min(donor.length, ends[Math.ceil(ends.length * 0.98) - 1] + 150),
+    },
+  ].filter(({ from, to }) => to > from);
+  for (const part of halves) part.x = position => part.left + (position - part.from) / (part.to - part.from + 1) * (part.right - part.left);
+  drawLocusDepth(locus);
+  drawReads();
+}
+
+function drawLocusDepth(locus) {
+  const svg = $("depth");
+  svg.replaceChildren();
+  for (const { side, name, color, from, to, left, right, x } of halves) {
+    const parts = locus.pairs.flatMap(pair => pair[side]);
+    const depths = depth(parts, from, to), deepest = Math.max(1, highest(depths));
+    add(svg, "text", { x: left, y: 14, class: "strong" }, name);
+    add(svg, "text", { x: right, y: 14, "text-anchor": "end" }, `up to ${plural(deepest, "read")} deep`);
+    drawDepth(svg, depths, left, right, reads => 100 - reads / deepest * 74, `var(${color})`);
+    add(svg, "line", { x1: left, x2: right, y1: 100, y2: 100, stroke: "var(--axis)" });
+
+    // Where reads stop matching: the closest view of where the genomes join
+    const cuts = new Map();
+    const cut = position => position >= from && position <= to && cuts.set(position, (cuts.get(position) ?? 0) + 1);
+    for (const [start, end, before, after] of parts) {
+      if (before > 4) cut(start);
+      if (after > 4) cut(end);
+    }
+    const [spot, count] = [...cuts].sort((a, b) => b[1] - a[1])[0] ?? [];
+    for (const [position, reads] of cuts) {
+      add(svg, "line", { x1: x(position + 0.5), x2: x(position + 0.5), y1: 104, y2: 104 + Math.max(3, 34 * reads / count), stroke: "var(--ink)", "stroke-width": 2 });
+    }
+    if (count) {
+      const gene = side === 3 && genesAt(spot);
+      const text = `${plural(count, "read")} cut at ${number(spot)}${gene ? ` (${gene})` : ""}`;
+      const room = x(spot) + 8 + text.length * 7 < right;
+      add(svg, "text", { x: x(spot) + (room ? 8 : -6), y: 142, "text-anchor": room ? "start" : "end", class: "strong halo" }, text);
+    }
+    for (const tick of ticks(from, to, right - left)) {
+      const at = x(tick + 0.5);
+      add(svg, "line", { x1: at, x2: at, y1: 156, y2: 161, stroke: "var(--axis)" });
+      if (at > left + 40 && at < right - 40) add(svg, "text", { x: at, y: 176, "text-anchor": "middle" }, number(tick));
+    }
+  }
+}
+
+function drawReads() {
+  const box = $("reads"), canvas = box.querySelector("canvas"), context = canvas.getContext("2d");
+  const width = box.clientWidth, height = box.clientHeight, scale = devicePixelRatio;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  context.scale(scale, scale);
+  const style = getComputedStyle(box);
+  const color = name => {
+    box.style.color = `var(${name})`;
+    const found = style.color;
+    box.style.color = "";
+    return found;
+  };
+  const ink = color("--ink"), rest = color("--ink-2"), quiet = color("--quiet");
+  const fills = new Map(halves.map(part => [part, color(part.color)]));
+
+  for (const row of rows) {
+    const y = row.y - box.scrollTop;
+    if (y > height || y + row.height < 0) continue;
+    if (row.title) {
+      context.fillStyle = ink;
+      context.font = "600 14px system-ui, sans-serif";
+      context.fillText(row.title, 0, y + 21);
+      continue;
+    }
+    if (row === pointed) {
+      context.fillStyle = quiet;
+      context.fillRect(0, y - 1, width, 7);
+    }
+    for (const part of halves) {
+      context.save();
+      context.beginPath();
+      context.rect(part.left, 0, part.right - part.left, height);
+      context.clip();
+      const reads = row.pair[part.side];
+      if (reads.length > 1) {
+        context.fillStyle = quiet;
+        const first = Math.min(...reads.map(read => read[0])), last = Math.max(...reads.map(read => read[1]));
+        context.fillRect(part.x(first), y + 2, part.x(last + 1) - part.x(first), 1);
+      }
+      for (const [start, end, before, after] of reads) {
+        context.fillStyle = rest;
+        context.fillRect(part.x(start - before), y + 2, part.x(end + 1 + after) - part.x(start - before), 1);
+        context.fillStyle = fills.get(part);
+        context.fillRect(part.x(start), y, Math.max(2, part.x(end + 1) - part.x(start)), 5);
+      }
+      context.restore();
+    }
+  }
+}
+
+function pointAtRead(event) {
+  const box = $("reads"), y = event.clientY - box.getBoundingClientRect().top + box.scrollTop;
+  const row = rows.find(({ pair, y: top, height }) => pair && y >= top && y < top + height) ?? null;
+  if (row !== pointed) {
+    pointed = row;
+    drawReads();
+  }
+  if (!row) return hideTip();
+  const { chr, sample } = state.locus, [, name, onRecipient, onDonor] = row.pair;
+  const lines = (parts, genome) => parts.map(([start, end, , , strand]) => `${genome}:${number(start)}–${number(end)} (${strand})`);
+  showTip(event, [`${sample}.${name}`, ...lines(onRecipient, chr), ...lines(onDonor, donor.name)].join("\n"));
+}
+
+// ---------- Tables ----------
+
+function drawLoci(shown) {
+  const table = $("loci"), columns = COLUMNS.filter(column => column.key !== "sample" || samples.length > 1);
+  table.replaceChildren();
+  const heading = add(add(table, "thead"), "tr");
+  for (const { key, label, number: right } of columns) {
+    const cell = add(heading, "th", { scope: "col", class: right ? "number" : "" });
+    if (key === state.sort) cell.setAttribute("aria-sort", state.descending ? "descending" : "ascending");
+    add(cell, "button", { type: "button" }, label).onclick = () => {
+      state.descending = key === state.sort ? !state.descending : Boolean(right);
+      state.sort = key;
+      render();
+    };
+  }
+  const body = add(table, "tbody");
+  for (const locus of state.all ? shown : shown.slice(0, ROWS)) {
+    const row = add(body, "tr", { "aria-current": locus === state.locus });
+    row.onclick = () => {
+      select(locus);
+      $("locus").scrollIntoView();
+    };
+    columns.forEach(({ text, number: right }, index) => {
+      const cell = add(row, "td", { class: right ? "number" : "" }, index ? text(locus) : undefined);
+      if (!index) add(cell, "button", { type: "button" }, text(locus));
+    });
+  }
+  $("more").hidden = state.all || shown.length <= ROWS;
+  $("more").textContent = `Show all ${number(shown.length)} loci`;
+}
+
+function drawSamples() {
+  const table = $("samples");
+  table.replaceChildren();
+  const heading = add(add(table, "thead"), "tr");
+  const labels = ["Sample", "Loci", "Reads at loci", "Pairs on both genomes", "Pairs sequenced", "Pairs kept after trimming"];
+  labels.forEach((label, index) => add(heading, "th", { scope: "col", class: index ? "number" : "" }, label));
+  const body = add(table, "tbody");
+  for (const sample of samples) {
+    const found = loci.filter(locus => locus.sample === sample.name), { sequenced, trimmed } = sample.counts;
+    const row = add(body, "tr", { "aria-current": sample.name === state.sample });
+    row.onclick = () => filter(state.sample === sample.name ? "" : sample.name);
+    add(add(row, "td"), "button", { type: "button" }, sample.name);
+    const kept = trimmed && `${number(trimmed)} (${(100 * trimmed / sequenced).toFixed(1)}%)`;
+    for (const value of [
+      number(found.length), number(found.reduce((sum, locus) => sum + locus.reads, 0)), number(sample.both),
+      sequenced ? number(sequenced) : "Not recorded", kept ?? "Not recorded",
+    ]) add(row, "td", { class: "number" }, value);
+  }
+  drawQuality(samples.find(sample => sample.name === (state.sample || state.locus?.sample)) ?? samples[0]);
+}
+
+function drawQuality(sample) {
+  const box = $("quality");
+  box.replaceChildren();
+  for (const mate of [1, 2]) {
+    const lines = sample.quality.filter(line => line.mate === mate);
+    if (!lines.length) continue;
+    const figure = add(box, "div");
+    add(figure, "h3", {}, `${sample.name}, mate ${mate}: mean quality along the read`);
+    const svg = add(figure, "svg", { role: "img", "aria-label": `Mean quality of mate ${mate}, before and after trimming` });
+    const left = 30, right = svg.clientWidth - 6, last = highest(lines.flatMap(line => line.points.map(point => point[0])));
+    const lowest = Math.min(20, ...lines.flatMap(line => line.points.map(point => point[1])));
+    const x = position => left + (position - 1) / (last - 1) * (right - left);
+    const y = quality => 168 - (quality - lowest) / (41 - lowest) * 140;
+    for (const tick of [20, 30, 40]) {
+      add(svg, "line", { x1: left, x2: right, y1: y(tick), y2: y(tick), stroke: "var(--grid)" });
+      add(svg, "text", { x: left - 6, y: y(tick) + 4, "text-anchor": "end" }, tick);
+    }
+    for (const { trimmed, points } of lines.sort((a, b) => a.trimmed - b.trimmed)) {
+      const stroke = trimmed ? "var(--ink)" : "var(--axis)";
+      add(svg, "path", { d: `M${points.map(([position, quality]) => `${x(position)} ${y(quality)}`).join("L")}`, fill: "none", stroke, "stroke-width": 2, "stroke-linejoin": "round" });
+    }
+    add(svg, "text", { x: left, y: 192 }, "1");
+    add(svg, "text", { x: right, y: 192, "text-anchor": "end" }, `base ${last}`);
+    add(svg, "text", { x: left, y: 14 }, "Black: after trimming. Grey: before.");
+    svg.onpointermove = event => {
+      const share = (event.clientX - svg.getBoundingClientRect().left - left) / (right - left);
+      const position = 1 + clamp(share, 0, 1) * (last - 1);
+      const values = lines.map(({ trimmed, points }) => {
+        const [base, quality] = points.reduce((best, point) => (Math.abs(point[0] - position) < Math.abs(best[0] - position) ? point : best));
+        return `${quality} ${trimmed ? "after" : "before"} trimming, base ${base}`;
+      });
+      showTip(event, values.join("\n"));
+    };
+    svg.onpointerleave = hideTip;
+  }
+}
+
+// ---------- Controls ----------
+
+function render() {
+  const shown = visible();
+  if (!shown.includes(state.locus)) state.locus = shown[0] ?? null;
+  $("shown").textContent = shown.length === loci.length ? plural(loci.length, "locus").replace("locuss", "loci") : `${number(shown.length)} of ${number(loci.length)} loci`;
+  drawMap(shown);
+  drawLocus();
+  drawLoci(shown);
+  drawSamples();
+  const at = shown.indexOf(state.locus);
+  $("previous").disabled = at <= 0;
+  $("next").disabled = at >= shown.length - 1;
+  $("previous").onclick = () => select(shown[at - 1]);
+  $("next").onclick = () => select(shown[at + 1]);
+}
+
+function filter(sample) {
+  state.sample = $("sample").value = sample;
+  render();
+}
+
+add($("sample"), "option", { value: "" }, `All ${samples.length}`);
+for (const { name } of samples) add($("sample"), "option", { value: name }, name);
+$("sample").onchange = event => filter(event.target.value);
+$("search").oninput = event => { state.search = event.target.value; render(); };
+$("more").onclick = () => { state.all = true; render(); };
+$("map").onclick = event => { const locus = dotAt(event); if (locus) select(locus); };
+$("map").onpointermove = event => {
+  const locus = dotAt(event);
+  if (!locus) return hideTip();
+  showTip(event, `${plural(locus.reads, "read")}\n${locus.genes || "No gene"}\n${place(locus)}\n${locus.sample}`);
+};
+$("map").onpointerleave = hideTip;
+$("reads").onscroll = drawReads;
+$("reads").onpointermove = pointAtRead;
+$("reads").onpointerleave = () => { pointed = null; drawReads(); hideTip(); };
+
+let width = 0;
+new ResizeObserver(() => {
+  if (document.body.clientWidth === width) return;
+  width = document.body.clientWidth;
+  render();
+}).observe(document.body);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+</script>
+</body>
+</html>

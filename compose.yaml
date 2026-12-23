@@ -1,0 +1,51 @@
+# Builds the images and runs the pipelines. See README.md for the commands.
+name: wallaby
+
+services:
+  # The engine: one container that runs a whole dataset with every CPU thread and as much memory as Docker
+  # has. Start it with .\wallaby.ps1 run <dataset>, which also adds the graphics card (compose.gpu.yaml) when
+  # there is one and publishes the live page (-p) when asked with --serve PORT.
+  engine:
+    build: docker/engine
+    image: dformoso/wallaby-engine:2026.12
+    init: true
+    shm_size: 24gb  # for --work /dev/shm/wallaby, which keeps scratch files and indexes in memory, and for the slices of an SRA file that is streamed through a scan; below the 31 GB Docker has by default
+    mem_limit: 14g  # the budget of a run (--memory-gb, 8 for a shared machine) and a few gigabytes of slices in memory. A limit also keeps Docker's virtual machine from filling with the page cache of big files
+    environment:
+      NUMBA_CACHE_DIR: /work/numba
+    volumes:
+      - .:/wallaby  # the code, the data and, in outputs/, the results
+      - scratch:/work  # scratch files and genome indexes, on Docker's own disk
+    working_dir: /wallaby
+
+  wallaby:
+    build: docker/runner
+    image: dformoso/wallaby-runner:2026.12
+    init: true
+    environment:
+      # Limits for all tasks together. If unset, they follow what Docker has.
+      WALLABY_CPUS:
+      WALLABY_MEMORY_GB:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock  # to start a container per task
+      - work:/work                                 # task files, on Docker's own disk
+      - ./data:/wallaby/data:ro
+      - ./workflows:/wallaby/workflows
+
+  tools:
+    build: docker/tools
+    image: dformoso/wallaby-tools:2026.12
+    volumes:
+      - ./data:/wallaby/data
+      - ./binaries/scripts:/wallaby/binaries/scripts:ro
+    working_dir: /wallaby/binaries/scripts
+
+  overlaps:
+    build: docker/overlaps
+    image: dformoso/wallaby-overlaps:2026.12
+
+volumes:
+  work:
+    name: wallaby_work  # docker/runner/run-task mounts it by this name
+  scratch:
+    name: wallaby_scratch

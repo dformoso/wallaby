@@ -1,0 +1,2 @@
+- [Wallaby engine rewrite](wallaby-engine-rewrite.md) — new Python engine beside the old WDL pipeline: decisions, measured facts, what still needs the user's yes
+- [Agent model choice and bio flags](agent-model-choice-and-bio-flags.md) — Opus 5.6 max for plain work, Sonnet 5.5 for anything HIV/pathogen (Opus's bio safeguard flags it)

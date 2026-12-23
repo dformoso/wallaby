@@ -29,7 +29,7 @@ task bam_reads {
             set -e
             if [ -s "~{bam}" ] 
             then 
-            java -Xmx40G -jar /usr/picard/picard.jar SamToFastq \
+            java -jar /usr/picard/picard.jar SamToFastq \
                 ~{"INPUT=" + bam} \
                 ~{"FASTQ=" + "raw.1.fastq"} \
                 ~{"SECOND_END_FASTQ=" + "raw.2.fastq"} \
@@ -78,7 +78,7 @@ task bam_reads {
             cat \
                 "filtered_reads.1.txt" \
                 "filtered_reads.2.txt" \
-                | sort ~{"--parallel=" + resources.cpu} \
+                | sort -S 1G ~{"--parallel=" + resources.cpu} \
                 > "filtered_reads.merged.txt"
 
             # Filter the BAM file so that they only have our selected SEQ_IDs
@@ -111,7 +111,7 @@ task bam_reads {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/filter-tools:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible

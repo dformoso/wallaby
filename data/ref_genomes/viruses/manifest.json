@@ -1,0 +1,182 @@
+[
+    {
+        "label":  "hpv16",
+        "virus":  "Human papillomavirus type 16",
+        "accession":  "NC_001526.4",
+        "length":  7906,
+        "circular":  true,
+        "fasta":  "data/ref_genomes/viruses/hpv16.fa",
+        "gff":  "data/ref_genomes/viruses/hpv16.gff",
+        "md5":  "c0a8dbaf128e43b5aec85e9155fa007d",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001526.4\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001526.4\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_001526.4"
+                        ]
+    },
+    {
+        "label":  "hpv18",
+        "virus":  "Human papillomavirus 18",
+        "accession":  "NC_001357.1",
+        "length":  7857,
+        "circular":  true,
+        "fasta":  "data/ref_genomes/viruses/hpv18.fa",
+        "gff":  "data/ref_genomes/viruses/hpv18.gff",
+        "md5":  "ee073e9810cdfa79e6dc1a61937a04d5",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001357.1\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001357.1\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_001357.1"
+                        ]
+    },
+    {
+        "label":  "hbv",
+        "virus":  "Hepatitis B virus (strain ayw)",
+        "accession":  "NC_003977.2",
+        "length":  3182,
+        "circular":  true,
+        "fasta":  "data/ref_genomes/viruses/hbv.fa",
+        "gff":  "data/ref_genomes/viruses/hbv.gff",
+        "md5":  "d0d342b81793d4e6e92112d023a74fb1",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_003977.2\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_003977.2\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_003977.2"
+                        ]
+    },
+    {
+        "label":  "htlv1",
+        "virus":  "Human T-lymphotropic virus 1",
+        "accession":  "NC_001436.1",
+        "length":  8507,
+        "circular":  false,
+        "fasta":  "data/ref_genomes/viruses/htlv1.fa",
+        "gff":  "data/ref_genomes/viruses/htlv1.gff",
+        "md5":  "2d278266f45851dd0617dbdb18cc2d2e",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001436.1\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001436.1\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_001436.1"
+                        ]
+    },
+    {
+        "label":  "ebv",
+        "virus":  "Epstein-Barr virus (Human gammaherpesvirus 4)",
+        "accession":  "NC_007605.1",
+        "length":  171823,
+        "circular":  true,
+        "fasta":  "data/ref_genomes/viruses/ebv.fa",
+        "gff":  "data/ref_genomes/viruses/ebv.gff",
+        "md5":  "57dae0caa7291b49e1160b4b512bb389",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_007605.1\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_007605.1\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_007605.1"
+                        ]
+    },
+    {
+        "label":  "kshv",
+        "virus":  "KSHV (Human herpesvirus 8) strain GK18",
+        "accession":  "NC_009333.1",
+        "length":  137969,
+        "circular":  false,
+        "fasta":  "data/ref_genomes/viruses/kshv.fa",
+        "gff":  "data/ref_genomes/viruses/kshv.gff",
+        "md5":  "eda137f7823798659fad8e4a0accf3b3",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_009333.1\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_009333.1\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_009333.1"
+                        ]
+    },
+    {
+        "label":  "hhv6a",
+        "virus":  "Human betaherpesvirus 6A",
+        "accession":  "NC_001664.4",
+        "length":  159378,
+        "circular":  false,
+        "fasta":  "data/ref_genomes/viruses/hhv6a.fa",
+        "gff":  "data/ref_genomes/viruses/hhv6a.gff",
+        "md5":  "e1985439707a21333fc99c8ed21b069f",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001664.4\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001664.4\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_001664.4"
+                        ]
+    },
+    {
+        "label":  "hhv6b",
+        "virus":  "Human herpesvirus 6B",
+        "accession":  "NC_000898.1",
+        "length":  162114,
+        "circular":  false,
+        "fasta":  "data/ref_genomes/viruses/hhv6b.fa",
+        "gff":  "data/ref_genomes/viruses/hhv6b.gff",
+        "md5":  "b26df8bbf0ad7dc92dbe207280dc1353",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_000898.1\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_000898.1\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_000898.1"
+                        ]
+    },
+    {
+        "label":  "mcpyv",
+        "virus":  "Merkel cell polyomavirus R17b",
+        "accession":  "NC_010277.2",
+        "length":  5387,
+        "circular":  true,
+        "fasta":  "data/ref_genomes/viruses/mcpyv.fa",
+        "gff":  "data/ref_genomes/viruses/mcpyv.gff",
+        "md5":  "8beff93b826819a5948d177ea9f64d4e",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_010277.2\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_010277.2\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_010277.2"
+                        ]
+    },
+    {
+        "label":  "sv40",
+        "virus":  "Simian virus 40",
+        "accession":  "NC_001669.1",
+        "length":  5243,
+        "circular":  true,
+        "fasta":  "data/ref_genomes/viruses/sv40.fa",
+        "gff":  "data/ref_genomes/viruses/sv40.gff",
+        "md5":  "ddcf7efe6c23a2a26717c9fb188f77b7",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001669.1\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001669.1\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_001669.1"
+                        ]
+    },
+    {
+        "label":  "aav2",
+        "virus":  "Adeno-associated virus 2",
+        "accession":  "NC_001401.2",
+        "length":  4679,
+        "circular":  false,
+        "fasta":  "data/ref_genomes/viruses/aav2.fa",
+        "gff":  "data/ref_genomes/viruses/aav2.gff",
+        "md5":  "91ec04a47599fd6fe879d8ee5f7f5503",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001401.2\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=NC_001401.2\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=NC_001401.2"
+                        ]
+    },
+    {
+        "label":  "hadv5",
+        "virus":  "Human adenovirus 5",
+        "accession":  "AC_000008.1",
+        "length":  35938,
+        "circular":  false,
+        "fasta":  "data/ref_genomes/viruses/hadv5.fa",
+        "gff":  "data/ref_genomes/viruses/hadv5.gff",
+        "md5":  "82aba4955e790fdad524712ffe1a78f0",
+        "source_urls":  [
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=AC_000008.1\u0026rettype=fasta\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore\u0026id=AC_000008.1\u0026rettype=gff3\u0026retmode=text",
+                            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nuccore\u0026id=AC_000008.1"
+                        ]
+    }
+]

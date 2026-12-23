@@ -1,0 +1,309 @@
+// 10-model: the results document and what is worked out from it once, for the views to draw.
+// Every field of the document may be missing (an older run, a run in progress): what is missing shows as nothing.
+// Nothing here changes a finding: tiers, ranks, joins and counts are the engine's own. Which rows a list holds is in 11-filter.
+
+const LABELS = { 1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak" };
+const DEFAULT_TIERS = [
+  { tier: 1, label: "Confirmed", rule: "the genomes meet at one exact base (split reads) in several separate fragments and a read pair spans the join, or in a few fragments with both ends of the insertion found" },
+  { tier: 2, label: "Probable", rule: "the join is resolved to the base in a few fragments, or several read pairs span it" },
+  { tier: 3, label: "Possible", rule: "2 fragments resolve the join, or a join or a cut plus a spanning pair, or 2 spanning pairs" },
+  { tier: 4, label: "Weak", rule: "one uniquely placed read or pair is all there is, or too few fragments to rule out chance" },
+];
+const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
+const CONFIDENCE = { low: 0, medium: 1, high: 2 };
+const STAGES = ["waiting", "reading", "scanning", "aligning", "evidence", "done"];
+const KIND_NAMES = { virus: "Viruses", transposon: "Transposons", donor: "Other sequences" }, KIND_WORD = { virus: "virus", transposon: "transposon", donor: "sequence" };
+
+let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
+let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
+let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
+let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = []; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
+const CONTIG = new Map(); // name: {name, label, kind, length, circular, index, genes, info, sequence}
+let PAIRS = new Map(), READS = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
+let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
+const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
+
+const tierInfo = tier => TIERS.find(each => each.tier === tier) ?? { tier, label: LABELS[tier] ?? "Not graded", rule: "" };
+const tierWord = tier => tierInfo(tier).label.toLowerCase();
+
+// ---------- Taking a document in ----------
+
+function adopt(doc) {
+  DOC = doc;
+  META = doc.meta ?? {};
+  DONOR = { name: "donor", length: 0, genes: [], ...doc.donor };
+  buildContigs(doc);
+  RECIP = { name: "recipient", chromosomes: [], ...doc.recipient };
+  SAMPLES = doc.samples ?? [];
+  LOCI = doc.loci ?? [];
+  FAILURES = doc.failures ?? {};
+  RUN = { jobs: [], telemetry: [], usage: {}, ...doc.run };
+  ALPHA = META.calling?.alpha ?? 0.05;
+  ANNOTATED = META.annotated !== false;
+  TIERS = (META.tiers?.length ? META.tiers : DEFAULT_TIERS).map(each => ({ ...each, label: each.label ?? LABELS[each.tier] }));
+  BY_KEY = new Map(LOCI.map(locus => [locus.key, locus]));
+  BY_SAMPLE = new Map(SAMPLES.map(sample => [sample.name, sample]));
+  CHROM.clear();
+  GENOME = 0;
+  RECIP.chromosomes.forEach(([name, length], index) => { CHROM.set(name, { index, length, offset: GENOME }); GENOME += length; });
+  const list = [...(doc.transfers ?? [])];
+  list.forEach((transfer, index) => { transfer.v = prepare(transfer, index); });
+  TRANSFERS = list.sort((a, b) => a.v.rank - b.v.rank || a.v.index - b.v.index);
+  BY_ID = new Map(TRANSFERS.map(transfer => [transfer.id, transfer]));
+  COUNTED = new Set(TRANSFERS.flatMap(transfer => transfer.loci ?? []));
+  GRADED = !TRANSFERS.length || TRANSFERS.some(transfer => transfer.v.tier > 0); // an older document has no tiers
+  buildRelations();
+  resetLists();
+}
+
+// The donor's sequences, with what the document says of each. With one sequence the donor's own name is its label.
+function buildContigs(doc) {
+  const listed = [...(doc.donor?.contigs ?? [])], seen = new Set(listed.map(each => each.name));
+  const library = new Map((doc.library ?? []).map(each => [each.name, each])), screened = new Map((doc.screen?.donors ?? []).map(each => [each.name, each]));
+  for (const each of [...(doc.library ?? []), ...(doc.screen?.donors ?? [])]) if (!seen.has(each.name)) { seen.add(each.name); listed.push(each); }
+  if (!listed.length && DONOR.length) listed.push({ name: DONOR.name, label: DONOR.name, length: DONOR.length, circular: DONOR.circular });
+  MULTI = listed.length > 1;
+  SCREEN = doc.screen?.donors?.length ? doc.screen : null;
+  const genes = groupedBy(doc.donor?.genes ?? [], gene => gene.contig ?? "");
+  CONTIG.clear();
+  CONTIGS = listed.map((each, index) => {
+    const lib = library.get(each.name) ?? {}, scr = screened.get(each.name) ?? {};
+    const length = each.length ?? lib.length ?? scr.length ?? DONOR.length, circular = Boolean(each.circular ?? lib.circular ?? DONOR.circular);
+    const mine = MULTI ? genes.get(each.name) ?? [] : doc.donor?.genes ?? [];
+    const contig = { name: each.name, label: MULTI ? (each.label || lib.label || scr.label || each.name) : DONOR.name, kind: each.kind ?? lib.kind ?? scr.kind ?? "donor", length, circular, index,
+      genes: mine.map(gene => withPieces(gene, length, circular)), info: lib.info ?? each.info ?? null, sequence: lib.sequence ?? "" };
+    CONTIG.set(contig.name, contig);
+    return contig;
+  });
+  KINDS = ["virus", "transposon", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
+  for (const contig of CONTIGS) if (!KINDS.includes(contig.kind)) KINDS.push(contig.kind);
+}
+function groupedBy(list, key) {
+  const groups = new Map();
+  for (const each of list) { const name = key(each), group = groups.get(name); if (group) group.push(each); else groups.set(name, [each]); }
+  return groups;
+}
+// A gene as the stretches of the sequence it covers, inside the sequence: on a circular one a gene may run past the end (its end is then
+// beyond the length) and goes on from the start, and the exons that transcripts add up to may overlap
+function withPieces(gene, length, circular) {
+  const raw = gene.parts?.length ? gene.parts : [[gene.start, gene.end]], cut = [];
+  for (let [a, b] of raw) {
+    if (!length) { cut.push([a, b]); continue; }
+    if (circular) while (a > length) { a -= length; b -= length; }
+    if (b > length && circular) cut.push([a, length], [1, b - length]); else cut.push([a, Math.min(b, length)]);
+  }
+  const merged = [];
+  for (const [a, b] of cut.filter(([a, b]) => b >= a).sort((x, y) => x[0] - y[0] || x[1] - y[1])) {
+    if (merged.length && a <= merged.at(-1)[1] + 1) merged.at(-1)[1] = Math.max(merged.at(-1)[1], b); else merged.push([a, b]);
+  }
+  return { ...gene, pieces: merged, wraps: circular && Boolean(length) && Math.max(gene.end ?? 0, ...raw.map(each => each[1])) > length, spliced: Boolean(gene.parts?.length > 1) };
+}
+const contigOf = name => CONTIG.get(name) ?? (MULTI ? null : CONTIGS[0] ?? null);
+const donorLabel = name => (MULTI ? CONTIG.get(name)?.label ?? name ?? "" : DONOR.name);
+const kindName = kind => KIND_NAMES[kind] ?? `${upper(kind)} sequences`;
+// How a donor is written in an address: its label, unless two share one
+const donorKey = name => { const label = donorLabel(name); return CONTIGS.filter(contig => contig.label === label).length > 1 ? name : label; };
+const donorFromKey = key => CONTIGS.find(contig => contig.name === key)?.name ?? CONTIGS.find(contig => contig.label === key)?.name ?? CONTIGS.find(contig => contig.label.toLowerCase() === key.toLowerCase())?.name ?? null;
+// The place on a donor sequence as it is written: "HPV16:223" (with one sequence, the donor's name)
+const donorPlace = (point, fallback) => (point?.donor != null ? `${donorLabel(point.donor_chrom ?? fallback)}:${number(point.donor)}` : "");
+
+// Who is joined to whom: for each donor sequence, the samples that have reads of it and the insertions of it in them
+function buildRelations() {
+  PAIRS = new Map();
+  READS = new Map();
+  for (const transfer of TRANSFERS) {
+    const bySample = PAIRS.get(transfer.v.donor) ?? new Map();
+    PAIRS.set(transfer.v.donor, bySample);
+    for (const sample of transfer.v.samples) { const list = bySample.get(sample); if (list) list.push(transfer); else bySample.set(sample, [transfer]); }
+  }
+  const put = (donor, sample, reads, rate) => { const row = READS.get(donor) ?? new Map(); READS.set(donor, row); row.set(sample, { reads, per_million: rate }); };
+  if (SCREEN?.cells) {
+    for (const cell of SCREEN.cells) if (cell.reads || cell.per_million) put(cell.donor, cell.sample, cell.reads ?? 0, cell.per_million ?? 0);
+  } else {
+    for (const sample of SAMPLES) {
+      const depth = sample.donor_depth;
+      if (depth?.contigs?.length) { for (const each of depth.contigs) if (each.reads) put(each.name, sample.name, each.reads, sample.sequenced ? each.reads / sample.sequenced * 1e6 : 0); }
+      else if (CONTIGS.length && sample.donor_pairs) put(CONTIGS[0].name, sample.name, sample.donor_pairs, sample.viral_fraction != null ? sample.viral_fraction * 1e6 : 0);
+    }
+  }
+}
+// Reads of a donor that match it over 20 to 29 bases only: a human genome has them by the thousand, so they do not say that the donor is there
+const onlyShort = (donor, sample) => !READS.get(donor)?.has(sample) && (BY_SAMPLE.get(sample)?.donor_depth?.contigs?.find(each => each.name === donor)?.reads ?? 0) > 0;
+// How much of a donor the samples hold: {samples: with reads of it, reads, perMillion: added over the samples, peak: the most in one}
+function donorReads(name) {
+  const rows = [...(READS.get(name)?.values() ?? [])];
+  return { samples: rows.length, reads: sum(rows, "reads"), perMillion: sum(rows, "per_million"), peak: top(rows.map(row => row.per_million)) };
+}
+
+// What is worked out once for each insertion, and kept in `transfer.v`
+function prepare(transfer, index) {
+  const loci = (transfer.loci ?? []).map(key => BY_KEY.get(key)).filter(Boolean);
+  const lead = loci.reduce((best, locus) => (!best || (locus.score ?? 0) > (best.score ?? 0) ? locus : best), null);
+  const joins = transfer.joins ?? (transfer.breakpoint ? [transfer.breakpoint] : []), point = transfer.breakpoint ?? null;
+  const samples = transfer.samples ?? unique(loci.map(locus => locus.sample));
+  const rows = (transfer.by_sample ?? deriveBySample(loci)).map(row => ({ ...row }));
+  const genes = geneNames(transfer.genes), tier = Number(transfer.tier) || 0;
+  const at = point?.recipient ?? Math.round(((transfer.start ?? 0) + (transfer.stop ?? 0)) / 2);
+  const donor = transfer.virus || point?.donor_chrom || joins.find(join => join.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "";
+  const locusText = point ? place(transfer.chr, point.recipient) : region(transfer.chr, transfer.start, transfer.stop);
+  return {
+    index, loci, lead, joins, point, samples, rows, genes, at, donor, locusText,
+    donors: Object.entries(transfer.viruses ?? { [donor]: transfer.fragments ?? 0 }).sort((a, b) => b[1] - a[1]),
+    own: new Map(rows.map(row => [row.sample, row])), // each sample's share
+    tier: tier && transfer.significant === false ? 4 : tier, // what chance explains is weak, whatever else is said of it
+    significant: transfer.significant !== false,
+    rank: transfer.rank ?? index + 1,
+    nsamples: samples.length || transfer.n_samples || 0,
+    crossing: sum(loci, "pairs") || transfer.reads || 0, // read pairs that touch both genomes here
+    fragments: transfer.fragments ?? sum(loci, "fragments"), // the distinct molecules among them
+    sure: loci.length && loci.every(locus => locus.unique != null) ? sum(loci, "unique") : null, // those that fit only here
+    chimeric: transfer.split ?? sum(loci, "split"), hybrid: transfer.discordant ?? sum(loci, "discordant"), shared: sum(loci, "shared"),
+    reads: transfer.reads ?? sum(loci, "reads"),
+    orientation: transfer.orientation ?? point?.orientation ?? null,
+    flags: transfer.flags ?? [], why: transfer.why ?? [],
+    where: transfer.where ?? lead?.where ?? "", nearest: lead?.nearest ?? "", distance: lead?.distance,
+    name: genes.length ? genes[0] : locusText, // the shortest name: its gene, or its place
+    position: (CHROM.get(transfer.chr)?.index ?? 999) * 1e10 + at,
+    joinText: donorPlace(point, donor),
+  };
+}
+
+// A sample's share of an insertion, for a document that does not say it (by_sample is new in version 3)
+function deriveBySample(loci) {
+  const rows = new Map();
+  for (const locus of loci) {
+    const row = rows.get(locus.sample) ?? { sample: locus.sample, locus: locus.key, reads: 0, fragments: 0, split: 0, discordant: 0, score: 0, confidence: "low", breakpoint: null, best: -1 };
+    for (const key of ["reads", "fragments", "split", "discordant", "score"]) row[key] += locus[key] ?? 0;
+    if ((CONFIDENCE[locus.confidence] ?? 0) > CONFIDENCE[row.confidence]) row.confidence = locus.confidence;
+    if ((locus.score ?? 0) > row.best) {
+      row.best = locus.score ?? 0;
+      row.locus = locus.key;
+      const point = locus.breakpoints?.[0];
+      row.breakpoint = point ? { recipient: point.recipient, donor: point.donor } : null;
+    }
+    rows.set(locus.sample, row);
+  }
+  return [...rows.values()].map(({ best, ...row }) => row).sort((a, b) => b.fragments - a.fragments);
+}
+
+// ---------- Addresses ----------
+
+const insertionHref = (transfer, more = {}) => address(`insertion/${transfer.id}`, more);
+const sampleHref = name => address(`sample/${encodeURIComponent(name)}`);
+const qualityHref = name => address(name ? `quality/${encodeURIComponent(name)}` : "quality");
+const geneHref = (name, more) => address(`gene/${encodeURIComponent(name)}`, more);
+// A donor sequence, at a base of it, with one sample's depth first, or with the join of an insertion marked
+const donorHref = (name, more) => address(`donor/${encodeURIComponent(name)}`, more);
+const placeHref = locus => address(`place/${encodeURIComponent(locus.key)}`);
+// An address of the page: a path, and what is asked of it. A list of values is written as the same name several times.
+function address(path, more = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(more ?? {})) for (const each of Array.isArray(value) ? value : [value]) if (each != null && each !== "" && each !== false) query.append(key, each === true ? "1" : each);
+  const text = query.toString().replaceAll("%2C", ",").replaceAll("%3A", ":"); // both may stand in an address, and read better
+  return `#/${path}${text ? `?${text}` : ""}`;
+}
+
+// ---------- The ends of an insertion ----------
+
+// The best join on each side. The engine's own choice stands for its side; the other side has its strongest. Two joins that contradict each
+// other (another direction, another donor, or far apart) are not the two ends of one insertion, so then only the better one is an end. A cut, where no
+// read says what lies beyond, is taken for the other end only right beside the first.
+function endsOf(joins, best) {
+  const own = flank => (best?.flank === flank ? best : joins.find(join => join.flank === flank)) ?? null;
+  let left = own("L"), right = own("R");
+  if (left && right) {
+    const turned = left.orientation && right.orientation && left.orientation !== right.orientation, apart = Math.abs(left.recipient - right.recipient) > (left.donor != null && right.donor != null ? 500 : 50);
+    const other = left.donor_chrom && right.donor_chrom && left.donor_chrom !== right.donor_chrom;
+    if (turned || apart || other) { const keepLeft = best ? best.flank === "L" : (left.fragments ?? 0) >= (right.fragments ?? 0); if (keepLeft) right = null; else left = null; }
+  }
+  return { left, right };
+}
+// The two ends, and the stretch of the donor between them as far as the joins say
+function joinsOf(transfer) {
+  const { joins, orientation, point } = transfer.v, { left, right } = endsOf(joins, point);
+  const solved = [left, right].filter(join => join?.donor != null);
+  const towards = join => (join.flank === "L") === ((join.orientation ?? orientation) === "+"); // the inserted DNA lies at higher donor bases than this join
+  let stretch = null;
+  const [first, last] = transfer.donor ?? [0, 0];
+  if (left?.donor != null && right?.donor != null && (left.orientation ?? orientation)) {
+    const forward = (left.orientation ?? orientation) === "+", [from, to] = [left.donor, right.donor];
+    // forward the DNA runs up from the left join to the right one, reversed it runs down; when that goes against the numbers, it wraps past the end
+    stretch = (forward ? from <= to : from >= to) ? { kind: "span", from: Math.min(from, to), to: Math.max(from, to) } : { kind: "wrap", from: forward ? from : to, to: forward ? to : from };
+  } else if (solved.length) {
+    const join = solved[0], up = towards(join);
+    stretch = { kind: "rough", from: up ? join.donor : Math.min(first || join.donor, join.donor), to: up ? Math.max(last, join.donor) : join.donor };
+  } else if (last > 0) stretch = { kind: "rough", from: first, to: last };
+  return { left, right, solved, stretch, towards, contig: contigOf(left?.donor_chrom ?? right?.donor_chrom ?? transfer.v.donor) ?? CONTIGS[0] ?? null };
+}
+function genesInStretch(stretch, contig = CONTIGS[0]) {
+  if (!stretch) return [];
+  const spans = stretch.kind === "wrap" ? [[stretch.from, contig?.length || DONOR.length], [1, stretch.to]] : [[stretch.from, stretch.to]];
+  return (contig?.genes ?? []).filter(gene => gene.kind !== "LTR" && spans.some(([a, b]) => gene.pieces.some(([first, last]) => last >= a && first <= b))).sort((a, b) => a.start - b.start);
+}
+// The donor's own parts at a position: "in gag", "in the 5' LTR"
+function featureText(position, contig) {
+  if (position == null) return "";
+  const found = ((typeof contig === "string" ? contigOf(contig) : contig ?? CONTIGS[0])?.genes ?? []).filter(gene => gene.pieces.some(([a, b]) => position >= a && position <= b));
+  if (!found.length) return "";
+  const narrow = [...found].sort((a, b) => (a.end - a.start) - (b.end - b.start)), ltr = narrow.find(gene => gene.kind === "LTR");
+  return ltr ? `in the ${ltr.name} LTR` : `in ${narrow[0].name}`;
+}
+
+// Where a place lies in words: "in an intron of MCL1", or the nearest gene when it is between genes
+function spotText(transfer) {
+  if (!ANNOTATED) return "";
+  const { genes, where, nearest, distance: away } = transfer.v;
+  if (genes.length) {
+    const named = genes.length > 1 ? `${genes[0]} and ${plural(genes.length - 1, "more gene")}` : genes[0];
+    return where === "exon" ? `in an exon of ${named}` : where === "intron" ? `in an intron of ${named}` : `in ${named}`;
+  }
+  return nearest ? `between genes, ${distance(away)} from ${nearest}` : where === "intergenic" ? "between genes" : "";
+}
+
+// ---------- The watchlist: genes the reader cares about. Their rows come first and carry a star; they never add or remove a row. ----------
+
+const watch = {
+  names: store.get("watch", []),
+  has: transfer => watch.names.length > 0 && transfer.v.genes.some(name => watch.names.includes(name.toUpperCase())),
+  add(name) { const clean = name.trim().toUpperCase(); if (clean && !watch.names.includes(clean)) { watch.names.push(clean); store.set("watch", watch.names); } },
+  remove(name) { watch.names = watch.names.filter(each => each !== name); store.set("watch", watch.names); },
+};
+
+// ---------- Places as text ----------
+
+function parseRegion(text) {
+  const found = /^(chr\w+|\w+):([\d,]+)(?:[-–]([\d,]+))?$/i.exec(text.trim());
+  if (!found) return null;
+  const start = Number(found[2].replaceAll(",", "")), stop = found[3] ? Number(found[3].replaceAll(",", "")) : start;
+  return { chr: found[1].toLowerCase().startsWith("chr") || !CHROM.has(`chr${found[1]}`) ? found[1] : `chr${found[1]}`, start: Math.min(start, stop), stop: Math.max(start, stop) };
+}
+const overlaps = (item, area, slack = 0) => item.chr.toLowerCase() === area.chr.toLowerCase() && item.stop >= area.start - slack && item.start <= area.stop + slack;
+const chromosomeLabel = name => name.replace(/^chr/, "");
+const genomePosition = (chr, position) => (CHROM.has(chr) ? CHROM.get(chr).offset + position : null);
+// chr:start-stop with 150 bases on each side, as a genome browser takes it: the window that the first Wallaby opened IGV with
+const PADDING = 150;
+const igvLocus = item => `${item.chr}:${Math.max(1, item.start - PADDING)}-${item.stop + PADDING}`;
+
+// ---------- Files ----------
+
+function csvField(value) {
+  const text = value == null ? "" : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+// `sample`: when the list is of one sample, what its reads alone would make of each insertion goes into a column of its own
+function insertionsCsv(list, sample = "") {
+  const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "evidence", "tier", "rank", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
+    "chimeric", "hybrid", "significant", "chance", "cautions", "why", ...(sample ? ["tier_from_this_sample_alone"] : [])];
+  const rows = list.map(transfer => {
+    const v = transfer.v;
+    return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.rank,
+      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
+  });
+  return `${header.join(",")}\n${rows.join("\n")}\n`;
+}
+function download(name, text, type = "text/csv") {
+  const link = h("a", { href: URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), download: name });
+  document.body.append(link);
+  link.click();
+  setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 500);
+}

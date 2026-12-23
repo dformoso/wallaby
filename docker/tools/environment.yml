@@ -1,0 +1,18 @@
+# Every command-line tool the workflows call. After changing a version here,
+# regenerate environment.lock with docker/lock.sh.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bedops=2.4.42
+  - bedtools=2.31.1
+  - bwa=0.7.19
+  - fastqc=0.13.0
+  - multiqc=1.35
+  - openjdk=25
+  - picard-slim=3.5.0
+  - prinseq=0.20.4
+  - samtools=1.25
+  - seqtk=1.5
+  - sra-tools=3.4.1
+  - trimmomatic=0.42

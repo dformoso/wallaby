@@ -1,0 +1,299 @@
+"""Loci: stretches of the recipient where crossing reads pile up, and the transfers they add up to.
+
+The first part follows the old R script: every matched mate of a crossing pair
+is an interval on the recipient, overlapping intervals merge into a locus, and
+a locus is kept when enough reads, of enough kinds, fall in it. (The old script
+used a gap of 0 and 5 reads; Calling(gap=0, min_reads=5) gives its loci.) The
+rest is new: where the two genomes join, how the donor sits, and how sure to be.
+"""
+from collections import Counter
+from dataclasses import dataclass
+from itertools import groupby
+from statistics import median
+
+from .evidence import KINDS
+
+SPLIT = "split"
+
+
+@dataclass(frozen=True)
+class Calling:
+    gap: int = 300  # bases that may separate two reads of one locus: about one fragment, so that both sides of a join meet
+    min_reads: int = 3  # matches a locus needs
+    min_fragments: int = 2  # distinct molecules a locus needs, so that copies of one molecule are not a locus
+    min_types: int = 1  # kinds of evidence a locus needs
+    tolerance: int = 3  # bases within which junctions count as one breakpoint
+    breakpoint_mapq: int = 20  # a recipient match less sure than this cannot place a breakpoint
+    min_clip: int = 5  # unmatched bases at the end of a match that show a cut
+    min_clip_fragments: int = 3  # fragments cut at one base that make a breakpoint without a split read
+    merge_gap: int = 500  # bases within which loci of different samples are one transfer
+    confident_split: int = 3  # distinct fragments on one breakpoint for a medium confidence
+    high_fragments: int = 5  # and for a high one, which also needs a pair across
+    resolved_share: float = 0.25  # share of the strongest breakpoint's support that a resolved neighbour needs to be shown instead
+    shown_pairs: int = 600  # read pairs kept per locus for the page
+    alpha: float = 0.05  # the expected number of places in the genome that chance may give; above it a place is not significant
+
+
+def clusters(usable, calling):
+    """Stretches of the recipient where the matches of the pairs chain, as (chrom, start, stop, indexes of their pairs)."""
+    spans = sorted((segment.chrom, segment.start, segment.end, index)
+                   for index, each in enumerate(usable) for mate in each.recipient for segment in mate
+                   if segment.primary)
+    found = []
+    for chrom, group in groupby(spans, key=lambda span: span[0]):
+        current = None
+        for _, start, end, index in group:
+            if current and start <= current[1] + calling.gap + 1:
+                current[1] = max(current[1], end)
+                current[2].append(index)
+            else:
+                if current:
+                    found.append((chrom, *current))
+                current = [start, end, [index]]
+        if current:
+            found.append((chrom, *current))
+    return found
+
+
+def find_loci(evidence, calling=Calling(), only_passing=True):
+    """Loci of one sample, as dicts, strongest first. `evidence` is a list of Evidence."""
+    usable = [each for each in evidence if each.passes or not only_passing]
+    found = []
+    for chrom, start, stop, indexes in clusters(usable, calling):
+        locus = summarize(chrom, start, stop, indexes, usable, calling)
+        if (locus["reads"] >= calling.min_reads and len(locus["types"]) >= calling.min_types
+                and locus["fragments"] >= calling.min_fragments):
+            found.append(locus)
+    found.sort(key=lambda each: (-each["score"], -each["reads"], each["chr"], each["start"]))
+    for number, locus in enumerate(found, 1):
+        locus["id"] = number
+    return found
+
+
+def alone_fragments(evidence, calling=Calling(), only_passing=True):
+    """How many fragments of a sample landed alone, with no other fragment within reach: the noise that chance makes."""
+    usable = [each for each in evidence if each.passes or not only_passing]
+    return sum(1 for *_, indexes in clusters(usable, calling) if len({usable[index].fragment for index in indexes}) == 1)
+
+
+def summarize(chrom, start, stop, indexes, usable, calling):
+    """Everything known about one locus. `indexes` has an entry per matched mate, so a pair can appear twice."""
+    reads = len(indexes)
+    pairs = [usable[index] for index in sorted(set(indexes))]
+    kinds = Counter(each.kind for each in pairs if each.kind)
+
+    def here(each):
+        """Whether a pair has a split read whose join is in this locus: a pair can touch two places."""
+        return any(found.chrom == chrom and start - 50 <= found.recipient <= stop + 50 for found in each.junctions)
+
+    splitting = [each for each in pairs if here(each)]
+    types = sorted(set(kinds) | ({SPLIT} if splitting else set()))
+    fragments = {}
+    for each in pairs:
+        fragments.setdefault(each.fragment, each)
+    sure = [each for each in fragments.values() if each.unique]
+    discordant = sum(1 for each in sure if each.kind == "1Md_1Mr" and not here(each))  # a split read counts once, as split
+    shared = sum(1 for each in sure if each.kind and each.kind != "1Md_1Mr" and not here(each))
+    split = sum(1 for each in sure if here(each))
+    points = breakpoints(pairs, chrom, calling, start, stop)
+    best = points[0]["fragments"] if points else 0
+    donor = [position for each in pairs for mate in each.donor for segment in mate
+             for position in (segment.start, segment.end)]
+    donor.sort()
+    viruses = Counter(name for each in fragments.values() for name in {segment.chrom for mate in each.donor for segment in mate})
+    return {
+        "chr": chrom, "start": start, "stop": stop, "reads": reads, "pairs": len(pairs),
+        "fragments": len(fragments), "types": types, "kinds": dict(kinds),
+        "split": split, "discordant": discordant, "shared": shared, "unique": len(sure),
+        "breakpoints": points, "viruses": dict(viruses.most_common()),
+        "donor": [donor[int(len(donor) * 0.02)], donor[min(len(donor) - 1, int(len(donor) * 0.98))]] if donor else [0, 0],
+        "score": 2 * split + discordant + 0.5 * shared,
+        "confidence": confidence(best, discordant, split, calling),
+        "detail": detail(pairs, chrom, calling),
+    }
+
+
+def confidence(best_breakpoint, discordant, split, calling):
+    """"high" with a breakpoint in many fragments and a pair across it, "medium" with several or many pairs across, else "low"."""
+    if best_breakpoint >= calling.high_fragments and discordant >= 1:
+        return "high"
+    if best_breakpoint >= calling.confident_split or discordant >= calling.confident_split + 2:
+        return "medium"
+    return "low"
+
+
+def clip_cuts(pairs, chrom, calling):
+    """Fragments whose recipient match stops short with an unmatched end, by (flank, base next to the cut)."""
+    cuts = {}
+    for each in pairs:
+        for mate in each.recipient:
+            for segment in mate:
+                if not segment.primary or segment.chrom != chrom or segment.mapq < calling.breakpoint_mapq:
+                    continue
+                if segment.after >= calling.min_clip:  # the rest of the read lies right of the match, so the recipient is on the left
+                    cuts.setdefault(("L", segment.end), set()).add(each.fragment)
+                if segment.before >= calling.min_clip:
+                    cuts.setdefault(("R", segment.start), set()).add(each.fragment)
+    return cuts
+
+
+def breakpoints(pairs, chrom, calling, start, stop):
+    """Places in start..stop where reads pass from one genome to the other, as dicts, best supported first.
+
+    A breakpoint is shown by split reads, whose two parts match the two genomes and so give both bases
+    and the orientation, and by reads cut short at the same base. Counts are distinct fragments, not
+    reads, so that copies of one molecule count once.
+    """
+    groups = {}
+    for each in pairs:
+        for mate in (1, 2):
+            mine = [found for found in each.junctions if found.mate == mate and found.chrom == chrom
+                    and found.mapq >= calling.breakpoint_mapq and start - 50 <= found.recipient <= stop + 50]
+            if mine:
+                found = mine[0]
+                groups.setdefault((found.flank, found.orientation), []).append((found, each))
+    points = []
+    for (flank, orientation), items in groups.items():
+        items.sort(key=lambda item: item[0].recipient)
+        run = [items[0]]
+        for item in items[1:] + [None]:
+            if item is not None and item[0].recipient - run[-1][0].recipient <= calling.tolerance:
+                run.append(item)
+                continue
+            where = Counter(found.recipient for found, _ in run).most_common(1)[0][0]
+            on_donor = Counter((found.donor_chrom, found.donor) for found, _ in run).most_common(1)[0][0]
+            points.append({
+                "recipient": where, "flank": flank, "orientation": orientation,
+                "donor_chrom": on_donor[0], "donor": on_donor[1], "reads": len(run),
+                "microhomology": median(found.overlap for found, _ in run),
+                "reach": [max(found.recipient_segment.length for found, _ in run), max(found.donor_segment.length for found, _ in run)],
+                "split": {each.fragment for _, each in run}, "clipped": set(),
+            })
+            run = [item] if item is not None else []
+    cuts = clip_cuts(pairs, chrom, calling)
+    for point in points:
+        point["clipped"] = cuts.pop((point["flank"], point["recipient"]), set())
+    for (flank, position), fragments in sorted(cuts.items()):  # cuts with no split read at the same base
+        if len(fragments) >= calling.min_clip_fragments and start - 50 <= position <= stop + 50:
+            points.append({"recipient": position, "flank": flank, "orientation": None, "donor_chrom": None,
+                           "donor": None, "reads": len(fragments), "microhomology": None, "reach": None,
+                           "split": set(), "clipped": fragments})
+    for point in points:
+        point["fragments"] = len(point["split"] | point["clipped"])
+        point["split"], point["clipped"] = len(point["split"]), len(point["clipped"])
+    return sorted(points, key=lambda point: (-point["fragments"], point["recipient"]))
+
+
+def part(segment):
+    return [segment.start, segment.end, segment.before, segment.after, segment.strand]
+
+
+def detail(pairs, chrom, calling):
+    """Per pair, for drawing: [kind number, name, parts on the recipient, parts on the donor, flags].
+
+    Flags: 1 for a split read, 2 for a unique recipient match. Pairs that show a junction come first.
+    """
+    ranked = sorted(pairs, key=lambda each: (not each.junctions, not each.unique, each.name))
+    return [
+        [KINDS.index(each.kind) if each.kind else 3, each.name,
+         [part(segment) for mate in each.recipient for segment in mate if segment.chrom == chrom],
+         [part(segment) for mate in each.donor for segment in mate],
+         bool(each.junctions) + 2 * each.unique]
+        for each in ranked[:calling.shown_pairs]
+    ]
+
+
+def pool_breakpoints(members, tolerance):
+    """Breakpoints of a transfer's loci, as dicts, strongest first.
+
+    Those on the same flank and orientation that lie within `tolerance` bases of one another, in one sample or
+    in several, are added together. Breakpoints shown only by cut-short reads have no orientation, so they stay
+    apart from the ones that split reads resolved.
+    """
+    groups = {}
+    for locus in members:
+        for point in locus["breakpoints"]:
+            groups.setdefault((point["flank"], point["orientation"]), []).append(point)
+    pooled = []
+    for points in groups.values():
+        points.sort(key=lambda point: point["recipient"])
+        run = [points[0]]
+        for point in points[1:] + [None]:
+            if point is not None and point["recipient"] - run[-1]["recipient"] <= tolerance:
+                run.append(point)
+                continue
+            strongest = max(run, key=lambda each: each["fragments"])
+            reaches = [each["reach"] for each in run if each.get("reach")]
+            pooled.append({**strongest, **{key: sum(each[key] for each in run) for key in ("reads", "split", "clipped", "fragments")},
+                           "reach": [max(each[0] for each in reaches), max(each[1] for each in reaches)] if reaches else None})
+            run = [point] if point is not None else []
+    return sorted(pooled, key=lambda point: (-point["fragments"], point["recipient"]))
+
+
+def best_join(points, calling):
+    """The breakpoint to show for a transfer.
+
+    The strongest, unless it is shown only by cut-short reads and a breakpoint that split reads resolved, with
+    both bases and the orientation, lies beside it with a fair share of its support.
+    """
+    if not points:
+        return None
+    strongest = points[0]
+    if strongest["donor"] is None:
+        resolved = [point for point in points[1:] if point["donor"] is not None and point["flank"] == strongest["flank"]
+                    and abs(point["recipient"] - strongest["recipient"]) <= calling.tolerance
+                    and point["fragments"] >= calling.resolved_share * strongest["fragments"]]
+        if resolved:
+            return resolved[0]
+    return strongest
+
+
+def merge_samples(loci, calling=Calling()):
+    """Transfers: loci of all samples that sit within `merge_gap` of one another, as dicts, strongest first.
+
+    Each locus needs its "sample" and "key". A transfer needs a uniquely placed split read, or a uniquely
+    placed pair with a mate on each genome: reads that one genome explains alone, with a stretch of the other
+    that happens to match, are what repeats and genes shared by the genomes give. Loci without such reads
+    stay in the table of loci but are not transfers.
+    """
+    transfers = []
+    ordered = sorted((each for each in loci if each["split"] + each["discordant"] > 0),
+                     key=lambda each: (each["chr"], each["start"]))
+    for chrom, group in groupby(ordered, key=lambda each: each["chr"]):
+        current = None
+        for locus in group:
+            if current and locus["start"] <= current["stop"] + calling.merge_gap:
+                current["stop"] = max(current["stop"], locus["stop"])
+                current["loci"].append(locus)
+            else:
+                if current:
+                    transfers.append(current)
+                current = {"chr": chrom, "start": locus["start"], "stop": locus["stop"], "loci": [locus]}
+        if current:
+            transfers.append(current)
+    merged = []
+    rank = {"low": 0, "medium": 1, "high": 2}
+    for each in transfers:
+        members = each["loci"]
+        joins = pool_breakpoints(members, calling.tolerance)
+        viruses = Counter()
+        for locus in members:
+            viruses.update(locus.get("viruses", {}))
+        merged.append({
+            "virus": viruses.most_common(1)[0][0] if viruses else "", "viruses": dict(viruses.most_common()),
+            "chr": each["chr"], "start": each["start"], "stop": each["stop"],
+            "samples": sorted({locus["sample"] for locus in members}),
+            "loci": [locus["key"] for locus in members],
+            "reads": sum(locus["reads"] for locus in members),
+            "split": sum(locus["split"] for locus in members),
+            "discordant": sum(locus["discordant"] for locus in members),
+            "score": sum(locus["score"] for locus in members),
+            "confidence": max((locus["confidence"] for locus in members), key=rank.get),
+            "donor": [min(locus["donor"][0] for locus in members), max(locus["donor"][1] for locus in members)],
+            "breakpoint": best_join(joins, calling),
+            "joins": joins[:4],
+        })
+    merged.sort(key=lambda each: (-each["score"], each["chr"], each["start"]))
+    for number, each in enumerate(merged, 1):
+        each["id"] = number
+    return merged

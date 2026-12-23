@@ -1,0 +1,234 @@
+# 32 verified public whole-genome runs of human samples with an integrating virus other than HIV-1, one run for each biological sample, none over 60 GB of FASTQ
+# (597 GB in all). Found and checked by the search agents of 22 December 2026 (the verified list is outputs/overnight/other_virus_wgs_verified.json):
+# every run exists, is paired Illumina human WGS, and its files answered HEAD requests. The order is the order of the downloads: runs whose integration sites are published first
+# (HeLa carries HPV18 near MYC, HEK293 carries adenovirus 5 E1 on chromosome 19, 293FT carries SV40 large T), then those where integration is expected (HBV in liver tumours,
+# HTLV-1 cell lines, ciHHV-6 in 1000 Genomes samples, KSHV in BC-3), then the Epstein-Barr virus ones, which are mostly episomal. Small runs come before large ones within a group,
+# so that the first pages are there while the large genomes are still on their way.
+# Run:  .\wallaby.ps1 run datasets/virus_wgs.toml --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --serve 8765
+# The reads come from NCBI's copy of the SRA (449 GB in all: the European archive gave this PC 100 KB/s), are streamed through each scan and are deleted with it (no --keep).
+# `bytes` below is the size of the European archive's FASTQ; the SRA file of each run is smaller or larger (outputs/overnight/sra_sizes.py lists both).
+name = "virus_wgs"
+donor = "data/ref_genomes/screen/donors.fa"
+donor_annotation = "data/ref_genomes/screen/donors.gff"
+donor_manifest = "data/ref_genomes/screen/donors.json"
+recipient = "data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz"
+recipient_annotation = "data/annotation/gencode.v50.genes_exons.gtf.gz"
+library = "dna"
+donor_title = "viruses and transposons"
+recipient_title = "human (hg38)"
+
+[[runs]]
+accession = "SRR15372750"
+study = "PRJNA752995"
+bytes = 1063744170
+note = "HPV18: HeLa cell line single-clonal growth variation | clone D11 | 1.1 GB (low coverage, about 1x) [known_sites_published]"
+
+[[runs]]
+accession = "SRR15372754"
+study = "PRJNA752995"
+bytes = 1962154878
+note = "HPV18: HeLa cell line exhibits single-clonal growth variation (HiSeq X Ten WGS of HeLa bulk) [known_sites_published]"
+
+[[runs]]
+accession = "SRR15372747"
+study = "PRJNA752995"
+bytes = 2116432434
+pairs = 13336568
+note = "HPV18: HeLa cell line exhibits single-clonal growth variation (HeLa clone); FASTQ ~2 GB [known_sites_published]"
+
+[[runs]]
+accession = "SRR15372749"
+study = "PRJNA752995"
+bytes = 2563490499
+pairs = 15838550
+note = "HPV18: HeLa cell line exhibits single-clonal growth variation [known_sites_published]"
+
+[[runs]]
+accession = "SRR5009881"
+study = "PRJNA352450"
+bytes = 2958798068
+pairs = 19344115
+note = "HPV18: Telomere extension by telomerase and ALT generates variant repeats [known_sites_published]"
+
+[[runs]]
+accession = "SRR1573218"
+study = "PRJNA260389"
+bytes = 3507284849
+note = "HPV18: HeLa genome sequencing (WGS titration methods) | JR6-Biorad_ACTTGA | 3.5 GB [known_sites_published]"
+
+[[runs]]
+accession = "SRR15372746"
+study = "PRJNA752995"
+bytes = 4715226093
+pairs = 27459178
+note = "HPV18: HeLa cell line exhibits single-clonal growth variation [known_sites_published]"
+
+[[runs]]
+accession = "SRR6314013"
+study = "PRJNA419407"
+bytes = 10112443595
+pairs = 102900738
+note = "Ad5: Whole-genome sequencing of sorted human cell lines (HEK293T); FASTQ ~10 GB [known_sites_published]"
+
+[[runs]]
+accession = "SRR25854991"
+study = "PRJNA960629"
+bytes = 11670059928
+pairs = 106973843
+note = "HAdV-5 + SV40: Therapeutic base editing of HBG promoter (293FT WGS) [known_sites_published]"
+
+[[runs]]
+accession = "SRR4340311"
+study = "PRJNA345161"
+bytes = 13203011502
+note = "Adenovirus 5 (E1): WGS of APOBEC3B-induced clones of HEK293 cells | DMSO control | 13.2 GB [known_sites_published]"
+
+[[runs]]
+accession = "SRR14695819"
+study = "PRJNA731612"
+bytes = 17886751466
+pairs = 120107941
+note = "HAdV-5 + SV40: No observable guide-RNA-independent off-target mutation induced by base editors (293FT WGS) [known_sites_published]"
+
+[[runs]]
+accession = "SRR2123657"
+study = "PRJNA266751"
+bytes = 39586457202
+pairs = 232761048
+note = "Ad5: Identification of RNA editing sites in HEK293 cells (WGS run); FASTQ ~40 GB [known_sites_published]"
+
+[[runs]]
+accession = "SRR25429627"
+study = "PRJNA998843"
+bytes = 48239653517
+pairs = 419664921
+note = "KSHV: Characterization of Human Herpesvirus 8 Genomic Integration and Amplification Events in a PEL Cell Line (BC-3 Illumina WGS); FASTQ ~48 GB [known_sites_published]"
+
+[[runs]]
+accession = "SRR19865994"
+study = "PRJNA853293"
+bytes = 49250970565
+pairs = 342131395
+note = "HAdV-5 + SV40: Effects of the Exposure of Human Non-tumour Cells to Sera of Pancreatic Cancer Patients (HEK293T WGS) [known_sites_published]"
+
+[[runs]]
+accession = "ERR012130"
+study = "PRJNA33835"
+bytes = 4086933249
+pairs = 25658890
+note = "HHV-6B: 1000 Genomes pilot WGS, Coriell GM19381 / NA19381 (ciHHV-6B, Kenya/LWK) [integration_expected]"
+
+[[runs]]
+accession = "ERR012132"
+study = "PRJNA33835"
+bytes = 4418823727
+pairs = 28393151
+note = "HHV-6B: 1000 Genomes pilot WGS, Coriell GM19382 / NA19382 (ciHHV-6B, Kenya/LWK) [integration_expected]"
+
+[[runs]]
+accession = "SRR854550"
+study = "PRJNA203353"
+bytes = 6344363798
+pairs = 40965497
+note = "HBV: WGS of lung metastasis BGI-D473M. Run 6.3 GB; sample total about 100 GB (5 runs). [integration_expected]"
+
+[[runs]]
+accession = "SRR854536"
+study = "PRJNA203353"
+bytes = 6714864977
+pairs = 43318352
+note = "HBV: WGS of lung metastasis BGI-D430M. Run 6.7 GB; sample total about 104 GB (5 runs). [integration_expected]"
+
+[[runs]]
+accession = "SRR854545"
+study = "PRJNA203353"
+bytes = 7659430847
+pairs = 49112003
+note = "HBV: WGS of primary HCC BGI-D430P. Run 7.7 GB; sample total about 106 GB (5 runs). [integration_expected]"
+
+[[runs]]
+accession = "ERR181167"
+study = "PRJEB2869"
+bytes = 10577511849
+note = "HBV: WGS of matched HCC tumour/normal pairs (HBV-associated HCC) [integration_expected]"
+
+[[runs]]
+accession = "ERR181169"
+study = "PRJEB2869"
+bytes = 12264710496
+note = "HBV: WGS of matched HCC tumour/normal pairs (HBV-associated HCC) [integration_expected]"
+
+[[runs]]
+accession = "ERR181168"
+study = "PRJEB2869"
+bytes = 12723647683
+note = "HBV: WGS of matched HCC tumour/normal pairs (HBV-associated HCC) [integration_expected]"
+
+[[runs]]
+accession = "ERR3242037"
+study = "PRJEB31736"
+bytes = 24955956180
+note = "HHV-6 (ciHHV-6): 1000 Genomes 30x WGS | HG02016 | 25.0 GB [integration_expected]"
+
+[[runs]]
+accession = "SRR27132223"
+study = "PRJNA1049462"
+bytes = 25248490285
+pairs = 176158553
+note = "XMRV: Development of an orally bioavailable SWI/SNF ATPase degrader (22Rv1 WGS) [integration_expected]"
+
+[[runs]]
+accession = "DRR248583"
+study = "PRJDB10623"
+bytes = 34875813267
+pairs = 274997190
+note = "HTLV-1: Genetic drivers define transcriptomic characteristics and clonal hierarchy in ATL (TL-Om1_WGS); FASTQ ~35 GB [integration_expected]"
+
+[[runs]]
+accession = "DRR248584"
+study = "PRJDB10623"
+bytes = 39410716871
+pairs = 311058915
+note = "HTLV-1: Genetic drivers define transcriptomic characteristics and clonal hierarchy in ATL (MT-2_WGS); FASTQ ~39 GB [integration_expected]"
+
+[[runs]]
+accession = "SRR22498558"
+study = "PRJNA907516"
+bytes = 44468619095
+pairs = 304740142
+note = "KSHV: BC-3_whole_genome; FASTQ ~44.5 GB [integration_expected]"
+
+[[runs]]
+accession = "DRR276626"
+study = "PRJDB11215"
+bytes = 46664424947
+pairs = 324015613
+note = "HTLV-1: Whole genome sequencing of HTLV-1-infected cell lines (TL-Om1_parent); FASTQ ~47 GB [integration_expected]"
+
+[[runs]]
+accession = "SRR16092842"
+study = "PRJNA766700"
+bytes = 5975214308
+pairs = 59784095
+note = "EBV: EBV-associated gastric cancer patient with MAP2K1 E203K resistance (WGS) [episomal_or_unclear]"
+
+[[runs]]
+accession = "SRR768672"
+study = "PRJNA191915"
+bytes = 19740222437
+pairs = 112306350
+note = "EBV: AGS cell line and AGS-EBV cell line genome sequencing (sample SAMN01940767) [episomal_or_unclear]"
+
+[[runs]]
+accession = "SRR10689424"
+study = "PRJNA591637"
+bytes = 31012467335
+pairs = 250000000
+note = "EBV: GM24385 (HG002) LCL, NovaSeq paired [episomal_or_unclear]"
+
+[[runs]]
+accession = "SRR32055197"
+study = "PRJNA1213170"
+bytes = 51390507046
+pairs = 343776535
+note = "EBV: Genome-wide mapping of EBV-induced genomic variations (LCL2); FASTQ ~51 GB [episomal_or_unclear]"

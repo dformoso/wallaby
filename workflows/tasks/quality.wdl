@@ -13,10 +13,10 @@ task fast_qc {
         set -e
         mkdir temp
         fastqc \
-            ~{"-threads " + resources.cpu} \
+            ~{"--threads " + resources.cpu} \
             ~{fastq_1} \
             ~{fastq_2} \
-            -o `pwd`
+            --outdir `pwd`
     >>>
 
     output {
@@ -31,7 +31,7 @@ task fast_qc {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/quality:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
@@ -79,7 +79,7 @@ task multi_qc {
         continueOnReturnCode: false
         cpu: resources.cpu
         memory: resources.memory_gb
-        docker: "dformoso/quality:latest"
+        docker: "dformoso/wallaby-tools:2026.12"
         disks: resources.disks
         zones: resources.zones
         preemptible: resources.preemptible
