@@ -8,6 +8,8 @@ metadata:
   modified: 2026-12-23T05:27:19.257Z
 ---
 
+> **Snapshot of 2026-12-23 about 17:00, written by the previous agent.** The bullets at the end that say the run is paused, the website is awaiting review or nothing is committed are history: HANDOVER.md (repository root) has the current state (the rewrite is committed on ewrite-2026-12; the 32-genome run was resumed at 21:25).
+
 On 2026-12-22 the user asked for an assessment and a rewrite of Wallaby (finds lateral gene transfer: a small donor genome such as HPV16 or HIV-1 inserted into a recipient such as human hg38) for maximum use of their PC: Ryzen 9 9950X3D (32 threads), 64 GB, RTX 5080 16 GB, Windows 11, Docker Desktop on WSL2, home Wi-Fi of about 100 to 130 Mbit/s. A new engine (package `wallaby/`, image `dformoso/wallaby-engine:2026.12`, one container, asyncio scheduler) and a static transfers-first results page were built. The old WDL/Cromwell pipeline stays in `workflows/` as a reference.
 
 **Why:** Cromwell's local backend does not pack CPU or memory, starts one container per task (about 100 per sample) and cannot stream or show results early. The old exact-flag buckets (73/133/69/137) dropped reverse-strand mates. Donor-first (align everything to the tiny donor, only donor-touching pairs to human) is lossless; the CPU gate in front (`wallaby/gate.py`) makes the scan about 8x faster and 11x lighter on CPU (measured 25 s vs 203 s for 72 M pairs).
