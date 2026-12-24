@@ -1,7 +1,11 @@
 """Checks how putative insertions are put in order, and what is said about each."""
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
 from wallaby.evidence import Rules
-from wallaby.loci import Calling
-from wallaby.rank import MIN_CLEAR, MIN_MATE, donor_junctions, gene_table, hotspots, legend, rank_transfers, tier_of
+from wallaby.loci import JUNCTION, UNIQUE, Calling, detail
+from wallaby.rank import MIN_CLEAR, MIN_MATE, donor_junctions, gene_table, hotspots, legend, rank_transfers, reach_of, real_pairs, short_overhang, tier_of
 
 CALLING = Calling()
 
@@ -178,14 +182,24 @@ def test_the_bases_that_both_genomes_share_at_a_join_do_not_prove_it():
     assert tier_of({**joined, "microhomology": 24, "reach": [90, 60]}, 1, False, CALLING) == 1
     assert tier_of({**joined, "microhomology": -4}, 1, False, CALLING) == 1  # bases that neither genome explains take nothing off
     assert tier_of({**joined, "microhomology": None}, 1, False, CALLING) == 1
+    assert reach_of({**joined, "microhomology": 3}) == (40, 37) and reach_of({**joined, "microhomology": -4}) == (40, 40) and reach_of({**joined, "reach": None}) is None
 
 
 def test_the_legend_says_what_the_checks_ask():
     rules = {each["tier"]: each["rule"] for each in legend(CALLING)}
     assert "5 or more separate fragments" in rules[1]
     assert all("35 or more bases into each genome" in rules[tier] and "twice as many fragments" in rules[tier] for tier in (1, 2))
-    assert "human mate of 30 or more bases" in rules[2] and "fails a check" in rules[3]
+    assert all("human mate of 30 or more bases at that place" in rules[tier] for tier in (1, 2))  # the pair of the first tier has one as well
+    assert all("30 or more of them bases that only that genome explains (not the bases that both genomes share at the join)" in rules[tier] for tier in (1, 2))
+    assert all("a sample with fewer than 3 such fragments is not judged" in rules[tier] for tier in (1, 2))
+    assert "donor mate of 30 or more" in rules[2] and "fails a check" in rules[3]
     assert "35" not in rules[4] and "twice" not in rules[4]
+
+
+def test_the_table_of_the_tiers_in_the_docs_says_what_the_legend_says():
+    docs = (Path(__file__).resolve().parents[1] / "docs" / "results-format.md").read_text(encoding="utf-8")
+    table = {int(number): (label, rule) for number, label, rule in re.findall(r"^\| ([1-4]) \| (\w+) \| (.+) \|$", docs, re.M)}
+    assert table == {each["tier"]: (each["label"], each["rule"]) for each in legend(CALLING)}
 
 
 def test_what_a_match_must_be_follows_what_the_engine_asks_of_a_mate():
@@ -197,6 +211,7 @@ def test_the_short_overhang_is_said_in_the_cautions():
     members = [locus("a", 1, [short])]
     found = rank_transfers([transfer(members, discordant=0)], members, CALLING, 1, "d")[0]
     assert found["tier"] == 3 and "short_overhang" in {each["code"] for each in found["flags"]}
+    assert "one_sided" not in {each["code"] for each in found["flags"]}  # a join that is not read through is no end that was found: only one that is can be the only one
     text = next(each["text"] for each in found["flags"] if each["code"] == "short_overhang")
     assert "27 bases" in text and "35" in text
 
@@ -206,7 +221,8 @@ def test_an_unresolved_place_whose_reads_mostly_could_be_elsewhere_is_only_possi
     sure = [locus("a", 1, [cut], unique=30, fragments=40)]
     unsure = [locus("a", 1, [cut], unique=5, fragments=40)]
     assert rank_transfers([transfer(sure, discordant=10)], sure, CALLING, 1, "d")[0]["tier"] == 2  # ten pairs span it
-    assert rank_transfers([transfer(unsure, discordant=10)], unsure, CALLING, 1, "d")[0]["tier"] == 3
+    lowered = rank_transfers([transfer(unsure, discordant=10)], unsure, CALLING, 1, "d")[0]
+    assert lowered["tier"] == 3 and "held" not in lowered  # the rule as it was had it in the third tier too: nothing was held back
 
 
 def test_the_same_donor_base_joined_to_several_places_is_pointed_out():
@@ -270,10 +286,17 @@ def test_copies_of_one_molecule_count_once():
     assert one["counted_pairs"] == 1 and one["tier"] == 3
     members, found = pairs_only([pair_row(number, (1100, 1139), start=None) for number in range(6)])  # six molecules
     assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"] == 2
+    # a molecule begins at the first base of a match on the forward strand and at the last base on the other: copies that were read to other lengths are still one molecule
+    ragged = [[0, f"copy{number}", [[1100, 1139 + number, 0, 0, "+"]], [[1 + number, 100, 0, 0, "-"]], 2] for number in range(8)]
+    members, found = pairs_only(ragged)
+    assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["counted_pairs"] == 1
+    moved = [[0, f"molecule{number}", [[1100 + number, 1139, 0, 0, "+"]], [[1, 100 + number, 0, 0, "-"]], 2] for number in range(6)]  # begin at other bases, so they are six
+    members, found = pairs_only(moved)
+    assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"] == 2
 
 
-def test_a_split_read_row_or_a_row_that_is_not_unique_is_no_pair_that_counts():
-    rows = [pair_row(number, (1100, 1139), flags=0) for number in range(8)] + [pair_row(number, (1100, 1139), kind=1) for number in range(8)]
+def test_a_row_that_is_not_a_uniquely_placed_pair_with_one_mate_on_each_genome_is_no_pair_that_counts():
+    rows = [pair_row(number, (1100, 1139), flags=0) for number in range(8)] + [pair_row(number, (1100, 1139), kind=1) for number in range(8)]  # not unique; two mates on the recipient
     members, found = pairs_only(rows, discordant=8)
     one = rank_transfers([found], members, CALLING, 1, "kshv")[0]
     assert one["counted_pairs"] == 0 and one["tier"] == 3
@@ -338,3 +361,230 @@ def test_the_order_puts_a_call_that_was_held_back_after_a_possible_one_of_fewer_
     transfers = [transfer(members[:3], virus="d", discordant=6), transfer(members[3:], chr="chr2", start=5000, stop=5300, discordant=0, virus="d")]
     ranked = rank_transfers(transfers, members, CALLING, 3, "d", noise)
     assert [(each["chr"], each["tier"], bool(each.get("held"))) for each in ranked] == [("chr2", 3, False), ("chr1", 3, True)]
+
+
+# The thresholds of the rule, each held at its edge: one base more or less must change the answer.
+
+def test_a_join_is_read_through_from_35_bases_on_each_side_and_30_of_the_shorter_side_that_only_one_genome_explains():
+    def tier(reach, shared=None):
+        return tier_of({**point(100, 6, donor=50), "reach": reach, "microhomology": shared}, 1, False, CALLING)
+
+    assert (tier([35, 90]), tier([34, 90])) == (1, 3)  # the recipient side: 35 bases pass, 34 do not
+    assert (tier([90, 35]), tier([90, 34])) == (1, 3)  # the donor side
+    assert (tier([35, 35], shared=5), tier([35, 35], shared=6)) == (1, 3)  # 5 shared bases leave 30 that only one genome explains, 6 leave 29
+    assert (tier([60, 90], shared=30), tier([60, 90], shared=31)) == (1, 3)  # of the shorter side, 30 or 29 bases are left
+
+
+def test_the_first_tier_needs_a_pair_that_counts_the_second_needs_five_and_no_count_goes_beyond_the_engines():
+    sure = point(100, 6, donor=50)
+    assert tier_of(sure, 4, False, CALLING, pairs=1) == 1  # the engine counted 4 pairs, one of them counts
+    assert tier_of(sure, 4, False, CALLING, pairs=0) == 2  # none counts: Confirmed needs one
+    assert tier_of(sure, 0, False, CALLING) == 2  # no pair at all
+    assert tier_of(point(100, 3, donor=50), 0, False, CALLING) == 2 and tier_of(point(100, 2, donor=50), 0, False, CALLING) == 3  # 3 fragments make the second tier, 2 do not
+    assert tier_of(None, 5, False, CALLING, pairs=5) == 2 and tier_of(None, 5, False, CALLING, pairs=4) == 3  # 5 pairs that count make the second tier, 4 do not
+    assert tier_of(None, 4, False, CALLING, pairs=9) == 3  # more pairs that count than the engine counted are not believed
+
+
+def test_a_place_of_29_bases_holds_no_mate_of_30_bases_and_one_of_30_bases_may():
+    for width, tier in ((29, 3), (30, 2)):
+        members, found = pairs_only([], width=width, discordant=6)  # reads that were not kept: a place that is wide enough counts its pairs as the engine did
+        assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"] == tier
+        members, found = pairs_only([pair_row(number, (1000, 1000 + width - 1)) for number in range(6)], width=width)  # mates as wide as the place
+        one = rank_transfers([found], members, CALLING, 1, "kshv")[0]
+        assert one["tier"] == tier and ("counted_pairs" in one) == (tier == 3)
+
+
+def test_a_pair_counts_from_a_human_mate_of_30_bases_and_from_a_donor_mate_of_30_bases():
+    def ranked(human, donor=(1, 100)):
+        members, found = pairs_only([pair_row(number, human, donor=donor) for number in range(8)])
+        return rank_transfers([found], members, CALLING, 1, "kshv")[0]
+
+    assert ranked((1100, 1129))["tier"] == 2 and ranked((1100, 1128))["tier"] == 3  # 30 bases of the human genome, or 29
+    assert ranked((1100, 1139), (1, 30))["tier"] == 2 and ranked((1100, 1139), (1, 29))["tier"] == 3  # and of the donor
+    failing = ranked((1100, 1139), (1, 29))
+    assert failing["held"] == 2 and failing["counted_pairs"] == 0
+
+
+def test_a_human_mate_may_lie_up_to_50_bases_outside_the_place_and_no_further():
+    def tier(human):  # the place is 1000 to 1299
+        members, found = pairs_only([pair_row(number, human) for number in range(8)])
+        return rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"]
+
+    assert (tier((1349, 1378)), tier((1350, 1379))) == (2, 3)  # the first base is 50 bases past the end of the place, or 51
+    assert (tier((921, 950)), tier((920, 949))) == (2, 3)  # the last base is 50 bases before its start, or 51
+
+
+def test_a_human_mate_of_30_bases_far_from_the_place_does_not_make_a_pair_of_21_bases_in_the_place_count():
+    """The mechanism of the rule: the match of 21 bases that put the pair in this place is chance, and its real mate lies elsewhere."""
+    rows = [[0, f"pair{number}", [[1100, 1120, 0, 0, "+"], [6100, 6159, 0, 0, "+"]], [[1 + number * 11, 100 + number * 11, 0, 0, "-"]], 2] for number in range(8)]
+    members, found = pairs_only(rows)
+    one = rank_transfers([found], members, CALLING, 1, "kshv")[0]
+    assert one["tier"] == 3 and one["held"] == 2 and one["counted_pairs"] == 0
+
+
+def test_the_pairs_that_count_are_never_more_than_the_engine_counted_in_each_place():
+    rows = [pair_row(number, (1100, 1139)) for number in range(6)]
+    members = [locus("a", 1, [], discordant=2, split=0, fragments=2, detail=rows), locus("b", 2, [], discordant=5, split=0, fragments=5, detail=rows[:1])]
+    assert real_pairs(members) == {"pairs": 3, "stored": 3, "total": 7}  # 2 of the 6 rows that the first place holds, and the 1 of the second
+    one = rank_transfers([transfer(members, discordant=7, split=0)], members, CALLING, 2, "kshv")[0]
+    assert one["counted_pairs"] == 3 and one["tier"] == 3 and one["held"] == 2
+
+
+def test_a_stored_row_that_also_carries_a_junction_counts_like_any_other_pair_row():
+    """The engine left such a pair out of `discordant` where its junction lies in the place, which a stored row cannot show; leaving the rows out would leave a deep place, whose rows
+    are mostly junction rows, with no pair to show at all. The count stays under the engine's own."""
+    junction = JUNCTION | UNIQUE
+    members, found = pairs_only([pair_row(number, (1100, 1139), flags=junction) for number in range(8)])
+    one = rank_transfers([found], members, CALLING, 1, "kshv")[0]
+    assert one["tier"] == 2 and "counted_pairs" not in one and "held" not in one
+    short = [pair_row(number, (1100, 1120)) for number in range(6)]  # six pairs whose human matches are 21 bases, and eight junction rows that are long
+    members, found = pairs_only(short + [pair_row(number + 6, (1100, 1139), flags=junction) for number in range(8)], discordant=6)
+    assert real_pairs(members)["pairs"] == 6  # the known limit of counting the junction rows: they stand in for pairs, and the engine's own count bounds them
+
+
+def test_a_sample_is_judged_from_3_fragments_and_fails_above_twice_its_reads_of_the_donor():
+    for strong, fragments, tier in (({"d": 0}, (9, 3, 8), 3), ({"d": 0}, (9, 2, 8), 1),  # 3 fragments and no read of the donor fail, 2 are what chance gives
+                                    ({"d": 4}, (9, 8, 8), 1), ({"d": 4}, (9, 9, 8), 3)):  # 8 fragments for 4 reads are exactly twice as many, 9 are more
+        assert three_samples({"a": {"d": 5000}, "b": strong, "c": {"d": 400}}, fragments=fragments)["tier"] == tier, (strong, fragments)
+
+
+def test_a_call_that_was_confirmed_by_both_ends_and_has_no_end_proven_remembers_that_it_was_confirmed():
+    left, right = {**point(100, 3, donor=50), "reach": [120, 20]}, {**point(130, 3, donor=70, flank="R", orientation="-"), "reach": [90, 22]}
+    members = [locus("a", 1, [left, right], discordant=3, fragments=6)]  # three pairs: the rule as it was did not cap a short overhang that so many pairs span
+    one = rank_transfers([transfer(members, discordant=3)], members, CALLING, 1, "hiv")[0]
+    assert one["tier"] == 3 and one["held"] == 1  # as it was: 3 fragments and both ends found, which is Confirmed
+    members = [locus("a", 1, [left, right], discordant=0, fragments=6)]  # with no pair across, the rule as it was capped it at the third tier too: nothing is held back
+    assert "held" not in rank_transfers([transfer(members, discordant=0)], members, CALLING, 1, "hiv")[0]
+    assert one["why"][0].endswith("no read runs more than 20 bases into the hiv (35 are needed for the join to count as read through)")
+
+
+def test_the_sample_that_is_named_has_the_widest_gap_and_the_others_are_counted():
+    found = three_samples({"a": {"d": 5000}, "b": {"d": 2}, "c": {"d": 0}})  # b has 7 fragments and 2 reads, c has 8 fragments and none
+    said = next(text for text in found["why"] if "well, yet" in text)
+    assert said.startswith("c has no read that matches the d well, yet 8 fragments here match it (1 other sample too): ")
+    flag = next(each["text"] for each in found["flags"] if each["code"] == "donor_absent")
+    assert flag.startswith("2 samples have more than twice as many fragments of the donor here as reads that match it well (for example c: 8 fragments, 0 reads).")
+    flag = next(each["text"] for each in three_samples({"a": {"d": 5000}, "b": {"d": 1}, "c": {"d": 400}})["flags"] if each["code"] == "donor_absent")
+    assert "(for example b: 7 fragments, 1 read)" in flag  # not "1 reads"
+
+
+def test_the_check_of_the_donor_never_lifts_a_weak_call_or_a_weak_row():
+    cut = [locus(name, number, [point(100, 4)], viruses={"d": 9}, fragments=9, discordant=0, split=0) for number, name in enumerate("ab", 1)]
+    noise = {"alone": {"a": 10, "b": 10}, "genome": 3.1e9, "reach": 450, "strong": {"a": {"d": 5000}, "b": {"d": 0}}}
+    found = rank_transfers([transfer(cut, virus="d", discordant=0, split=0)], cut, CALLING, 2, "d", noise)[0]
+    assert found["tier"] == 4 and "held" not in found  # reads that stop at one base are weak, and b lacking the donor does not make them possible
+    assert {row["sample"]: row["tier"] for row in found["by_sample"]} == {"a": 4, "b": 4}
+
+
+def test_a_call_that_the_check_of_the_donor_did_not_lower_carries_neither_its_sentence_nor_its_flag():
+    members = [locus(name, number, [point(100, 2, donor=50)], viruses={"d": 9}, fragments=9, discordant=0, split=2) for number, name in enumerate("ab", 1)]
+    noise = {"alone": {"a": 10, "b": 10}, "genome": 3.1e9, "reach": 450, "strong": {"a": {"d": 5000}, "b": {"d": 0}}}
+    found = rank_transfers([transfer(members, virus="d", discordant=0)], members, CALLING, 2, "d", noise)[0]
+    assert found["tier"] == 3 and "held" not in found  # two fragments resolve the join: possible with or without the check
+    assert "donor_absent" not in {each["code"] for each in found["flags"]} and not any("well, yet" in text for text in found["why"])
+    assert {row["sample"]: row["tier"] for row in found["by_sample"]} == {"a": 3, "b": 3}
+
+
+def test_the_check_of_the_donor_judges_the_donor_of_the_call_only():
+    """Documented in docs/results-format.md: the call's donor is the sequence that most fragments of the place match; a sample whose own fragments there are of another sequence
+    that it lacks is not judged by it (judging each sample by its own sequence, or the join's, was measured and not adopted)."""
+    members = [locus("a", 1, [point(100, 6, donor=50)], viruses={"d": 9}, fragments=9, discordant=2),
+               locus("b", 2, [point(100, 6, donor=50)], viruses={"x": 7}, fragments=7, discordant=2)]
+    noise = {"alone": {"a": 10, "b": 10}, "genome": 3.1e9, "reach": 450, "strong": {"a": {"d": 5000, "x": 0}, "b": {"d": 400, "x": 0}}}
+    found = rank_transfers([transfer(members, virus="d", discordant=4)], members, CALLING, 2, "d", noise)[0]
+    assert found["tier"] == 1 and "held" not in found
+
+
+def test_the_sentence_about_the_join_names_the_donor_of_the_join_and_the_one_about_the_samples_names_the_donor_that_was_checked():
+    labels = {"x": "HBV", "y": "HPV16"}
+    join = {**point(100, 6, donor=50), "donor_chrom": "y"}  # the join is to one sequence, and most fragments of the place match another
+    members = [locus(name, number, [join], viruses={"x": count}, fragments=count, discordant=2) for number, (name, count) in enumerate(zip("abc", (9, 7, 8)), 1)]
+    noise = {"alone": {"a": 10, "b": 10, "c": 10}, "genome": 3.1e9, "reach": 450, "strong": {"a": {"x": 5000}, "b": {"x": 3}, "c": {"x": 400}}}
+    found = rank_transfers([transfer(members, virus="x", discordant=6)], members, CALLING, 3, "donor", noise, labels)[0]
+    assert found["tier"] == 3 and found["held"] == 1
+    assert found["why"][0].startswith("6 fragments with a split read join chr1:100 to HPV16:50")
+    assert any(text.startswith("b has 3 reads that match the HBV well, yet 7 fragments here match it") for text in found["why"])
+    short = {**join, "reach": [120, 22]}  # and the side that is too short is named by the join's sequence as well
+    members = [locus("a", 1, [short], discordant=1)]
+    assert "no read runs more than 22 bases into the HPV16 (35 are needed" in rank_transfers([transfer(members, virus="x", discordant=1)], members, CALLING, 1, "donor", None, labels)[0]["why"][0]
+    cut = [locus("a", 1, [{**point(100, 30), "donor_chrom": None}], viruses={"x": 30}, fragments=30, discordant=10, split=0)]  # a cut names no sequence of its own: the one that most fragments match
+    found = rank_transfers([transfer(cut, virus="x", discordant=10, split=0)], cut, CALLING, 1, "donor", None, labels)[0]
+    assert found["why"][0] == "30 fragments end at chr1:100, but no read runs on into the HBV to say where"
+
+
+def test_a_call_that_a_check_lowered_has_no_chance_sentence_and_the_others_have_one():
+    quiet = {"alone": {"a": 10}, "genome": 3.1e9, "reach": 450}
+    members = [locus("a", 1, [], discordant=6, split=0, fragments=6, start=1000, stop=1020)]  # six pairs in a place of 21 bases
+    lowered = rank_transfers([transfer(members, discordant=6, split=0)], members, CALLING, 1, "kshv", quiet)[0]
+    assert lowered["held"] == 2 and "short_mates" in {each["code"] for each in lowered["flags"]}
+    assert not any(text.startswith("unrelated fragments") for text in lowered["why"]) and "log10_e" in lowered and "chance" in lowered
+    members = [locus("a", 1, [], discordant=6, split=0, fragments=6, start=1000, stop=1299)]  # the same pairs in a place that can hold their mates, reads not kept
+    ordinary = rank_transfers([transfer(members, discordant=6, split=0)], members, CALLING, 1, "kshv", quiet)[0]
+    assert ordinary["tier"] == 2 and "held" not in ordinary and ordinary["why"][-1].startswith("unrelated fragments would pile up like this")
+
+
+def test_ranking_the_same_transfers_again_leaves_no_marker_of_the_first_ranking():
+    members = [locus(name, number, [point(100, 6, donor=50)], viruses={"d": 9}, fragments=9, discordant=2) for number, name in enumerate("abc", 1)]
+    found = [transfer(members, virus="d", discordant=6)]
+    noise = {"alone": {"a": 10, "b": 10, "c": 10}, "genome": 3.1e9, "reach": 450, "strong": {"a": {"d": 5000}, "b": {"d": 0}, "c": {"d": 400}}}
+    first = rank_transfers(found, members, CALLING, 3, "d", noise)[0]
+    assert first["tier"] == 3 and first["held"] == 1
+    noise["strong"]["b"]["d"] = 30  # the sample that lacked the donor has reads of it now
+    again = rank_transfers(found, members, CALLING, 3, "d", noise)[0]
+    assert again is first and again["tier"] == 1 and "held" not in again
+    members, found = pairs_only([pair_row(number, (1100, 1120)) for number in range(8)])
+    first = rank_transfers([found], members, CALLING, 1, "kshv")[0]
+    assert first["counted_pairs"] == 0 and first["held"] == 2
+    members[0]["detail"] = [pair_row(number, (1100, 1139)) for number in range(8)]  # the reads of the place are better this time
+    again = rank_transfers([found], members, CALLING, 1, "kshv")[0]
+    assert again["tier"] == 2 and "counted_pairs" not in again and "held" not in again
+    three = [locus("a", number, [point(1000 * number, 6, donor=50)], start=1000 * number, stop=1000 * number + 300) for number in (1, 2, 3)]
+    found = [transfer([each], start=each["start"], stop=each["stop"]) for each in three]
+    assert all("shared_end" in each for each in rank_transfers(found, three, CALLING, 1, "d"))
+    assert "shared_end" not in rank_transfers(found[:1], three, CALLING, 1, "d")[0]  # one place only now joins that donor base
+
+
+def test_rows_that_are_not_laid_out_as_loci_stores_them_are_not_looked_at_and_do_not_stop_the_run():
+    short = [pair_row(number, (1100, 1120)) for number in range(8)]  # eight pairs whose human matches are 21 bases: none counts
+    good = pair_row(8, (1100, 1139))
+    broken = {"a row of four items": good[:4], "a row of six items": [*good, 0], "no flags": [*good[:4], None], "a part of four numbers": [0, "p", [[1100, 1139, 0, 0]], good[3], 2],
+              "a part that is not a list": [0, "p", [None], good[3], 2], "letters for bases": [0, "p", [["a", "b", 0, 0, "+"]], good[3], 2], "no row": None, "text": "text"}
+    for what, row in broken.items():
+        members, found = pairs_only([*short, row], discordant=9)  # the engine counted 9 pairs
+        one = rank_transfers([found], members, CALLING, 1, "kshv")[0]  # it must not raise
+        assert one["tier"] == 2 and "held" not in one and "counted_pairs" not in one, what  # the place counts as the engine counted it
+        assert one["by_sample"][0]["tier"] == 2, what
+    members, found = pairs_only(short, discordant=9)
+    members[0]["detail"] = 5  # reads that are not a list of rows
+    assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"] == 2
+    members, found = pairs_only([*short, good], discordant=9)  # the same place with every row as it should be: it is the malformed row that makes the difference
+    assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"] == 3
+
+
+def test_a_breakpoint_whose_reach_or_microhomology_is_not_made_of_numbers_is_not_judged_by_it():
+    for reach, shared in (([123, None], None), (["a", 90], None), ([90, 90], "x"), ("ab", None), (5, None), ([None, None], 3)):
+        joined = {**point(100, 6, donor=50), "reach": reach, "microhomology": shared}
+        assert tier_of(joined, 1, False, CALLING) == 1 and tier_of(joined, 1, False, CALLING, floor=False) == 1, (reach, shared)  # as before reach was kept
+        assert not short_overhang(joined, 0), (reach, shared)
+        members = [locus("a", 1, [joined], discordant=1)]
+        found = rank_transfers([transfer(members, discordant=1)], members, CALLING, 1, "d")[0]  # it must not raise
+        assert found["tier"] == 1 and "short_overhang" not in {each["code"] for each in found["flags"]}, (reach, shared)
+
+
+def test_the_rows_that_loci_stores_are_the_rows_that_the_ranking_reads_back():
+    """`loci.detail` writes what `rank.real_pairs` reads. If one changed its layout without the other, rows would not be read and pairs would count as the engine counted them."""
+    assert (JUNCTION, UNIQUE) == (1, 2)  # what docs/results-format.md says of the flags
+
+    def match(chrom, first, last, strand="+"):
+        return SimpleNamespace(chrom=chrom, start=first, end=last, before=0, after=0, strand=strand)
+
+    def pairs(human, junctions=()):
+        return [SimpleNamespace(name=f"p{each}", kind="1Md_1Mr", junctions=list(junctions), unique=True, recipient=((match("chr1", 1100, 1099 + human),), ()),
+                                donor=((), (match("d", 1 + each * 11, 100 + each * 11, "-"),))) for each in range(8)]
+
+    for human, tier in ((40, 2), (21, 3)):  # 40 bases of the human genome count, 21 do not
+        rows = detail(pairs(human), "chr1", CALLING)
+        assert all(row[4] == UNIQUE and len(row) == 5 and len(row[2][0]) == 5 for row in rows)
+        members, found = pairs_only(rows)
+        assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"] == tier, human
+    assert all(row[4] == JUNCTION | UNIQUE for row in detail(pairs(40, junctions=[object()]), "chr1", CALLING))
