@@ -31,7 +31,16 @@ function verdict(transfer) {
   if (transfer.both_flanks) say_.push(" Both ends of the insertion were found.");
   if (SAMPLES.length > 1 && v.nsamples > 1) say_.push(` It is seen in ${number(v.nsamples)} of ${plural(SAMPLES.length, "sample")}.`);
   return h("div", { class: `verdict t${v.tier}` }, h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")),
-    h("div", null, h("p", { class: "sentence" }, say_), v.flags.length ? cautions(v.flags) : null));
+    h("div", null, h("p", { class: "sentence" }, say_), v.flags.length ? cautions(v.flags) : null,
+      h("p", { class: "rankline" }, `By its checks it stands ${number(v.place)} of ${number(TRANSFERS.length)}: ${number(v.checks.passed)} of ${number(v.checks.applicable)} passed. `, h("button", { class: "link", type: "button", onclick: showRank }, "How this rank is made"))));
+}
+// Opens the fold that says how the rank was made, and goes there
+function showRank() {
+  const box = $("rank");
+  if (!box) return;
+  box.open = true;
+  box.scrollIntoView({ block: "start" });
+  box.querySelector("summary")?.focus({ preventScroll: true });
 }
 // What speaks against it, in full: the first two, and the rest behind a fold, so that the reads stay in sight
 function cautions(flags) {
@@ -42,8 +51,7 @@ function cautions(flags) {
 // ---------- The reads ----------
 
 const READ_VIEWS = [["", "Across the insertion"], ["human", "Reads at locus"], ["donor", "Reads mapped to donor"], ["table", "As a table"]];
-const readState = new Map(); // for each place: whether the reads that fit elsewhere too are drawn, and all rows
-const FIRST_ROWS = 40;
+const readState = new Map(); // for each place: the rows of identical copies that were opened one by one, and whether all rows are drawn
 // The names of the views in one line. Where they do not fit, on a phone, the line scrolls sideways: an arrow at its edge says that there is more, and is a way there.
 function viewStrip(links) {
   const strip = h("nav", { class: "views", "aria-label": "Ways to look at the reads" }, links), box = h("div", { class: "viewstrip" }, strip);
@@ -60,8 +68,8 @@ function viewStrip(links) {
   return box;
 }
 // The block with the graph. `at(view)` makes the address of each view; `key` names the place, so that what was opened stays open
-function readsBlock(reads, { view = "", at, key, title, choice, genes }) {
-  const box = h("section", { class: "block reads", id: "reads", "aria-labelledby": "reads-title" }), state = readState.get(key) ?? { all: false, more: false }, host = h("div", { class: "graphhost" }), foot = h("div", { class: "graphfoot" }), label = donorLabel(reads.donor), human = HOST();
+function readsBlock(reads, { view = "", at, href, key, title, choice, genes, copies = false, weak = "" }) {
+  const box = h("section", { class: "block reads", id: "reads", "aria-labelledby": "reads-title" }), state = readState.get(key) ?? { more: false, spread: new Set() }, host = h("div", { class: "graphhost" }), foot = h("div", { class: "graphfoot" }), label = donorLabel(reads.donor), human = HOST();
   readState.set(key, state);
   box.append(h("header", null, h("h2", { id: "reads-title" }, title), choice ?? null,
     reads.pairs.length ? viewStrip( READ_VIEWS.map(([name, text]) => h("a", { href: at(name), "aria-current": name === view ? "true" : undefined, "data-key": `view-${name}` }, name === "human" ? `${text}: ${human}` : name === "donor" ? `${text}: ${short(label, 16)}` : text))) : null), host, foot);
@@ -71,24 +79,41 @@ function readsBlock(reads, { view = "", at, key, title, choice, genes }) {
     foot.append(h("p", { class: "note" }, `The single reads of this place are not in the results file, which holds them for ${number(LOCI.filter(locus => locus.detail?.length).length)} of ${number(LOCI.length)} places. The drawing shows the counts instead, with one bar for all the reads of a kind.`), readsLegend(reads, "sketch"));
     return box;
   }
-  const sure = reads.pairs.filter(pair => pair.sure), unsure = reads.pairs.length - sure.length;
   const draw = () => {
-    const chosen = state.all || !sure.length ? reads.pairs : sure, order = Object.keys(GROUPS), ranked = [...chosen].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || b.sure - a.sure), pairs = state.more || view === "table" ? ranked : ranked.slice(0, FIRST_ROWS);
+    // one row for each distinct pair: only exact copies are merged (the address can ask for every copy); the weak pairs are one band, closed while there is anything better
+    const frame = frameOf(reads), items = mergeCopies(reads.pairs, { spread: state.spread, every: copies });
+    for (const item of items) item.weak = weakness(item, frame);
+    const strong = items.filter(item => !item.weak), faint = items.filter(item => item.weak), faintPairs = sum(faint, "n"), open = weak === "show" ? true : weak === "hide" ? false : !strong.length;
+    // A long list is ordered first (the strongest rows of each kind first) and cut after, the strong rows and the weak ones each by themselves: what is left out is the weakest, and when the band
+    // is open, its rows are drawn however many strong rows there are (planRows, 35-reads.js)
+    const table = view === "table", { ranked, pairs } = planRows(items, { open, more: state.more, table });
+    const drawnWeak = pairs.filter(item => item.weak).length;
     let layout = null;
+    const band = { count: faintPairs, rows: faint.length, open, href: href({ weak: open ? "hide" : "show" }) };
     if (view === "table") host.replaceChildren(pairTable(reads, ranked));
     else if (view) drawPile(host, reads, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(reads.donor)?.genes ?? [], whole: ranked });
-    else ({ layout } = drawAcross(host, reads, pairs, ranked));
-    const buttons = [];
-    if (pairs.length < chosen.length) buttons.push(h("button", { class: "btn", type: "button", onclick: () => { state.more = true; draw(); } }, reads.kept < reads.crossing ? `Draw the ${number(chosen.length)} read pairs that are kept` : `Draw all ${number(chosen.length)} read pairs`));
-    if (unsure && sure.length) buttons.push(h("button", { class: "btn", type: "button", "aria-pressed": String(state.all), onclick: () => { state.all = !state.all; draw(); } }, state.all ? "Hide the pairs that fit other places too" : `Show ${number(unsure)} more ${unsure === 1 ? "pair that fits" : "pairs that fit"} other places too`));
-    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, view === "table" ? null : readsLegend(reads, view, { unsure: state.all || !sure.length, far: layout && (layout.farDonor || layout.farL || layout.farR), pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
+    else ({ layout } = drawAcross(host, reads, pairs, ranked, { band, onSpread: name => { state.spread.add(name); readState.set(key, state); draw(); } }));
+    if (view && view !== "table" && !ranked.length && faintPairs) host.append(h("p", { class: "note" }, "Every read here is weak evidence, and the weak reads are not drawn. The button below draws them."));
+    // the pairs that the results keep, and how many of them differ from every other (the engine's "fragments" are counted another way, from where the matches start, and stand in "The numbers")
+    const distinct = new Set(reads.pairs.map(pair => pair.key)).size, merged = reads.pairs.length - distinct, still = reads.pairs.length - items.length; // copies, and those that are still one row with another
+    const copiesNote = !merged ? "" : still === merged ? "merged into rows marked ×N" : !still ? "drawn one by one" : `${number(still)} merged into rows marked ×N, ${number(merged - still)} drawn one by one`;
+    host.prepend(h("p", { class: "rcount" }, bold(`${plural(reads.pairs.length, "read pair")}${merged > 0 ? `, ${number(distinct)} distinct` : reads.pairs.length > 1 ? ", all distinct" : ""}`),
+      merged > 0 ? ` (${plural(merged, "identical copy", "identical copies")}${still === merged || !still ? " " : ": "}${copiesNote})` : "",
+      !strong.length ? ". No strong reads: every pair here is weak evidence." : faintPairs ? `. ${plural(faintPairs, "weak read")}, ${table ? "marked in the table" : !open ? "not drawn" : view ? "drawn faint" : "drawn faint below"}.` : ""));
+    const buttons = [], drawn = new Set(pairs), left = ranked.filter(item => !drawn.has(item));
+    // what the cut leaves out, by kind, so that no kind of row is missing without a word
+    const leftOut = [...Object.keys(GROUPS).map(name => [`${number(left.filter(item => !item.weak && item.group === name).length)} ${GROUPS[name].many}`, left.some(item => !item.weak && item.group === name)]), [`${number(left.filter(item => item.weak).length)} weak`, left.some(item => item.weak)]].filter(([, any]) => any).map(([text]) => text);
+    if (pairs.length < ranked.length) buttons.push(h("button", { class: "btn", type: "button", onclick: () => { state.more = true; draw(); } }, reads.kept < reads.crossing ? `Draw the ${number(ranked.length)} rows that are kept` : `Draw all ${number(ranked.length)} rows`));
+    if (merged > 0 || copies) buttons.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge identical copies" : "Show every copy separately"));
+    if (view && view !== "table" && faintPairs) buttons.push(h("a", { class: "btn", href: href({ weak: open ? "hide" : "show" }), "data-key": "weak" }, `${plural(faintPairs, "weak read")} – ${open ? "hide" : "show"}`));
+    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, leftOut.length ? h("p", { class: "note" }, `Not drawn yet: ${listOf(leftOut)} rows.`) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
       reads.kept < reads.crossing ? h("p", { class: "note" }, bold(`${number(reads.kept)} of its ${number(reads.crossing)} read pairs are here. `), "The results file holds no more of one place; those that run through a join come first. The numbers below count them all.") : null,
-      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair (one DNA fragment). ", !sure.length ? `Every read here fits several places in the ${human} genome. ` : unsure && !state.all ? `Only pairs whose ${human} read fits this place alone count as evidence, so only those are drawn at first. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}; the results do not say which. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1.")].filter(Boolean));
+      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair; copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases, or have a match that does not fit at the join; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}; the results do not say which. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
 }
-function readsLegend(reads, view, { unsure = false, far = false, pale = false } = {}) {
+function readsLegend(reads, view, { weak = false, farAway = false, farPast = false, farHuman = false, copies = false, pale = false } = {}) {
   const human = HOST(), label = donorLabel(reads.donor), item = (mark, text) => h("li", null, mark, h("span", null, text)), sample = name => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }), fill = arrows(svg, 12, 11); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: name, fill: fill(true) }); return svg; };
   return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
     item(sample("human"), `matches ${human}`), item(sample("donor"), `matches ${label}`),
@@ -96,9 +121,11 @@ function readsLegend(reads, view, { unsure = false, far = false, pale = false } 
     view === "sketch" ? null : item(h("i", { class: "k rest" }), view ? "rest of the read, in the colour of what it matches" : "rest of the read: no match here"),
     item(h("i", { class: "k join" }), "the join: where the two genomes meet"),
     pale ? item(h("i", { class: "k pale" }), "the insertion goes on: not seen by these reads") : null,
-    far ? item(h("i", { class: "k far" }), `a match elsewhere on ${reads.chr} or ${label}`) : null,
+    farAway || farPast ? item(h("i", { class: "k far" }), `a match on ${label} that is not drawn to scale: ${[farAway ? "it does not lie next to the join" : "", farPast ? "it overlaps or lies next to the join but reaches past the end of the insertion" : ""].filter(Boolean).join(", or ")} (the partner of a hybrid pair, or another match of the pair)`) : null,
+    farHuman ? item(h("i", { class: "k far" }), `also matches another place on ${reads.chr}: a caution, since the read is not sure to belong here`) : null,
     view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `its partner lies on ${view === "human" ? label : human}`) : null,
-    unsure ? item(h("i", { class: "k unsure" }), "faint: fits other places too") : null,
+    copies ? item(h("i", { class: "k copies" }, "×N"), "identical copies, probably PCR duplicates: click to show each one") : null,
+    weak ? item(h("i", { class: "k unsure" }), "faint: weak evidence") : null,
     h("li", { class: "say" }, "Arrows point the way each read was sequenced."));
 }
 
@@ -113,6 +140,20 @@ function whyInside(transfer) {
       noise.length ? ` ${v.rows.length === 1 ? "This sample has" : "These samples have"} ${noise.length > 1 ? `${number(least(noise))} to ${number(top(noise))}` : number(noise[0])} stray fragments, the background noise that the count is measured against.` : "") : null,
     transfer.confidence ? h("p", { class: "muted" }, `The best single place was called with ${transfer.confidence} confidence; the evidence level above is the better guide.`) : null,
     h("p", null, h("a", { href: address("help", { part: "evidence" }) }, "The four evidence levels and their rules")));
+}
+// How this insertion's place in the list is made: each check with what it found, the cautions that failures add, and the order
+function rankInside(transfer) {
+  const v = transfer.v, { rows, bonusRow: bonus, cautions } = v.detail, mark = state => (state === "pass" ? h("span", { class: "check yes" }, icon("check"), h("span", { class: "sr" }, "yes")) : state === "fail" ? h("span", { class: "check no" }, icon("x"), h("span", { class: "sr" }, "no")) : h("span", { class: "check na" }, "–", h("span", { class: "sr" }, "does not apply")));
+  const list = [...rows, ...(bonus ? [bonus] : [])];
+  return h("div", { class: "stack-s" },
+    h("p", null, bold(`${number(v.checks.passed)} of ${number(v.checks.applicable)} checks passed`), `${v.checks.failed ? `, ${number(v.checks.failed)} failed` : ""}. A check that does not apply (the gap, when only one end was found) or that the results cannot answer is left out of the count. `
+      + `The list opens with the insertions whose reads are in the results file (one without reads is never above one with reads); among those, a join read through comes before pairs alone, and then the fewest failed checks come first. `
+      + `Where those are equal, the engine's level (here ${tierWord(v.tier) || "none"}), a join at the end of an LTR of a retrovirus, and then the fragments (${number(v.fragments)}) decide. This one stands ${number(v.place)} of ${number(TRANSFERS.length)} in that order and ${number(v.rank)} in the engine's.`),
+    h("div", { class: "tablewrap" }, h("table", { "aria-label": "The checks of this insertion" }, h("thead", null, h("tr", null, ["", "Check", "What it found"].map(text => h("th", { scope: "col" }, text)))),
+      h("tbody", null, list.map(row => h("tr", null, h("td", null, mark(row.state)), h("td", null, row.label), h("td", null, row.value || "")))))),
+    cautions.length ? h("ul", { class: "plain" }, cautions.map(flag => h("li", null, icon("warn"), " ", flag.text))) : null,
+    !v.checks.reads ? h("p", { class: "muted" }, "Its reads are not in the results file, which holds them for the insertions that rank highest: an insertion without reads is never listed above one with reads.") : null,
+    h("p", null, h("a", { href: listHref({ order: "engine" }) }, "Order the list by the engine's level instead")));
 }
 function joinsTable(joins, chr, donor, transfer) {
   if (!joins.length) return h("p", null, "No join was found: no read crosses between the genomes, and too few reads are cut short at one base. The read pairs still point at this place.");
@@ -185,7 +226,7 @@ function viewInsertion(route) {
   const v = transfer.v, label = donorLabel(v.donor), root = h("div", { class: "stack" });
   const keeps = row => v.loci.some(locus => locus.sample === row.sample && locus.detail?.length);
   const sample = v.samples.includes(route.query.get("sample")) ? route.query.get("sample") : (v.rows.find(keeps) ?? v.rows[0])?.sample ?? v.samples[0] ?? "";
-  const view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "", at = more => insertionHref(transfer, { sample: route.query.get("sample"), view, ...more });
+  const view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "", at = more => insertionHref(transfer, { sample: route.query.get("sample"), view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more });
   lastInsertion = transfer.id;
   root.append(stepper(transfer),
     h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${label} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, `Putative insertion ${transfer.id}`)),
@@ -195,7 +236,7 @@ function viewInsertion(route) {
   // the reads, first and largest
   const reads = readsOf(transfer, sample), several = v.rows.length > 1;
   const choice = several ? menu("Sample", v.rows.map(row => ({ text: `${row.sample}: ${plural(row.fragments, "fragment")}${keeps(row) ? "" : ", counts only"}`, href: at({ sample: row.sample }), current: row.sample === sample })), { key: "reads-sample" }) : null;
-  root.append(readsBlock(reads, { view, at: name => at({ view: name }), key: `${transfer.id} ${sample}`, title: several ? "The reads in" : `The reads in ${sample}`, choice, genes: transfer.gene_models ?? [] }));
+  root.append(readsBlock(reads, { view, at: name => at({ view: name }), href: at, copies: route.query.get("copies") === "1", weak: route.query.get("weak") ?? "", key: `${transfer.id} ${sample}`, title: several ? "The reads in" : `The reads in ${sample}`, choice, genes: transfer.gene_models ?? [] }));
 
   // the numbers, in the owner's words
   const { left, right } = joinsOf(transfer), joinAt = [left, right].filter(Boolean), sureText = v.sure != null ? `, ${v.sure === v.fragments ? "all" : number(v.sure)} fit only here` : "";
@@ -222,6 +263,7 @@ function viewInsertion(route) {
   const near = TRANSFERS.filter(other => other !== transfer && other.chr === transfer.chr && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   root.append(h("div", { class: "folds" },
     fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: "the rule, the reasons, chance" }),
+    fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed` }),
     fold("The joins, base by base", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
     several || SAMPLES.length > 1 ? fold("The samples that have it", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: several }) : null,
     ANNOTATED || transfer.gene_models?.length ? fold("The genes around it", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,
@@ -241,7 +283,8 @@ function viewPlace(route) {
   root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: placesHref({}) }, icon("left"), "All places that do not count")),
     h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${label} reads at ${region(locus.chr, locus.start, locus.stop)}`), h("p", { class: "sub" }, `In ${locus.sample}${locus.genes ? `, in ${short(locus.genes, 60)}` : locus.nearest ? `, near ${locus.nearest}` : ""}`)),
     transfer ? h("p", null, h("a", { href: insertionHref(transfer) }, `This place is part of insertion ${transfer.id}`)) : h("p", { class: "sentence" }, `This does not count as an insertion: reads of both genomes gather here, but each of them fits several places in the ${HOST()} genome.`),
-    readsBlock(reads, { view, at: name => address(`place/${encodeURIComponent(locus.key)}`, { view: name }), key: locus.key, title: `The reads in ${locus.sample}` }),
+    readsBlock(reads, { view, at: name => address(`place/${encodeURIComponent(locus.key)}`, { view: name, copies: route.query.get("copies"), weak: route.query.get("weak") }), href: more => address(`place/${encodeURIComponent(locus.key)}`, { view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more }),
+      copies: route.query.get("copies") === "1", weak: route.query.get("weak") ?? "", key: locus.key, title: `The reads in ${locus.sample}` }),
     block("The numbers", { id: "numbers" }, facts([
       { label: "Read pairs that cross", term: "crossing", value: number(locus.pairs), note: plural(locus.fragments, "distinct fragment") }, { label: "Fit only here", term: "sure", value: number(locus.unique) },
       { label: "Chimeric reads", term: "chimeric", value: number(locus.split) }, { label: "Hybrid pairs", term: "hybrid", value: number(locus.discordant) }, { label: "By chance", term: "chance", value: chanceWords(locus.log10_e) }])),

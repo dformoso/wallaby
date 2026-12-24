@@ -68,6 +68,7 @@ function render({ keep = false, at } = {}) {
     redrawAll();
     if (target) window.scrollTo({ top: target, behavior: "instant" }); // the drawings have made the page longer
     window.__timing.drawn = Math.round(performance.now() - drawing);
+    if (keep && focused && (!document.activeElement || document.activeElement === document.body)) restoreFocus(focused); // a button that the drawings made, such as the band of weak reads
   });
   if (keep) restoreFocus(focused);
   else { if (!firstDraw && !target) $("view-title")?.focus({ preventScroll: true }); announce(made.title); }
@@ -211,36 +212,43 @@ function follow() {
   following = true;
   $("live").hidden = false;
   poll("status.json", 1000, paintStatus);
-  poll("results.json", 4000, update, { ask: true });
+  poll("results.page.json", 4000, update, { ask: true, instead: "results.json" }); // the packed form of results.json; a run that does not write it, or not yet, has the whole results.json instead
   render({ keep: true });
 }
 // Asks for a file every so often until the run has finished; after trouble it asks less often. `ask`: first ask whether the file is another one than
-// before, because the results of many samples are large and need not be fetched and read again when nothing is new.
-function poll(url, every, use, { ask = false } = {}) {
-  let trouble = 0, known = null;
+// before, because the results of many samples are large and need not be fetched and read again when nothing is new. `instead`: a file to ask for when the first
+// is not there or cannot be read, for that time only: the first is asked for again at the next one.
+function poll(first, every, use, { ask = false, instead = "" } = {}) {
+  let trouble = 0;
+  const known = new Map(); // what each file looked like when it was last read
   const markOf = response => response.headers.get("etag") ?? [response.headers.get("last-modified"), response.headers.get("content-length")].filter(Boolean).join(" ");
+  const read = async url => { // true when the file was there and is taken in (or is the same as the one that was)
+    try {
+      if (ask) {
+        const head = await fetch(url, { method: "HEAD", cache: "no-store" }).catch(() => null), mark = head?.ok ? markOf(head) : "";
+        if (mark && mark === known.get(url)) return true;
+        if (mark) known.set(url, mark);
+      }
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) throw new Error(response.statusText);
+      use(await response.json());
+      return true;
+    } catch {
+      known.delete(url);
+      return false;
+    }
+  };
   const tick = async () => {
     if (META.finished !== false) return;
-    try {
-      let same = false;
-      if (ask) { const head = await fetch(url, { method: "HEAD", cache: "no-store" }).catch(() => null), mark = head?.ok ? markOf(head) : ""; same = Boolean(mark) && mark === known; if (mark) known = mark; }
-      if (!same) {
-        const response = await fetch(url, { cache: "no-store" });
-        if (!response.ok) throw new Error(response.statusText);
-        use(await response.json());
-      }
-      trouble = 0;
-    } catch {
-      trouble++;
-      known = null;
-    }
-    if (url === "status.json") {
+    const found = (await read(first)) || (instead !== "" && (await read(instead)));
+    trouble = found ? 0 : trouble + 1;
+    if (first === "status.json") {
       $("live").classList.toggle("lost", trouble > 2);
       if (trouble > 2) { say($("live-state"), "No contact"); say($("live-count"), ""); say($("live-active"), "The run cannot be followed: status.json cannot be read, so this may be a saved copy of a run that has stopped. Trying again."); }
     }
     setTimeout(tick, trouble > 2 ? 5000 : every);
   };
-  setTimeout(tick, url === "status.json" ? 0 : every);
+  setTimeout(tick, first === "status.json" ? 0 : every);
 }
 
 function paintStatus(status) {

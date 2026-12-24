@@ -16,6 +16,7 @@ from .loci import Calling, merge_samples
 import math
 from collections import Counter
 
+from .pack import pack
 from .rank import LABELS, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers
 from .significance import chain_reach, log10_chains
 
@@ -289,11 +290,19 @@ def write_table(path, header, rows):
 
 
 def write(results, folder):
-    """Writes results.json, the ranked insertions and the samples as tables, and the table in the old pipeline's layout,
-    replacing any earlier ones atomically."""
+    """Writes results.json, results.page.json (the same findings packed, for the page of a run in progress; none when the document cannot be packed), the ranked
+    insertions and the samples as tables, and the table in the old pipeline's layout, replacing any earlier ones atomically."""
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "results.json")
     write_json(path, results)
+    packed, page = pack(results), os.path.join(folder, "results.page.json")  # the same findings, a fifth of the size: what the page of a run in progress reads, so that it need not read the whole of results.json
+    if "pack" in packed:
+        write_json(page, packed)
+    elif os.path.exists(page):  # a document that cannot be packed: the file of an earlier write would say the page what is no longer so, so the page is left to read results.json
+        try:
+            os.remove(page)
+        except OSError:
+            pass
     write_table(os.path.join(folder, "insertions.csv"),
                 ["rank", "tier", "label", "chr", "start", "stop", "join_recipient", "join_donor", "orientation", "genes",
                  "where", "n_samples", "samples", "fragments", "split", "discordant", "flags", "why"],

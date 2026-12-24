@@ -166,6 +166,52 @@ An insertion has one level wherever the page counts it: the `tier` of the transf
 own reads would give (`by_sample[].tier`, `samples[].tiers`) is shown beside it and never decides which rows a list holds. What a list is narrowed to stands in the page's
 address and nowhere else, and one function (`select` in `wallaby/site/js/11-filter.js`) picks the rows; a number that leads to a list is the length of what it returns.
 
+## The packed form *(new)*
+
+A run of 40 samples has some 17,000 insertions and 36,000 places, and written out as above that is 85 MB (2.7 MB a sample): a browser cannot read a 500 MB text, so
+the page would stop at about 190 samples, and it is heavy long before. So the page does not read `results.json`. `wallaby/pack.py` makes the same findings into a packed
+form, a fifth of the size, which the page carries (`write_page`) and which a run writes beside `results.json` as **`results.page.json`** (the page of a run in progress reads it
+instead of the whole file, and reads `results.json` when a run has not written it). `results.json` itself is as it was, for every other reader. A page reads any of the forms:
+a document with no `pack` key is read as the document above, so a page of an older run still draws, and `pack` leaves a document that it cannot read (a place that two
+insertions name wrongly, a field of a kind it does not know) as it is. `wallaby.pack.unpack` makes the document again.
+
+What the packed document has: every key of the document except the ones below, and `pack`:
+
+```
+pack: {v: 1, texts, transfers, loci, details, place_joins, joins, by_sample, flags, why, models, hotspots, donor_junctions, genes, insertions}
+```
+
+- **tables** (`transfers`, `loci`, `place_joins`, `joins`, `models`, `hotspots`; `donor_junctions` and `genes` when they are not rebuilt): `{n, k, c, s, m}`: the number of rows, the
+  kind of each column, the column (one value for each row; `m`: the rows that do not have the field) or, for a field that most rows lack, `s`: `{at: [rows], v: [values]}`.
+  Kinds: `r` the value; `b` true or false as 1 or 0; `s` a text, as its number in `texts` (-1 for none); `ls` a list of texts; `ds` a dictionary of texts to values, flat; `se` the
+  two numbers of `shared_end`; `span` the distance from the column `start` (every `stop`, and the `end` of a gene model); `near` the distance from the start of the place that the row belongs to (the base of a join).
+- **`transfers`** holds an insertion as a row, and beside the columns `follows` and `rel`. A field that is only the sum or the union of what its places say (`rank` is its
+  place in the list; `start`, `stop`, `chr`, `samples`, `n_samples`, `reads`, `split`, `discordant`, `fragments`, `score`, `confidence`, `donor`, `genes`, `where`;
+  `tier_label` from `tier`; `shared_end` and `breakpoint_genes` from its cautions and its join) is left out where it is so: `follows[field] = {x: [[row, value]], a: [rows without it]}`
+  says where it is not. `rel` has what is a list for each insertion: `lo` its places (their numbers in `loci`), `jn` its joins (-1: the first four of its only place; n: n rows of `joins`
+  follow; -3: it has no `joins` key), `bk` the best join (-1: `breakpoint` is null; -3: it has no `breakpoint` key; n: the n-th of its joins, or, when n is as many as there are joins, the one that follows
+  them in `joins`), `nb` how many samples' shares it has (rows of `by_sample`; null: it has no `by_sample`), `fl` its cautions, `wy` its reasons, `gm` its gene models.
+- **`loci`** is the table of places, with `nb` (how many joins each has, -1 for no `breakpoints` key, rows of `place_joins` one after another), `keyed` (the key is `sample:id`; when it is not, `keys` lists them), `no_detail` (the places that have no `detail` key at all, as opposed to an empty one), and the reads of
+  the places that keep them in `details`: `[[place, rows]]`, each row as `detail` above except that a read named `SAMPLE.number` has the number alone and the matches on the recipient
+  are counted from the start of the place. `place_joins.follows` says the same of `genes` and `where` of a join (they are the place's).
+- **`by_sample`**: for each row of an insertion's samples, `l` its place (its position among the insertion's), `t` the level that this sample's own evidence gives, `k` which join of the place is
+  its best (-1 none, -2: `x` has the whole row); the reads, fragments, split, discordant, score, confidence and chance of a sample's row are those of its place. `n` is the number of rows,
+  the length of `l`, `t` and `k`; `x` is `[[row, the whole row]]`.
+- **`flags`**, **`why`**: the words of a caution (with its code) or of a reason, each once, with a mark where a number stood (`\u0001` a plain number, `\u0002` one with commas, a leading
+  `\u0003` for a text that is kept as it is, which is also how a text with a whole number of 2^53 or more is written: the page reads numbers as doubles, which hold no more than that exactly);
+  a caution or a reason is `[words, number, ...]`. A caution that has a field besides `code` and `text` is not packed (the document is left as it is, so that nothing is lost). **`models`**: each gene round an insertion once, `ex` its exons as steps (start, length, gap, length, ...).
+- `samples` have no `insertions` (they are the insertions that name them, in the order of `transfers`; `pack.insertions` lists the samples that had the field) and, where `donor_depth.mean`
+  is all the donors' `mean` one after the other (it always is), `mean_of_contigs: true` instead of `mean`. `genes` and `donor_junctions` are not stored when the page can make them from the
+  insertions exactly as the engine did (`pack.genes: true`, `pack.donor_junctions: true`); the page makes `donor_junctions` when it is asked for.
+
+`pack.v` is the form (now 1): a page, and `wallaby.pack.unpack`, refuse another one rather than guess. `results.page.json` is written when a document can be packed; when a later write cannot pack its
+document, the file of the earlier one is removed, so that the page of a run in progress reads `results.json` and never an older `results.page.json`. A page that is kept as it was for a run
+(`WALLABY_SITE`) and cannot read the packed form (it has no `function inflate`) is given the whole document, as before: `pack.py` and `site/js/05-pack.js` belong together.
+
+What is not as in the document: the exons of a gene are the stretches they cover (those of transcripts that overlap are one; the gene strip draws no more), and a whole number that was
+written with a decimal point (6.0) is written without it. Everything else comes back as it was (`tests/test_pack.py`; `node tools/check-pack.mjs results.json` checks that the page's
+reader, `wallaby/site/js/05-pack.js`, makes every row of a document as the document has it). On the 42 samples of 2026-12-24: `results.json` 85.4 MB, `results.page.json` 16.7 MB, page 13.8 MB to 5.2 MB.
+
 ## genes *(new)*
 
 ```

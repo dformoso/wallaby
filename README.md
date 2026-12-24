@@ -16,7 +16,7 @@ docker compose build engine                         # once
 .\wallaby.ps1 bench                                  # how many samples to scan at once on this PC (run it when the PC is idle)
 ~~~
 
-Results go to `outputs/<dataset>/`: `index.html` (open it; it needs no server), `results.json` (everything, for other programs; see `docs/results-format.md`), `insertions.csv` (the ranked putative insertions), `samples.csv`, and `putative_insertion_table.csv` (the old pipeline's table, with columns added). A page appears as soon as the first sample finishes and grows as the others do.
+Results go to `outputs/<dataset>/`: `index.html` (open it; it needs no server), `results.json` (everything, for other programs; see `docs/results-format.md`), `results.page.json` (the same findings packed in columns, a fifth of the size: what the page of a run in progress reads), `insertions.csv` (the ranked putative insertions), `samples.csv`, and `putative_insertion_table.csv` (the old pipeline's table, with columns added). A page appears as soon as the first sample finishes and grows as the others do.
 
 `wallaby.ps1` also starts `tools/host-sampler.ps1`, which records what Windows sees of the CPU, memory and graphics card once a second. The engine merges that into the run page. Inside Docker's Linux machine the graphics card's load cannot be read, so without the sampler the page has no GPU figure. The card is passed to the engine through `compose.gpu.yaml`, which `wallaby.ps1` adds when `nvidia-smi` exists, so the engine also starts on a PC without one. The page is published on `localhost` only when you ask for it with `--serve PORT`.
 

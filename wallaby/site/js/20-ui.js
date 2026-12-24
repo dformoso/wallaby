@@ -159,7 +159,7 @@ function redrawAll() { for (const [key, work] of [...drawers]) if (!(key instanc
 
 // ---------- A table whose columns sort ----------
 
-// columns: [{key, label, numeric?, render(row), value(row), wrap?}]; `list` names the list it is, for the numbers that lead to it; `rowHref(row)` makes the
+// columns: [{key, label, numeric?, render(row), value(row), wrap?, title?}]; `list` names the list it is, for the numbers that lead to it; `rowHref(row)` makes the
 // whole row a way to its page
 const tableStates = new Map(); // how each table is sorted and how much of it is drawn, kept across a redraw
 function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass, rowHref, nothing = "Nothing to show.", label, class: name = "" } = {}) {
@@ -172,7 +172,7 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
       const order = typeof x === "string" || typeof y === "string" ? String(x ?? "").localeCompare(String(y ?? ""), "en", { numeric: true }) : (x ?? -Infinity) - (y ?? -Infinity);
       return (state.descending ? -order : order) || i - j; // rows that are equal keep the order they came in
     }).map(each => each[2]) : rows;
-    const head = h("tr", null, columns.map(each => h("th", { scope: "col", class: `c-${each.key}${each.numeric ? " r" : ""}`, "aria-sort": each.key === state.key ? (state.descending ? "descending" : "ascending") : undefined },
+    const head = h("tr", null, columns.map(each => h("th", { scope: "col", class: `c-${each.key}${each.numeric ? " r" : ""}`, title: each.title, "aria-sort": each.key === state.key ? (state.descending ? "descending" : "ascending") : undefined },
       each.value ? h("button", { type: "button", "data-key": `${id}-sort-${each.key}`, onclick: () => { state.descending = each.key === state.key ? !state.descending : Boolean(each.numeric); state.key = each.key; draw(); wrap.querySelector(`[data-key="${id}-sort-${each.key}"]`)?.focus(); } }, each.label) : each.label ?? "")));
     const body = h("tbody", null, ordered.slice(0, state.limit).map(row => {
       const href = rowHref?.(row), line = h("tr", { class: `${href ? "go " : ""}${rowClass?.(row) ?? ""}`.trim(), "data-id": row.id },

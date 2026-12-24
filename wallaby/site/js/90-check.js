@@ -10,7 +10,7 @@ let plainNumbers = []; // the numbers written into the page for a reader without
 function readPrelude() { plainNumbers = [...document.querySelectorAll("#prelude [data-plain]")].map(node => ({ ask: node.dataset.plain, value: Number(node.textContent.replace(/[^\d]/g, "")) })); }
 
 // What the document itself says of an insertion, without the page's own working out
-function rawRow(transfer) { return { tier: transfer.significant === false && transfer.tier ? 4 : Number(transfer.tier) || 0, donor: transfer.virus, samples: transfer.samples ?? [], chr: transfer.chr, where: transfer.where ?? "", genes: (transfer.genes ?? "").split(", "), flags: (transfer.flags ?? []).map(flag => flag.code) }; }
+function rawRow(transfer) { return { tier: transfer.significant === false && transfer.tier ? 4 : Number(transfer.tier) || 0, donor: transfer.virus, samples: transfer.samples ?? [], chr: transfer.chr, where: transfer.where ?? "", genes: (transfer.genes ?? "").split(", "), flags: [...(transfer.flags ?? []).map(flag => flag.code), ...(transfer.v?.checks.codes ?? [])] }; } // the cautions that the checks add (13-checks.js) are the page's own, and the lists ask for them like the engine's
 function belongs(transfer, f) {
   const raw = rawRow(transfer), tiers = f.tier === "all" || !GRADED ? null : f.tier ? f.tier.split(",").map(Number) : MAIN;
   return (!tiers || tiers.includes(raw.tier)) && (!f.donor.length || !raw.donor || f.donor.includes(raw.donor)) && (!f.sample || raw.samples.includes(f.sample)) && (!f.chr || raw.chr === f.chr) && (!f.where || f.where.split(",").includes(raw.where || "unknown"))
