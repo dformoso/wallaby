@@ -62,7 +62,7 @@ A cut (reads that stop matching the recipient, with no read running on into the 
 of the recipient that resembles the donor makes cuts of many fragments with hardly a spanning pair, while a real junction gives spanning
 pairs and split reads in comparable numbers.
 `rank` orders by tier, then (within the possible calls) the calls that a check lowered to Possible (`held`) after the others (a call lowered from Confirmed to Probable is not held and stays among the other Probable ones), then by the number of samples the place is seen in, then by the fragments at the best
-join, then spanning pairs, then score. The page lets the reader re-sort but opens in this order.
+join, then spanning pairs, then score. The command line and the CSV files use this order. The results page opens in an order of its own (the insertions whose reads are kept, a join read through, the fewest failed checks of the numbers it shows and of the engine's cautions, a held call after one that is not held, then the engine's level and the fragments; `order=engine` in its address gives this order: `docs/handover/08-website.md`).
 
 ### The checks of the first two tiers *(new)*
 

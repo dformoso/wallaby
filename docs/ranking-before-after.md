@@ -1,38 +1,44 @@
 # The first 20 insertions, before and after the checks
 
-Real results of 42 samples (2026-12-24), 16,691 insertions. Before: the engine's order (tier, then samples, then fragments). After: the page's order (reads kept first, a join read through before pairs alone, the fewest failed checks, the engine's level, an LTR bonus, then fragments). `checks` is failed of the checks that apply; `+` passed, `-` failed, `.` does not apply or is not known (joined, reach, split share, pairs, shared bases, gap, chance, clean), `*` an LTR end.
+Real results of 42 samples (2026-12-24), 16,691 insertions. Before: the engine's order (tier, then samples, then fragments). After: the page's order (reads kept first, a join read through before pairs alone, the fewest failed checks, a call that the engine's checks held back after one that they did not, the engine's level, an LTR bonus, then fragments). New engine rule: the same run ranked by the engine as it is since 2026-12-25 (see below), the page's order and, last, the engine's own order. `checks` is failed of the checks that apply; `+` passed, `-` failed, `.` does not apply or is not known (joined, reach, split share, pairs, shared bases, gap, chance, clean, and for results of the new engine rule a ninth: the donor in every sample that shows the place), `*` an LTR end.
 
 A join read through comes before the failed checks because a call with no join has three checks that cannot apply to it (reach, shared bases, the gap), so it has fewer that can fail: counting failures alone put pair-only calls above calls with a join that passed as many checks (the rule asked for the other way round). Before that change (the first version of this page) #6770 stood 78th, #1715 91st, #2566 116th and #16021 142nd; the first 20 were the same.
 
-| # | Before (engine) | Level | After (checks) | Failed | Checks |
-|---|---|---|---|---|---|
-| 1 | #16023 HHV-6B chrM:10,934 | 1 | #1242 HIV-1 chr1:211,274,643 (engine 23) | 0 of 8 | `++++++++*` |
-| 2 | #7329 HPV18 chr8:127,218,387 | 1 | #10408 KSHV chr12:108,689,368 (engine 20) | 0 of 7 | `+++++.++` |
-| 3 | #14568 HAdV-5 chr19:43,193,132 | 1 | #10402 KSHV chr12:108,566,124 (engine 21) | 0 of 7 | `+++++.++` |
-| 4 | #7330 HPV18 chr8:127,222,010 | 1 | #14568 HAdV-5 chr19:43,193,132 (engine 3) | 0 of 8 | `++++++++` |
-| 5 | #558 EBV chr1:48,201,118 | 1 | #7329 HPV18 chr8:127,218,387 (engine 2) | 0 of 7 | `+++++.++` |
-| 6 | #6770 KSHV chr7:155,571,025 | 1 | #856 HTLV-1 chr1:121,509,473 (engine 16) | 0 of 8 | `++++++++` |
-| 7 | #7331 HPV18 chr8:127,229,303 | 1 | #7330 HPV18 chr8:127,222,010 (engine 4) | 0 of 7 | `+++++.++` |
-| 8 | #10994 KSHV chr13:113,363,981 | 1 | #4433 HTLV-1 chr5:33,657,727 (engine 24) | 0 of 8 | `++++++++` |
-| 9 | #3644 EBV chr4:3,788,203 | 1 | #7331 HPV18 chr8:127,229,303 (engine 7) | 0 of 7 | `+++++.++` |
-| 10 | #6187 KSHV chr7:49,775,405 | 1 | #2245 HTLV-1 chr2:147,520,340 (engine 25) | 0 of 7 | `+++++.++` |
-| 11 | #6630 EBV chr7:135,976,926 | 1 | #9740 HTLV-1 chr11:118,960,221 (engine 31) | 0 of 7 | `+++++.++` |
-| 12 | #10129 KSHV chr12:52,006,879 | 1 | #7085 HTLV-1 chr8:59,059,023 (engine 28) | 0 of 8 | `++++++++` |
-| 13 | #10647 KSHV chr12:132,556,605 | 1 | #5646 HTLV-1 chr6:134,981,856 (engine 30) | 0 of 8 | `++++++++` |
-| 14 | #16021 HHV-6B chrM:5,066 | 1 | #14665 HTLV-1 chr19:48,985,672 (engine 36) | 0 of 8 | `++++++++` |
-| 15 | #5745 KSHV chr6:156,778,894 | 1 | #4512 HTLV-1 chr5:61,535,883 (engine 35) | 0 of 8 | `++++++++` |
-| 16 | #856 HTLV-1 chr1:121,509,473 | 1 | #16667 HTLV-1 chrX:156,002,366 (engine 26) | 0 of 8 | `++++++++` |
-| 17 | #3983 KSHV chr4:93,407,807 | 1 | #11545 HTLV-1 chr15:24,781,494 (engine 32) | 0 of 8 | `++++++++` |
-| 18 | #13996 KSHV chr19:2,037,676 | 1 | #11653 HTLV-1 chr15:43,031,659 (engine 29) | 0 of 8 | `++++++++` |
-| 19 | #11783 HIV-1 chr15:67,840,045 | 1 | #9863 SV40 chr12:1,223,354 (engine 22) | 0 of 7 | `+++++.++` |
-| 20 | #10408 KSHV chr12:108,689,368 | 1 | #7766 HTLV-1 chr9:85,568,210 (engine 40) | 0 of 8 | `++++++++` |
+| # | Before (engine) | Level | After (checks) | Failed | Checks | New engine rule: the page's order | Failed | Checks | New engine rule: the engine's own order |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | #16023 HHV-6B chrM:10,934 | 1 | #1242 HIV-1 chr1:211,274,643 (engine 23) | 0 of 8 | `++++++++*` | #1242 HIV-1 chr1:211,274,643 (engine 11) | 0 of 9 | `+++++++++*` | #7329 HPV18 chr8:127,218,387 |
+| 2 | #7329 HPV18 chr8:127,218,387 | 1 | #10408 KSHV chr12:108,689,368 (engine 20) | 0 of 7 | `+++++.++` | #10408 KSHV chr12:108,689,368 (engine 8) | 0 of 8 | `+++++.+++` | #14568 HAdV-5 chr19:43,193,132 |
+| 3 | #14568 HAdV-5 chr19:43,193,132 | 1 | #10402 KSHV chr12:108,566,124 (engine 21) | 0 of 7 | `+++++.++` | #10402 KSHV chr12:108,566,124 (engine 9) | 0 of 8 | `+++++.+++` | #7330 HPV18 chr8:127,222,010 |
+| 4 | #7330 HPV18 chr8:127,222,010 | 1 | #14568 HAdV-5 chr19:43,193,132 (engine 3) | 0 of 8 | `++++++++` | #14568 HAdV-5 chr19:43,193,132 (engine 2) | 0 of 9 | `+++++++++` | #7331 HPV18 chr8:127,229,303 |
+| 5 | #558 EBV chr1:48,201,118 | 1 | #7329 HPV18 chr8:127,218,387 (engine 2) | 0 of 7 | `+++++.++` | #7329 HPV18 chr8:127,218,387 (engine 1) | 0 of 8 | `+++++.+++` | #856 HTLV-1 chr1:121,509,473 |
+| 6 | #6770 KSHV chr7:155,571,025 | 1 | #856 HTLV-1 chr1:121,509,473 (engine 16) | 0 of 8 | `++++++++` | #856 HTLV-1 chr1:121,509,473 (engine 5) | 0 of 9 | `+++++++++` | #3983 KSHV chr4:93,407,807 |
+| 7 | #7331 HPV18 chr8:127,229,303 | 1 | #7330 HPV18 chr8:127,222,010 (engine 4) | 0 of 7 | `+++++.++` | #7330 HPV18 chr8:127,222,010 (engine 3) | 0 of 8 | `+++++.+++` | #13996 KSHV chr19:2,037,676 |
+| 8 | #10994 KSHV chr13:113,363,981 | 1 | #4433 HTLV-1 chr5:33,657,727 (engine 24) | 0 of 8 | `++++++++` | #4433 HTLV-1 chr5:33,657,727 (engine 12) | 0 of 9 | `+++++++++` | #10408 KSHV chr12:108,689,368 |
+| 9 | #3644 EBV chr4:3,788,203 | 1 | #7331 HPV18 chr8:127,229,303 (engine 7) | 0 of 7 | `+++++.++` | #7331 HPV18 chr8:127,229,303 (engine 4) | 0 of 8 | `+++++.+++` | #10402 KSHV chr12:108,566,124 |
+| 10 | #6187 KSHV chr7:49,775,405 | 1 | #2245 HTLV-1 chr2:147,520,340 (engine 25) | 0 of 7 | `+++++.++` | #2245 HTLV-1 chr2:147,520,340 (engine 13) | 0 of 8 | `+++++.+++` | #9863 SV40 chr12:1,223,354 |
+| 11 | #6630 EBV chr7:135,976,926 | 1 | #9740 HTLV-1 chr11:118,960,221 (engine 31) | 0 of 7 | `+++++.++` | #9740 HTLV-1 chr11:118,960,221 (engine 19) | 0 of 8 | `+++++.+++` | #1242 HIV-1 chr1:211,274,643 |
+| 12 | #10129 KSHV chr12:52,006,879 | 1 | #7085 HTLV-1 chr8:59,059,023 (engine 28) | 0 of 8 | `++++++++` | #7085 HTLV-1 chr8:59,059,023 (engine 16) | 0 of 9 | `+++++++++` | #4433 HTLV-1 chr5:33,657,727 |
+| 13 | #10647 KSHV chr12:132,556,605 | 1 | #5646 HTLV-1 chr6:134,981,856 (engine 30) | 0 of 8 | `++++++++` | #5646 HTLV-1 chr6:134,981,856 (engine 18) | 0 of 9 | `+++++++++` | #2245 HTLV-1 chr2:147,520,340 |
+| 14 | #16021 HHV-6B chrM:5,066 | 1 | #14665 HTLV-1 chr19:48,985,672 (engine 36) | 0 of 8 | `++++++++` | #14665 HTLV-1 chr19:48,985,672 (engine 24) | 0 of 9 | `+++++++++` | #16667 HTLV-1 chrX:156,002,366 |
+| 15 | #5745 KSHV chr6:156,778,894 | 1 | #4512 HTLV-1 chr5:61,535,883 (engine 35) | 0 of 8 | `++++++++` | #4512 HTLV-1 chr5:61,535,883 (engine 23) | 0 of 9 | `+++++++++` | #12494 Tn3 chr16:69,368,013 |
+| 16 | #856 HTLV-1 chr1:121,509,473 | 1 | #16667 HTLV-1 chrX:156,002,366 (engine 26) | 0 of 8 | `++++++++` | #16667 HTLV-1 chrX:156,002,366 (engine 14) | 0 of 9 | `+++++++++` | #7085 HTLV-1 chr8:59,059,023 |
+| 17 | #3983 KSHV chr4:93,407,807 | 1 | #11545 HTLV-1 chr15:24,781,494 (engine 32) | 0 of 8 | `++++++++` | #11545 HTLV-1 chr15:24,781,494 (engine 20) | 0 of 9 | `+++++++++` | #11653 HTLV-1 chr15:43,031,659 |
+| 18 | #13996 KSHV chr19:2,037,676 | 1 | #11653 HTLV-1 chr15:43,031,659 (engine 29) | 0 of 8 | `++++++++` | #11653 HTLV-1 chr15:43,031,659 (engine 17) | 0 of 9 | `+++++++++` | #5646 HTLV-1 chr6:134,981,856 |
+| 19 | #11783 HIV-1 chr15:67,840,045 | 1 | #9863 SV40 chr12:1,223,354 (engine 22) | 0 of 7 | `+++++.++` | #9863 SV40 chr12:1,223,354 (engine 10) | 0 of 8 | `+++++.+++` | #9740 HTLV-1 chr11:118,960,221 |
+| 20 | #10408 KSHV chr12:108,689,368 | 1 | #7766 HTLV-1 chr9:85,568,210 (engine 40) | 0 of 8 | `++++++++` | #7766 HTLV-1 chr9:85,568,210 (engine 28) | 0 of 9 | `+++++++++` | #11545 HTLV-1 chr15:24,781,494 |
+
+**With the engine's new tier rule (2026-12-25).** The engine now makes its first two tiers prove themselves: a join must be read through on its own (some read runs 35 or more bases into each genome, and of the shorter side 30 or more bases that only that genome explains), a read pair counts only with a human mate of 30 or more bases at the place and a donor mate of 30 or more, and no sample that shows the place may have more than twice as many fragments of the donor as reads that match it. The same 16,691 insertions, ranked again by the new rule (the 42-sample run, with nothing else changed): Confirmed and Probable go from 142 to 44 (Confirmed 41 to 29, Probable 101 to 15), 98 calls were lowered to Possible and carry `held` (what the earlier rule called them), nothing is promoted. The last three columns are that run as the page shows it: the page's own order (the page makes the engine's cautions fail the checks of the same name, and a held call comes after a call that is not held and fails as many checks), the number of checks it passed (nine now: the ninth is the engine's check of the donor), and the engine's own order, for comparison.
+
+**What changed for you, in a sentence.** The table that opens is now the engine's 44 confirmed and probable calls instead of 142: the 98 that it let go (the HHV-6 reads in the mitochondrial genome, the KSHV pile-ups, the calls whose pairs have no human mate at the place, the places where a sample holds no virus) are possible now and say "held back", the first twenty are the same twenty as before the engine changed (every known site is among them: HIV-1 #1242, adenovirus #14568, the HeLa HPV18 sites #7329, #7330 and #7331, the HTLV-1 and KSHV BC-3 calls), and the page still puts below them the calls that the engine keeps but whose numbers it does not trust (#3983 stands 43rd, #12494 34th); a link under the headline lists the 98 held back.
 
 Where the ones that the engine ranked high but the checks do not trust now stand:
 
-| Insertion | Engine rank | Page place | Checks | Why |
-|---|---|---|---|---|
-| #16023 HHV-6B chrM:10,934 | 1 | 41 | `+-+++.+-` | mitochondrial genome; reach on the donor 23 bases |
-| #16021 HHV-6B chrM:5,066 | 14 | 61 | `--+-+.+-` | mitochondrial genome; 1 split fragment; reach on the donor 21 bases |
-| #6770 KSHV chr7:155,571,025 | 6 | 46 | `+--++.+-` | reach on the donor 24 bases (35 needed), 9.6% split reads (10% needed), most reads fit other places (KSHV) |
-| #1715 KSHV chr2:32,916,327 | 43 | 96 | `-.--..++` | no join read through (no split read at its best join, 0.1% split reads); 1 distinct pair of the 6,899 stored fits only here (3 in 3 places are needed); the same place in 13 samples (KSHV) |
-| #2566 KSHV chr2:230,047,595 | 106 | 121 | `-.--..++` | no split read; 6 distinct pairs in 2 places (3 places are needed) |
+| Insertion | Engine rank | Page place | Checks | Why | With the new engine rule |
+|---|---|---|---|---|---|
+| #16023 HHV-6B chrM:10,934 | 1 | 41 | `+-+++.+-` | mitochondrial genome; reach on the donor 23 bases | Possible, held back (was Confirmed); engine rank 9,396, page place 49 of 16,691, `+-+++.+--`; not in the default list |
+| #16021 HHV-6B chrM:5,066 | 14 | 61 | `--+-+.+-` | mitochondrial genome; 1 split fragment; reach on the donor 21 bases | Possible, held back (was Confirmed); engine rank 9,407, page place 63 of 16,691, `--+-+.+--`; not in the default list |
+| #6770 KSHV chr7:155,571,025 | 6 | 46 | `+--++.+-` | reach on the donor 24 bases (35 needed), 9.6% split reads (10% needed), most reads fit other places (KSHV) | Possible, held back (was Confirmed); engine rank 9,398, page place 60 of 16,691, `+---+.+--`; not in the default list |
+| #1715 KSHV chr2:32,916,327 | 43 | 96 | `-.--..++` | no join read through (no split read at its best join, 0.1% split reads); 1 distinct pair of the 6,899 stored fits only here (3 in 3 places are needed); the same place in 13 samples (KSHV) | Possible, held back (was Probable); engine rank 9,395, page place 144 of 16,691, `-.--..++-`; not in the default list |
+| #2566 KSHV chr2:230,047,595 | 106 | 121 | `-.--..++` | no split read; 6 distinct pairs in 2 places (3 places are needed) | Possible, held back (was Probable); engine rank 9,456, page place 113 of 16,691, `-.--..+++`; not in the default list |
+| #11783 HIV-1 chr15:67,840,045 | 19 | 50 | `---++.++` | the engine kept it Probable (5 pairs that count) although no read runs 35 bases into the donor at its join: the U6 promoter of the lentiviral vector | Probable; page place 44, 37 of the 44 of the default list, `---++.+++` |
+| #5745 KSHV chr6:156,778,894 | 15 | 59 | `++--+-+-` | the engine kept it Probable: one sample with no KSHV reads shows only 2 fragments there (3 are needed to judge a sample) | Probable; page place 46, 39 of the 44 of the default list, `++--+.+-+` |

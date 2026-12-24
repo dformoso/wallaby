@@ -1,6 +1,7 @@
 """Checks the packed form of a results document (wallaby/pack.py): that it holds the same findings, that it is much smaller, that what cannot be packed is left
 as it is, and that the page's own reader (wallaby/site/js/05-pack.js) makes the same rows of it as the document had."""
 import copy
+import gzip
 import importlib.util
 import json
 import os
@@ -16,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 from wallaby import pack, results  # noqa: E402
 
 REAL = ROOT / "tests" / "fixtures" / "real_results.json"
+NEW_RULE = ROOT / "tests" / "fixtures" / "new_rule_results.json.gz"  # real results as the engine ranks them since its tier rule of 2026-12-25
 
 
 def load_generator():
@@ -191,4 +193,26 @@ def test_the_page_reads_the_packed_form_as_the_document_it_was_made_from():
 @pytest.mark.parametrize("scene", list(GENERATOR.SCENES))
 def test_the_page_reads_every_made_up_document_as_the_document_it_was_made_from(made, scene):
     done = subprocess.run(["node", str(ROOT / "tools" / "check-pack.mjs"), str(made / scene / "results.json")], capture_output=True, text=True, env={**os.environ, "PYTHON": sys.executable}, cwd=ROOT)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def new_rule_document():
+    return pack.unpack(json.loads(gzip.decompress(NEW_RULE.read_bytes())))
+
+
+def test_what_the_engines_new_rule_writes_comes_back_from_the_packed_form():
+    """`held` and `counted_pairs` are on some insertions only (sparse columns), and the cautions short_overhang (as it is said now), short_mates and donor_absent are words with numbers in them."""
+    document = new_rule_document()
+    assert sum(bool(each.get("held")) for each in document["transfers"]) == 98 and any("counted_pairs" in each for each in document["transfers"])
+    assert {"short_overhang", "short_mates", "donor_absent"} <= {flag["code"] for each in document["transfers"] for flag in each["flags"]}
+    packed = pack.pack(document)
+    assert "pack" in packed and {"held", "counted_pairs"} <= set(packed["pack"]["transfers"]["k"])
+    assert pack.unpack(json.loads(json.dumps(packed))) == as_packed(document)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_page_reads_what_the_engines_new_rule_writes_as_it_was_written(tmp_path):
+    path = tmp_path / "results.json"
+    path.write_text(json.dumps(new_rule_document()), encoding="utf-8")
+    done = subprocess.run(["node", str(ROOT / "tools" / "check-pack.mjs"), str(path)], capture_output=True, text=True, env={**os.environ, "PYTHON": sys.executable}, cwd=ROOT)
     assert done.returncode == 0, done.stdout + done.stderr

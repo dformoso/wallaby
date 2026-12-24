@@ -20,7 +20,8 @@ context.globalThis = context;
 vm.createContext(context);
 vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
-globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH };`, context, { filename: "page.js" });
+globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
+  adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; } };`, context, { filename: "page.js" });
 const api = context.__api;
 
 const failures = [];
@@ -317,6 +318,102 @@ check("reads kept first, a join read through before pairs alone, then the fewest
   same(order.map(each => [each.v.checks.reads, each.v.checks.resolved, each.v.checks.failed]), [[true, true, 1], [true, true, 4], [true, false, 0], [false, true, 0]]);
   const tie = [call(true, true, 1, 2, false, 5, 2), call(true, true, 1, 1, false, 3, 3), call(true, true, 1, 1, true, 3, 4), call(true, true, 1, 1, true, 9, 5)].sort(api.byChecks);
   same(tie.map(each => each.v.rank), [5, 4, 3, 2], "equal failures: the engine's level, then the LTR end, then the fragments");
+});
+
+// ---------- the engine's tier rule: its cautions fail the checks, the check of the donor, held calls ----------
+// Small documents as the engine writes them (docs/results-format.md): `tiers` is the legend of the tiers, which says whether the results were made with the rule of 2026-12-25.
+const LABELS_ = ["Confirmed", "Probable", "Possible", "Weak"];
+const legendOf = rule => [1, 2, 3, 4].map(tier => ({ tier, label: LABELS_[tier - 1], rule: tier <= 2 ? rule : "a rule" }));
+const OLD_LEGEND = legendOf("the join is resolved to the base in 3 or more fragments, or 5 or more read pairs span it");
+const NEW_LEGEND = legendOf("the join is resolved to the base in 3 or more fragments, with some read running 35 or more bases into each genome; and no sample that shows the place has more than twice as many fragments of the donor here as it has reads that match the donor");
+const flag = (code, text) => ({ code, text });
+const joinFor = (recipient, extra = {}) => ({ recipient, donor: 50, flank: "L", orientation: "+", donor_chrom: "d", fragments: 6, split: 6, clipped: 0, reads: 6, microhomology: 0, reach: [90, 90], ...extra });
+function engineCall(id, { tier = 1, held, flags = [], point = {}, discordant = 4, counted, significant = true } = {}) {
+  const join = joinFor(1000 * id + 100, point);
+  return { id, rank: id, tier, tier_label: LABELS_[tier - 1], chr: "chr1", start: 1000 * id, stop: 1000 * id + 300, samples: ["S1"], n_samples: 1, loci: [], reads: 10, split: 6, discordant, fragments: 8, score: 5, confidence: "high",
+    donor: [1, 100], virus: "d", resolved: true, both_flanks: false, significant, log10_e: -30, chance: "about 1 in 10^30", breakpoint: join, joins: [join], flags,
+    ...(held ? { held } : {}), ...(counted != null ? { counted_pairs: counted } : {}) };
+}
+const documentOf = (tiers, transfers) => ({ version: 3, meta: { tiers, calling: { alpha: 0.05 }, annotated: true, finished: true }, donor: { name: "d", length: 9000, genes: [], contigs: [{ name: "d", label: "d", length: 9000, circular: false }] },
+  recipient: { name: "hg38", chromosomes: [["chr1", 248956422]] }, samples: [{ name: "S1", stage: "done" }], transfers, loci: [], failures: {}, run: {} });
+const found = id => api.TRANSFERS.find(each => each.id === id), at = key => api.CHECKS.findIndex(each => each.key === key);
+const stateOf = (id, key) => found(id).v.checks.states[at(key)], rowOf = (id, key) => found(id).v.detail.rows.find(each => each.key === key);
+check("the engine's cautions make the checks of the same name fail beside the page's own numbers, and the panel says which of the two failed and why", () => {
+  api.adopt(documentOf(NEW_LEGEND, [
+    engineCall(1), // everything passes
+    engineCall(2, { tier: 3, held: 1, flags: [flag("short_overhang", "No read runs far enough.")], point: { reach: [90, 90], microhomology: 40 } }), // 90 and 90 bases: the page's numbers pass; 50 of them are clear: the engine's check fails
+    engineCall(3, { tier: 3, held: 1, flags: [flag("short_overhang", "No read runs 29 bases.")], point: { reach: [29, 140] } }), // both fail
+    engineCall(4, { tier: 3, held: 2, flags: [flag("short_mates", "Too few pairs count.")], discordant: 6, counted: 2 }),
+    engineCall(5, { tier: 3, held: 1, flags: [flag("donor_absent", "1 sample has more than twice as many fragments.")] }),
+    engineCall(6, { tier: 3 }), // a possible call that was never better
+  ]));
+  assert.equal(api.PROVEN, true);
+  assert.equal(found(1).v.checks.states.length, 9);
+  same(["reach", "pairs", "donor"].map(key => stateOf(1, key)), ["pass", "pass", "pass"]);
+  assert.equal(stateOf(2, "reach"), "fail");
+  assert.equal(rowOf(2, "reach").value, "90 and 90 bases. The page's numbers pass, but the engine's check fails: No read runs far enough.");
+  assert.equal(stateOf(3, "reach"), "fail");
+  assert.equal(rowOf(3, "reach").value, "29 and 140 bases. The page's numbers fail (35 are needed on each side), and so does the engine's check: No read runs 29 bases.");
+  assert.equal(stateOf(4, "pairs"), "fail");
+  assert.match(rowOf(4, "pairs").value, /^6 distinct pairs\. The page's numbers pass, but the engine's check fails: only 2 of the 6 pairs that it found can be shown to count \(/);
+  assert.equal(stateOf(5, "donor"), "fail");
+  assert.equal(rowOf(5, "donor").value, "1 sample has more than twice as many fragments.");
+  same([stateOf(5, "reach"), stateOf(5, "pairs"), stateOf(4, "reach"), stateOf(4, "donor")], ["pass", "pass", "pass", "pass"], "a caution fails its own check and no other (a held call that has no donor_absent has passed the check of the donor)");
+  same([stateOf(6, "donor"), found(6).v.checks.applicable, found(1).v.checks.applicable], ["na", 7, 8], "a call that is neither confirmed nor probable nor held back was not told: not known, and not counted (the gap is not counted either, with one end found)");
+  assert.equal(found(6).v.checks.fingerprint.length, 9);
+  same([stateOf(2, "pairs"), stateOf(2, "donor"), stateOf(2, "homology")], ["pass", "pass", "fail"], "#2 has the caution short_overhang only: its pairs and its donor pass (its 40 shared bases fail the page's own check of them)");
+});
+check("results of an older engine have no check of the donor, and what the engine said of a join before still fails the reach", () => {
+  api.adopt(documentOf(OLD_LEGEND, [engineCall(1), engineCall(2, { tier: 3, flags: [flag("short_overhang", "old words")], point: { reach: [29, 140] }, discordant: 1 }), engineCall(3, { tier: 2, flags: [flag("one_sided", "Only one end.")] })]));
+  assert.equal(api.PROVEN, false);
+  same(api.TRANSFERS.map(each => each.v.checks.states.length), [8, 8, 8]);
+  same(api.activeChecks().map(each => each.key), api.CHECKS.slice(0, 8).map(each => each.key));
+  assert.equal(stateOf(2, "reach"), "fail");
+  same(found(3).v.flagCodes, ["one_sided"], "a missing end stays what the engine says, a chip: it is not a failed check (the gap is not counted when only one end was found)");
+  assert.ok(found(3).v.checks.failed === 0 && !api.TRANSFERS.some(each => each.v.flagCodes.includes("held")));
+});
+check("results are told to be of the new tier rule by the words of their legend, or by a call that carries what only that engine writes", () => {
+  const plain = () => [engineCall(1)];
+  api.adopt(documentOf(NEW_LEGEND, plain()));
+  assert.equal(api.PROVEN, true);
+  for (const [legend, calls, wanted, what] of [[OLD_LEGEND, plain(), false, "an older legend and no mark"], [OLD_LEGEND, [engineCall(1, { tier: 3, held: 2 })], true, "a held call"], [OLD_LEGEND, [engineCall(1, { counted: 3 })], true, "counted pairs"],
+    [undefined, plain(), false, "no legend at all"], [[], plain(), false, "an empty legend"]]) {
+    api.adopt(documentOf(legend, calls));
+    assert.equal(api.PROVEN, wanted, what);
+  }
+});
+check("a held call says so first, is found by the filter in both of its forms and not in the default list, and stands after a call that is not held and fails as many checks, whatever its level", () => {
+  api.adopt(documentOf(NEW_LEGEND, [
+    engineCall(1),
+    engineCall(2, { tier: 3, held: 1, flags: [flag("short_overhang", "a"), flag("short_mates", "b")], point: { reach: [90, 90], microhomology: 40 }, discordant: 6, counted: 1 }), // fails the reach and the pairs
+    engineCall(3, { tier: 3, held: 2, flags: [flag("donor_absent", "c")] }), // fails the donor check: one failed check
+    engineCall(4, { tier: 3 }), // none
+    engineCall(5, { tier: 4, significant: false }), // chance explains it: one failed check, not held, and a lower level than #3
+  ]));
+  const [two, three] = [found(2).v, found(3).v];
+  same(two.flagCodes.slice(0, 3), ["held", "short_overhang", "short_mates"]);
+  assert.equal(two.flags[0].code, "held");
+  assert.equal(two.flags[0].text, "Held back: the engine's earlier rule would have called this confirmed, and its checks lowered it to possible, because the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains); too few of its read pairs can be shown to count. Its reads are kept.");
+  assert.match(three.flags[0].text, /^Held back: the engine's earlier rule would have called this probable, and its checks lowered it to possible, because a sample that shows the place has too few reads of the donor\. Its reads are kept\.$/);
+  same(api.select({ caution: "held", tier: "all" }).map(each => each.id).sort(), [2, 3]);
+  same(api.select(api.filterFrom(new URLSearchParams("held=1&tier=all"))).map(each => each.id).sort(), [2, 3], "the old form of the address asks the same");
+  same(api.select({}).map(each => each.id), [1], "the default list is the engine's: confirmed and probable");
+  assert.equal(api.count({ caution: "held" }), 0);
+  assert.equal(api.cautionWord("held"), "held back");
+  same(api.cautionWord("short_mates") + "|" + api.cautionWord("donor_absent"), "few pairs count|a sample lacks the donor");
+  same(api.TRANSFERS.map(each => each.id), [1, 4, 5, 3, 2], "none failed, the engine's level: #1 then #4; one failed: #5 (not held, Weak) before #3 (held, Possible); two failed: #2");
+});
+
+check("the table of the CSV has the columns of the checks that the results have: the check of the donor only for results made with the engine's new rule, and the held caution in its cautions", () => {
+  const header = text => text.split("\n")[0].split(","), row = text => text.split("\n")[1];
+  api.adopt(documentOf(NEW_LEGEND, [engineCall(1, { tier: 3, held: 1, flags: [flag("donor_absent", "none")] })]));
+  const now = api.insertionsCsv(api.TRANSFERS);
+  assert.ok(header(now).includes("check_donor") && header(now).filter(name => name.startsWith("check_")).length === 10, "nine checks and the LTR end");
+  assert.ok(row(now).includes(",held|donor_absent,"), "the cautions say held back first");
+  api.adopt(documentOf(OLD_LEGEND, [engineCall(1)]));
+  const before = api.insertionsCsv(api.TRANSFERS);
+  assert.ok(!header(before).includes("check_donor") && header(before).filter(name => name.startsWith("check_")).length === 9, "eight checks and the LTR end, as before");
+  assert.equal(header(before).length, row(before).split(",").length, "a row has a value for every column");
 });
 
 // ---------- the live page's poll: results.page.json first, results.json when it is not there or cannot be read ----------
