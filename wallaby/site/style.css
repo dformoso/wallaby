@@ -309,6 +309,14 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .rhead + .rgroup { padding-top: var(--s-3); }
 .rgroup .n { color: var(--ink-3); font-weight: 500; }
 .rgroup .d { color: var(--ink-2); font-weight: 400; }
+.rgroup.weakband { padding-top: var(--s-4); }
+.rgroup.weakband a.t { color: var(--ink-2); text-decoration: underline dotted; text-underline-offset: 3px; }
+.rcount { margin: 0 0 var(--s-2); color: var(--ink-2); }
+.rrows .copies { cursor: pointer; }
+.rrows .copies rect { fill: var(--bg); stroke: var(--ink-3); stroke-width: 1; }
+.rrows .copies text { fill: var(--ink); font-size: 11px; font-weight: 600; pointer-events: none; }
+.rrows .copies:hover rect { stroke: var(--ink); }
+.legend .k.copies { width: auto; height: auto; padding: 0 6px; border: 1px solid var(--ink-3); border-radius: 8px; font-style: normal; font-size: 11px; font-weight: 600; line-height: 14px; }
 .genome.human, .read.human, .mark.human, .cut.human { fill: var(--human); }
 .genome.donor, .read.donor, .mark.donor, .cut.donor { fill: var(--donor); }
 .genome.gap { opacity: 0.35; }
