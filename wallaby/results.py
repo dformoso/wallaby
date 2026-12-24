@@ -24,7 +24,7 @@ VERSION = 3
 MAIN_CHROMOSOME = re.compile(r"(chr)?(\d{1,2}|X|Y|M|MT)")
 RNA_NOTE = ("These reads come from RNA, so a join marks where a transcript passes from one genome into the other. "
             "The DNA insertion itself can lie some distance away, in an intron or beside the gene.")
-SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; those of confirmed and probable insertions keep theirs beyond it
+SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; those of confirmed and probable insertions, and of those that the checks lowered from there (`held`), keep theirs beyond it
 
 
 def timeline(jobs):
@@ -38,12 +38,13 @@ def keep_reads(loci, transfers, most=SHOWN_LOCI):
     """Lets `most` loci keep the read pairs behind them (`detail`), for the page to draw, and empties the rest.
 
     The page of an insertion shows its reads first, so the loci of the insertions come before all others, in the order of their rank, and those of the
-    confirmed and the probable ones keep theirs however many they are. By score alone a run of many samples would spend them all on the pile-ups of its
+    confirmed and the probable ones keep theirs however many they are, and so do those of an insertion that the engine's checks lowered from there (`held`):
+    the reader looks at its reads to see why. By score alone a run of many samples would spend them all on the pile-ups of its
     noisiest samples. Loci that make no insertion follow in the order given (strongest first). Only what is kept for drawing depends on this.
     """
     by_key = {each["key"]: each for each in loci}
     ordered = dict.fromkeys(key for each in sorted(transfers, key=lambda found: found["rank"]) for key in each["loci"] if key in by_key)
-    always = {key for each in transfers if each["tier"] <= 2 for key in each["loci"]}
+    always = {key for each in transfers if each["tier"] <= 2 or each.get("held") for key in each["loci"]}
     ordered.update(dict.fromkeys(by_key))
     room = most - sum(bool(by_key[key]["detail"]) for key in always if key in by_key)
     for key in ordered:
@@ -189,7 +190,9 @@ def assemble(found):
     loci.sort(key=lambda each: (-each["score"], -each["reads"], each["sample"], each["chr"], each["start"]))
     genome = sum(length for _, length in found.chromosomes) or 3.1e9
     reach = chain_reach(found.calling.gap)
-    noise = {"alone": {name: done["totals"].get("alone", 0) for name, done in found.results.items()}, "genome": genome, "reach": reach}
+    noise = {"alone": {name: done["totals"].get("alone", 0) for name, done in found.results.items()}, "genome": genome, "reach": reach,
+             "strong": {name: {each["name"]: each.get("strong", each["reads"]) for each in done["donor_depth"]["contigs"]}  # the reads that match each donor sequence well, in each sample
+                        for name, done in found.results.items() if (done.get("donor_depth") or {}).get("contigs")}}
     for locus in loci:  # how unlikely it is that unrelated fragments would pile up like this in the sample
         locus["log10_e"] = round(log10_chains(locus["fragments"], noise["alone"].get(locus["sample"], 0), genome, reach), 1)
         locus["significant"] = locus["log10_e"] < math.log10(found.calling.alpha)

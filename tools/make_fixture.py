@@ -622,11 +622,15 @@ def result_of(rng, sample, donors, popularity, mine, profile=None):
     if profile is not None:
         depth = depth_by_profile(rng, donors, profile, sample["sequenced"], floor)
         donor_pairs = max(donor_pairs, sum(each["reads"] for each in depth["contigs"]) // 2 + round(crossing * 1.4) + 3)
+    else:
+        depth = depth_of(rng, donors, shares, donor_pairs)
+        for each in depth["contigs"]:  # a sample cannot have fewer reads of a donor than the fragments of it that its places hold (the engine checks this: rank.donor_control)
+            each["reads"] = max(each["reads"], floor.get(each["name"], 0))
     return {
         "loci": mine, "donor_pairs": donor_pairs, "totals": {"crossing": crossing, "split": sum(each["split"] for each in mine), "alone": sample["alone"]},
         "quality": {key: sample[key] for key in ("sequenced", "trimmed", "quality", "insert_peak", "duplication", "gc", "q30", "adapter_trimmed")},
         "profile": sample.get("profile"), "accession": sample["accession"], "input_gb": sample["input_gb"],
-        "donor_depth": depth if profile is not None else depth_of(rng, donors, shares, donor_pairs)}
+        "donor_depth": depth}
 
 
 # ---------- The run ----------
