@@ -1,3 +1,5 @@
+# THE ONE DATASET of the keep-going runner (tools\keep-going.ps1): runs are appended to it (tools\append_runs.py), so every genome is on one results page.
+# The name stays virus_wgs because the saved scans are filed under it. ERR3242037 is commented out: fastq-dump 3.4.1 segfaults on it at every try (see HANDOVER.md).
 # 32 verified public whole-genome runs of human samples with an integrating virus other than HIV-1, one run for each biological sample, none over 60 GB of FASTQ
 # (597 GB in all). Found and checked by the search agents of 22 December 2026 (the verified list is outputs/overnight/other_virus_wgs_verified.json):
 # every run exists, is paired Illumina human WGS, and its files answered HEAD requests. The order is the order of the downloads: runs whose integration sites are published first
@@ -164,11 +166,11 @@ study = "PRJEB2869"
 bytes = 12723647683
 note = "HBV: WGS of matched HCC tumour/normal pairs (HBV-associated HCC) [integration_expected]"
 
-[[runs]]
-accession = "ERR3242037"
-study = "PRJEB31736"
-bytes = 24955956180
-note = "HHV-6 (ciHHV-6): 1000 Genomes 30x WGS | HG02016 | 25.0 GB [integration_expected]"
+# [[runs]]
+# accession = "ERR3242037"
+# study = "PRJEB31736"
+# bytes = 24955956180
+# note = "HHV-6 (ciHHV-6): 1000 Genomes 30x WGS | HG02016 | 25.0 GB [integration_expected]"
 
 [[runs]]
 accession = "SRR27132223"
@@ -232,3 +234,59 @@ study = "PRJNA1213170"
 bytes = 51390507046
 pairs = 343776535
 note = "EBV: Genome-wide mapping of EBV-induced genomic variations (LCL2); FASTQ ~51 GB [episomal_or_unclear]"
+
+[[runs]]
+accession = "SRR18286498"
+study = "PRJNA814425"
+pairs = 298218714
+note = "BCBL-1 whole genome: a lymphoma cell line from an HIV-positive man, KSHV-positive (a tumour genome with no matched normal); 29x, NovaSeq 6000"
+
+[[runs]]
+accession = "SRR2086429"
+study = "PRJNA287747"
+note ="CD4+ T cells from one HIV-1 infected patient, treated with the control lentiviral vector in the laboratory, so HIV-like reads need not be the patient's own virus; 39x, HiSeq 2000"
+
+[[runs]]
+accession = "SRR592257"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR583925"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR587396"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR582937"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR582935"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR583930"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR582939"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR582938"
+study = "PRJNA170908"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA170908"
+
+[[runs]]
+accession = "SRR2075844"
+study = "PRJNA287747"
+note = "HIV-1 public WGS (datasets/hiv1_public_wgs.toml) | PRJNA287747"

@@ -58,23 +58,36 @@ if (-not $Run) {
 }
 
 # ---- the loop ----
+# One dataset, one site: the runs of every queue file are appended to datasets\virus_wgs.toml (the name is kept because the saved scans are filed under it) and the
+# run is started again; what is scanned already is reused, so a round costs only the new samples. One results page: outputs\virus_wgs\out\index.html.
+$master = 'datasets/virus_wgs.toml'
+$name = 'virus_wgs'
+function Pending {
+    $sf = "outputs\$name\out\status.json"
+    if (-not (Test-Path $sf)) { return $false }
+    try { $s = Get-Content $sf -Raw | ConvertFrom-Json; return (@($s.samples.PSObject.Properties | Where-Object { $_.Value.stage -notin 'done', 'failed' }).Count -gt 0) } catch { return $false }
+}
 Set-Content $pidFile $PID -Encoding ascii
 Say "keep-going started (pid $PID)"
-$attempts = @{}
+$attempts = 0; $giveUp = $false
 while ($true) {
     if (Test-Path $halt) { Say ('halted: ' + (Get-Content $halt -Raw).Trim()); break }
     $why = Trouble
-    if ($why) { Set-Content $halt ("$(Get-Date -Format s) $why"); Say "HALT before a batch: $why"; break }
-    $next = Get-ChildItem datasets\queue -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
-    if (-not $next) {
-        Say 'the queue is empty: looking for more runs'
-        if (Test-Path tools\find_wgs.py) { & python3.14 tools\find_wgs.py --out datasets\queue --max 100 2>&1 | ForEach-Object { Say "  find_wgs: $_" } }
+    if ($why) { Set-Content $halt ("$(Get-Date -Format s) $why"); Say "HALT before a round: $why"; break }
+    if ($giveUp -or -not (Pending)) {
         $next = Get-ChildItem datasets\queue -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
-        if (-not $next) { Say 'nothing new found: sleeping 12 hours'; Start-Sleep -Seconds 43200; continue }
+        if (-not $next) {
+            Say 'the queue is empty: looking for more runs'
+            if (Test-Path tools\find_wgs.py) { & python3.14 tools\find_wgs.py --out datasets\queue --max 100 2>&1 | ForEach-Object { Say "  find_wgs: $_" } }
+            $next = Get-ChildItem datasets\queue -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
+            if (-not $next) { Say 'nothing new found: sleeping 12 hours'; Start-Sleep -Seconds 43200; continue }
+        }
+        Say ('adding ' + $next.Name + ' to the dataset: ' + ((& python3.14 tools\append_runs.py $master $next.FullName) -join ' '))
+        Move-Item $next.FullName "datasets\queue\done\$($next.Name)" -Force
+        $attempts = 0; $giveUp = $false
     }
-    $name = [regex]::Match((Get-Content $next.FullName -Raw), '(?m)^name = "([^"]+)"').Groups[1].Value
-    $attempts[$name] = 1 + [int]$attempts[$name]
-    Say "starting $($next.Name) as $name (attempt $($attempts[$name]))"
+    $attempts++
+    Say "starting the run of $name (attempt $attempts of this round)"
     $bash = 'C:\Program Files\Git\bin\bash.exe'
     if (Test-Path $bash) { Start-Process $bash -ArgumentList 'outputs/overnight/dropcache_loop.sh' -WindowStyle Hidden | Out-Null }
     $guard = Start-Job -ArgumentList $halt -ScriptBlock {
@@ -91,16 +104,12 @@ while ($true) {
             if ($why) { Set-Content $halt "$(Get-Date -Format s) $why"; $c = (docker ps -q --filter 'label=com.docker.compose.service=engine'); if ($c) { docker stop $c | Out-Null }; break }
         }
     }
-    & .\wallaby.ps1 run "datasets/queue/$($next.Name)" --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --out "outputs/$name/out" --serve 8765 2>&1 | Add-Content (Join-Path $state "$name.log")
+    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --out "outputs/$name/out" --serve 8765 2>&1 | Add-Content (Join-Path $state "$name.log")
     Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
-    if (Test-Path $halt) { Say ('halted during the batch: ' + (Get-Content $halt -Raw).Trim()); break }
-    $incomplete = $true
-    $sf = "outputs\$name\out\status.json"
-    if (Test-Path $sf) { try { $s = Get-Content $sf -Raw | ConvertFrom-Json; $incomplete = (@($s.samples.PSObject.Properties | Where-Object { $_.Value.stage -notin 'done', 'failed' }).Count -gt 0) } catch { } }
-    if ($incomplete -and $attempts[$name] -lt 3) { Say "$name is not complete after attempt $($attempts[$name]): trying again"; Start-Sleep -Seconds 60; continue }
-    Move-Item $next.FullName "datasets\queue\done\$($next.Name)" -Force
-    Say "$name finished (attempts: $($attempts[$name]))"
-    & powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-index.ps1 | Out-Null
+    if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
+    if (Pending) {
+        if ($attempts -ge 3) { Say 'samples still unfinished after 3 attempts: moving on to the next batch'; $giveUp = $true } else { Say 'the run did not complete: trying again'; Start-Sleep -Seconds 60 }
+    } else { Say 'the round is complete' }
 }
 Remove-Item $pidFile -ErrorAction SilentlyContinue
 Say 'keep-going ended'
