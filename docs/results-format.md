@@ -51,16 +51,46 @@ samples together:
 
 | tier | label | rule |
 |---|---|---|
-| 1 | Confirmed | the two genomes meet at one exact base (split reads) in 5 or more separate fragments **and** a read pair spans the join; or 3 or more fragments and both ends of the insertion were found |
-| 2 | Probable | the join is resolved to the base in 3 or more fragments, or 5 or more read pairs span it |
-| 3 | Possible | 2 fragments resolve the join, or a join or a cut plus a spanning pair, or 2 spanning pairs |
+| 1 | Confirmed | the two genomes meet at one exact base (split reads) in 5 or more separate fragments **and** a read pair spans the join; or 3 or more fragments and both ends of the insertion were found; at each join some read runs 35 or more bases into each genome, and no sample that shows the place has more than twice as many fragments of the donor here as it has reads that match the donor |
+| 2 | Probable | the join is resolved to the base in 3 or more fragments, with some read running 35 or more bases into each genome; or 5 or more read pairs span it, each with a human mate of 30 or more bases at that place; and no sample that shows the place has more than twice as many fragments of the donor here as it has reads that match the donor |
+| 3 | Possible | 2 fragments resolve the join, or a join or a cut plus a spanning pair, or 2 spanning pairs; also any place that would be better but fails a check of the two tiers above (its cautions say which) |
 | 4 | Weak | one uniquely placed read or pair is all there is |
 
 A cut (reads that stop matching the recipient, with no read running on into the donor) never reaches tier 1 or 2 by itself: a stretch
 of the recipient that resembles the donor makes cuts of many fragments with hardly a spanning pair, while a real junction gives spanning
 pairs and split reads in comparable numbers.
-`rank` orders by tier, then by the number of samples the place is seen in, then by the fragments at the best
+`rank` orders by tier, then by the calls that the checks below did not lower, then by the number of samples the place is seen in, then by the fragments at the best
 join, then spanning pairs, then score. The page lets the reader re-sort but opens in this order.
+
+### The checks of the first two tiers *(new)*
+
+Counting fragments and pairs is not enough, because a repeat gives as many of them as an insertion does. So what is counted has to prove itself. Three checks, each
+made from fields that every saved scan already has (nothing is read again), lower a call that fails one to tier 3 (a Confirmed call goes to tier 2 instead when what still counts is enough for
+Probable) and say why in `why` and `flags`:
+
+- **The join must be read through on its own.** Some split read must run 35 or more bases into each genome (`breakpoint.reach`; `MIN_REACH`), and of the shorter side 30 or more bases
+  must be ones that only that genome explains: the bases that both genomes share at the join (`microhomology`) say nothing of either. No number of pairs makes up for it, and a join with
+  one split fragment is judged like any other. A real junction falls anywhere along its reads, so a fragment of it stops short of 35 bases on a given side about 1 time in 7 with 150-base
+  reads if it falls at a uniform place, and 1 time in 4 on the human side in the stored reads of the real calls of the 32-genome run (1 in 6 on the donor side); the chance that k fragments
+  all stop short is that to the power k, which falls fast (a real junction of 3 fragments is missed about 2 times in 100, one of 5 fragments about 1 in 1,000). Chance and repeats do not grow with k:
+  of the 5,112 joins that the chance model calls chance, 0.2% have any read past 35. A breakpoint without a stored `reach` (an older scan) counts as it always did.
+  `both_flanks` is true when a join that passes this check was found on each side. Flag `short_overhang`.
+- **A pair counts only where its mate is.** A pair with one mate on each genome counts for the first two tiers only if its stored reads (`detail`) show a human mate of 30 or more
+  bases in the place (what the engine asks of any mate, `Rules.min_mapped`) and a donor mate of 30 or more, and copies of one molecule (the same starts on every match) count once.
+  A read of a donor that is in the sample in hundreds of thousands of copies carries, about one time in five, a stretch of 21 bases that is found in the genome by chance (one
+  read in 1.5 million for 30 bases), and the pair is then counted in a place only 20 to 28 bases wide while its human mate lies elsewhere; a place narrower than 30 bases holds no
+  mate at all. `counted_pairs` says how many of the `discordant` pairs count, when that is fewer. Only the stored reads can be looked at (at most 600 for a place, split reads first),
+  so it is a lower bound where a place filled them; a place whose reads were not kept counts as the engine counted it. Flag `short_mates`.
+- **The donor must be in every sample that shows the place.** Every fragment of an insertion is a read of the donor, and all but the few whose donor part is shorter than 30 bases
+  match it over 30 bases or more (`samples[].donor_depth.contigs[].strong` counts those). A sample with at least 3 fragments of the call's donor sequence at the place and more than twice as many of them as it has reads that
+  match that sequence well cannot hold that insertion: what the place shows there comes from the human genome and a short stretch of the donor that it resembles. (Simulated insertions
+  of 30 or more bases give 1.1 to 1.3 fragments for each such read, and the sure calls of a real run 0.27 at most.) The call is then at most Possible, and so is the row of that sample
+  in `by_sample`. A sample or a sequence that `donor_depth` does not list is not held against it. Flag `donor_absent`. Because it needs a sample that lacks the donor, this check can
+  lower a call when such a sample finishes.
+
+A call that the rule before 2026-12-25 made Confirmed or Probable and that a check lowered to Possible has `held`, the tier it had; the reads behind it are kept for the page, and it comes after the
+other calls of its tier. These numbers are for reads of 100 bases or more cut at random places: shorter reads cannot reach 35 bases on both sides, and a protocol that cuts every
+molecule at the same place changes what a fragment is.
 
 ## samples[i]
 
@@ -101,12 +131,12 @@ donor: [lo, hi]                  the span of the reads on the donor (2nd to 98th
 breakpoint                       the best join, or null: {recipient, flank ("L"|"R"), orientation ("+"|"-"|null),
                                  donor_chrom, donor, reads, split, clipped, fragments, microhomology, reach, genes?, where?}
                                  `reach` is [bases of the longest recipient match, bases of the longest donor match] among the join's split reads, or null
-                                 (a cut): a junction whose reach is under 35 on either side, with three or more fragments and under three pairs across it,
-                                 is capped at tier 3 and flagged `short_overhang`
+                                 (a cut): a join that no read runs 35 or more bases into on either side, and 30 or more of them that only that genome explains (`microhomology` is
+                                 taken off), is not counted as read through: it is capped at tier 3 and flagged `short_overhang`, whatever the number of pairs
                                  `donor` is null when only cut reads show the place (the donor base is unknown)
 joins: [≤4 of the same]          every join found, strongest first
 resolved *(new)*: bool           the breakpoint has both a recipient and a donor base, read through by split reads
-both_flanks *(new)*: bool        a join was found on each side of the insertion
+both_flanks *(new)*: bool        a join that is read through and passes the check on `reach` (see the checks) was found on each side of the insertion
 orientation *(new)*              the breakpoint's orientation, or null
 virus *(new)*, viruses *(new)*   the donor sequence the fragments of this place mostly match (a `donor.contigs[].name`), and {contig: fragments} for
                                  all of them; where `donor` holds one virus these are just its name
@@ -114,14 +144,17 @@ genes, where, breakpoint_genes   gene names (", " separated; "" if none), "exon"
 why *(new)*: [str]               short reasons, strongest first, ready to show:
                                  "25 split reads from 9 fragments meet at chr1:150,578,493 and hpv16:7,269"
 flags *(new)*: [{code, text}]    cautions, ready to show. Codes: unresolved, single_fragment, one_sided,
-                                 duplicates, low_uniqueness, shared_junction, could_be_chance, short_overhang
+                                 duplicates, low_uniqueness, shared_junction, shared_donor_end, could_be_chance, short_overhang,
+                                 short_mates (the pairs that can be shown to count are too few), donor_absent (a sample has too few reads of the donor)
+counted_pairs *(new, optional)*  how many of the `discordant` pairs can be shown to count (see the checks); only where that is fewer than all of them
+held *(new, optional)*           1 or 2: the tier that the rule before 2026-12-25 gave (Confirmed or Probable), on a transfer that a check lowered to Possible; its reads are kept
 significant *(new)*: bool        chance does not explain the fragments (see Chance); a transfer that is not significant has tier 4
 log10_e *(new)*                  log10 of the expected number of places in the genome where unrelated fragments would pile up like this
                                  (-40 is one in 10^40); below log10(alpha) means significant
 chance *(new)*                   the same in words: "about 1 in 10^40", "no better than chance"
 by_sample *(new)*: [{sample, locus, reads, fragments, split, discordant, score, confidence, tier, log10_e,
                      breakpoint: {recipient, donor} | null}]     one row per sample, best first: this feeds matrices;
-                                                                  `tier` is that of this sample's evidence alone
+                                                                  `tier` is that of this sample's evidence alone (at most 3 where it has too few reads of the donor)
 gene_models *(new)*: [{name, start, end, strand, exons: [[start, end], ...]}]
                                  the genes at the stretch, or when it lies between genes the nearest one on each side (within
                                  100 kb), at most 3: for drawing a gene strip with the insertion on it. Empty without annotation.
@@ -142,8 +175,8 @@ detail: [[kind, name, recipient parts, donor parts, flags], ...]
 ```
 
 `detail` is what the page draws the reads of an insertion from (Human | Donor | Human), so not every locus can keep it: 300 do, and the others have `[]`.
-The loci of the insertions come first, in the order of their rank, and those of confirmed and probable insertions keep theirs even beyond the 300; loci that make no
-insertion follow, by score (`keep_reads` in `wallaby/results.py`). Documents written before that kept the 300 loci with the highest score.
+The loci of the insertions come first, in the order of their rank, and those of confirmed and probable insertions, and of those that the checks lowered from there (`held`),
+keep theirs even beyond the 300; loci that make no insertion follow, by score (`keep_reads` in `wallaby/results.py`). Documents written before that kept the 300 loci with the highest score.
 
 What `detail` does not say, and a page therefore cannot show: which of the two reads (R1 or R2) a part belongs to, which donor sequence a donor part lies on when the
 fragments of a locus match several, parts on other chromosomes than the locus's own, how sure the aligner is of each part, and the bases, qualities and CIGAR of the reads.
