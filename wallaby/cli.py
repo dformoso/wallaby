@@ -152,10 +152,16 @@ async def execute(dataset, settings, port=0, quiet=False):
 
     async def heartbeat():
         """Writes status.json each second: what each sample is doing and the latest machine readings."""
-        complained = False
+        complained = host_complained = False
         while True:
             try:
-                await asyncio.to_thread(telemetry.attach_host, HOST_FILE)
+                try:
+                    await asyncio.to_thread(telemetry.attach_host, HOST_FILE)
+                    host_complained = False
+                except OSError as error:  # the Windows sampler may hold its file for a while: the status must be written all the same
+                    if not host_complained:
+                        print(f"could not read the Windows readings: {error!r}", file=sys.stderr)
+                    host_complained = True
                 status = {"time": time.time(), "started": telemetry.begun_epoch, "dataset": dataset.name,
                           "threads": settings.threads, "busy": budget.busy_threads(), "samples": dict(run.status),
                           "telemetry": telemetry.merged(telemetry.samples[-120:])}

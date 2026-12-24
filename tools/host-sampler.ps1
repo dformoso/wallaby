@@ -8,7 +8,12 @@ param([Parameter(Mandatory)][string]$Path, [int]$Seconds = 1, [int]$Minutes = 0)
 
 $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
-"epoch,cpu,memory_gb,gpu,gpu_memory_gb,gpu_watts" | Set-Content -Encoding ascii $Path
+# One handle for the whole run, shared with readers. Add-Content opened and closed the file every second and, when it met a reader or a
+# second sampler at the wrong moment, could hang while holding it: the engine could then neither read the file nor write status.json.
+$stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+$writer = New-Object System.IO.StreamWriter($stream, [System.Text.Encoding]::ASCII)
+$writer.AutoFlush = $true
+$writer.WriteLine("epoch,cpu,memory_gb,gpu,gpu_memory_gb,gpu_watts")
 $total = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
 $until = if ($Minutes -gt 0) { (Get-Date).AddMinutes($Minutes) } else { $null }
 
@@ -34,6 +39,7 @@ Get-Counter -Counter '\Processor Information(_Total)\% Processor Utility', '\Mem
         $epoch.ToString('F1', $invariant), $cpu, $memory,
         (Format-Reading $graphics[0] 'F1'), (Format-Reading $graphics[1] 'F2' (1 / 1024)), (Format-Reading $graphics[2] 'F1')
     ) -join ','
-    Add-Content -Encoding ascii $Path $line
+    [void]$stream.Seek(0, [System.IO.SeekOrigin]::End)  # a second sampler may have started the file over: write at its end, not at an old place
+    $writer.WriteLine($line)
     if ($until -and (Get-Date) -gt $until) { break }
 }
