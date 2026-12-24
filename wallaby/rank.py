@@ -41,7 +41,7 @@ def legend(calling):
              f"reads that match the donor (a sample with fewer than {some} such fragments is not judged)")
     rules = {
         1: f"the genomes meet at one exact base (split reads) in {many} or more separate fragments and a read pair with a human mate of {MIN_MATE} or more bases "
-           f"at that place spans the join; or in {some} or more fragments and both ends of the insertion were found; a join counts only if some read runs {reach}; and {donor}",
+           f"at that place and a donor mate of {MIN_MATE} or more spans the join; or in {some} or more fragments and both ends of the insertion were found; a join counts only if some read runs {reach}; and {donor}",
         2: f"the join is resolved to the base in {some} or more fragments, with some read running {reach}; or {some + 2} or more read pairs span it, each with a human mate "
            f"of {MIN_MATE} or more bases at that place and a donor mate of {MIN_MATE} or more (copies of one molecule count once); and {donor}",
         3: "2 fragments resolve the join, or a join or a cut plus a spanning pair, or 2 spanning pairs; also any place that would be better "
@@ -63,12 +63,13 @@ def resolved(point):
 def reach_of(point):
     """For the split reads of a join: (the bases of the shorter side that some read reaches, of them the bases that only that genome explains), or None when not kept.
 
-    A reach (or a microhomology) that is not made of numbers is as good as none: the join is not judged by it, as before reach was kept, instead of stopping the run.
+    A reach (or a microhomology) that is not made of numbers, or a reach that is not the two numbers that a scan stores (the longest match on each genome), is as good as none:
+    the join is not judged by it, as before reach was kept, instead of stopping the run.
     """
     reach = point.get("reach") if point else None
-    if not reach:
-        return None
     try:
+        if len(reach) != 2:
+            return None
         return min(reach), min(reach) - max(point.get("microhomology") or 0, 0)
     except (TypeError, ValueError):
         return None

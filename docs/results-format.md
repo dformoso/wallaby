@@ -51,7 +51,7 @@ samples together:
 
 | tier | label | rule |
 |---|---|---|
-| 1 | Confirmed | the genomes meet at one exact base (split reads) in 5 or more separate fragments and a read pair with a human mate of 30 or more bases at that place spans the join; or in 3 or more fragments and both ends of the insertion were found; a join counts only if some read runs 35 or more bases into each genome, 30 or more of them bases that only that genome explains (not the bases that both genomes share at the join); and no sample that shows the place has more than twice as many fragments of the donor here as it has reads that match the donor (a sample with fewer than 3 such fragments is not judged) |
+| 1 | Confirmed | the genomes meet at one exact base (split reads) in 5 or more separate fragments and a read pair with a human mate of 30 or more bases at that place and a donor mate of 30 or more spans the join; or in 3 or more fragments and both ends of the insertion were found; a join counts only if some read runs 35 or more bases into each genome, 30 or more of them bases that only that genome explains (not the bases that both genomes share at the join); and no sample that shows the place has more than twice as many fragments of the donor here as it has reads that match the donor (a sample with fewer than 3 such fragments is not judged) |
 | 2 | Probable | the join is resolved to the base in 3 or more fragments, with some read running 35 or more bases into each genome, 30 or more of them bases that only that genome explains (not the bases that both genomes share at the join); or 5 or more read pairs span it, each with a human mate of 30 or more bases at that place and a donor mate of 30 or more (copies of one molecule count once); and no sample that shows the place has more than twice as many fragments of the donor here as it has reads that match the donor (a sample with fewer than 3 such fragments is not judged) |
 | 3 | Possible | 2 fragments resolve the join, or a join or a cut plus a spanning pair, or 2 spanning pairs; also any place that would be better but fails a check of the two tiers above (its cautions say which) |
 | 4 | Weak | one uniquely placed read or pair is all there is, or too few fragments to rule out chance in a sample with this much noise |
@@ -61,7 +61,7 @@ samples together:
 A cut (reads that stop matching the recipient, with no read running on into the donor) never reaches tier 1 or 2 by itself: a stretch
 of the recipient that resembles the donor makes cuts of many fragments with hardly a spanning pair, while a real junction gives spanning
 pairs and split reads in comparable numbers.
-`rank` orders by tier, then by the calls that the checks below did not lower, then by the number of samples the place is seen in, then by the fragments at the best
+`rank` orders by tier, then (within the possible calls) the calls that a check lowered to Possible (`held`) after the others (a call lowered from Confirmed to Probable is not held and stays among the other Probable ones), then by the number of samples the place is seen in, then by the fragments at the best
 join, then spanning pairs, then score. The page lets the reader re-sort but opens in this order.
 
 ### The checks of the first two tiers *(new)*

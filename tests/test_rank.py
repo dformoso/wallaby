@@ -192,7 +192,7 @@ def test_the_legend_says_what_the_checks_ask():
     assert all("human mate of 30 or more bases at that place" in rules[tier] for tier in (1, 2))  # the pair of the first tier has one as well
     assert all("30 or more of them bases that only that genome explains (not the bases that both genomes share at the join)" in rules[tier] for tier in (1, 2))
     assert all("a sample with fewer than 3 such fragments is not judged" in rules[tier] for tier in (1, 2))
-    assert "donor mate of 30 or more" in rules[2] and "fails a check" in rules[3]
+    assert all("a donor mate of 30 or more" in rules[tier] for tier in (1, 2)) and "fails a check" in rules[3]  # a pair counts only with both mates
     assert "35" not in rules[4] and "twice" not in rules[4]
 
 
@@ -307,6 +307,7 @@ def test_both_ends_are_found_only_when_each_join_is_proven():
     members = [locus("a", 1, [left, right], discordant=0, fragments=6)]
     one = rank_transfers([transfer(members, discordant=0)], members, CALLING, 1, "hiv")[0]
     assert not one["both_flanks"] and one["tier"] == 2 and "one_sided" in {each["code"] for each in one["flags"]}  # the second end does not count: no read runs 35 bases into the donor there
+    assert "held" not in one  # it was Confirmed by the rule before and is Probable now: only a call that is lowered to Possible is held
     members = [locus("a", 1, [left, {**right, "reach": [90, 60]}], discordant=0, fragments=6)]
     two = rank_transfers([transfer(members, discordant=0)], members, CALLING, 1, "hiv")[0]
     assert two["both_flanks"] and two["tier"] == 1
@@ -373,6 +374,20 @@ def test_a_join_is_read_through_from_35_bases_on_each_side_and_30_of_the_shorter
     assert (tier([90, 35]), tier([90, 34])) == (1, 3)  # the donor side
     assert (tier([35, 35], shared=5), tier([35, 35], shared=6)) == (1, 3)  # 5 shared bases leave 30 that only one genome explains, 6 leave 29
     assert (tier([60, 90], shared=30), tier([60, 90], shared=31)) == (1, 3)  # of the shorter side, 30 or 29 bases are left
+
+
+def test_the_rule_before_the_checks_has_its_edges_where_it_had_them():
+    """`short_overhang` is the rule that was in force before 2026-12-25 (two split fragments, hardly a pair across, a side under 35 bases): it tells which calls the checks lowered (`held`)."""
+    base = {**point(100, 6, donor=50), "reach": [34, 90]}
+    assert short_overhang({**base, "split": 2}, 2) and not short_overhang({**base, "split": 1}, 2)  # two split fragments, not one
+    assert short_overhang(base, 2) and not short_overhang(base, 3)  # under 3 pairs across it, not 3
+    assert short_overhang(base, 0) and not short_overhang({**base, "reach": [35, 90]}, 0) and not short_overhang({**base, "reach": [90, 35]}, 0)  # 34 bases, not 35, on either side
+    assert not short_overhang({**base, "reach": None}, 0)  # a join with no stored reach was never judged by it
+
+
+def test_the_first_tier_needs_5_fragments_and_a_pair_that_counts_or_3_fragments_and_both_ends():
+    assert (tier_of(point(100, 5, donor=50), 1, False, CALLING), tier_of(point(100, 4, donor=50), 1, False, CALLING)) == (1, 2)  # 5 fragments and one pair that counts make it Confirmed, 4 do not
+    assert (tier_of(point(100, 3, donor=50), 0, True, CALLING), tier_of(point(100, 2, donor=50), 0, True, CALLING)) == (1, 3)  # 3 fragments and both ends, not 2
 
 
 def test_the_first_tier_needs_a_pair_that_counts_the_second_needs_five_and_no_count_goes_beyond_the_engines():
@@ -562,7 +577,7 @@ def test_rows_that_are_not_laid_out_as_loci_stores_them_are_not_looked_at_and_do
 
 
 def test_a_breakpoint_whose_reach_or_microhomology_is_not_made_of_numbers_is_not_judged_by_it():
-    for reach, shared in (([123, None], None), (["a", 90], None), ([90, 90], "x"), ("ab", None), (5, None), ([None, None], 3)):
+    for reach, shared in (([123, None], None), (["a", 90], None), ([90, 90], "x"), ("ab", None), (5, None), ([None, None], 3), ([20], None), ([], None), ([20, 90, 90], None)):  # and a reach of fewer or more than two numbers
         joined = {**point(100, 6, donor=50), "reach": reach, "microhomology": shared}
         assert tier_of(joined, 1, False, CALLING) == 1 and tier_of(joined, 1, False, CALLING, floor=False) == 1, (reach, shared)  # as before reach was kept
         assert not short_overhang(joined, 0), (reach, shared)
