@@ -51,7 +51,8 @@ function adopt(packed) {
   const list = [...(doc.transfers ?? [])];
   list.forEach((transfer, index) => { transfer.v = prepare(transfer, index); });
   if (window.__boot) window.__boot.prepared = Math.round(performance.now());
-  TRANSFERS = list.sort((a, b) => a.v.rank - b.v.rank || a.v.index - b.v.index);
+  TRANSFERS = list.sort((a, b) => byChecks(a, b) || a.v.index - b.v.index); // the page's own order: the fewest failed checks first (13-checks.js)
+  TRANSFERS.forEach((transfer, at) => { transfer.v.place = at + 1; }); // where it stands in that order; v.rank is the engine's
   BY_ID = new Map(TRANSFERS.map(transfer => [transfer.id, transfer]));
   COUNTED = new Set(TRANSFERS.flatMap(transfer => transfer.loci ?? []));
   GRADED = !TRANSFERS.length || TRANSFERS.some(transfer => transfer.v.tier > 0); // an older document has no tiers
@@ -150,8 +151,9 @@ const lazyV = (name, make) => Object.defineProperty(LAZY_V, name, { configurable
 lazyV("joins", v => v.transfer.joins ?? (v.point ? [v.point] : []));
 lazyV("rows", v => (v.transfer.by_sample ?? deriveBySample(v.loci)).map(row => ({ ...row })));
 lazyV("own", v => new Map(v.rows.map(row => [row.sample, row]))); // each sample's share
-lazyV("flags", v => v.transfer.flags ?? []);
-lazyV("flagCodes", v => v.transfer.flag_codes ?? v.flags.map(flag => flag.code)); // what the lists ask of the cautions: only the codes
+lazyV("detail", v => checklistOf(v.transfer, v, true)); // the checks in words, for the page of the insertion (13-checks.js)
+lazyV("flags", v => [...(v.transfer.flags ?? []), ...v.detail.cautions]); // the engine's cautions, then those that the checks add
+lazyV("flagCodes", v => (v.checks.codes.length ? [...v.engineCodes, ...v.checks.codes] : v.engineCodes)); // what the lists ask of the cautions: only the codes
 lazyV("why", v => v.transfer.why ?? []);
 lazyV("donors", v => Object.entries(v.transfer.viruses ?? { [v.donor]: v.transfer.fragments ?? 0 }).sort((a, b) => b[1] - a[1]));
 function prepare(transfer, index) {
@@ -163,7 +165,7 @@ function prepare(transfer, index) {
   const at = point?.recipient ?? Math.round(((transfer.start ?? 0) + (transfer.stop ?? 0)) / 2);
   const donor = transfer.virus || point?.donor_chrom || transfer.joins?.find(join => join.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "";
   const locusText = point ? place(transfer.chr, point.recipient) : region(transfer.chr, transfer.start, transfer.stop);
-  return Object.assign(Object.create(LAZY_V), {
+  const v = Object.assign(Object.create(LAZY_V), {
     transfer, index, loci, lead, point, samples, genes, at, donor, locusText,
     tier: tier && transfer.significant === false ? 4 : tier, // what chance explains is weak, whatever else is said of it
     significant: transfer.significant !== false,
@@ -180,6 +182,9 @@ function prepare(transfer, index) {
     position: (CHROM.get(transfer.chr)?.index ?? 999) * 1e10 + at,
     joinText: donorPlace(point, donor),
   });
+  v.engineCodes = transfer.flag_codes ?? (transfer.flags ?? []).map(flag => flag.code);
+  v.checks = checklistOf(transfer, v);
+  return v;
 }
 
 // A sample's share of an insertion, for a document that does not say it (by_sample is new in version 3)
@@ -307,11 +312,12 @@ function csvField(value) {
 // `sample`: when the list is of one sample, what its reads alone would make of each insertion goes into a column of its own
 function insertionsCsv(list, sample = "") {
   const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "evidence", "tier", "rank", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
-    "chimeric", "hybrid", "significant", "chance", "cautions", "why", ...(sample ? ["tier_from_this_sample_alone"] : [])];
+    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "list_position", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...CHECKS.map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
   const rows = list.map(transfer => {
     const v = transfer.v;
     return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.rank,
-      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
+      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), v.place, v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, v.checks.fingerprint,
+      ...v.checks.states.map(state => ({ pass: "yes", fail: "no", na: "" }[state])), v.checks.bonus ? "yes" : "", ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
   });
   return `${header.join(",")}\n${rows.join("\n")}\n`;
 }

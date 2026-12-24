@@ -126,6 +126,18 @@ function whyInside(transfer) {
     transfer.confidence ? h("p", { class: "muted" }, `The best single place was called with ${transfer.confidence} confidence; the evidence level above is the better guide.`) : null,
     h("p", null, h("a", { href: address("help", { part: "evidence" }) }, "The four evidence levels and their rules")));
 }
+// How this insertion's place in the list is made: each check with what it found, the cautions that failures add, and the order
+function rankInside(transfer) {
+  const v = transfer.v, { rows, bonusRow: bonus, cautions } = v.detail, mark = state => (state === "pass" ? h("span", { class: "check yes" }, icon("check"), h("span", { class: "sr" }, "yes")) : state === "fail" ? h("span", { class: "check no" }, icon("x"), h("span", { class: "sr" }, "no")) : h("span", { class: "check na" }, "–", h("span", { class: "sr" }, "does not apply")));
+  const list = [...rows, ...(bonus ? [bonus] : [])];
+  return h("div", { class: "stack-s" },
+    h("p", null, bold(`${number(v.checks.passed)} of ${number(v.checks.applicable)} checks passed`), `${v.checks.failed ? `, ${number(v.checks.failed)} failed` : ""}. The list opens with the insertions that fail the fewest, and whose reads are in the results file; where those are equal, the engine's level (here ${tierWord(v.tier) || "none"}) and then the fragments (${number(v.fragments)}) decide. This one stands ${number(v.place)} of ${number(TRANSFERS.length)} in that order and ${number(v.rank)} in the engine's.`),
+    h("div", { class: "tablewrap" }, h("table", { "aria-label": "The checks of this insertion" }, h("thead", null, h("tr", null, ["", "Check", "What it found"].map(text => h("th", { scope: "col" }, text)))),
+      h("tbody", null, list.map(row => h("tr", null, h("td", null, mark(row.state)), h("td", null, row.label), h("td", null, row.value || "")))))),
+    cautions.length ? h("ul", { class: "plain" }, cautions.map(flag => h("li", null, icon("warn"), " ", flag.text))) : null,
+    !v.checks.reads ? h("p", { class: "muted" }, "Its reads are not in the results file, which holds them for the insertions that rank highest: an insertion without reads is never listed above one with reads.") : null,
+    h("p", null, h("a", { href: listHref({ order: "engine" }) }, "Order the list by the engine's level instead")));
+}
 function joinsTable(joins, chr, donor, transfer) {
   if (!joins.length) return h("p", null, "No join was found: no read crosses between the genomes, and too few reads are cut short at one base. The read pairs still point at this place.");
   const overlap = join => (join.microhomology == null ? "–" : join.microhomology > 0 ? plural(Math.round(join.microhomology), "base") : join.microhomology < 0 ? `none; ${plural(Math.round(-join.microhomology), "extra base")}` : "none");
@@ -234,6 +246,7 @@ function viewInsertion(route) {
   const near = TRANSFERS.filter(other => other !== transfer && other.chr === transfer.chr && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   root.append(h("div", { class: "folds" },
     fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: "the rule, the reasons, chance" }),
+    fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed` }),
     fold("The joins, base by base", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
     several || SAMPLES.length > 1 ? fold("The samples that have it", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: several }) : null,
     ANNOTATED || transfer.gene_models?.length ? fold("The genes around it", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,

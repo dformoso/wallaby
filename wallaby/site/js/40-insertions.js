@@ -17,8 +17,19 @@ function insertionColumns(fixed = {}) {
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => donorLabel(v.donor), value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
+    { key: "checks", label: "Checks", render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
     { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
   ].filter(Boolean);
+}
+// The checks of an insertion as a row of small marks: solid passed, a dashed frame failed, a short bar does not apply (13-checks.js)
+function fingerprint(checks) {
+  const cell = 6, gap = 2, list = [...checks.states.map((state, at) => ({ state, label: CHECKS[at].label })), ...(checks.bonus ? [{ state: "pass", label: BONUS.label }] : [])], width = list.length * (cell + gap) - gap;
+  const svg = s("svg", { class: "fp", width, height: 12, viewBox: `0 0 ${width} 12`, role: "img", "aria-label": `${checks.passed} of ${checks.applicable} checks passed` });
+  list.forEach((row, at) => {
+    const na = row.state === "na", box = s("rect", { x: at * (cell + gap), y: na ? 5 : 1, width: cell, height: na ? 2 : 10, rx: 2, class: `fpc ${row.state}` }, s("title", null, `${row.label}: ${{ pass: "yes", fail: "no", na: "does not apply" }[row.state]}`));
+    svg.append(box);
+  });
+  return h("span", { class: "fingerprint" }, svg, h("small", null, `${checks.passed}/${checks.applicable}`));
 }
 function geneCell(transfer) {
   const { genes, where, nearest } = transfer.v;
@@ -62,6 +73,7 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
     h("p", { role: "status", "data-total": found }, bold(number(found)), ` ${insertionWord(found)}`, GRADED ? `: ${tierWords(f)}` : ""),
     loose.map(({ field, text }) => h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x"))),
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
+    found ? h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Ordered by the engine's level: order by checks instead" : "Ordered by fewest failed checks: order by the engine's level instead") : null,
     found ? h("button", { class: "btn quiet end", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "Download as CSV") : null);
 }
 

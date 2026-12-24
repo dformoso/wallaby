@@ -20,7 +20,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", donor: [], sample: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "" };
+const NO_FILTER = { tier: "", donor: [], sample: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
 const FIELDS = Object.keys(NO_FILTER);
 
 // A filter in its one form: every field there, and the same question always written the same way, so that two filters can be compared
@@ -34,6 +34,7 @@ function tidy(filter = {}) {
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
   f.shared = Boolean(f.shared);
   f.q = (f.q ?? "").trim();
+  f.order = f.order === "engine" ? "engine" : "";
   return f;
 }
 // The filter that an address asks for. A name that the results do not have is kept, so that the list is empty and says why, and never shows more than was asked.
@@ -41,7 +42,7 @@ function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
     tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
-    sample: get("sample"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : ""), shared: get("shared", "multi") === "1", q: get("q"),
+    sample: get("sample"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
   });
 }
 // The filter as the parts of an address, without what is not asked
@@ -69,6 +70,7 @@ const TESTS = {
   caution: f => (!f.caution ? null : f.caution === "any" ? transfer => transfer.v.flagCodes.length > 0 : f.caution === "none" ? transfer => !transfer.v.flagCodes.length : transfer => transfer.v.flagCodes.includes(f.caution)),
   shared: f => (f.shared ? transfer => transfer.v.nsamples >= 2 : null),
   q: f => wordTest(f.q),
+  order: () => null,
 };
 // Every word has to be found: in a gene, a donor, a sample, a place or an ID; "chr5:161,246,409" finds what lies there
 function wordTest(text) {
@@ -92,7 +94,8 @@ function select(filter) {
   if (!kept.has(key)) {
     const tests = FIELDS.map(field => TESTS[field](f)).filter(Boolean);
     const pool = f.donor.length === 1 ? byDonor.get(f.donor[0]) ?? [] : f.sample ? bySample.get(f.sample) ?? [] : TRANSFERS; // a smaller pool to start from, tested the same
-    kept.set(key, tests.length ? pool.filter(transfer => tests.every(test => test(transfer))) : [...pool]);
+    const rows = tests.length ? pool.filter(transfer => tests.every(test => test(transfer))) : [...pool];
+    kept.set(key, f.order === "engine" ? rows.sort(byEngine) : rows);
   }
   return kept.get(key);
 }
@@ -117,7 +120,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   unresolved: "exact base not known", single_fragment: "one fragment only", one_sided: "one end found", duplicates: "many copies", low_uniqueness: "reads fit other places too", shared_junction: "same join in several samples",
   could_be_chance: "could be chance", short_overhang: "short match", shared_donor_end: "same donor end elsewhere",
 };
-const cautionWord = code => CAUTIONS[code] ?? code.replaceAll("_", " ");
+const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {
   const tiers = tiersOf(filter);
   if (!tiers) return GRADED ? "every evidence level" : "";

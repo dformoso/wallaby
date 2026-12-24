@@ -91,11 +91,11 @@ function inflate(doc) {
   });
 
   // ----- The places -----
-  const placeTable = new PackedTable(box.loci, words), joinTable = new PackedTable(box.place_joins, words), counts = box.loci.nb, where = new Int32Array(counts.length + 1);
+  const Locus = class {}, placeTable = new PackedTable(box.loci, words), joinTable = new PackedTable(box.place_joins, words), counts = box.loci.nb, where = new Int32Array(counts.length + 1);
   for (let at = 0; at < counts.length; at++) where[at + 1] = where[at] + Math.max(0, counts[at]);
   const joinFollows = Object.entries(box.place_joins.follows ?? {}).map(([name, found]) => ({ name, others: new Map(found.x), missing: new Set(found.a) }));
   const noDetail = new Set(box.loci.no_detail ?? []), reads = new Map(box.details);
-  const Locus = class {};
+  Object.defineProperty(Locus.prototype, "has_reads", { configurable: true, get() { return reads.has(this._i); } }); // whether the results keep the reads of this place, without making them
   const placeLazy = new Set(["types", "kinds", "viruses"]);
   lazy(Locus.prototype, "breakpoints", locus => {
     const count = counts[locus._i];

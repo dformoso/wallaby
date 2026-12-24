@@ -309,6 +309,17 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .rhead + .rgroup { padding-top: var(--s-3); }
 .rgroup .n { color: var(--ink-3); font-weight: 500; }
 .rgroup .d { color: var(--ink-2); font-weight: 400; }
+.fingerprint { display: inline-flex; align-items: center; gap: var(--s-1); white-space: nowrap; }
+.fingerprint small { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 11px; }
+.fp .fpc { stroke: var(--ink-2); stroke-width: 1.4; }
+.fp .fpc.pass { fill: var(--ink-2); }
+.fp .fpc.fail { fill: none; stroke-dasharray: 2.5 2; }
+.fp .fpc.na { fill: var(--ink-3); stroke: none; }
+.check { display: inline-flex; align-items: center; }
+.check.no { color: var(--ink); } .check.na { color: var(--ink-3); }
+.listhead .order { margin-left: auto; }
+.c-checks { padding-inline: var(--s-2); }
+.c-reads { padding-inline-start: var(--s-2); }
 .rgroup.weakband { padding-top: var(--s-4); }
 .rgroup.weakband a.t { color: var(--ink-2); text-decoration: underline dotted; text-underline-offset: 3px; }
 .rcount { margin: 0 0 var(--s-2); color: var(--ink-2); }
