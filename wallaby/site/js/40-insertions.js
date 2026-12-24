@@ -17,7 +17,7 @@ function insertionColumns(fixed = {}) {
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => donorLabel(v.donor), value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
-    { key: "checks", label: "Checks", render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
+    { key: "checks", label: "Checks", title: "One mark for each check of the numbers of the insertion: filled passed, dashed failed, a short bar does not apply. Open the insertion to see what each one asked.", render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
     { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
   ].filter(Boolean);
 }
@@ -145,7 +145,8 @@ function howToRead() {
   return fold("How to read this page", () => h("ol", { class: "how" },
     h("li", null, bold("Each row is one putative insertion: "), `a place in the ${host} genome where reads suggest that DNA of ${donors} is built in.`),
     h("li", null, bold("Evidence says how sure the reads make us. "), "The table opens with ", levelled({}), "; the buttons above it show the others."),
-    h("li", null, bold("Click a row to see its reads, "), `drawn as ${upper(host)} | Donor | ${upper(host)}. A read that changes colour shows the base where the two genomes meet. `, h("a", { href: address("help") }, "What the words mean"))), { id: "how", remember: "how" });
+    h("li", null, bold("Click a row to see its reads, "), `drawn as ${upper(host)} | Donor | ${upper(host)}. A read that changes colour shows the base where the two genomes meet. `, h("a", { href: address("help") }, "What the words mean")),
+    h("li", null, bold("Checks are the row of small marks. "), "Each mark is one check of the numbers (is the join read through, how far do the reads reach, and so on): filled passed, dashed failed, a short bar does not apply. The table opens with the insertions whose reads are kept, those with a join read through first, then the fewest failed checks; an insertion's own page says what each mark asked.")), { id: "how", remember: "how" });
 }
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));

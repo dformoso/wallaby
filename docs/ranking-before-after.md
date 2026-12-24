@@ -1,6 +1,8 @@
 # The first 20 insertions, before and after the checks
 
-Real results of 42 samples (2026-12-24), 16,691 insertions. Before: the engine's order (tier, then samples, then fragments). After: the page's order (reads kept first, fewest failed checks, a join read through before pairs alone, the engine's level, an LTR bonus, then fragments). `checks` is failed of the checks that apply; `+` passed, `-` failed, `.` does not apply (joined, reach, split share, pairs, shared bases, gap, chance, clean), `*` an LTR end.
+Real results of 42 samples (2026-12-24), 16,691 insertions. Before: the engine's order (tier, then samples, then fragments). After: the page's order (reads kept first, a join read through before pairs alone, the fewest failed checks, the engine's level, an LTR bonus, then fragments). `checks` is failed of the checks that apply; `+` passed, `-` failed, `.` does not apply or is not known (joined, reach, split share, pairs, shared bases, gap, chance, clean), `*` an LTR end.
+
+A join read through comes before the failed checks because a call with no join has three checks that cannot apply to it (reach, shared bases, the gap), so it has fewer that can fail: counting failures alone put pair-only calls above calls with a join that passed as many checks (the rule asked for the other way round). Before that change (the first version of this page) #6770 stood 78th, #1715 91st, #2566 116th and #16021 142nd; the first 20 were the same.
 
 | # | Before (engine) | Level | After (checks) | Failed | Checks |
 |---|---|---|---|---|---|
@@ -30,7 +32,7 @@ Where the ones that the engine ranked high but the checks do not trust now stand
 | Insertion | Engine rank | Page place | Checks | Why |
 |---|---|---|---|---|
 | #16023 HHV-6B chrM:10,934 | 1 | 41 | `+-+++.+-` | mitochondrial genome; reach on the donor 23 bases |
-| #16021 HHV-6B chrM:5,066 | 14 | 142 | `--+-+.+-` | mitochondrial genome; 1 split fragment |
-| #6770 KSHV chr7:155,571,025 | 6 | 78 | `+--++.+-` | reach on the donor 24 bases, 10% split reads, most reads fit other places (KSHV) |
-| #1715 KSHV chr2:32,916,327 | 43 | 91 | `-.--..++` | no join read through; pairs on one stretch of the donor; the same place in 13 samples (KSHV) |
-| #2566 KSHV chr2:230,047,595 | 106 | 116 | `-.--..++` | no split read; 6 pairs in 2 places |
+| #16021 HHV-6B chrM:5,066 | 14 | 61 | `--+-+.+-` | mitochondrial genome; 1 split fragment; reach on the donor 21 bases |
+| #6770 KSHV chr7:155,571,025 | 6 | 46 | `+--++.+-` | reach on the donor 24 bases (35 needed), 9.6% split reads (10% needed), most reads fit other places (KSHV) |
+| #1715 KSHV chr2:32,916,327 | 43 | 96 | `-.--..++` | no join read through (no split read at its best join, 0.1% split reads); 1 distinct pair of the 6,899 stored fits only here (3 in 3 places are needed); the same place in 13 samples (KSHV) |
+| #2566 KSHV chr2:230,047,595 | 106 | 121 | `-.--..++` | no split read; 6 distinct pairs in 2 places (3 places are needed) |

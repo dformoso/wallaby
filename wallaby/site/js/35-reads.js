@@ -41,13 +41,17 @@ const GROUPS = {
 const partKey = part => part.join(","), copyKey = pair => `${pair.group}|${pair.sure ? 1 : 0}|${pair.human.map(partKey).sort().join(";")}|${pair.donor.map(partKey).sort().join(";")}`;
 const SHORT = 35; // bases that a match must reach at a join to count as strong evidence: the engine's MIN_REACH
 const longest = parts => top(parts.map(part => part[1] - part[0] + 1));
-// Why a pair is weak evidence, or "": it fits other places too, or a match at the join is under 35 bases, or one of its matches lies outside the drawing (elsewhere)
+// Why a pair is weak evidence, or "": it fits other places too, or a match is under 35 bases (at the join, for a read that crosses it), or one of its matches lies away from the join
 function weakness(pair, frame) {
   if (!pair.sure) return "it fits other places too";
-  const reach = pair.cross ? Math.min(...pair.cross.reach) : pair.human.length && pair.donor.length ? Math.min(longest(pair.human), longest(pair.donor)) : SHORT;
-  if (reach < SHORT) return `a match of only ${reach} bases at the join`;
+  const { cross } = pair, reach = cross ? (cross.unclear ? cross.least : Math.min(...cross.reach)) : pair.human.length && pair.donor.length ? Math.min(longest(pair.human), longest(pair.donor)) : SHORT;
+  if (reach < SHORT) {
+    if (cross?.unclear) return `the results do not say which two matches make the read that crosses the join, and one way of pairing them reaches only ${reach} bases`;
+    if (cross) return `only ${reach} bases of the read reach into ${cross.reach[1] <= cross.reach[0] ? "the donor" : HOST()} at the join`;
+    return `a ${longest(pair.donor) <= longest(pair.human) ? "donor" : HOST()} match of only ${reach} bases`;
+  }
   const far = placePair(pair, frame).find(part => part.zone === "far");
-  return far ? (far.genome === "donor" ? "its partner on the donor lies outside the drawing" : "a read also matches another place on this chromosome") : "";
+  return far ? (far.genome === "donor" ? "a match of the pair on the donor does not lie next to the join" : "a read also matches another place on this chromosome") : "";
 }
 // Pairs that are copies of one another become one row with the number of copies (`n`) and the pairs themselves (`members`), unless `every`, or the row was opened (`spread`)
 function mergeCopies(pairs, { spread = new Set(), every = false } = {}) {
@@ -69,8 +73,14 @@ function readsFrom(loci, { best = null, donor } = {}) {
     for (const [kind, name, human, onDonor, flags = 2] of locus.detail ?? []) {
       if (seen.has(name)) continue; // a pair can touch two places of one insertion
       seen.add(name);
+      // The results keep the matches of both reads of a pair together, without saying which read each is of. A read that runs from one genome into the other is one human
+      // match followed along the read by one donor match; where more than one such two fit, the first is drawn, and `unclear` says that it is a guess (`least`: the least reach of any)
       let cross = null;
-      if (flags & 1) for (const a of human) for (const b of onDonor) { const found = crossOf(a, b); if (found && found.at >= start - 50 && found.at <= stop + 50 && !cross) cross = { ...found, parts: [a, b] }; }
+      if (flags & 1) {
+        const found = [];
+        for (const a of human) for (const b of onDonor) { const one = crossOf(a, b); if (one && one.at >= start - 50 && one.at <= stop + 50) found.push({ ...one, parts: [a, b] }); }
+        if (found.length) cross = { ...found[0], unclear: found.some(one => one.at !== found[0].at || one.donor !== found[0].donor), least: least(found.map(one => Math.min(...one.reach))) };
+      }
       const pair = { name, human, donor: onDonor, sure: Boolean(flags & 2), cross, group: cross ? "chimeric" : ["hybrid", "human2", "donor2", "other"][kind] ?? "other" };
       pair.key = copyKey(pair);
       pairs.push(pair);
@@ -234,15 +244,20 @@ function matchWords([start, end, , , strand], genome) { return `${genome}: ${num
 // What a row says when it is pointed at. The results keep the matches of a pair without saying which of its two reads each belongs to, so only the one read that runs
 // from one genome into the other (the stored matches that follow each other along a read) is named; the rest are matches of the pair, the same ones counted once.
 function pairLines(pair, reads) {
-  const human = `${upper(HOST())}, ${reads.chr}`, label = donorLabel(reads.donor), used = new Set(pair.cross?.parts ?? []), lines = [];
+  const human = `${upper(HOST())}, ${reads.chr}`, label = donorLabel(reads.donor), { cross } = pair, named = Boolean(cross) && !cross.unclear, used = new Set(named ? cross.parts : []), lines = [];
   lines.push(pair.n > 1 ? `${pair.name} and ${plural(pair.n - 1, "identical copy", "identical copies")}, probably PCR duplicates` : pair.name, `${GROUPS[pair.group].title}: ${GROUPS[pair.group].one}`);
-  if (pair.cross) lines.push(`One read runs from ${HOST()} into ${label} across the join: ${plural(pair.cross.reach[0], "base")} on ${HOST()}, then ${plural(pair.cross.reach[1], "base")} on ${label}`);
+  if (named) lines.push(`One read runs from ${HOST()} into ${label} across the join: ${plural(cross.reach[0], "base")} on ${HOST()}, then ${plural(cross.reach[1], "base")} on ${label}`);
+  else if (cross) lines.push(`One read runs from ${HOST()} into ${label} across the join, but the stored matches fit together in more than one way: which two make that read is not known`);
   const counted = new Map();
   for (const [parts, name] of [[pair.human, human], [pair.donor, label]]) for (const part of parts) if (!used.has(part)) { const text = matchWords(part, name); counted.set(text, (counted.get(text) ?? 0) + 1); }
-  if (counted.size) lines.push(pair.cross ? "The pair's other matches, which the results do not tie to a read:" : "Matches of the pair (the results do not say which read each is of):");
-  for (const [text, times] of counted) lines.push(times > 1 ? `${text}, ×${times}` : text);
-  if ([...counted.values()].some(times => times > 1)) lines.push("The same stretch matches more than once: a repeat, which says little about where the DNA joined.");
-  if ([...counted.keys()].some(text => text.endsWith(", reverse")) ) lines.push("Reverse: that match is on the opposite strand.");
+  if (pair.group === "hybrid" && !cross && pair.human.length === 1 && pair.donor.length === 1) { // one match on each genome: one for each read of the pair
+    lines.push(`One read matches ${matchWords(pair.human[0], `${HOST()}, ${reads.chr}`)}`, `Its partner matches ${matchWords(pair.donor[0], label)}`);
+  } else {
+    if (counted.size) lines.push(named ? "The pair's other matches, which the results do not tie to a read:" : "Matches of the pair (the results do not say which read each is of):");
+    for (const [text, times] of counted) lines.push(times > 1 ? `${text}, matched ${times} times` : text);
+    if ([...counted.values()].some(times => times > 1)) lines.push("The same stretch matches more than once: a repeat, which says little about where the DNA joined.");
+  }
+  if (lines.some(text => text.endsWith(", reverse"))) lines.push("Reverse: that match is on the opposite strand.");
   if (!pair.sure) lines.push(`Could also belong to another place in the ${HOST()} genome`);
   else if (pair.weak) lines.push(`Weak evidence: ${pair.weak}`);
   return lines;
@@ -299,9 +314,9 @@ function stepRows(host, pickers) {
 }
 // `whole`: every row that could be drawn, of which a long list draws the first; the heading says how many of how many, and how many pairs the rows are
 function groupHeading(group, reads, whole) {
-  const all = whole.filter(pair => pair.group === group.name), pairs = sum(all, "n"), drawn = group.rows.length;
+  const all = whole.filter(pair => pair.group === group.name), pairs = sum(all, "n"), drawn = group.rows.length, distinct = new Set(all.map(pair => pair.key)).size; // the rows that are opened one by one are still copies
   return h("h3", { class: "rgroup" }, h("span", { class: "t" }, group.title), h("span", { class: "n" }, drawn < all.length ? `${number(drawn)} of ${number(all.length)}` : number(drawn)),
-    h("span", { class: "d" }, `${group.one}${pairs > all.length ? ` (${plural(pairs, "pair")}, ${plural(all.length, "distinct fragment")}: the rest are identical copies)` : ""}`));
+    h("span", { class: "d" }, `${group.one}${pairs > distinct ? ` (${plural(pairs, "pair")}, ${number(distinct)} distinct: the rest are identical copies)` : ""}`));
 }
 
 // The main picture: human, the donor in it, human again, and one row for each distinct read pair. A row that stands for identical copies says how many (`onSpread`
@@ -329,7 +344,7 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
       for (const part of each.parts) readBar(line, { ...part, y, bar, fill: fill(part.right), hollow: part.zone === "far" });
       svg.append(line);
       if (each.pair.n > 1) { // identical copies: one row and the number of them, which opens them one by one
-        const words = `×${each.pair.n}`, wide = words.length * 6.8 + 10, badge = s("g", { class: "copies", role: "button" }, s("title", null, `${plural(each.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
+        const words = `×${each.pair.n}`, wide = words.length * 7.4 + 10, badge = s("g", { class: "copies", role: "button" }, s("title", null, `${plural(each.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
           s("rect", { x: width - 4 - wide, y: y - 8, width: wide, height: 16, rx: 8 }), s("text", { x: width - 4 - wide / 2, y: y + 4, "text-anchor": "middle" }, words));
         badge.addEventListener("click", event => { event.stopPropagation(); onSpread?.(each.pair.key); });
         svg.append(badge);
@@ -343,8 +358,9 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
     pickers.push({ pick: pickRows(host, svg, group.rows, row, each => pairLines(each.pair, reads)), count: group.rows.length });
   }
   if (band?.count) {
-    graph.append(h("h3", { class: "rgroup weakband" }, h("a", { class: "t", href: band.href, "aria-expanded": String(band.open) }, `${plural(band.count, "weak read")} – ${band.open ? "hide" : "show"}`),
-      h("span", { class: "d" }, "fits other places too, matches only a few bases at the join, or has a match elsewhere")));
+    graph.append(h("h3", { class: "rgroup weakband" }, h("a", { class: "t", href: band.href, "aria-expanded": String(band.open), "data-key": "weak-band" }, `${plural(band.count, "weak read")} – ${band.open ? "hide" : "show"}`),
+      band.open && weak.length < band.rows ? h("span", { class: "n" }, `${number(weak.length)} of ${number(band.rows)} rows`) : null,
+      h("span", { class: "d" }, "fits other places too, matches only a few bases, or has a match that lies away from the join")));
     if (band.open && weak.length) {
       const svg = rowsOf(weak);
       graph.append(svg);
@@ -366,7 +382,9 @@ function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
 // The two genomes above the rows, with the bases where they meet
 function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone, farDonor }, frame, reads) {
   const high = 66, y = 24, bar = 12, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
-  const label = donorLabel(reads.donor), text = (at, high_, words, anchor, name = "") => svg.append(s("text", { x: at, y: high_, "text-anchor": anchor, class: name }, words));
+  // a number that would run past an edge of the picture is moved in (about 6.6 px for each character), so that it can be read on a phone
+  const wide = words => words.length * 6.6 + 2, inside = (at, anchor, words) => (anchor === "end" ? Math.max(at, wide(words)) : anchor === "start" ? Math.min(at, width - wide(words)) : at);
+  const label = donorLabel(reads.donor), text = (at, high_, words, anchor, name = "") => svg.append(s("text", { x: inside(at, anchor, words), y: high_, "text-anchor": anchor, class: name }, words));
   const from = farL ? zone : 0, to = farR ? width - zone : width;
   // human on the left and on the right; hollow where no end was found
   for (const [on, a, b, side] of [[has.hl, from, humanL, "left"], [has.hr, humanR, to, "right"]]) {
@@ -392,8 +410,10 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
   const low = y + bar + 16, tight = frame.left && frame.right && x.right - x.left < 150;
   for (const [end, human, donor, way] of [[frame.left, humanL, x.donorL, 1], [frame.right, humanR, x.donorR, -1]]) {
     if (!end) continue;
-    text(human - way * 5, low, `${end.state === "near" ? "near " : ""}${number(end.at)}`, way > 0 ? "end" : "start", "num");
-    text(donor + way * 5, tight && way < 0 ? low + 13 : low, end.donor != null ? number(end.donor) : "base not known", way > 0 ? "start" : "end", "num");
+    const mine = `${end.state === "near" ? (narrow ? "~" : "near ") : ""}${number(end.at)}`, other = end.donor != null ? number(end.donor) : "base not known";
+    const atHuman = inside(human - way * 5, way > 0 ? "end" : "start", mine), atDonor = inside(donor + way * 5, way > 0 ? "start" : "end", other), meet = way > 0 ? atHuman + 3 > atDonor : atDonor + 3 > atHuman; // the two would run into each other: the second goes on a line below
+    text(human - way * 5, low, mine, way > 0 ? "end" : "start", "num");
+    text(donor + way * 5, (tight && way < 0) || meet ? low + 13 : low, other, way > 0 ? "start" : "end", "num");
   }
   return svg;
 }

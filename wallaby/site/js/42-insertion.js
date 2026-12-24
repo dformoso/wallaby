@@ -31,7 +31,16 @@ function verdict(transfer) {
   if (transfer.both_flanks) say_.push(" Both ends of the insertion were found.");
   if (SAMPLES.length > 1 && v.nsamples > 1) say_.push(` It is seen in ${number(v.nsamples)} of ${plural(SAMPLES.length, "sample")}.`);
   return h("div", { class: `verdict t${v.tier}` }, h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")),
-    h("div", null, h("p", { class: "sentence" }, say_), v.flags.length ? cautions(v.flags) : null));
+    h("div", null, h("p", { class: "sentence" }, say_), v.flags.length ? cautions(v.flags) : null,
+      h("p", { class: "rankline" }, `By its checks it stands ${number(v.place)} of ${number(TRANSFERS.length)}: ${number(v.checks.passed)} of ${number(v.checks.applicable)} passed. `, h("button", { class: "link", type: "button", onclick: showRank }, "How this rank is made"))));
+}
+// Opens the fold that says how the rank was made, and goes there
+function showRank() {
+  const box = $("rank");
+  if (!box) return;
+  box.open = true;
+  box.scrollIntoView({ block: "start" });
+  box.querySelector("summary")?.focus({ preventScroll: true });
 }
 // What speaks against it, in full: the first two, and the rest behind a fold, so that the reads stay in sight
 function cautions(flags) {
@@ -72,28 +81,36 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
     return box;
   }
   const draw = () => {
-    // one row for each distinct fragment: only exact copies are merged (the address can ask for every copy); the weak pairs are one band, closed while there is anything better
+    // one row for each distinct pair: only exact copies are merged (the address can ask for every copy); the weak pairs are one band, closed while there is anything better
     const frame = frameOf(reads), items = mergeCopies(reads.pairs, { spread: state.spread, every: copies }), order = Object.keys(GROUPS);
     for (const item of items) item.weak = weakness(item, frame);
     const strong = items.filter(item => !item.weak), faint = items.filter(item => item.weak), faintPairs = sum(faint, "n"), open = weak === "show" ? true : weak === "hide" ? false : !strong.length;
     const rank = list => [...list].sort((a, b) => Boolean(a.weak) - Boolean(b.weak) || order.indexOf(a.group) - order.indexOf(b.group));
-    const ranked = view === "table" ? rank(items) : rank([...strong, ...(open ? faint : [])]), pairs = state.more || view === "table" ? ranked : ranked.slice(0, FIRST_ROWS);
+    // A long list is cut short, the strong rows and the weak ones each by themselves: when the band is open, its rows are drawn however many strong rows there are
+    const table = view === "table", cap = list => (state.more || table ? list : list.slice(0, FIRST_ROWS));
+    const ranked = table ? rank(items) : rank([...strong, ...(open ? faint : [])]), pairs = table ? ranked : [...cap(rank(strong)), ...(open ? cap(rank(faint)) : [])];
+    const drawnWeak = pairs.filter(item => item.weak).length;
     let layout = null;
-    const band = { count: faintPairs, open, href: href({ weak: open ? "hide" : "show" }) };
+    const band = { count: faintPairs, rows: faint.length, open, href: href({ weak: open ? "hide" : "show" }) };
     if (view === "table") host.replaceChildren(pairTable(reads, ranked));
     else if (view) drawPile(host, reads, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(reads.donor)?.genes ?? [], whole: ranked });
     else ({ layout } = drawAcross(host, reads, pairs, ranked, { band, onSpread: name => { state.spread.add(name); readState.set(key, state); draw(); } }));
     if (view && view !== "table" && !ranked.length && faintPairs) host.append(h("p", { class: "note" }, "Every read here is weak evidence, and the weak reads are not drawn. The button below draws them."));
-    const distinct = new Set(reads.pairs.map(pair => pair.key)).size, merged = reads.pairs.length - distinct;
-    host.prepend(h("p", { class: "rcount" }, bold(`${plural(reads.pairs.length, "read pair")}, ${plural(distinct, "distinct fragment")}`),
-      merged > 0 ? ` (${plural(merged, "identical copy", "identical copies")} ${copies ? "drawn one by one" : "merged into rows marked ×N"})` : "", !strong.length ? ". No strong reads: every pair here is weak evidence." : faintPairs ? `. ${plural(faintPairs, "weak read")}, ${open ? "drawn faint below" : "not drawn"}.` : ""));
-    const buttons = [];
+    // the pairs that the results keep, and how many of them differ from every other (the engine's "fragments" are counted another way, from where the matches start, and stand in "The numbers")
+    const distinct = new Set(reads.pairs.map(pair => pair.key)).size, merged = reads.pairs.length - distinct, still = reads.pairs.length - items.length; // copies, and those that are still one row with another
+    const copiesNote = !merged ? "" : still === merged ? "merged into rows marked ×N" : !still ? "drawn one by one" : `${number(still)} merged into rows marked ×N, ${number(merged - still)} drawn one by one`;
+    host.prepend(h("p", { class: "rcount" }, bold(`${plural(reads.pairs.length, "read pair")}${merged > 0 ? `, ${number(distinct)} distinct` : reads.pairs.length > 1 ? ", all distinct" : ""}`),
+      merged > 0 ? ` (${plural(merged, "identical copy", "identical copies")}${still === merged || !still ? " " : ": "}${copiesNote})` : "",
+      !strong.length ? ". No strong reads: every pair here is weak evidence." : faintPairs ? `. ${plural(faintPairs, "weak read")}, ${table ? "marked in the table" : !open ? "not drawn" : view ? "drawn faint" : "drawn faint below"}.` : ""));
+    const buttons = [], drawn = new Set(pairs), left = ranked.filter(item => !drawn.has(item));
+    // what the cut leaves out, by kind, so that no kind of row is missing without a word
+    const leftOut = [...Object.keys(GROUPS).map(name => [`${number(left.filter(item => !item.weak && item.group === name).length)} ${GROUPS[name].many}`, left.some(item => !item.weak && item.group === name)]), [`${number(left.filter(item => item.weak).length)} weak`, left.some(item => item.weak)]].filter(([, any]) => any).map(([text]) => text);
     if (pairs.length < ranked.length) buttons.push(h("button", { class: "btn", type: "button", onclick: () => { state.more = true; draw(); } }, reads.kept < reads.crossing ? `Draw the ${number(ranked.length)} rows that are kept` : `Draw all ${number(ranked.length)} rows`));
-    if (merged > 0 || copies) buttons.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies) }, copies ? "Merge identical copies" : "Show every copy separately"));
-    if (view && view !== "table" && faintPairs) buttons.push(h("a", { class: "btn", href: href({ weak: open ? "hide" : "show" }) }, `${plural(faintPairs, "weak read")} – ${open ? "hide" : "show"}`));
-    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, view === "table" ? null : readsLegend(reads, view, { weak: open && faintPairs > 0, farDonor: Boolean(layout?.farDonor), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
+    if (merged > 0 || copies) buttons.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge identical copies" : "Show every copy separately"));
+    if (view && view !== "table" && faintPairs) buttons.push(h("a", { class: "btn", href: href({ weak: open ? "hide" : "show" }), "data-key": "weak" }, `${plural(faintPairs, "weak read")} – ${open ? "hide" : "show"}`));
+    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, leftOut.length ? h("p", { class: "note" }, `Not drawn yet: ${listOf(leftOut)} rows.`) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farDonor: Boolean(layout?.farDonor), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
       reads.kept < reads.crossing ? h("p", { class: "note" }, bold(`${number(reads.kept)} of its ${number(reads.crossing)} read pairs are here. `), "The results file holds no more of one place; those that run through a join come first. The numbers below count them all.") : null,
-      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one distinct fragment (a read pair); copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases at the join, or have a match elsewhere; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}; the results do not say which. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
+      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair; copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases, or have a match that lies away from the join; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}; the results do not say which. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
@@ -106,7 +123,7 @@ function readsLegend(reads, view, { weak = false, farDonor = false, farHuman = f
     view === "sketch" ? null : item(h("i", { class: "k rest" }), view ? "rest of the read, in the colour of what it matches" : "rest of the read: no match here"),
     item(h("i", { class: "k join" }), "the join: where the two genomes meet"),
     pale ? item(h("i", { class: "k pale" }), "the insertion goes on: not seen by these reads") : null,
-    farDonor ? item(h("i", { class: "k far" }), `partner on ${label}, outside this window: it may belong to a hybrid pair, but it lies too far from the join to be drawn to scale`) : null,
+    farDonor ? item(h("i", { class: "k far" }), `a match on ${label} that is not drawn to scale: it does not lie next to the join (the partner of a hybrid pair, or another match of the pair)`) : null,
     farHuman ? item(h("i", { class: "k far" }), `also matches another place on ${reads.chr}: a caution, since the read is not sure to belong here`) : null,
     view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `its partner lies on ${view === "human" ? label : human}`) : null,
     copies ? item(h("i", { class: "k copies" }, "×N"), "identical copies, probably PCR duplicates: click to show each one") : null,
@@ -131,7 +148,9 @@ function rankInside(transfer) {
   const v = transfer.v, { rows, bonusRow: bonus, cautions } = v.detail, mark = state => (state === "pass" ? h("span", { class: "check yes" }, icon("check"), h("span", { class: "sr" }, "yes")) : state === "fail" ? h("span", { class: "check no" }, icon("x"), h("span", { class: "sr" }, "no")) : h("span", { class: "check na" }, "–", h("span", { class: "sr" }, "does not apply")));
   const list = [...rows, ...(bonus ? [bonus] : [])];
   return h("div", { class: "stack-s" },
-    h("p", null, bold(`${number(v.checks.passed)} of ${number(v.checks.applicable)} checks passed`), `${v.checks.failed ? `, ${number(v.checks.failed)} failed` : ""}. The list opens with the insertions that fail the fewest, and whose reads are in the results file; where those are equal, the engine's level (here ${tierWord(v.tier) || "none"}) and then the fragments (${number(v.fragments)}) decide. This one stands ${number(v.place)} of ${number(TRANSFERS.length)} in that order and ${number(v.rank)} in the engine's.`),
+    h("p", null, bold(`${number(v.checks.passed)} of ${number(v.checks.applicable)} checks passed`), `${v.checks.failed ? `, ${number(v.checks.failed)} failed` : ""}. A check that does not apply (the gap, when only one end was found) or that the results cannot answer is left out of the count. `
+      + `The list opens with the insertions whose reads are in the results file (one without reads is never above one with reads); among those, a join read through comes before pairs alone, and then the fewest failed checks come first. `
+      + `Where those are equal, the engine's level (here ${tierWord(v.tier) || "none"}), a join at the end of an LTR of a retrovirus, and then the fragments (${number(v.fragments)}) decide. This one stands ${number(v.place)} of ${number(TRANSFERS.length)} in that order and ${number(v.rank)} in the engine's.`),
     h("div", { class: "tablewrap" }, h("table", { "aria-label": "The checks of this insertion" }, h("thead", null, h("tr", null, ["", "Check", "What it found"].map(text => h("th", { scope: "col" }, text)))),
       h("tbody", null, list.map(row => h("tr", null, h("td", null, mark(row.state)), h("td", null, row.label), h("td", null, row.value || "")))))),
     cautions.length ? h("ul", { class: "plain" }, cautions.map(flag => h("li", null, icon("warn"), " ", flag.text))) : null,

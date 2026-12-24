@@ -86,7 +86,10 @@ def numbered(text):
     def hole(match):
         found.append(int(match[0].replace(",", "")))
         return "\x02" if "," in match[0] else "\x01"
-    return NUMBER.sub(hole, text), found
+    template = NUMBER.sub(hole, text)
+    if any(each >= 2 ** 53 for each in found):  # the page reads a number as a double, which holds no more than 2 ** 53 exactly: such a text is kept as it is
+        return "\x03" + text, []
+    return template, found
 
 
 def filled(template, numbers):
@@ -306,7 +309,7 @@ def junctions_table(transfers):
     """The table of joins on the donor that the engine writes (rank.donor_junctions), from the insertions alone."""
     return [{"transfer": transfer["id"], "contig": join.get("donor_chrom") or transfer.get("virus", ""), "pos": join["donor"], "flank": join["flank"],
              "orientation": join.get("orientation"), "fragments": join["fragments"], "tier": transfer["tier"]}
-            for transfer in transfers for join in transfer["joins"] if join.get("donor") is not None and join.get("split", 0) > 0]
+            for transfer in transfers for join in transfer.get("joins") or [] if join.get("donor") is not None and join.get("split", 0) > 0]
 
 
 def numbered_read(detail, sample, start):
@@ -315,7 +318,9 @@ def numbered_read(detail, sample, start):
     out = []
     for each in detail:
         name = each[1]
-        rest = name[len(prefix):] if isinstance(name, str) and name.startswith(prefix) else ""
+        if not isinstance(name, str):
+            raise TypeError("a read whose name is not a text")  # the page reads a number in this place as the number of a read of the sample
+        rest = name[len(prefix):] if name.startswith(prefix) else ""
         out.append([each[0], int(rest) if rest.isdigit() and (rest == "0" or rest[0] != "0") and len(rest) < 16 else name,
                     [[part[0] - start, part[1] - start, *part[2:]] for part in each[2]], *each[3:]])
     return out
@@ -335,6 +340,8 @@ class Packer:
         self.models, self.model_index = [], {}
 
     def flag(self, flag):
+        if not isinstance(flag, dict) or set(flag) != {"code", "text"}:
+            raise TypeError("a caution that is not a code and a text")  # what is not kept would be lost: the document is left as it is instead
         template, numbers = numbered(flag["text"])
         key = (flag["code"], template)
         if key not in self.flag_index:
@@ -382,6 +389,12 @@ class Packer:
         place = {each["key"]: at for at, each in enumerate(loci)}
         if len(place) != len(loci):
             raise ValueError("two places have one key")
+        for each in transfers:  # what is read as a list or a dictionary must be one, or it would come back as an empty one
+            if any(name in each and not isinstance(each[name], list) for name in ("joins", "flags", "why", "by_sample", "gene_models")) or not isinstance(each.get("breakpoint"), (dict, type(None))):
+                raise TypeError("a member of an insertion that is not what it should be")
+        for each in loci:
+            if any(name in each and not isinstance(each[name], list) for name in ("breakpoints", "detail")):
+                raise TypeError("a member of a place that is not what it should be")
         packed = {key: value for key, value in results.items() if key not in ("transfers", "loci", "genes", "hotspots", "donor_junctions", "samples")}
         listed_in = {}
         for each in transfers:
@@ -490,20 +503,26 @@ def grown(sample):
             "donor_depth": {**depth, "mean": [value for each in depth["contigs"] for value in each.get("mean") or []]}}
 
 
-_last = [None, None]  # the document that was packed last and its packed form: a run packs the same document for its results file and for its page
+_last = [None, None]  # the document that was packed last (not for reuse) and its packed form
 
 
-def pack(results):
-    """The document in its packed form, or as it is when it cannot be packed."""
-    if _last[0] is results and results is not None:
-        return _last[1]
+def pack(results, reuse=False):
+    """The document in its packed form, or as it is when it cannot be packed.
+
+    A run packs one document twice at once, for results.page.json and for its page. The first call packs and keeps the form; the second says `reuse` and is given that form,
+    once, if it is the very document that was packed (a document that was changed in between is not what was packed: pack it anew). Without `reuse` the document is always packed anew."""
+    if reuse and results is not None and _last[0] is results:
+        packed = _last[1]
+        _last[0] = _last[1] = None
+        return packed
     try:
         if not isinstance(results, dict) or "pack" in results or not isinstance(results.get("transfers"), list) or not isinstance(results.get("loci") or [], list):
             return results
         packed = Packer(results).run()
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         return results
-    _last[0], _last[1] = results, packed
+    if not reuse:
+        _last[0], _last[1] = results, packed
     return packed
 
 
@@ -512,6 +531,8 @@ def unpack(packed):
     if not isinstance(packed, dict) or "pack" not in packed:
         return packed
     box, words = packed["pack"], packed["pack"]["texts"]
+    if box.get("v") != FORMAT:
+        raise ValueError(f"these results are packed in form {box.get('v')}, and this code reads form {FORMAT}")
     results = {key: value for key, value in packed.items() if key != "pack"}
     results["samples"] = [grown(each) for each in packed.get("samples") or []]
     # the places

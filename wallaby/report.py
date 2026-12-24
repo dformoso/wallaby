@@ -1,10 +1,10 @@
 """Turns a results document (results.json, version 3; version 2 still reads) into one web page that opens without a server.
 
 The page holds the whole document, packed (pack.py) and compressed, and draws it in the browser: the table of putative insertions, the reads behind each of them, the
-samples and their quality, the donors, and the run. Served over http, the page also follows a run in progress by reading status.json and results.json
-from its own folder. The answer (how many putative insertions, how sure they are, and the first of them) is also written into the page as plain HTML, so
-that it shows before the script has run and for a reader without one. Every number in it that counts insertions carries what it counts, as the page's own
-addresses say it (data-plain="tier=1"), so that a test, and the page itself, can hold it against the results.
+samples and their quality, the donors, and the run. Served over http, the page also follows a run in progress by reading status.json and results.page.json from its own
+folder (the packed form that a run writes beside results.json; the whole results.json when there is none). The answer (how many putative insertions, how sure they are,
+and the first of them) is also written into the page as plain HTML, so that it shows before the script has run and for a reader without one. Every number in it that
+counts insertions carries what it counts, as the page's own addresses say it (data-plain="tier=1"), so that a test, and the page itself, can hold it against the results.
 
 The script is kept as several files in site/js, read in the order of their names, then site/app.js; they are joined into the one
 script of the page. A run reads the files of site/ each time it writes the page, so site/index.html may only use the slots that write_page fills.
@@ -117,7 +117,7 @@ def table(results, shown):
                  f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(labels.get(each.get("virus")), labels.get(each.get("virus"), ""))] if labels else []), LEVELS.get(level(each), "")]
         rows.append("<tr>" + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in cells) + "</tr>")
     heads = ["Sample", "Locus ID", "Chromosome", "Start", "End", "Read pairs that cross", "Gene", *(["Donor"] if labels else []), "Evidence"]
-    more = f"<p>The first {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>.</p>" if len(shown) > SHOWN else ""
+    more = (f"<p>The first {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>, in the engine's order.</p>" if len(shown) > SHOWN else "<p>In the engine's order.</p>") + "<p>The page itself, with its script, opens in the order of its checks.</p>"
     return "<div class=\"tablewrap\"><table><thead><tr>" + "".join(f"<th scope=\"col\">{head}</th>" for head in heads) + f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>{more}"
 
 
@@ -142,9 +142,11 @@ def encode(results):
 def write_page(results, path):
     """Writes the page for a results document, as one file that opens without a server."""
     results = unpack(results)  # a document that is already packed is first read as the whole one: the answer written into the page is made from that
-    meta, text = results.get("meta") or {}, encode(pack(results)).encode()  # the page carries the packed form (pack.py): the same findings, much smaller
-    packed = gzip.compress(text, compresslevel=9 if len(text) < 3e7 else 6, mtime=0)  # the last percent is not worth many seconds of a large run
     script = "\n".join(file.read_text(encoding="utf-8") for file in scripts() if file.exists())
+    # The page carries the packed form (pack.py): the same findings, much smaller. A site that is kept as it was (WALLABY_SITE) may be one from before it could read that form:
+    # it gets the whole document, as it always had.
+    meta, text = results.get("meta") or {}, encode(pack(results, reuse=True) if "function inflate(" in script else results).encode()
+    packed = gzip.compress(text, compresslevel=9 if len(text) < 3e7 else 6, mtime=0)  # the last percent is not worth many seconds of a large run
     parts = {
         "title": html.escape(str(meta.get("title") or "Gene transfers")), "headline": html.escape(str(meta.get("headline") or "")),
         "summary": html.escape(tidy(str(meta.get("summary") or ""))), "prelude": prelude(results),

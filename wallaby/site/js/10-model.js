@@ -309,14 +309,17 @@ function csvField(value) {
   const text = value == null ? "" : String(value);
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
-// `sample`: when the list is of one sample, what its reads alone would make of each insertion goes into a column of its own
+// The checks of an insertion in a word for a sheet: P passed, F failed, . does not apply, and a * for an LTR end of the donor. Not the marks of the page, which start with a + or a - that a sheet takes for a formula.
+const checksText = checks => checks.states.map(state => ({ pass: "P", fail: "F", na: "." }[state])).join("") + (checks.bonus ? "*" : "");
+// `sample`: when the list is of one sample, what its reads alone would make of each insertion goes into a column of its own.
+// `place_by_checks` is the place of the insertion among all of them in the page's order (not its place in this file, which is in the order that the list was in).
 function insertionsCsv(list, sample = "") {
   const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "evidence", "tier", "rank", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
-    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "list_position", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...CHECKS.map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
+    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "place_by_checks", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...CHECKS.map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
   const rows = list.map(transfer => {
     const v = transfer.v;
     return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.rank,
-      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), v.place, v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, v.checks.fingerprint,
+      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), v.place, v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, checksText(v.checks),
       ...v.checks.states.map(state => ({ pass: "yes", fail: "no", na: "" }[state])), v.checks.bonus ? "yes" : "", ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
   });
   return `${header.join(",")}\n${rows.join("\n")}\n`;

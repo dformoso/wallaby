@@ -1,8 +1,9 @@
 // Checks that the page reads a packed results document (wallaby/pack.py) as the document it was made from.
 // node tools/check-pack.mjs results.json [results.packed.json]
 // Reads wallaby/site/js/05-pack.js, makes every insertion and every place of the packed document, and compares each field of each with the original.
-// Without the second file the document is packed by python3 (the standard library only), so that one command is enough.
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+// Without the second file the document is packed by Python (the standard library only: $PYTHON, else python3.14 on Windows, where python3 is a stub of the store, else python3),
+// so that one command is enough.
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -16,8 +17,12 @@ let packedText;
 if (packedPath) packedText = readFileSync(packedPath, "utf8");
 else {
   const folder = mkdtempSync(join(tmpdir(), "pack-")), file = join(folder, "packed.json");
-  execFileSync(process.env.PYTHON ?? "python3", ["-c", "import json,sys; from wallaby.pack import pack; json.dump(pack(json.load(open(sys.argv[1], encoding='utf-8'))), open(sys.argv[2], 'w'), separators=(',', ':'))", originalPath, file], { cwd: root, maxBuffer: 1 << 30 });
-  packedText = readFileSync(file, "utf8");
+  try {
+    execFileSync(process.env.PYTHON ?? (process.platform === "win32" ? "python3.14" : "python3"), ["-c", "import json,sys; from wallaby.pack import pack; json.dump(pack(json.load(open(sys.argv[1], encoding='utf-8'))), open(sys.argv[2], 'w'), separators=(',', ':'))", originalPath, file], { cwd: root, maxBuffer: 1 << 30 });
+    packedText = readFileSync(file, "utf8");
+  } finally {
+    rmSync(folder, { recursive: true, force: true }); // the packed copy of a large run is tens of megabytes
+  }
 }
 const inflate = new Function(`${readFileSync(join(root, "wallaby/site/js/05-pack.js"), "utf8")}\nreturn inflate;`)();
 const started = performance.now(), document = inflate(JSON.parse(packedText)), took = Math.round(performance.now() - started);

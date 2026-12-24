@@ -1,6 +1,6 @@
 // 05-pack: the packed form of a results document (wallaby/pack.py; docs/results-format.md, "The packed form") made into the objects that the rest of the page reads.
 // Each insertion and each place is a small object with its numbers at once. What is longer (the joins, the reasons and the cautions in words, the genes round it,
-// each sample's share, the reads) is made from the columns when it is first asked for, so a page of tens of thousands of insertions builds only what is looked at.
+// each sample's share, the reads) is made from the columns when it is first asked for, so a page of tens of thousands of insertions builds the rest only for what is looked at.
 // A document that is not packed is returned as it is.
 
 const memo = (object, name, value) => { Object.defineProperty(object, name, { value, writable: true, configurable: true, enumerable: true }); return value; };
@@ -78,9 +78,11 @@ const DERIVED_FROM_PLACES = {
 // the two that need the insertion's own joins and cautions are made when asked for
 const DERIVED_LATE = new Set(["shared_end", "breakpoint_genes"]);
 
+const PACK_FORMAT = 1; // the form that wallaby/pack.py writes (FORMAT there); another one is not guessed at
 function inflate(doc) {
   const box = doc?.pack;
   if (!box) return doc;
+  if (box.v !== PACK_FORMAT) throw new Error(`these results are packed in form ${box.v}, which this page does not read (it reads form ${PACK_FORMAT}): the page and wallaby/pack.py are of different versions`);
   const words = box.texts, out = { ...doc };
   delete out.pack;
   out.samples = (doc.samples ?? []).map(sample => {
@@ -136,7 +138,7 @@ function inflate(doc) {
   lazy(Transfer.prototype, "joins", transfer => {
     const kind = rel.jn[transfer._i];
     if (kind === -3) return undefined;
-    if (kind === -1) return transfer._m[0].breakpoints.slice(0, 4);
+    if (kind === -1) return (transfer._m[0]?.breakpoints ?? []).slice(0, 4);
     return Array.from({ length: kind }, (_, at) => joinsTable.row(joinAt[transfer._i] + at));
   });
   lazy(Transfer.prototype, "breakpoint", transfer => {

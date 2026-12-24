@@ -197,6 +197,26 @@ def test_when_nothing_is_confirmed_or_probable_the_possible_ones_are_listed():
     assert "No putative insertion found" in report.prelude(tiny(transfers=[]))
 
 
+def test_a_page_written_twice_from_a_document_that_changed_in_between_holds_the_change(tmp_path):
+    document = json.loads(REAL.read_text(encoding="utf-8"))
+    report.write_page(document, tmp_path / "first.html")
+    document["transfers"][0]["tier"] = 4 if document["transfers"][0]["tier"] != 4 else 3
+    report.write_page(document, tmp_path / "second.html")
+    assert recover((tmp_path / "second.html").read_text(encoding="utf-8"))["transfers"][0]["tier"] == document["transfers"][0]["tier"]
+
+
+def test_a_site_that_cannot_read_the_packed_form_is_given_the_whole_document(tmp_path, monkeypatch):
+    """A run is given a copy of site/ to keep (WALLABY_SITE): one from before the page could read the packed form would draw nothing of packed results."""
+    kept = tmp_path / "site"
+    shutil.copytree(report.SITE, kept)
+    (kept / "js" / "05-pack.js").unlink()
+    monkeypatch.setattr(report, "SITE", kept)
+    document = json.loads(REAL.read_text(encoding="utf-8"))
+    report.write_page(document, tmp_path / "index.html")
+    held = recover((tmp_path / "index.html").read_text(encoding="utf-8"), packed=True)
+    assert "pack" not in held and held == document
+
+
 def test_a_document_with_numbers_that_json_cannot_hold_still_gets_its_page(tmp_path):
     """NaN and infinity are not JSON: the page would not be able to read its own data, so they become null."""
     document = tiny()
@@ -208,9 +228,10 @@ def test_a_document_with_numbers_that_json_cannot_hold_still_gets_its_page(tmp_p
     assert found["samples"][0]["viral_fraction"] is None and found["run"]["usage"]["cpu_mean"] is None
 
 
-def test_report_uses_only_the_standard_library():
+@pytest.mark.parametrize("name", ["report.py", "pack.py"])
+def test_report_uses_only_the_standard_library(name):
     names = set()
-    for node in ast.walk(ast.parse((ROOT / "wallaby" / "report.py").read_text(encoding="utf-8"))):
+    for node in ast.walk(ast.parse((ROOT / "wallaby" / name).read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             names.update(each.name.split(".")[0] for each in node.names)
         elif isinstance(node, ast.ImportFrom) and not node.level:
