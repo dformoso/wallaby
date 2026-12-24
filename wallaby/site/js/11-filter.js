@@ -66,7 +66,7 @@ const TESTS = {
   where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
   gene: f => { const wanted = f.gene.toUpperCase(); return wanted ? transfer => transfer.v.genes.some(name => name.toUpperCase() === wanted) : null; },
   region: f => { if (!f.region) return null; const area = parseRegion(f.region); return transfer => Boolean(area) && overlaps(transfer, area); },
-  caution: f => (!f.caution ? null : f.caution === "any" ? transfer => transfer.v.flags.length > 0 : f.caution === "none" ? transfer => !transfer.v.flags.length : transfer => transfer.v.flags.some(flag => flag.code === f.caution)),
+  caution: f => (!f.caution ? null : f.caution === "any" ? transfer => transfer.v.flagCodes.length > 0 : f.caution === "none" ? transfer => !transfer.v.flagCodes.length : transfer => transfer.v.flagCodes.includes(f.caution)),
   shared: f => (f.shared ? transfer => transfer.v.nsamples >= 2 : null),
   q: f => wordTest(f.q),
 };

@@ -211,7 +211,7 @@ function follow() {
   following = true;
   $("live").hidden = false;
   poll("status.json", 1000, paintStatus);
-  poll("results.json", 4000, update, { ask: true });
+  poll("results.page.json", 4000, update, { ask: true }); // the packed form of results.json; a run that does not write it has the whole results.json instead
   render({ keep: true });
 }
 // Asks for a file every so often until the run has finished; after trouble it asks less often. `ask`: first ask whether the file is another one than
@@ -223,7 +223,11 @@ function poll(url, every, use, { ask = false } = {}) {
     if (META.finished !== false) return;
     try {
       let same = false;
-      if (ask) { const head = await fetch(url, { method: "HEAD", cache: "no-store" }).catch(() => null), mark = head?.ok ? markOf(head) : ""; same = Boolean(mark) && mark === known; if (mark) known = mark; }
+      if (ask) {
+        let head = await fetch(url, { method: "HEAD", cache: "no-store" }).catch(() => null);
+        if (head?.status === 404 && url === "results.page.json") { url = "results.json"; head = await fetch(url, { method: "HEAD", cache: "no-store" }).catch(() => null); }
+        const mark = head?.ok ? markOf(head) : ""; same = Boolean(mark) && mark === known; if (mark) known = mark;
+      }
       if (!same) {
         const response = await fetch(url, { cache: "no-store" });
         if (!response.ok) throw new Error(response.statusText);

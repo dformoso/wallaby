@@ -28,7 +28,9 @@ const tierWord = tier => tierInfo(tier).label.toLowerCase();
 
 // ---------- Taking a document in ----------
 
-function adopt(doc) {
+function adopt(packed) {
+  const doc = inflate(packed); // a packed document (05-pack.js) becomes the rows that the rest of the page reads; any other is as it is
+  if (window.__boot) window.__boot.inflated = Math.round(performance.now()); // for whoever measures how long the page takes to open
   DOC = doc;
   META = doc.meta ?? {};
   DONOR = { name: "donor", length: 0, genes: [], ...doc.donor };
@@ -48,6 +50,7 @@ function adopt(doc) {
   RECIP.chromosomes.forEach(([name, length], index) => { CHROM.set(name, { index, length, offset: GENOME }); GENOME += length; });
   const list = [...(doc.transfers ?? [])];
   list.forEach((transfer, index) => { transfer.v = prepare(transfer, index); });
+  if (window.__boot) window.__boot.prepared = Math.round(performance.now());
   TRANSFERS = list.sort((a, b) => a.v.rank - b.v.rank || a.v.index - b.v.index);
   BY_ID = new Map(TRANSFERS.map(transfer => [transfer.id, transfer]));
   COUNTED = new Set(TRANSFERS.flatMap(transfer => transfer.loci ?? []));
@@ -140,21 +143,28 @@ function donorReads(name) {
   return { samples: rows.length, reads: sum(rows, "reads"), perMillion: sum(rows, "per_million"), peak: top(rows.map(row => row.per_million)) };
 }
 
-// What is worked out once for each insertion, and kept in `transfer.v`
+// What is worked out once for each insertion, and kept in `transfer.v`. What takes longer to make (the joins, each sample's share, the cautions and the reasons in
+// words) is made the first time it is asked for: a run of many samples has tens of thousands of insertions and most are never opened.
+const LAZY_V = {};
+const lazyV = (name, make) => Object.defineProperty(LAZY_V, name, { configurable: true, get() { return memo(this, name, make(this)); } });
+lazyV("joins", v => v.transfer.joins ?? (v.point ? [v.point] : []));
+lazyV("rows", v => (v.transfer.by_sample ?? deriveBySample(v.loci)).map(row => ({ ...row })));
+lazyV("own", v => new Map(v.rows.map(row => [row.sample, row]))); // each sample's share
+lazyV("flags", v => v.transfer.flags ?? []);
+lazyV("flagCodes", v => v.transfer.flag_codes ?? v.flags.map(flag => flag.code)); // what the lists ask of the cautions: only the codes
+lazyV("why", v => v.transfer.why ?? []);
+lazyV("donors", v => Object.entries(v.transfer.viruses ?? { [v.donor]: v.transfer.fragments ?? 0 }).sort((a, b) => b[1] - a[1]));
 function prepare(transfer, index) {
-  const loci = (transfer.loci ?? []).map(key => BY_KEY.get(key)).filter(Boolean);
+  const loci = transfer._m ?? (transfer.loci ?? []).map(key => BY_KEY.get(key)).filter(Boolean);
   const lead = loci.reduce((best, locus) => (!best || (locus.score ?? 0) > (best.score ?? 0) ? locus : best), null);
-  const joins = transfer.joins ?? (transfer.breakpoint ? [transfer.breakpoint] : []), point = transfer.breakpoint ?? null;
+  const point = transfer.breakpoint ?? null;
   const samples = transfer.samples ?? unique(loci.map(locus => locus.sample));
-  const rows = (transfer.by_sample ?? deriveBySample(loci)).map(row => ({ ...row }));
   const genes = geneNames(transfer.genes), tier = Number(transfer.tier) || 0;
   const at = point?.recipient ?? Math.round(((transfer.start ?? 0) + (transfer.stop ?? 0)) / 2);
-  const donor = transfer.virus || point?.donor_chrom || joins.find(join => join.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "";
+  const donor = transfer.virus || point?.donor_chrom || transfer.joins?.find(join => join.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "";
   const locusText = point ? place(transfer.chr, point.recipient) : region(transfer.chr, transfer.start, transfer.stop);
-  return {
-    index, loci, lead, joins, point, samples, rows, genes, at, donor, locusText,
-    donors: Object.entries(transfer.viruses ?? { [donor]: transfer.fragments ?? 0 }).sort((a, b) => b[1] - a[1]),
-    own: new Map(rows.map(row => [row.sample, row])), // each sample's share
+  return Object.assign(Object.create(LAZY_V), {
+    transfer, index, loci, lead, point, samples, genes, at, donor, locusText,
     tier: tier && transfer.significant === false ? 4 : tier, // what chance explains is weak, whatever else is said of it
     significant: transfer.significant !== false,
     rank: transfer.rank ?? index + 1,
@@ -165,12 +175,11 @@ function prepare(transfer, index) {
     chimeric: transfer.split ?? sum(loci, "split"), hybrid: transfer.discordant ?? sum(loci, "discordant"), shared: sum(loci, "shared"),
     reads: transfer.reads ?? sum(loci, "reads"),
     orientation: transfer.orientation ?? point?.orientation ?? null,
-    flags: transfer.flags ?? [], why: transfer.why ?? [],
     where: transfer.where ?? lead?.where ?? "", nearest: lead?.nearest ?? "", distance: lead?.distance,
     name: genes.length ? genes[0] : locusText, // the shortest name: its gene, or its place
     position: (CHROM.get(transfer.chr)?.index ?? 999) * 1e10 + at,
     joinText: donorPlace(point, donor),
-  };
+  });
 }
 
 // A sample's share of an insertion, for a document that does not say it (by_sample is new in version 3)

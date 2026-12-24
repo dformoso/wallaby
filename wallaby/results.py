@@ -16,6 +16,7 @@ from .loci import Calling, merge_samples
 import math
 from collections import Counter
 
+from .pack import pack
 from .rank import LABELS, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers
 from .significance import chain_reach, log10_chains
 
@@ -294,6 +295,9 @@ def write(results, folder):
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "results.json")
     write_json(path, results)
+    packed = pack(results)  # the same findings, a fifth of the size: what the page of a run in progress reads, so that it need not read the whole of results.json
+    if "pack" in packed:
+        write_json(os.path.join(folder, "results.page.json"), packed)
     write_table(os.path.join(folder, "insertions.csv"),
                 ["rank", "tier", "label", "chr", "start", "stop", "join_recipient", "join_donor", "orientation", "genes",
                  "where", "n_samples", "samples", "fragments", "split", "discordant", "flags", "why"],

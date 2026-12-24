@@ -1,6 +1,6 @@
 """Turns a results document (results.json, version 3; version 2 still reads) into one web page that opens without a server.
 
-The page holds the whole document, compressed, and draws it in the browser: the table of putative insertions, the reads behind each of them, the
+The page holds the whole document, packed (pack.py) and compressed, and draws it in the browser: the table of putative insertions, the reads behind each of them, the
 samples and their quality, the donors, and the run. Served over http, the page also follows a run in progress by reading status.json and results.json
 from its own folder. The answer (how many putative insertions, how sure they are, and the first of them) is also written into the page as plain HTML, so
 that it shows before the script has run and for a reader without one. Every number in it that counts insertions carries what it counts, as the page's own
@@ -17,6 +17,8 @@ import math
 import re
 from pathlib import Path
 from urllib.parse import quote
+
+from .pack import pack, unpack
 
 SITE = Path(__file__).parent / "site"
 SLOT = re.compile(r"\{\{(\w+)\}\}")
@@ -139,8 +141,9 @@ def encode(results):
 
 def write_page(results, path):
     """Writes the page for a results document, as one file that opens without a server."""
-    meta, text = results.get("meta") or {}, encode(results).encode()
-    packed = gzip.compress(text, compresslevel=9 if len(text) < 2e7 else 6, mtime=0)  # the last percent is not worth many seconds of a large run
+    results = unpack(results)  # a document that is already packed is first read as the whole one: the answer written into the page is made from that
+    meta, text = results.get("meta") or {}, encode(pack(results)).encode()  # the page carries the packed form (pack.py): the same findings, much smaller
+    packed = gzip.compress(text, compresslevel=9 if len(text) < 3e7 else 6, mtime=0)  # the last percent is not worth many seconds of a large run
     script = "\n".join(file.read_text(encoding="utf-8") for file in scripts() if file.exists())
     parts = {
         "title": html.escape(str(meta.get("title") or "Gene transfers")), "headline": html.escape(str(meta.get("headline") or "")),

@@ -4,6 +4,7 @@ made-up document of tools/make_fixture.py follows docs/results-format.md (versio
 The numbers that the page's script draws are checked by the page itself, in a browser: open it at #/check."""
 import ast
 import base64
+import copy
 import gzip
 import importlib.util
 import inspect
@@ -20,7 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from wallaby import report  # noqa: E402
+from wallaby import pack, report  # noqa: E402
 
 PAGE_CODE_LIMIT = 600_000  # bytes of the page without its data
 DATA = re.compile(r'<script id="data" type="text/plain">([^<]*)</script>')
@@ -40,11 +41,22 @@ GENERATOR = load_generator()
 SCENES = list(GENERATOR.SCENES)
 
 
-def recover(page_text):
-    """The document that a page holds, read back out of it."""
+def recover(page_text, packed=False):
+    """The document that a page holds, read back out of it (the page holds it packed: wallaby/pack.py; `packed`: as the page has it)."""
     found = DATA.search(page_text)
     assert found, "the page has no data slot"
-    return json.loads(gzip.decompress(base64.b64decode(found[1])))
+    held = json.loads(gzip.decompress(base64.b64decode(found[1])))
+    return held if packed else pack.unpack(held)
+
+
+def as_packed(document):
+    """A document as a page holds it: the same, with the exons of each gene as the stretches they cover (the gene strip draws no more than that)."""
+    held = copy.deepcopy(document)
+    for each in held.get("transfers") or []:
+        for model in each.get("gene_models") or []:
+            if model.get("exons") is not None:
+                model["exons"] = pack.merge_exons(model["exons"])
+    return held
 
 
 def without_data(page_text):
@@ -106,7 +118,7 @@ def test_write_page_writes_exactly_the_path_it_is_given(tmp_path):
 def test_the_page_holds_the_document_it_was_made_from(tmp_path):
     document = tiny()
     report.write_page(document, tmp_path / "index.html")
-    assert recover((tmp_path / "index.html").read_text(encoding="utf-8")) == document
+    assert recover((tmp_path / "index.html").read_text(encoding="utf-8")) == as_packed(document)
 
 
 def test_the_page_stays_under_the_size_limit(tmp_path):
@@ -432,7 +444,7 @@ def test_a_made_up_document_follows_the_contract(made, scene):
 @pytest.mark.parametrize("scene", SCENES)
 def test_a_made_up_page_holds_its_document_and_stays_small(made, scene):
     text = (made / scene / "index.html").read_text(encoding="utf-8")
-    assert recover(text) == json.loads((made / scene / "results.json").read_text(encoding="utf-8"))
+    assert recover(text) == as_packed(json.loads((made / scene / "results.json").read_text(encoding="utf-8")))
     assert len(without_data(text).encode()) < PAGE_CODE_LIMIT
 
 
@@ -455,7 +467,7 @@ def test_an_older_document_without_the_new_fields_still_gets_its_page(made, tmp_
         each.pop("significant"), each.pop("log10_e")
     report.write_page(document, tmp_path / "index.html")
     text = (tmp_path / "index.html").read_text(encoding="utf-8")
-    assert recover(text) == document and plain_numbers(without_data(text)) == {"": len(document["transfers"])}
+    assert recover(text) == as_packed(document) and plain_numbers(without_data(text)) == {"": len(document["transfers"])}
 
 
 def test_the_running_scene_has_a_status_file_that_the_page_can_follow(made):
@@ -507,7 +519,7 @@ def real_page(source, folder):
     document = json.loads(source.read_text(encoding="utf-8"))
     report.write_page(document, folder / "index.html")
     text = (folder / "index.html").read_text(encoding="utf-8")
-    assert recover(text) == document
+    assert recover(text) == as_packed(document)
     return check_plain_numbers(document, without_data(text)), without_data(text)
 
 

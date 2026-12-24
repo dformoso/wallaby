@@ -16,7 +16,7 @@ function insertionColumns(fixed = {}) {
     { key: "pairs", label: "Read pairs that cross", numeric: true, render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => donorLabel(v.donor), value: ({ v }) => donorLabel(v.donor) }] : []),
-    { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flags.slice(0, 2).map(flag => cautionWord(flag.code)).join(", ") + (v.flags.length > 2 ? `, ${v.flags.length - 2} more` : "")), value: ({ v }) => v.rank },
+    { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
     { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
   ].filter(Boolean);
 }
@@ -98,7 +98,7 @@ function searchField(filter, at = listHref) {
 }
 function moreFilters(filter, at = listHref) {
   const f = tidy(filter), on = conditions(f).filter(({ field }) => ["sample", "chr", "where", "caution", "shared"].includes(field)).length;
-  const codes = unique(TRANSFERS.flatMap(transfer => transfer.v.flags.map(flag => flag.code)));
+  const codes = unique(TRANSFERS.flatMap(transfer => transfer.v.flagCodes));
   return fold("More filters", () => h("div", { class: "menus" },
     SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), f, at) : null,
     fieldMenu("Chromosome", "chr", "All chromosomes", [...unique(TRANSFERS.map(transfer => transfer.chr))].sort((a, b) => (CHROM.get(a)?.index ?? 999) - (CHROM.get(b)?.index ?? 999)).map(chr => ({ value: chr, text: chr })), f, at),

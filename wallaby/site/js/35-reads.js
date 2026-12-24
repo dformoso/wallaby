@@ -341,7 +341,7 @@ function headWords(frame, reads) {
 
 // Read depth: the number of reads over each base from one position to another
 function depthOf(parts, from, to) {
-  const change = new Int32Array(to - from + 2);
+  const change = new Int32Array(Math.max(0, to - from) + 2);
   for (const [start, end] of parts) {
     if (end < from || start > to) continue;
     change[Math.max(start, from) - from]++;
@@ -369,7 +369,7 @@ function matchGroups(pairs) {
 // The stretches of one genome that the reads lie on, each with room at its ends: the whole place on human, up to three groups of matches on the donor
 function stretchesOf(reads, genome, pairs) {
   if (genome === "human") return [{ from: Math.max(1, reads.start - PADDING), to: reads.stop + PADDING }];
-  const end = contigOf(reads.donor)?.length || Infinity, groups = matchGroups(pairs), few = sum(groups, "n") * 0.03; // a stray match far away gets no room of its own
+  const end = contigOf(reads.donor)?.length || Infinity, groups = matchGroups(pairs).filter(group => group.from <= end), few = sum(groups, "n") * 0.03; // a stray match far away gets no room of its own; one past the end of this donor lies on another sequence
   return groups.sort((a, b) => b.n - a.n).slice(0, 3).filter((group, at) => !at || group.n > few).sort((a, b) => a.from - b.from).map(({ from, to, n }) => ({ from: Math.max(1, from - PADDING), to: Math.min(end, to + PADDING), n }));
 }
 
