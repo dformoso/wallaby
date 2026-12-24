@@ -6,6 +6,7 @@
 
 const REACH = 900; // bases from a join that are drawn to scale: a DNA fragment is seldom longer. What lies further is drawn as a mark at the edge
 const LOOSE = 35; // bases by which a match may run over the join (bases that both genomes share)
+const FIRST_ROWS = 40; // rows that a long list draws first: the strong rows and, when the band is open, the weak ones, each by themselves
 
 // ---------- What there is to draw ----------
 
@@ -41,17 +42,36 @@ const GROUPS = {
 const partKey = part => part.join(","), copyKey = pair => `${pair.group}|${pair.sure ? 1 : 0}|${pair.human.map(partKey).sort().join(";")}|${pair.donor.map(partKey).sort().join(";")}`;
 const SHORT = 35; // bases that a match must reach at a join to count as strong evidence: the engine's MIN_REACH
 const longest = parts => top(parts.map(part => part[1] - part[0] + 1));
-// Why a pair is weak evidence, or "": it fits other places too, or a match is under 35 bases (at the join, for a read that crosses it), or one of its matches lies away from the join
+// How far the weaker side of a pair reaches, in bases, or null when it has no match on one of the genomes: for a read that crosses the join the shorter side of it (the least of any way, where
+// its matches fit together in more than one), for any other pair the shorter of its longest matches on the two genomes
+const reachOf = pair => { const { cross } = pair; return cross ? (cross.unclear ? cross.least : Math.min(...cross.reach)) : pair.human.length && pair.donor.length ? Math.min(longest(pair.human), longest(pair.donor)) : null; };
+// What is said of a donor match that is not drawn to scale (see placePair): it lies at the join but reaches past the end of the insertion, or it does not lie next to the join
+const pastWords = part => (part.past ? `${part.covers ? "overlaps" : "lies next to"} the join but reaches ${plural(part.past, "base")} past the end of the insertion${part.covers ? ` (up to ${LOOSE} are allowed)` : ""}` : "does not lie next to the join");
+// Why a pair is weak evidence, or "": it fits other places too, or a match is under 35 bases (at the join, for a read that crosses it), or a match of the pair does not fit at the join
 function weakness(pair, frame) {
   if (!pair.sure) return "it fits other places too";
-  const { cross } = pair, reach = cross ? (cross.unclear ? cross.least : Math.min(...cross.reach)) : pair.human.length && pair.donor.length ? Math.min(longest(pair.human), longest(pair.donor)) : SHORT;
+  const { cross } = pair, reach = reachOf(pair) ?? SHORT;
   if (reach < SHORT) {
     if (cross?.unclear) return `the results do not say which two matches make the read that crosses the join, and one way of pairing them reaches only ${reach} bases`;
     if (cross) return `only ${reach} bases of the read reach into ${cross.reach[1] <= cross.reach[0] ? "the donor" : HOST()} at the join`;
     return `a ${longest(pair.donor) <= longest(pair.human) ? "donor" : HOST()} match of only ${reach} bases`;
   }
-  const far = placePair(pair, frame).find(part => part.zone === "far");
-  return far ? (far.genome === "donor" ? "a match of the pair on the donor does not lie next to the join" : "a read also matches another place on this chromosome") : "";
+  const fars = placePair(pair, frame).filter(part => part.zone === "far"), far = fars[0];
+  if (!far) return "";
+  if (far.genome !== "donor") return "a read also matches another place on this chromosome";
+  return `a match of the pair on the donor ${pastWords(fars.find(part => part.genome === "donor" && part.past) ?? far)}`; // the match that lies at the join, if there is one: it says more
+}
+// The order of a long list of rows, in which it is cut and in which the table lists it: the strong rows before the weak ones, the kinds as GROUPS has them, and in each kind the strongest first.
+// Strong is what the owner asked for: a read across the join by the donor bases it reaches (the longest overhang first); any other row by how far the weaker side of its matches reaches.
+const GROUP_ORDER = Object.keys(GROUPS);
+const strengthOf = pair => (pair.cross && !pair.weak ? pair.cross.reach[1] : reachOf(pair) ?? longest([...pair.human, ...pair.donor]));
+const byStrength = (a, b) => Boolean(a.weak) - Boolean(b.weak) || GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || strengthOf(b) - strengthOf(a);
+// The rows of one place that are drawn, `items` being the rows (each with its `weak` text, "" for a strong one). `open`: the band of weak rows is open; `more`: the whole list was asked for; `table`: the table lists
+// everything. Returns the strong and the weak rows, `ranked` (every row that can be drawn, in order) and `pairs` (the rows that are drawn). Each list is ordered first and cut after: what a cut hides is the weakest.
+function planRows(items, { open = false, more = false, table = false } = {}) {
+  const strong = items.filter(item => !item.weak), faint = items.filter(item => item.weak), rank = list => [...list].sort(byStrength), cap = list => (more || table ? list : list.slice(0, FIRST_ROWS));
+  const ranked = table ? rank(items) : rank([...strong, ...(open ? faint : [])]);
+  return { strong, faint, ranked, pairs: table ? ranked : [...cap(rank(strong)), ...(open ? cap(rank(faint)) : [])] };
 }
 // Pairs that are copies of one another become one row with the number of copies (`n`) and the pairs themselves (`members`), unless `every`, or the row was opened (`spread`)
 function mergeCopies(pairs, { spread = new Set(), every = false } = {}) {
@@ -156,6 +176,19 @@ function donorSpan([start, end], from, { way, length, circular }) {
   return span;
 }
 
+// A donor match that fits at neither end is not drawn to scale. When it lies at a join (it covers it, or lies within LOOSE bases of it) and goes on past the end of the insertion, this says by how many
+// bases (`past`: the smallest over the ends, so the nearest to fitting) and whether it covers the join (`covers`); any other match is just not next to a join, and gets neither. `spans`: where it lies
+// as seen from each end ([nearest, furthest] from `donorSpan`), `whole`: the length of the insertion where both ends were read through. A match may run LOOSE bases over the join; past that, or
+// wholly outside it, or further than LOOSE past the other end of the insertion, it reaches past the end.
+function overrun(spans, whole) {
+  let found = null;
+  for (const [near, far] of spans) {
+    if (near > LOOSE + 1 || far < -LOOSE) continue; // it lies away from this join
+    const past = Math.max(near < -LOOSE || far <= 0 ? -near : 0, whole && far - whole > LOOSE ? far - whole : 0);
+    if (past > 0 && (!found || past < found.past)) found = { past, covers: near <= 0 && far > 0 };
+  }
+  return found ?? {};
+}
 // Every match of a pair with the part of the picture it belongs to: {genome, part, zone: "left"|"right"|"far", from: the end it is measured from, span}
 function placePair(pair, frame) {
   const { left, right } = frame, out = [];
@@ -177,7 +210,7 @@ function placePair(pair, frame) {
   for (const part of pair.donor) {
     const tries = [prefer, prefer === "left" ? "right" : "left"].map(side => frame[side]).filter(end => end?.anchor != null).map(end => ({ end, span: donorSpan(part, end, frame) }));
     const good = tries.filter(each => fits(each.span)), pick = good.length > 1 && !pair.cross ? good.reduce((a, b) => (b.span[0] < a.span[0] ? b : a)) : good[0];
-    out.push(pick ? { genome: "donor", part, zone: pick.end.side, span: pick.span } : { genome: "donor", part, zone: "far" });
+    out.push(pick ? { genome: "donor", part, zone: pick.end.side, span: pick.span } : { genome: "donor", part, zone: "far", ...overrun(tries.map(each => each.span), frame.whole) });
   }
   for (const each of out) if (each.genome === "human" && each.span[1] > REACH) { each.edge = each.zone; each.zone = "far"; }
   return out;
@@ -192,6 +225,7 @@ function layoutOf(pairs, frame, width, least_ = {}) {
   const room = (genome, side, name, on) => roomy(Math.max(furthest(genome, side), least_[name] ?? 0), on);
   const bases = { hl: room("human", "left", "hl", has.hl), dl: frame.whole ? 0 : room("donor", "left", "dl", frame.left), dr: frame.whole ? 0 : room("donor", "right", "dr", frame.right), hr: room("human", "right", "hr", has.hr) };
   const farDonor = all.some(each => each.genome === "donor" && each.zone === "far"), farL = all.some(each => each.edge === "left"), farR = all.some(each => each.edge === "right");
+  const farPast = all.some(each => each.genome === "donor" && each.zone === "far" && each.past), farAway = all.some(each => each.genome === "donor" && each.zone === "far" && !each.past); // why the donor matches are not to scale: see overrun()
   const stub = narrow ? 34 : 92, gap = narrow ? 12 : 20, zone = narrow ? 34 : 72;
   const open = end => (end && end.state !== "read" ? gap : 0), before = end => (end?.state === "near" ? gap : 0);
   const middle = frame.whole ? 0 : frame.left && frame.right ? (farDonor ? zone : narrow ? 22 : 40) : farDonor ? zone : narrow ? 16 : 28;
@@ -227,7 +261,7 @@ function layoutOf(pairs, frame, width, least_ = {}) {
     row.parts.sort((a, b) => a.x0 - b.x0);
     row.side = row.pair.cross ? row.pair.cross.flank : row.parts.some(each => each.genome === "human" && each.zone === "right") ? "R" : "L";
   }
-  return { placed, k, x, humanL, humanR, has, stub, zone, farDonor, farL, farR, width, narrow, whole: Boolean(frame.whole) };
+  return { placed, k, x, humanL, humanR, has, stub, zone, farDonor, farPast, farAway, farL, farR, width, narrow, whole: Boolean(frame.whole) };
 }
 
 // The rows to draw, grouped: the owner's two kinds first, in each the left end before the right one, then as they lie
@@ -319,11 +353,17 @@ function groupHeading(group, reads, whole) {
     h("span", { class: "d" }, `${group.one}${pairs > distinct ? ` (${plural(pairs, "pair")}, ${number(distinct)} distinct: the rest are identical copies)` : ""}`));
 }
 
+// The ×N badge of a row of identical copies: its width, from the number of characters
+const badgeWidth = n => `×${n}`.length * 7.4 + 10;
+// The badges stand in a column of their own at the right of the rows, where no read and no marker reaches. `full`: the width of the rows. The picture (the reads, the markers, the ground) is as much
+// narrower as the widest badge needs, plus 12 for the gap and the margin, and not narrower where no row stands for copies: {width of the picture, room of the column}
+const copiesColumn = (pairs, full) => { const most = top(pairs.map(pair => pair.n ?? 1)), room = most > 1 ? Math.ceil(badgeWidth(most)) + 12 : 0; return { width: full - room, room }; };
 // The main picture: human, the donor in it, human again, and one row for each distinct read pair. A row that stands for identical copies says how many (`onSpread`
 // opens it). The weak pairs are one band at the bottom, which `band` describes: {count, open, href}.
 function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread = null } = {}) {
   host.replaceChildren();
-  const width = Math.max(280, Math.floor(host.clientWidth || 800)), frame = frameOf(reads), layout = layoutOf(pairs, frame, width), { row, bar } = rowHeight(pairs.length);
+  const full = Math.max(280, Math.floor(host.clientWidth || 800)), { width } = copiesColumn(pairs, full); // `width`: the picture's; the rows' drawings are `full` wide, with the badges in the column right of it
+  const frame = frameOf(reads), layout = layoutOf(pairs, frame, width), { row, bar } = rowHeight(pairs.length);
   const strong = layout.placed.filter(each => !each.pair.weak), weak = layout.placed.filter(each => each.pair.weak).sort((a, b) => Object.keys(GROUPS).indexOf(a.pair.group) - Object.keys(GROUPS).indexOf(b.pair.group) || a.parts[0].x0 - b.parts[0].x0);
   const groups = groupedRows({ placed: strong }), strongWhole = whole.filter(pair => !pair.weak);
   const graph = h("div", { class: "rgraph", tabindex: "0", role: "group", "aria-label": `The read pairs of ${reads.sample} at this place, one row each: ${groups.map(group => `${group.rows.length} ${GROUPS[group.name].many}`).join(", ")}${band?.count ? `; ${plural(band.count, "weak pair")} ${band.open ? "below" : "not drawn"}` : ""}. Arrow keys go through them. The table view lists the same.` });
@@ -331,7 +371,7 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
   graph.append(genomeHead(layout, frame, reads));
   const pickers = [];
   const rowsOf = rows => {
-    const svg = s("svg", { class: "rrows", width, height: rows.length * row, viewBox: `0 0 ${width} ${rows.length * row}`, "aria-hidden": "true" }), fill = arrows(svg, row, bar);
+    const svg = s("svg", { class: "rrows", width: full, height: rows.length * row, viewBox: `0 0 ${full} ${rows.length * row}`, "aria-hidden": "true" }), fill = arrows(svg, row, bar);
     rows.forEach((each, at) => {
       const y = at * row + row / 2, line = s("g", { class: each.pair.weak ? "unsure" : "" }), shown = each.parts.filter(part => part.zone !== "far");
       line.append(s("line", { x1: each.parts[0].x0, x2: top(each.parts.map(part => part.x1)), y1: y, y2: y, class: "mates" }));
@@ -343,9 +383,9 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
       }
       for (const part of each.parts) readBar(line, { ...part, y, bar, fill: fill(part.right), hollow: part.zone === "far" });
       svg.append(line);
-      if (each.pair.n > 1) { // identical copies: one row and the number of them, which opens them one by one
-        const words = `×${each.pair.n}`, wide = words.length * 7.4 + 10, badge = s("g", { class: "copies", role: "button" }, s("title", null, `${plural(each.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
-          s("rect", { x: width - 4 - wide, y: y - 8, width: wide, height: 16, rx: 8 }), s("text", { x: width - 4 - wide / 2, y: y + 4, "text-anchor": "middle" }, words));
+      if (each.pair.n > 1) { // identical copies: one row and the number of them, which opens them one by one. The badge stands right of the picture (see `full`), not on the row's reads
+        const words = `×${each.pair.n}`, wide = badgeWidth(each.pair.n), high = Math.max(12, Math.min(16, row - 1)), edge = full - 4, badge = s("g", { class: "copies", role: "button" }, s("title", null, `${plural(each.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
+          s("rect", { x: edge - wide, y: y - high / 2, width: wide, height: high, rx: high / 2 }), s("text", { x: edge - wide / 2, y: y + 4, "text-anchor": "middle" }, words));
         badge.addEventListener("click", event => { event.stopPropagation(); onSpread?.(each.pair.key); });
         svg.append(badge);
       }
@@ -360,7 +400,7 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
   if (band?.count) {
     graph.append(h("h3", { class: "rgroup weakband" }, h("a", { class: "t", href: band.href, "aria-expanded": String(band.open), "data-key": "weak-band" }, `${plural(band.count, "weak read")} – ${band.open ? "hide" : "show"}`),
       band.open && weak.length < band.rows ? h("span", { class: "n" }, `${number(weak.length)} of ${number(band.rows)} rows`) : null,
-      h("span", { class: "d" }, "fits other places too, matches only a few bases, or has a match that lies away from the join")));
+      h("span", { class: "d" }, "fits other places too, matches only a few bases, or has a match that does not fit at the join")));
     if (band.open && weak.length) {
       const svg = rowsOf(weak);
       graph.append(svg);

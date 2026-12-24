@@ -52,7 +52,6 @@ function cautions(flags) {
 
 const READ_VIEWS = [["", "Across the insertion"], ["human", "Reads at locus"], ["donor", "Reads mapped to donor"], ["table", "As a table"]];
 const readState = new Map(); // for each place: the rows of identical copies that were opened one by one, and whether all rows are drawn
-const FIRST_ROWS = 40;
 // The names of the views in one line. Where they do not fit, on a phone, the line scrolls sideways: an arrow at its edge says that there is more, and is a way there.
 function viewStrip(links) {
   const strip = h("nav", { class: "views", "aria-label": "Ways to look at the reads" }, links), box = h("div", { class: "viewstrip" }, strip);
@@ -82,13 +81,12 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
   }
   const draw = () => {
     // one row for each distinct pair: only exact copies are merged (the address can ask for every copy); the weak pairs are one band, closed while there is anything better
-    const frame = frameOf(reads), items = mergeCopies(reads.pairs, { spread: state.spread, every: copies }), order = Object.keys(GROUPS);
+    const frame = frameOf(reads), items = mergeCopies(reads.pairs, { spread: state.spread, every: copies });
     for (const item of items) item.weak = weakness(item, frame);
     const strong = items.filter(item => !item.weak), faint = items.filter(item => item.weak), faintPairs = sum(faint, "n"), open = weak === "show" ? true : weak === "hide" ? false : !strong.length;
-    const rank = list => [...list].sort((a, b) => Boolean(a.weak) - Boolean(b.weak) || order.indexOf(a.group) - order.indexOf(b.group));
-    // A long list is cut short, the strong rows and the weak ones each by themselves: when the band is open, its rows are drawn however many strong rows there are
-    const table = view === "table", cap = list => (state.more || table ? list : list.slice(0, FIRST_ROWS));
-    const ranked = table ? rank(items) : rank([...strong, ...(open ? faint : [])]), pairs = table ? ranked : [...cap(rank(strong)), ...(open ? cap(rank(faint)) : [])];
+    // A long list is ordered first (the strongest rows of each kind first) and cut after, the strong rows and the weak ones each by themselves: what is left out is the weakest, and when the band
+    // is open, its rows are drawn however many strong rows there are (planRows, 35-reads.js)
+    const table = view === "table", { ranked, pairs } = planRows(items, { open, more: state.more, table });
     const drawnWeak = pairs.filter(item => item.weak).length;
     let layout = null;
     const band = { count: faintPairs, rows: faint.length, open, href: href({ weak: open ? "hide" : "show" }) };
@@ -108,14 +106,14 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
     if (pairs.length < ranked.length) buttons.push(h("button", { class: "btn", type: "button", onclick: () => { state.more = true; draw(); } }, reads.kept < reads.crossing ? `Draw the ${number(ranked.length)} rows that are kept` : `Draw all ${number(ranked.length)} rows`));
     if (merged > 0 || copies) buttons.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge identical copies" : "Show every copy separately"));
     if (view && view !== "table" && faintPairs) buttons.push(h("a", { class: "btn", href: href({ weak: open ? "hide" : "show" }), "data-key": "weak" }, `${plural(faintPairs, "weak read")} – ${open ? "hide" : "show"}`));
-    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, leftOut.length ? h("p", { class: "note" }, `Not drawn yet: ${listOf(leftOut)} rows.`) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farDonor: Boolean(layout?.farDonor), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
+    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, leftOut.length ? h("p", { class: "note" }, `Not drawn yet: ${listOf(leftOut)} rows.`) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
       reads.kept < reads.crossing ? h("p", { class: "note" }, bold(`${number(reads.kept)} of its ${number(reads.crossing)} read pairs are here. `), "The results file holds no more of one place; those that run through a join come first. The numbers below count them all.") : null,
-      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair; copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases, or have a match that lies away from the join; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}; the results do not say which. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
+      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair; copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases, or have a match that does not fit at the join; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}; the results do not say which. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
 }
-function readsLegend(reads, view, { weak = false, farDonor = false, farHuman = false, copies = false, pale = false } = {}) {
+function readsLegend(reads, view, { weak = false, farAway = false, farPast = false, farHuman = false, copies = false, pale = false } = {}) {
   const human = HOST(), label = donorLabel(reads.donor), item = (mark, text) => h("li", null, mark, h("span", null, text)), sample = name => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }), fill = arrows(svg, 12, 11); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: name, fill: fill(true) }); return svg; };
   return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
     item(sample("human"), `matches ${human}`), item(sample("donor"), `matches ${label}`),
@@ -123,7 +121,7 @@ function readsLegend(reads, view, { weak = false, farDonor = false, farHuman = f
     view === "sketch" ? null : item(h("i", { class: "k rest" }), view ? "rest of the read, in the colour of what it matches" : "rest of the read: no match here"),
     item(h("i", { class: "k join" }), "the join: where the two genomes meet"),
     pale ? item(h("i", { class: "k pale" }), "the insertion goes on: not seen by these reads") : null,
-    farDonor ? item(h("i", { class: "k far" }), `a match on ${label} that is not drawn to scale: it does not lie next to the join (the partner of a hybrid pair, or another match of the pair)`) : null,
+    farAway || farPast ? item(h("i", { class: "k far" }), `a match on ${label} that is not drawn to scale: ${[farAway ? "it does not lie next to the join" : "", farPast ? "it overlaps or lies next to the join but reaches past the end of the insertion" : ""].filter(Boolean).join(", or ")} (the partner of a hybrid pair, or another match of the pair)`) : null,
     farHuman ? item(h("i", { class: "k far" }), `also matches another place on ${reads.chr}: a caution, since the read is not sure to belong here`) : null,
     view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `its partner lies on ${view === "human" ? label : human}`) : null,
     copies ? item(h("i", { class: "k copies" }, "×N"), "identical copies, probably PCR duplicates: click to show each one") : null,
