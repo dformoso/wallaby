@@ -65,7 +65,7 @@ What it cannot show, because `results.json` does not hold it (the page says so w
 
 ### One change outside the page
 
-`keep_reads` in `wallaby/results.py` decides which places keep their read pairs in `results.json`. It used to keep those of the 300 places with the highest score; with 34 samples only 34 of 119 confirmed and probable insertions would have had a graph. It now keeps those of the insertions first, in rank order, and of every confirmed or probable one, however many (four tests in `tests/test_results.py`). It changes what can be drawn, not what is found or how it is ranked. Side effect: `fragment_recall` in `wallaby/score.py` (simulated runs only) can come out higher for runs with more than 300 places.
+`keep_reads` in `wallaby/results.py` decides which places keep their read pairs in `results.json`. It used to keep those of the 300 places with the highest score; with 34 samples only 34 of 119 confirmed and probable insertions would have had a graph. It now keeps those of the insertions first, in rank order, and of every confirmed or probable one, however many, and of every one that the engine's checks lowered from there (`held`, since the engine's new tier rule: the reader looks at its reads to see why; five tests in `tests/test_results.py` and a sixth that runs `assemble` on a run whose only sample lacks the donor). It changes what can be drawn, not what is found or how it is ranked. Side effect: `fragment_recall` in `wallaby/score.py` (simulated runs only) can come out higher for runs with more than 300 places.
 
 ## 2026-12-24: data diet, the reads graph, the ranking checklist
 

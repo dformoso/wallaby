@@ -95,8 +95,8 @@ It draws only what the results file holds, and says so where something is missin
 - **R1 or R2 is not known**, so rows do not say it.
 - **Not every place has its reads in the file.** A run keeps them for 300 places. Until now these were the 300 with the highest score: with 34 samples only 34 of
   the 119 confirmed and probable insertions of the test file would have had a graph. `keep_reads` in `wallaby/results.py` now keeps those of the
-  insertions first, in the order of their rank, and of every confirmed or probable one, however many. It changes what is drawn, not what is found or
-  how it is ranked. Places without reads show their counts as a sketch.
+  insertions first, in the order of their rank, and of every confirmed or probable one, however many, and of every one that the engine's checks lowered
+  from there (`held`: the reader looks at its reads to see why). It changes what is drawn, not what is found or how it is ranked. Places without reads show their counts as a sketch.
 - **At most 600 read pairs of one place are in the file.** The graph then says "600 of its 2,785 read pairs are here".
 
 ### What a true IGV-style view would need from the pipeline
