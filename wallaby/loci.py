@@ -184,21 +184,38 @@ def breakpoints(pairs, chrom, calling, start, stop):
     return sorted(points, key=lambda point: (-point["fragments"], point["recipient"]))
 
 
+JUNCTION, UNIQUE = 1, 2  # the bits of the flags of a stored pair: it has a split read (whose junction may lie in another place); a recipient match of it is uniquely placed
+
+
 def part(segment):
+    """A match as `detail` stores it: [first base, last base, bases of the read cut off before it, bases cut off after it, strand]."""
     return [segment.start, segment.end, segment.before, segment.after, segment.strand]
+
+
+def read_part(stored):
+    """(first base, last base, strand) of a part as `part` stores it. ValueError when it is not laid out so (the layout is kept here, beside what writes it)."""
+    start, end, _, _, strand = stored
+    return start, end, strand
+
+
+def read_row(stored):
+    """(kind number, parts on the recipient, parts on the donor, flags) of a row as `detail` stores it. ValueError when it is not laid out so."""
+    kind, _, near, far, flags = stored
+    return kind, near, far, flags
 
 
 def detail(pairs, chrom, calling):
     """Per pair, for drawing: [kind number, name, parts on the recipient, parts on the donor, flags].
 
-    Flags: 1 for a split read, 2 for a unique recipient match. Pairs that show a junction come first.
+    Flags add up JUNCTION for a split read and UNIQUE for a unique recipient match. Pairs that show a junction come first.
+    The page draws from these rows and `rank.real_pairs` reads them back (`read_row`, `read_part`): change the layout in all of them or in none.
     """
     ranked = sorted(pairs, key=lambda each: (not each.junctions, not each.unique, each.name))
     return [
         [KINDS.index(each.kind) if each.kind else 3, each.name,
          [part(segment) for mate in each.recipient for segment in mate if segment.chrom == chrom],
          [part(segment) for mate in each.donor for segment in mate],
-         bool(each.junctions) + 2 * each.unique]
+         JUNCTION * bool(each.junctions) + UNIQUE * each.unique]
         for each in ranked[:calling.shown_pairs]
     ]
 

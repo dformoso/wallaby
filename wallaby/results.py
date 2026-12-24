@@ -23,7 +23,7 @@ VERSION = 3
 MAIN_CHROMOSOME = re.compile(r"(chr)?(\d{1,2}|X|Y|M|MT)")
 RNA_NOTE = ("These reads come from RNA, so a join marks where a transcript passes from one genome into the other. "
             "The DNA insertion itself can lie some distance away, in an intron or beside the gene.")
-SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; those of confirmed and probable insertions keep theirs beyond it
+SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; those of confirmed and probable insertions, and of those that the checks lowered from there (`held`), keep theirs beyond it
 
 
 def timeline(jobs):

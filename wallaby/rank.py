@@ -11,7 +11,7 @@ from itertools import groupby
 import math
 
 from .evidence import KINDS
-from .loci import Calling, best_join
+from .loci import UNIQUE, best_join, read_part, read_row
 from .significance import describe as chance_words, log10_joint
 
 LABELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
@@ -21,9 +21,9 @@ CONFIDENCE = {"low": 0, "medium": 1, "high": 2}
 MIN_REACH = 35  # bases that some read must match on each side of a join: a stretch shorter than this matches the other genome by chance somewhere
 MIN_CLEAR = 30  # of the shorter side, bases that only that genome explains (the bases that both genomes share at the join say nothing): what the engine asks of any match (Rules.min_mapped)
 MIN_MATE = 30  # bases of the human genome that a mate must match, where the pairs of a place are, for the pair to count: what the engine asks of any mate (Rules.min_mapped)
+MARGIN = 50  # bases beside a place that still count as at it, as `loci` counts them when it asks whether a junction lies in a place
 DONOR_MARGIN = 2  # a sample may have this many times more fragments of the donor at a place than it has reads that match the donor well
 PAIR_KIND = KINDS.index("1Md_1Mr")  # the kind of a stored read pair (detail row) that has one mate on each genome
-UNIQUE = 2  # the flag of a stored read pair that is uniquely placed
 
 
 def chromosome_order(name):
@@ -33,15 +33,17 @@ def chromosome_order(name):
 
 
 def legend(calling):
-    """The four tiers with their rules in words, for the page to show."""
+    """The four tiers with their rules in words, for the page to show (the table in docs/results-format.md says the same, and a test holds them together)."""
     many, some = calling.high_fragments, calling.confident_split
-    donor = f"no sample that shows the place has more than {'twice' if DONOR_MARGIN == 2 else f'{DONOR_MARGIN} times'} as many fragments of the donor here as it has reads that match the donor"
+    reach = (f"{MIN_REACH} or more bases into each genome, {MIN_CLEAR} or more of them bases that only that genome explains "
+             "(not the bases that both genomes share at the join)")
+    donor = (f"no sample that shows the place has more than {'twice' if DONOR_MARGIN == 2 else f'{DONOR_MARGIN} times'} as many fragments of the donor here as it has "
+             f"reads that match the donor (a sample with fewer than {some} such fragments is not judged)")
     rules = {
-        1: f"the genomes meet at one exact base (split reads) in {many} or more separate fragments and a read pair "
-           f"spans the join; or in {some} or more fragments and both ends of the insertion were found; at each join some read "
-           f"runs {MIN_REACH} or more bases into each genome, and {donor}",
-        2: f"the join is resolved to the base in {some} or more fragments, with some read running {MIN_REACH} or more bases into each genome; "
-           f"or {some + 2} or more read pairs span it, each with a human mate of {MIN_MATE} or more bases at that place; and {donor}",
+        1: f"the genomes meet at one exact base (split reads) in {many} or more separate fragments and a read pair with a human mate of {MIN_MATE} or more bases "
+           f"at that place spans the join; or in {some} or more fragments and both ends of the insertion were found; a join counts only if some read runs {reach}; and {donor}",
+        2: f"the join is resolved to the base in {some} or more fragments, with some read running {reach}; or {some + 2} or more read pairs span it, each with a human mate "
+           f"of {MIN_MATE} or more bases at that place and a donor mate of {MIN_MATE} or more (copies of one molecule count once); and {donor}",
         3: "2 fragments resolve the join, or a join or a cut plus a spanning pair, or 2 spanning pairs; also any place that would be better "
            "but fails a check of the two tiers above (its cautions say which)",
         4: "one uniquely placed read or pair is all there is, or too few fragments to rule out chance in a sample with this much noise",
@@ -59,11 +61,17 @@ def resolved(point):
 
 
 def reach_of(point):
-    """For the split reads of a join: (the bases of the shorter side that some read reaches, of them the bases that only that genome explains), or None when not kept."""
+    """For the split reads of a join: (the bases of the shorter side that some read reaches, of them the bases that only that genome explains), or None when not kept.
+
+    A reach (or a microhomology) that is not made of numbers is as good as none: the join is not judged by it, as before reach was kept, instead of stopping the run.
+    """
     reach = point.get("reach") if point else None
     if not reach:
         return None
-    return min(reach), min(reach) - max(point.get("microhomology") or 0, 0)
+    try:
+        return min(reach), min(reach) - max(point.get("microhomology") or 0, 0)
+    except (TypeError, ValueError):
+        return None
 
 
 def bases(count):
@@ -99,8 +107,8 @@ def short_overhang(point, discordant):
     Kept for `tier_of(..., floor=False)` and so for `held`: it tells which calls the checks lowered. Three pairs were then taken to be independent of the
     short overhang; they are not always (see `real_pairs`), and a join with one split fragment was not judged at all.
     """
-    return bool(point) and resolved(point) and point.get("split", 0) >= 2 and bool(point.get("reach")) and min(point["reach"]) < MIN_REACH \
-        and discordant < 3
+    found = reach_of(point)
+    return resolved(point) and point.get("split", 0) >= 2 and found is not None and found[0] < MIN_REACH and discordant < 3
 
 
 def tier_of(point, discordant, both, calling, pairs=None, floor=True):
@@ -111,9 +119,10 @@ def tier_of(point, discordant, both, calling, pairs=None, floor=True):
     resembles the donor makes cuts of many fragments with hardly a spanning pair, while a real junction gives spanning pairs
     and split reads in comparable numbers.
 
-    The evidence has to prove itself (`floor`). A join counts as read through only if it is `proven`, and no number of pairs makes up for that. A pair
-    counts for the first two tiers only if it is one of the `pairs` that `real_pairs` found; without `pairs` every pair counts, as before. What fails the
-    floor stays in the third tier when it has the reads for it. `floor=False` is the rule as it was, to tell what the floor changes.
+    The evidence has to prove itself (`floor`). A join counts as read through only if it is `proven`: no number of split reads makes up for that, so a join that
+    is not proven can never make a call Confirmed, and Probable only through 5 or more pairs that count. A pair counts for the first two tiers only if it is
+    one of the `pairs` that `real_pairs` found (never more than the `discordant` that the engine counted); without `pairs` every pair counts, as before. What
+    fails the floor stays in the third tier when it has the reads for it. `floor=False` is the rule as it was, to tell what the floor changes.
     """
     fragments = point["fragments"] if point else 0
     solved = resolved(point)
@@ -135,14 +144,37 @@ def tier_of(point, discordant, both, calling, pairs=None, floor=True):
     return tier
 
 
-def longest(parts, low=None, high=None):
-    """The length of the longest of some stored parts [start, end, ...] (among those that touch low..high when given), or 0."""
-    return max((each[1] - each[0] + 1 for each in parts if low is None or (each[0] <= high and each[1] >= low)), default=0)
+def longest(spans, low=None, high=None):
+    """The length of the longest of some stored parts, read as (first base, last base, strand) (among those that touch low..high when given), or 0."""
+    return max((end - start + 1 for start, end, _ in spans if low is None or (start <= high and end >= low)), default=0)
 
 
 def molecule(near, far):
-    """What the copies of one molecule share: where it began on each match (the engine's own `fragment`), from the parts of a stored read pair."""
-    return tuple(sorted((each[4], each[0] if each[4] == "+" else each[1]) for each in (*near, *far)))
+    """What the copies of one molecule share: where it began on each match, from the parts of a stored read pair (read as (first base, last base, strand)).
+
+    A key like the engine's `fragment` (evidence.start_of), not the same one: it has no chromosome, it includes matches that are not primary, and it sees
+    only the recipient matches on the locus's chromosome (what `detail` stores). Copies that differ in a secondary match could count as two molecules.
+    """
+    return tuple(sorted((strand, start if strand == "+" else end) for start, end, strand in (*near, *far)))
+
+
+def pairs_in(rows, low, high):
+    """From the stored rows of a place: (the molecules of its uniquely placed pairs with one mate on each genome, those of them that count).
+
+    A pair counts if a human match of MIN_MATE bases or more touches low..high and its donor mate matches as many. A row is read as `loci.detail` lays it out;
+    one that is not raises ValueError, TypeError or IndexError.
+    """
+    shown, counting = set(), set()
+    for row in rows:
+        kind, near, far, flags = read_row(row)
+        if kind != PAIR_KIND or not flags & UNIQUE:
+            continue
+        near, far = [read_part(each) for each in near], [read_part(each) for each in far]
+        found = molecule(near, far)
+        shown.add(found)
+        if longest(near, low, high) >= MIN_MATE and longest(far) >= MIN_MATE:
+            counting.add(found)
+    return shown, counting
 
 
 def real_pairs(members):
@@ -151,11 +183,16 @@ def real_pairs(members):
     A pair is placed in a locus by a match of the human genome, and the match that places it is not always its human mate: a read of a donor that
     is in the sample in hundreds of thousands of copies carries, about one time in five (a random-sequence estimate), a stretch of 21 bases that is found
     somewhere in the human genome by chance, and the pair is then counted there although its human mate lies elsewhere (30 bases, what a mate must match
-    to count as on a genome: one read in 1.5 million). So a pair counts only if a human match of MIN_MATE bases or more lies in the locus and its donor
-    mate matches as many (a locus narrower than that holds none, and needs no reads to say so), and copies of one molecule count once. Only the stored
-    reads can be looked at (at most the 600 that a scan stores for a place, split reads first): the count is a lower bound where a place filled them. A locus whose
-    reads were not kept counts as the engine counted it. Returns {"pairs": how many count, or None when no place could be looked at, "stored": how many of
-    the pairs were looked at, "total": the pairs the engine counted}.
+    to count as on a genome: one read in 1.5 million). So a pair counts only if a human match of MIN_MATE bases or more lies in the locus (or within MARGIN bases of
+    it) and its donor mate matches as many (a locus narrower than that holds none, and needs no reads to say so), and copies of one molecule count once (see `molecule`).
+
+    A stored row that also carries a junction (flag JUNCTION) counts like any other: the engine left such a pair out of `discordant` where its junction lies in
+    the place, and the stored row cannot say where the junction lies, but leaving these rows out would leave a deep place, whose rows are mostly junction rows (split
+    reads are stored first), with no pairs to show, and the count is never more than the engine's own (`discordant`) for the place.
+
+    Only the stored reads can be looked at (at most the 600 that a scan stores for a place, split reads first): the count is a lower bound where a place filled them.
+    A locus whose reads were not kept, or whose rows are not laid out as `loci.detail` lays them out, counts as the engine counted it. Returns {"pairs": how many
+    count, or None when no place could be looked at, "stored": how many of the pairs were looked at, "total": the pairs the engine counted}.
     """
     counted = unchecked = total = looked = stored = 0
     for locus in members:
@@ -170,15 +207,12 @@ def real_pairs(members):
         if not locus.get("detail"):
             unchecked += found
             continue
+        try:
+            shown, counting = pairs_in(locus["detail"], locus["start"] - MARGIN, locus["stop"] + MARGIN)
+        except (ValueError, TypeError, IndexError):  # not rows as `loci.detail` writes them: nothing can be said of this place
+            unchecked += found
+            continue
         looked += 1
-        low, high = locus["start"] - 50, locus["stop"] + 50
-        shown, counting = set(), set()
-        for kind, _, near, far, flags in locus["detail"]:
-            if kind != PAIR_KIND or not flags & UNIQUE:
-                continue
-            shown.add(molecule(near, far))
-            if longest(near, low, high) >= MIN_MATE and longest(far) >= MIN_MATE:
-                counting.add(molecule(near, far))
         counted += min(found, len(counting))
         stored += min(found, len(shown))
     return {"pairs": counted + unchecked if looked else None, "stored": stored + unchecked, "total": total}
@@ -202,6 +236,11 @@ def donor_control(members, contig, strong, calling):
     recipient and a short stretch of the donor that it resembles, and the same reads in the other samples prove no more. `strong` is {sample: {donor sequence: reads}};
     without it, or for a sample or a sequence it does not list, nothing is known and nothing is said. A sample needs `calling.confident_split` fragments for this:
     a stray one or two are what chance gives.
+
+    One donor sequence is judged in every sample: `contig`, the one that most of the fragments of the place match (`virus`), which is not always the sequence of the join
+    (`breakpoint.donor_chrom`, 58 of the 16,691 places of the 32-genome run) and not always the one that a sample's own fragments there mostly match. Judging each sample
+    by its own sequence would have lowered one more call of that run, and judging the join's sequence another, neither a known real one; neither was adopted, to
+    keep the answer and to keep a stray sample from vetoing a call by a sequence that is not the call's (`docs/results-format.md`, "The checks of the first two tiers").
     """
     if not strong or not contig:
         return []
@@ -253,18 +292,24 @@ def per_sample(members, calling, noise=None, absent=()):
 
 
 def explain(transfer, total, donor, noise=None, labels=None, calling=None, checked=None, control=()):
-    """Short reasons for a transfer's tier, strongest first. `labels` says what to call each of the donor's sequences."""
+    """Short reasons for a transfer's tier, strongest first. `labels` says what to call each of the donor's sequences, and `donor` what to call one that it does not name.
+
+    The sentences about the join name the join's own donor sequence (`breakpoint.donor_chrom`), which can differ from the sequence that most of the fragments of the
+    place match (`virus`); the sentence about the samples that lack the donor names the one that `donor_control` looked at, which is that second one.
+    """
     point, why = transfer["breakpoint"], []
-    donor = (labels or {}).get(transfer.get("virus"), donor)
+    named = labels or {}
+    joined = named.get((point or {}).get("donor_chrom") or transfer.get("virus"), donor)
+    checked_donor = named.get(transfer.get("virus"), donor)
     if point:
         place = f"{transfer['chr']}:{point['recipient']:,}"
         if transfer["resolved"]:
-            text = f"{plural(point['split'], 'fragment')} with a split read join {place} to {donor}:{point['donor']:,}"
+            text = f"{plural(point['split'], 'fragment')} with a split read join {place} to {joined}:{point['donor']:,}"
             if point["fragments"] > point["split"]:
                 text += f"; {point['fragments']:,} fragments in all end at that base"
             if not proven(point):
                 weak, clear = reach_of(point)
-                side = f"the {donor}" if point["reach"][1] == min(point["reach"]) else "the recipient"
+                side = f"the {joined}" if point["reach"][1] == min(point["reach"]) else "the recipient"
                 if weak < MIN_REACH:
                     text += f", but no read runs more than {bases(weak)} bases into {side} ({MIN_REACH} are needed for the join to count as read through)"
                 else:
@@ -272,7 +317,7 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
                              f"{side} ({MIN_CLEAR} are needed for the join to count as read through)")
             why.append(text)
         else:
-            why.append(f"{plural(point['fragments'], 'fragment')} end at {place}, but no read runs on into the {donor} to say where")
+            why.append(f"{plural(point['fragments'], 'fragment')} end at {place}, but no read runs on into the {joined} to say where")
     if transfer["discordant"]:
         text = f"{plural(transfer['discordant'], 'read pair')} with one mate on each genome"
         if calling and pairs_matter(transfer, calling):
@@ -289,9 +334,12 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
         sample, fragments, reads = control[0]
         said = "no read that matches" if not reads else f"{plural(reads, 'read')} that {'matches' if reads == 1 else 'match'}"
         more = f" ({plural(len(control) - 1, 'other sample')} too)" if len(control) > 1 else ""
-        why.append(f"{sample} has {said} the {donor} well, yet {plural(fragments, 'fragment')} here match it{more}: a sample cannot hold an insertion of a donor "
+        why.append(f"{sample} has {said} the {checked_donor} well, yet {plural(fragments, 'fragment')} here match it{more}: a sample cannot hold an insertion of a donor "
                    "it does not have, so this place does not show one")
-    if noise and not transfer.get("held"):  # the chance model assumes that fragments land at random, which a call that was held back has shown that they do not
+    if noise and not transfer.get("held"):
+        # No chance sentence for a call that a check lowered, whichever check it was: the chance model assumes that unrelated fragments land at random, and such a call is one whose
+        # reads pile up for another reason (a repeat, bases that both genomes share, a stretch that matches by chance in the reads of an abundant donor, a donor that the sample
+        # lacks), so a figure for random placement would only seem to contradict why it was lowered. `log10_e` and `chance` are still given.
         why.append(f"unrelated fragments would pile up like this {chance_words(transfer['log10_e'])}")
     return why
 
@@ -321,7 +369,7 @@ def warn(transfer, members, calling=None, control=()):
     if control:
         sample, fragments, reads = control[0]
         flags.append({"code": "donor_absent", "text": f"{plural(len(control), 'sample')} {'has' if len(control) == 1 else 'have'} more than {'twice' if DONOR_MARGIN == 2 else f'{DONOR_MARGIN} times'} "
-                                                      f"as many fragments of the donor here as reads that match it well (for example {sample}: {fragments:,} fragments, {reads:,} reads). "
+                                                      f"as many fragments of the donor here as reads that match it well (for example {sample}: {plural(fragments, 'fragment')}, {plural(reads, 'read')}). "
                                                       "A sample cannot hold an insertion of a donor it does not have, so a place that gives donor-like reads there does not show one."})
     if proven(point) and not transfer["both_flanks"]:
         flags.append({"code": "one_sided", "text": "Only one end of the insertion was found."})
@@ -354,13 +402,16 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     without it every place counts as significant. It may also hold "strong": {sample: {donor sequence: reads that match it well}}, with which a place
     is checked against the samples that lack the donor (see `donor_control`). A transfer that the rule before 2026-12-25 made Confirmed or Probable
     and that the checks lowered has `held`, the tier it had, so that the reads behind it are kept for the page; `counted_pairs` says how many of its pairs
-    can be shown to count when that is fewer than all. Returns the same list.
+    can be shown to count when that is fewer than all. Returns the same list. The same transfers can be ranked again (with other noise, say): what an earlier
+    ranking left in `held`, `counted_pairs` and `shared_end` is cleared first.
     """
     strong = (noise or {}).get("strong")
     by_key = {each["key"]: each for each in loci}
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     for transfer in transfers:
+        for stale in ("held", "counted_pairs", "shared_end"):  # markers that are set only for some transfers, and that an earlier ranking may have left
+            transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         point_now = transfer["breakpoint"]
         if resolved(point_now):
