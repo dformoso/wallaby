@@ -20,7 +20,7 @@ context.globalThis = context;
 vm.createContext(context);
 vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
-globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, FIRST_ROWS, LOOSE };`, context, { filename: "page.js" });
+globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH };`, context, { filename: "page.js" });
 const api = context.__api;
 
 const failures = [];
@@ -180,17 +180,17 @@ check("the kinds keep their order, and in a kind that the cut runs through the s
   assert.equal(hidden.length, 30);
   assert.ok(Math.max(...hidden) < Math.min(...drawn), "a pair that is left out has a shorter donor mate than every pair that is drawn");
 });
-check("the weak band is ordered before it is cut too, and an open band always draws its rows however many strong rows there are", () => {
+check("the weak band is ordered before it is cut too, by how far the weaker side of a row reaches whatever its kind, and an open band always draws its rows however many strong rows there are", () => {
   const { items } = longPlace(), plan = api.planRows(items, { open: true }), weak = plan.pairs.filter(pair => pair.weak), strong = plan.pairs.filter(pair => !pair.weak);
   assert.equal(strong.length, 40);
   assert.equal(weak.length, 40);
   assert.equal(plan.ranked.length, 105 + 80);
-  same(weak.slice(0, 30).map(pair => pair.group), Array(30).fill("chimeric"));
-  same(weak.slice(0, 30).map(pair => reachOf(pair)), [...weak.slice(0, 30).map(pair => reachOf(pair))].sort((a, b) => b - a), "the weak chimeric reads that come nearest to 35 bases first");
-  same(weak.slice(30).map(matchOf), Array.from({ length: 10 }, (_, at) => 79 - at), "of the weak pairs the ones with the longest matches");
+  // the weak chimeric reads reach 20 to 34 bases, the weak pairs 30 to 79: the 40 that reach furthest are pairs of 79 down to 40 bases, and no chimeric read is among them
+  same(weak.map(pair => reachOf(pair)), Array.from({ length: 40 }, (_, at) => 79 - at), "the weak rows that reach furthest first, whatever their kind");
+  assert.ok(weak.every(pair => pair.group !== "chimeric"));
   const hidden = plan.ranked.filter(pair => pair.weak && !plan.pairs.includes(pair));
   assert.equal(hidden.length, 80 - 40);
-  assert.ok(Math.max(...hidden.map(matchOf)) < 70, "a weak pair that is left out has a shorter match than every weak pair that is drawn");
+  assert.ok(Math.max(...hidden.map(reachOf)) <= 39 && hidden.filter(pair => pair.group === "chimeric").length === 30, "what is left out is the weakest: the pairs that reach 39 and under, and all the weak chimeric reads");
   const left = plan.ranked.filter(pair => !plan.pairs.includes(pair));
   assert.equal(left.length, 65 + 40, "what the foot says is not drawn yet: the strong rows and the weak ones that the cuts leave out");
   assert.equal(plan.pairs.length + left.length, plan.ranked.length, "the rows drawn and the rows not drawn add up to the rows that the button draws");
@@ -211,7 +211,86 @@ check("what is drawn first is the strongest: the first chimeric row of the pictu
   assert.equal(groups[0].rows.length, 40);
 });
 
+// ---------- the weak band across the kinds of rows ----------
+check("a weak hybrid pair with long matches is drawn before weak chimeric reads that reach under 35 bases, and a cut leaves out only the weakest rows (#10402 with the band open)", () => {
+  const detail = [];
+  for (let i = 0; i < 45; i++) detail.push(crossingAt(`S1.w${i}`, 20 + i % 15, i)); // weak chimeric reads: 20 to 34 bases on the donor
+  detail.push(pairAt("S1.long", 3, 137, 0)); // a pair that fits other places too, with a donor mate of 137 bases
+  const { reads, frame } = sceneOf(detail, [joinOf("L", 1044, 500)]), items = api.mergeCopies(reads.pairs);
+  for (const item of items) item.weak = api.weakness(item, frame);
+  const plan = api.planRows(items, { open: true });
+  assert.equal(items.filter(item => item.weak).length, 46);
+  assert.equal(plan.pairs.length, api.FIRST_ROWS);
+  assert.equal(plan.pairs[0].name, "S1.long", "the pair whose matches are 137 bases long reaches furthest of all the weak rows");
+  const hidden = plan.ranked.filter(pair => !plan.pairs.includes(pair));
+  assert.equal(hidden.length, 6);
+  assert.ok(hidden.every(pair => reachOf(pair) <= Math.min(...plan.pairs.map(reachOf))), "a weak row that is left out reaches no further than any that is drawn");
+});
+
+// ---------- a read that fits together in more than one way ----------
+// 40 bases on human and then, in one way, 110 bases on the donor and, in the other, 40: the page shows neither length, and 40 is what holds whichever is right
+const ambiguousAt = name => [0, name, [[1000, 1039, 0, 110, "+"]], [[500, 609, 40, 0, "+"], [700, 739, 40, 70, "+"]], 3];
+check("a crossing read whose matches fit together in more than one way stands where the least of its ways puts it, and after a clear read of that length", () => {
+  const detail = [];
+  for (let i = 0; i < 60; i++) detail.push(crossingAt(`S1.c${i}`, 41 + i, i)); // clear reads, 41 to 100 bases on the donor
+  detail.push(ambiguousAt("S1.ambiguous"), crossingAt("S1.exact40", 40, 70)); // the ambiguous read comes first in the file: only the tie-break puts it after the clear one
+  const { reads, frame } = sceneOf(detail, [joinOf("L", 1044, 500)]), items = api.mergeCopies(reads.pairs);
+  for (const item of items) item.weak = api.weakness(item, frame);
+  const odd = items.find(item => item.name === "S1.ambiguous");
+  assert.equal(odd.cross.unclear, true);
+  same([odd.cross.reach[1], odd.cross.least, Boolean(odd.weak)], [110, 40, false], "the first way reaches 110 bases, the least of the ways 40, and the read is strong");
+  assert.equal(api.strengthOf(odd), 40, "the first way's 110 is a length that the page does not show");
+  const plan = api.planRows(items, { open: false }), at = pair => plan.ranked.indexOf(pair);
+  assert.equal(at(odd), 61, "after the 60 clear reads of 41 to 100 bases and the clear read of exactly 40");
+  assert.equal(plan.ranked[60].name, "S1.exact40");
+  assert.ok(!plan.pairs.includes(odd), "so the cut at 40 rows leaves it out, though its first way is the longest overhang of all");
+  const all = api.planRows(items, { open: false, more: true }), layout = api.layoutOf(all.pairs, frame, 1000), group = api.groupedRows(layout)[0];
+  assert.equal(group.name, "chimeric");
+  const overs = group.rows.map(row => api.overhangOf(row.pair));
+  same(overs, [...overs].sort((a, b) => b - a), "the picture draws them in the same order");
+  assert.equal(group.rows.findIndex(row => row.pair === odd), group.rows.findIndex(row => row.pair.name === "S1.exact40") + 1);
+});
+
+// ---------- the words about an end that was not read through, and about a human match far from the join ----------
+check("a donor match that reaches past an end that was not read through says it reaches past the estimated end", () => {
+  // the left end is read through at donor base 8630; the right end is not (pairs put it near base 8574, the end of the furthest of their donor matches)
+  const detail = [];
+  for (let i = 0; i < 6; i++) detail.push([0, `S1.r${i}`, [[1060 + i, 1209 + i, 0, 0, "-"]], [[8400 + i * 5, 8549 + i * 5, 0, 0, "-"]], 2]);
+  detail.push(hybridAt("S1.past", [8530, 8620, 0, 0, "+"]));
+  const { reads, frame } = sceneOf(detail, [joinOf("L", 1054, 8630)]);
+  assert.equal(frame.right.state, "near");
+  const words = api.weakness(reads.pairs.find(pair => pair.name === "S1.past"), frame);
+  assert.equal(words, "a match of the pair on the donor overlaps the join but reaches 46 bases past the estimated end of the insertion (up to 35 are allowed)");
+  const items = api.mergeCopies(reads.pairs);
+  for (const item of items) item.weak = api.weakness(item, frame);
+  const layout = api.layoutOf(items, frame, 800);
+  same([layout.farPast, layout.farGuess], [true, true], "the key to the graph says so too");
+  assert.equal(api.pastWords({ past: 46, covers: false, estimated: true }), "lies next to the join but reaches 46 bases past the estimated end of the insertion");
+  same(api.overrun([[-50, -1, true], [-120, -80, false]], null), { past: 50, covers: false, estimated: true }, "the nearest end to fitting is the one that counts, and says whether it was estimated");
+  same(api.overrun([[-50, -1, false], [-70, -1, true]], null), { past: 50, covers: false, estimated: false });
+});
+check("where both ends were read through nothing is called an estimate", () => {
+  const { reads, frame } = sceneOf([hybridAt("S1.1", [68, 217, 0, 0, "-"])], ends1242), items = api.mergeCopies(reads.pairs);
+  for (const item of items) item.weak = api.weakness(item, frame);
+  assert.doesNotMatch(items[0].weak, /estimated/);
+  assert.equal(api.layoutOf(items, frame, 800).farGuess, false);
+});
+check("a human match more than 900 bases from the join is said as that, and not as a read that matches another place", () => {
+  const { reads, frame } = sceneOf([[0, "S1.far", [[100, 249, 0, 0, "+"]], [[520, 600, 0, 0, "+"]], 2]], [joinOf("L", 1054, 500)]);
+  assert.equal(api.weakness(reads.pairs[0], frame), `a match of the pair lies more than ${api.REACH} bases from the join`);
+  assert.equal(api.REACH, 900);
+});
+
 // ---------- the x N badges ----------
+check("the x N badge is as high as the pitch of the rows allows and never touches the badge of the next row, its text shrinking below a pitch of 13", () => {
+  for (const [rows, high, font] of [[8, 16, 12], [20, 16, 12], [60, 14, 12], [185, 8, 7]]) {
+    const { row } = api.rowHeight(rows), shape = api.badgeShape(row, 123);
+    same([shape.high, shape.font], [high, font]);
+    assert.ok(shape.high < row, `at a pitch of ${row} the badge is ${shape.high} high, so that two badges do not touch`);
+    assert.ok(shape.font < shape.high && shape.wide <= api.badgeWidth(123) + 1e-9 && shape.wide > 0 && shape.down > 0);
+  }
+  assert.equal(api.rowHeight(91).row, 9, "more than 90 rows are drawn 9 px apart");
+});
 check("the x N badges stand in a column right of the picture, which no read or marker of a row reaches", () => {
   const detail = [];
   for (let i = 0; i < 12; i++) detail.push(crossingAt(`S1.c${i}`, 40 + i, i));

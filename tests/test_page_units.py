@@ -29,5 +29,7 @@ def test_a_long_list_of_rows_is_ordered_before_it_is_cut_and_only_planrows_cuts_
     assert "sort(byStrength)" in body, "planRows puts each list in the order of strength"
     assert body.count("cap(rank(") == 2 and "cap(strong)" not in body and "cap(faint)" not in body, "the strong rows and the weak rows are each cut after they are ranked"
     assert re.search(r"const byStrength = .*strengthOf\(b\) - strengthOf\(a\)", reads), "inside a kind the stronger row comes first"
+    assert re.search(r"const byStrength = .*\(a\.weak \? 0 : GROUP_ORDER\.indexOf\(a\.group\)", reads), "the weak rows are one list for all kinds, so that a cut leaves out only the weakest"
+    assert "pair.cross.unclear ? pair.cross.least : pair.cross.reach[1]" in reads and "overhangOf(b.pair) - overhangOf(a.pair)" in reads, "a read that fits together in more than one way stands by the least of its ways, in the order of rows and in the picture"
     assert reads.count("slice(0, FIRST_ROWS)") == 1, "the cut of rows is made in planRows alone"
     assert "FIRST_ROWS" not in insertion and "planRows(" in insertion, "the page asks planRows and cuts nothing itself"
