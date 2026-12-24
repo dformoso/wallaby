@@ -43,6 +43,7 @@ function adopt(packed) {
   ALPHA = META.calling?.alpha ?? 0.05;
   ANNOTATED = META.annotated !== false;
   TIERS = (META.tiers?.length ? META.tiers : DEFAULT_TIERS).map(each => ({ ...each, label: each.label ?? LABELS[each.tier] }));
+  PROVEN_BY_ENGINE = engineProves(doc); // whether the engine's own checks of the first two tiers are in these results (13-checks.js)
   BY_KEY = new Map(LOCI.map(locus => [locus.key, locus]));
   BY_SAMPLE = new Map(SAMPLES.map(sample => [sample.name, sample]));
   CHROM.clear();
@@ -152,8 +153,9 @@ lazyV("joins", v => v.transfer.joins ?? (v.point ? [v.point] : []));
 lazyV("rows", v => (v.transfer.by_sample ?? deriveBySample(v.loci)).map(row => ({ ...row })));
 lazyV("own", v => new Map(v.rows.map(row => [row.sample, row]))); // each sample's share
 lazyV("detail", v => checklistOf(v.transfer, v, true)); // the checks in words, for the page of the insertion (13-checks.js)
-lazyV("flags", v => [...(v.transfer.flags ?? []), ...v.detail.cautions]); // the engine's cautions, then those that the checks add
-lazyV("flagCodes", v => (v.checks.codes.length ? [...v.engineCodes, ...v.checks.codes] : v.engineCodes)); // what the lists ask of the cautions: only the codes
+// The engine's cautions, then those that the checks add; but "held back", which says the most about a call that carries it, comes first
+lazyV("flags", v => { const own = v.detail.cautions, held = own.filter(flag => flag.code === "held"); return [...held, ...(v.transfer.flags ?? []), ...own.filter(flag => flag.code !== "held")]; });
+lazyV("flagCodes", v => (v.checks.codes.length ? (v.held ? ["held", ...v.engineCodes, ...v.checks.codes.filter(code => code !== "held")] : [...v.engineCodes, ...v.checks.codes]) : v.engineCodes)); // what the lists ask of the cautions: only the codes
 lazyV("why", v => v.transfer.why ?? []);
 lazyV("donors", v => Object.entries(v.transfer.viruses ?? { [v.donor]: v.transfer.fragments ?? 0 }).sort((a, b) => b[1] - a[1]));
 function prepare(transfer, index) {
@@ -170,6 +172,8 @@ function prepare(transfer, index) {
     tier: tier && transfer.significant === false ? 4 : tier, // what chance explains is weak, whatever else is said of it
     significant: transfer.significant !== false,
     rank: transfer.rank ?? index + 1,
+    held: [1, 2].includes(Number(transfer.held)) ? Number(transfer.held) : 0, // the level that the engine's earlier rule gave a call that its checks lowered to possible (0: none)
+    counted: finite(transfer.counted_pairs) ? transfer.counted_pairs : null, // of its pairs, those that can be shown to count, where that is fewer than all of them
     nsamples: samples.length || transfer.n_samples || 0,
     crossing: sum(loci, "pairs") || transfer.reads || 0, // read pairs that touch both genomes here
     fragments: transfer.fragments ?? sum(loci, "fragments"), // the distinct molecules among them
@@ -315,7 +319,7 @@ const checksText = checks => checks.states.map(state => ({ pass: "P", fail: "F",
 // `place_by_checks` is the place of the insertion among all of them in the page's order (not its place in this file, which is in the order that the list was in).
 function insertionsCsv(list, sample = "") {
   const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "evidence", "tier", "rank", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
-    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "place_by_checks", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...CHECKS.map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
+    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "place_by_checks", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...activeChecks().map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
   const rows = list.map(transfer => {
     const v = transfer.v;
     return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.rank,

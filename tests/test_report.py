@@ -76,8 +76,10 @@ def counted(document, ask):
     levels = {each["id"]: 4 if each.get("tier") and each.get("significant") is False else each.get("tier") for each in rows}
     if any(levels.values()):
         have = set(levels.values())
-        wanted = {int(asked["tier"])} if "tier" in asked else {3} if 3 in have and not have & {1, 2} else {1, 2}
+        wanted = {1, 2, 3, 4} if asked.get("tier") == "all" else {int(asked["tier"])} if "tier" in asked else {3} if 3 in have and not have & {1, 2} else {1, 2}
         rows = [each for each in rows if levels[each["id"]] in wanted]
+    if asked.get("caution") == "held":  # the calls that the engine's checks lowered (docs/results-format.md: held)
+        rows = [each for each in rows if each.get("held") in (1, 2)]
     if "donor" in asked:
         names = {each["name"] for each in document["donor"]["contigs"] if asked["donor"] in (each["label"], each["name"])}
         assert len(names) == 1, f"the page counts {asked['donor']}, which is not one donor of the results"
@@ -195,6 +197,35 @@ def test_when_nothing_is_confirmed_or_probable_the_possible_ones_are_listed():
         assert "No confirmed, probable or possible insertion" in text and "MCL1" not in text
         assert plain_numbers(text) == {"tier=1": 0, "tier=2": 0, "tier=3": 0, "tier=4": 1}
     assert "No putative insertion found" in report.prelude(tiny(transfers=[]))
+
+
+def held_document():
+    """The smallest document with calls that the engine's checks lowered: one confirmed, two held back (from confirmed and from probable), one possible that was never better."""
+    document = tiny()
+    base = document["transfers"][0]
+    document["transfers"] += [{**base, "id": 2, "rank": 2, "tier": 3, "tier_label": "Possible", "held": 1, "flags": [{"code": "short_overhang", "text": "No read runs far enough."}]},
+                              {**base, "id": 3, "rank": 3, "tier": 3, "tier_label": "Possible", "held": 2, "counted_pairs": 1}, {**base, "id": 4, "rank": 4, "tier": 3, "tier_label": "Possible"}]
+    return document
+
+
+def test_the_plain_answer_says_how_many_calls_the_checks_held_back_when_the_table_does_not_list_them():
+    """The engine lowers a call that its earlier rule made confirmed or probable and marks it `held`. The table opens with confirmed and probable calls, so the answer says
+    how many were held back and carries the number as what it counts (every level, with that caution), which the page holds against its lists."""
+    document = held_document()
+    text = report.prelude(document)
+    assert plain_numbers(text) == {"": 1, "tier=1": 1, "tier=2": 0, "tier=3": 3, "tier=4": 0, "caution=held&tier=all": 2}
+    assert "</b> more were held back by the checks" in text and check_plain_numbers(document, text)["caution=held&tier=all"] == 2
+    document["transfers"][1].pop("held")
+    assert "</b> more was held back by the checks" in report.prelude(document), "one call is one"
+    assert "held back" not in report.prelude(tiny()) and "caution=held" not in report.prelude(tiny()), "nothing is said where nothing was held back"
+
+
+def test_where_the_held_calls_are_in_the_table_the_answer_does_not_say_that_more_were_held():
+    """Nothing is confirmed or probable, so the table opens with the possible ones, which are the held calls: they are listed, so they are not "more"."""
+    document = held_document()
+    del document["transfers"][0]
+    text = report.prelude(document)
+    assert "held back" not in text and "caution=held&tier=all" not in plain_numbers(text)
 
 
 def test_a_page_written_twice_from_a_document_that_changed_in_between_holds_the_change(tmp_path):

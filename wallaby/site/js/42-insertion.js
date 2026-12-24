@@ -144,11 +144,14 @@ function whyInside(transfer) {
 // How this insertion's place in the list is made: each check with what it found, the cautions that failures add, and the order
 function rankInside(transfer) {
   const v = transfer.v, { rows, bonusRow: bonus, cautions } = v.detail, mark = state => (state === "pass" ? h("span", { class: "check yes" }, icon("check"), h("span", { class: "sr" }, "yes")) : state === "fail" ? h("span", { class: "check no" }, icon("x"), h("span", { class: "sr" }, "no")) : h("span", { class: "check na" }, "–", h("span", { class: "sr" }, "does not apply")));
-  const list = [...rows, ...(bonus ? [bonus] : [])];
+  const list = [...rows, ...(bonus ? [bonus] : [])], held = count(HELD_ALL);
   return h("div", { class: "stack-s" },
     h("p", null, bold(`${number(v.checks.passed)} of ${number(v.checks.applicable)} checks passed`), `${v.checks.failed ? `, ${number(v.checks.failed)} failed` : ""}. A check that does not apply (the gap, when only one end was found) or that the results cannot answer is left out of the count. `
+      + (PROVEN_BY_ENGINE ? `Some checks are the engine's own (the join read through on its own, the pairs that can be shown to count, the donor in every sample that shows the place): where its caution says one failed, that check fails here too, and the table says which of the two failed, the page's numbers or the engine's check, and why. ` : "")
       + `The list opens with the insertions whose reads are in the results file (one without reads is never above one with reads); among those, a join read through comes before pairs alone, and then the fewest failed checks come first. `
+      + (PROVEN_BY_ENGINE || held ? `Among calls that fail as many checks, one that the engine's checks held back (it called it confirmed or probable before) comes after one that they did not, whatever its level. ` : "")
       + `Where those are equal, the engine's level (here ${tierWord(v.tier) || "none"}), a join at the end of an LTR of a retrovirus, and then the fragments (${number(v.fragments)}) decide. This one stands ${number(v.place)} of ${number(TRANSFERS.length)} in that order and ${number(v.rank)} in the engine's.`),
+    held ? h("p", null, tally(HELD_ALL, n => `${number(n)} ${n === 1 ? "call was" : "calls were"} held back by the checks in these results: show ${n === 1 ? "it" : "them"}`)) : null,
     h("div", { class: "tablewrap" }, h("table", { "aria-label": "The checks of this insertion" }, h("thead", null, h("tr", null, ["", "Check", "What it found"].map(text => h("th", { scope: "col" }, text)))),
       h("tbody", null, list.map(row => h("tr", null, h("td", null, mark(row.state)), h("td", null, row.label), h("td", null, row.value || "")))))),
     cautions.length ? h("ul", { class: "plain" }, cautions.map(flag => h("li", null, icon("warn"), " ", flag.text))) : null,
@@ -263,7 +266,7 @@ function viewInsertion(route) {
   const near = TRANSFERS.filter(other => other !== transfer && other.chr === transfer.chr && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   root.append(h("div", { class: "folds" },
     fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: "the rule, the reasons, chance" }),
-    fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed` }),
+    fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed`, counted: true }),
     fold("The joins, base by base", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
     several || SAMPLES.length > 1 ? fold("The samples that have it", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: several }) : null,
     ANNOTATED || transfer.gene_models?.length ? fold("The genes around it", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,

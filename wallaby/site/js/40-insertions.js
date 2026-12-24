@@ -17,7 +17,7 @@ function insertionColumns(fixed = {}) {
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => donorLabel(v.donor), value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
-    { key: "checks", label: "Checks", title: "One mark for each check of the numbers of the insertion: filled passed, dashed failed, a short bar does not apply. Open the insertion to see what each one asked.", render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
+    { key: "checks", label: "Checks", title: `One mark for each check of the numbers of the insertion${PROVEN_BY_ENGINE ? " and of the engine's own checks" : ""}: filled passed, dashed failed, a short bar does not apply. Open the insertion to see what each one asked.`, render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
     { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
   ].filter(Boolean);
 }
@@ -67,12 +67,20 @@ function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
 
 // ---------- What the list shows, and the choices ----------
 
+// The calls of a list that the engine's checks held back (it called them confirmed or probable by its earlier rule and they lowered them to possible), as a link to only those.
+// Not where the list is of one caution already (the number would no longer be of these rows), and not on a page that cannot ask for a caution (the map of the chromosomes).
+function heldLink(filter, at) {
+  const f = tidy(filter), only = { ...f, caution: "held" };
+  if (f.caution || !count(only) || !parseHash(at(only)).query.has("caution")) return null;
+  return h("span", { class: "small heldlink" }, tally(only, found => [bold(number(found)), ` of these ${found === 1 ? "was" : "were"} held back by the checks: show only ${found === 1 ? "it" : "them"}`], { at }));
+}
 function listHead(filter, { at = listHref, fixed = {} } = {}) {
   const f = tidy(filter), found = count(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
   return h("div", { class: "listhead" },
     h("p", { role: "status", "data-total": found }, bold(number(found)), ` ${insertionWord(found)}`, GRADED ? `: ${tierWords(f)}` : ""),
     loose.map(({ field, text }) => h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x"))),
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
+    heldLink(f, at),
     found ? h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Ordered by the engine's level: order by checks instead" : "Ordered by fewest failed checks: order by the engine's level instead") : null,
     found ? h("button", { class: "btn quiet end", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "Download as CSV") : null);
 }
@@ -140,13 +148,23 @@ function headline() {
   if (!rows.length) return TRANSFERS.length ? "No confirmed, probable or possible insertion" : "No putative insertion found";
   return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
+// The calls that the engine's checks held back, told under the headline when the table that opens does not hold them: how many, and the way to them
+const HELD_ALL = { caution: "held", tier: "all" };
+function heldNote() {
+  const found = count(HELD_ALL);
+  if (!found || count({ caution: "held" })) return null; // none; or some are in the table that opens, which says so in its own head
+  return h("p", { class: "sub", "data-held": found }, tally(HELD_ALL, n => [bold(number(n)), ` more ${n === 1 ? "was" : "were"} held back by the checks: show ${n === 1 ? "it" : "them"}`]),
+    ". The engine's earlier rule called ", found === 1 ? "it" : "them", " confirmed or probable; its checks lowered ", found === 1 ? "it" : "them", " to possible, and the reads are kept.");
+}
 function howToRead() {
-  const host = HOST(), donors = MULTI ? "a donor" : DONOR.name;
+  const host = HOST(), donors = MULTI ? "a donor" : DONOR.name, held = count(HELD_ALL);
   return fold("How to read this page", () => h("ol", { class: "how" },
     h("li", null, bold("Each row is one putative insertion: "), `a place in the ${host} genome where reads suggest that DNA of ${donors} is built in.`),
     h("li", null, bold("Evidence says how sure the reads make us. "), "The table opens with ", levelled({}), "; the buttons above it show the others."),
     h("li", null, bold("Click a row to see its reads, "), `drawn as ${upper(host)} | Donor | ${upper(host)}. A read that changes colour shows the base where the two genomes meet. `, h("a", { href: address("help") }, "What the words mean")),
-    h("li", null, bold("Checks are the row of small marks. "), "Each mark is one check of the numbers (is the join read through, how far do the reads reach, and so on): filled passed, dashed failed, a short bar does not apply. The table opens with the insertions whose reads are kept, those with a join read through first, then the fewest failed checks; an insertion's own page says what each mark asked.")), { id: "how", remember: "how" });
+    h("li", null, bold("Checks are the row of small marks. "), `Each mark is one check of the numbers (is the join read through, how far do the reads reach, and so on): filled passed, dashed failed, a short bar does not apply.${PROVEN_BY_ENGINE ? " Some are the engine's own (the join read through on its own, the pairs that can be shown to count, the donor in every sample that shows the place): where the engine says one failed, the mark fails too." : ""} The table opens with the insertions whose reads are kept, those with a join read through first, then the fewest failed checks; an insertion's own page says what each mark asked.`),
+    held ? h("li", null, bold("Held back is a caution on a call that the engine lowered. "), `Its earlier rule called the call confirmed or probable; the engine's checks found that the join is not read through on its own, or that too few pairs can be shown to count, or that a sample that shows the place lacks the donor, and lowered it to possible. Such a call comes after the calls that fail as many checks and are not held back. `,
+      tally(HELD_ALL, n => `Show the ${plural(n, "call")} held back`)) : null), { id: "how", remember: "how", counted: true });
 }
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
@@ -156,7 +174,7 @@ function datasetLine() {
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
   root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
-    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null));
+    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null, heldNote()));
   const warn = notices();
   if (warn) root.append(warn);
   root.append(howToRead());
