@@ -1,0 +1,106 @@
+# Keeps this PC processing public genomes, with no limit: runs every queue file in datasets\queue (in name order), asks tools\find_wgs.py for more when
+# the queue is empty, and halts by itself only when the machine is in trouble (kernel memory, free memory or disk), writing outputs\queue\HALTED.txt.
+#
+#   .\tools\keep-going.ps1            start it in the background (if it is not already running)
+#   .\tools\keep-going.ps1 -Status    one screen of how it is doing (reads only)
+#   .\tools\keep-going.ps1 -Stop      stop it and the engine container (finished samples are kept; a start resumes)
+#
+# After a halt: deal with the cause (usually restart Windows: the kernel non-paged pool only comes back that way), delete outputs\queue\HALTED.txt, start again.
+# Each batch is run with the settings the 32-genome run was agreed with: 14 threads, an 8 GB budget, 150 GB of reads in flight, SRA files from NCBI's open copy.
+# A batch that did not complete (a crash, a stopped container) is tried again up to 3 times; a sample that fails stays failed in its page and the queue moves on.
+param([switch]$Status, [switch]$Stop, [switch]$Run)
+$ErrorActionPreference = 'Continue'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $repo
+$state = Join-Path $repo 'outputs\queue'
+New-Item -ItemType Directory -Force $state, (Join-Path $repo 'datasets\queue\done') | Out-Null
+$log = Join-Path $state 'keep-going.log'
+$pidFile = Join-Path $state 'keep-going.pid'
+$halt = Join-Path $state 'HALTED.txt'
+function Say($t) { ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $t) | Add-Content $log }
+function Alive($id) { [bool]($id -and (Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue)) }
+function Engine { (docker ps -q --filter 'label=com.docker.compose.service=engine' 2>$null) -join '' }
+function Trouble {
+    $pool = (Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB
+    $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+    $disk = (Get-PSDrive C).Free / 1GB
+    if ($pool -gt 30) { return ('the kernel non-paged pool is {0:N0} GB (only a restart of Windows returns it)' -f $pool) }
+    if ($disk -lt 150) { return ('C: has only {0:N0} GB free' -f $disk) }
+    if ($free -lt 3) { return ('free memory is {0:N1} GB' -f $free) }
+    return $null
+}
+
+if ($Status) {
+    $alive = (Test-Path $pidFile) -and (Alive (Get-Content $pidFile))
+    "runner: $(if ($alive) { 'running' } else { 'NOT running' });  engine container: $(if (Engine) { 'running' } else { 'none' })"
+    if (Test-Path $halt) { 'HALTED: ' + (Get-Content $halt -Raw).Trim() }
+    $left = @(Get-ChildItem datasets\queue -Filter *.toml -File)
+    "queue: $($left.Count) files waiting ($(($left | Select-Object -First 3 | ForEach-Object { $_.BaseName }) -join ', ')), $(@(Get-ChildItem datasets\queue\done -Filter *.toml).Count) done"
+    $sf = Get-ChildItem outputs -Directory | ForEach-Object { Get-Item (Join-Path $_.FullName 'out\status.json') -ErrorAction SilentlyContinue } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($sf) { $s = Get-Content $sf.FullName -Raw | ConvertFrom-Json; $n = @($s.samples.PSObject.Properties); "current batch $($sf.Directory.Parent.Name): $(@($n | Where-Object { $_.Value.stage -eq 'done' }).Count) of $($n.Count) samples done, $(@($n | Where-Object { $_.Value.stage -eq 'failed' }).Count) failed; status.json $([math]::Round(((Get-Date) - $sf.LastWriteTime).TotalMinutes, 1)) min old" }
+    $os = Get-CimInstance Win32_OperatingSystem
+    "C: free {0:N0} GB;  free memory {1:N1} GB;  kernel non-paged pool {2:N1} GB" -f ((Get-PSDrive C).Free / 1GB), ($os.FreePhysicalMemory / 1MB), ((Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB)
+    'last log lines:'; if (Test-Path $log) { Get-Content $log -Tail 5 | ForEach-Object { '  ' + $_ } }
+    return
+}
+if ($Stop) {
+    $c = Engine; if ($c) { docker stop $c | Out-Null; "stopped the engine container $c" }
+    if ((Test-Path $pidFile) -and (Alive (Get-Content $pidFile))) { Stop-Process -Id ([int](Get-Content $pidFile)) -Force; 'stopped the runner' } else { 'the runner was not running' }
+    Remove-Item $pidFile -ErrorAction SilentlyContinue; Say 'stopped by hand'
+    return
+}
+if (-not $Run) {
+    if ((Test-Path $pidFile) -and (Alive (Get-Content $pidFile))) { 'already running, pid ' + (Get-Content $pidFile); return }
+    if (Test-Path $halt) { 'HALTED: ' + (Get-Content $halt -Raw).Trim() + "`nDeal with the cause, delete $halt, then start again."; return }
+    $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Run'
+    Start-Sleep -Seconds 2; 'started in the background, pid ' + $p.Id + "; log: $log"
+    return
+}
+
+# ---- the loop ----
+Set-Content $pidFile $PID -Encoding ascii
+Say "keep-going started (pid $PID)"
+$attempts = @{}
+while ($true) {
+    if (Test-Path $halt) { Say ('halted: ' + (Get-Content $halt -Raw).Trim()); break }
+    $why = Trouble
+    if ($why) { Set-Content $halt ("$(Get-Date -Format s) $why"); Say "HALT before a batch: $why"; break }
+    $next = Get-ChildItem datasets\queue -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
+    if (-not $next) {
+        Say 'the queue is empty: looking for more runs'
+        if (Test-Path tools\find_wgs.py) { & python3.14 tools\find_wgs.py --out datasets\queue --max 100 2>&1 | ForEach-Object { Say "  find_wgs: $_" } }
+        $next = Get-ChildItem datasets\queue -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
+        if (-not $next) { Say 'nothing new found: sleeping 12 hours'; Start-Sleep -Seconds 43200; continue }
+    }
+    $name = [regex]::Match((Get-Content $next.FullName -Raw), '(?m)^name = "([^"]+)"').Groups[1].Value
+    $attempts[$name] = 1 + [int]$attempts[$name]
+    Say "starting $($next.Name) as $name (attempt $($attempts[$name]))"
+    $bash = 'C:\Program Files\Git\bin\bash.exe'
+    if (Test-Path $bash) { Start-Process $bash -ArgumentList 'outputs/overnight/dropcache_loop.sh' -WindowStyle Hidden | Out-Null }
+    $guard = Start-Job -ArgumentList $halt -ScriptBlock {
+        param($halt)
+        $low = 0
+        while ($true) {
+            Start-Sleep -Seconds 300
+            $pool = (Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB
+            $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+            $disk = (Get-PSDrive C).Free / 1GB
+            if ($free -lt 3) { $low++ } else { $low = 0 }
+            $why = $null
+            if ($pool -gt 30) { $why = "the kernel non-paged pool is $([int]$pool) GB" } elseif ($disk -lt 150) { $why = "C: has only $([int]$disk) GB free" } elseif ($low -ge 3) { $why = 'free memory stayed under 3 GB for 15 minutes' }
+            if ($why) { Set-Content $halt "$(Get-Date -Format s) $why"; $c = (docker ps -q --filter 'label=com.docker.compose.service=engine'); if ($c) { docker stop $c | Out-Null }; break }
+        }
+    }
+    & .\wallaby.ps1 run "datasets/queue/$($next.Name)" --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --out "outputs/$name/out" --serve 8765 2>&1 | Add-Content (Join-Path $state "$name.log")
+    Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
+    if (Test-Path $halt) { Say ('halted during the batch: ' + (Get-Content $halt -Raw).Trim()); break }
+    $incomplete = $true
+    $sf = "outputs\$name\out\status.json"
+    if (Test-Path $sf) { try { $s = Get-Content $sf -Raw | ConvertFrom-Json; $incomplete = (@($s.samples.PSObject.Properties | Where-Object { $_.Value.stage -notin 'done', 'failed' }).Count -gt 0) } catch { } }
+    if ($incomplete -and $attempts[$name] -lt 3) { Say "$name is not complete after attempt $($attempts[$name]): trying again"; Start-Sleep -Seconds 60; continue }
+    Move-Item $next.FullName "datasets\queue\done\$($next.Name)" -Force
+    Say "$name finished (attempts: $($attempts[$name]))"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-index.ps1 | Out-Null
+}
+Remove-Item $pidFile -ErrorAction SilentlyContinue
+Say 'keep-going ended'
