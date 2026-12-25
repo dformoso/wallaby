@@ -2,16 +2,24 @@
 
 // The genes of the rows that a filter keeps: {gene, rows, samples, donors, best}, strongest first
 function selectGenes(filter) {
-  const table = new Map();
-  for (const transfer of select(filter)) for (const gene of transfer.v.genes) { const row = table.get(gene); if (row) row.rows.push(transfer); else table.set(gene, { gene, rows: [transfer] }); }
-  return [...table.values()].map(row => ({ ...row, samples: unique(row.rows.flatMap(transfer => transfer.v.samples)).length, donors: unique(row.rows.map(transfer => donorShortLabel(transfer.v.donor, 20))), best: least(row.rows.map(transfer => transfer.v.tier || 9)) }))
-    .sort((a, b) => a.best - b.best || b.samples - a.samples || b.rows.length - a.rows.length || a.gene.localeCompare(b.gene));
+  const f = tidy(filter), key = `genes ${address("", askOf(f))}`;
+  if (!kept.has(key)) {
+    const table = new Map();
+    for (const transfer of select(f)) for (const gene of transfer.v.genes) { const row = table.get(gene); if (row) row.rows.push(transfer); else table.set(gene, { gene, rows: [transfer] }); }
+    kept.set(key, [...table.values()].map(row => ({ ...row, samples: unique(row.rows.flatMap(transfer => transfer.v.samples)).length, donors: unique(row.rows.map(transfer => donorShortLabel(transfer.v.donor, 20))), best: least(row.rows.map(transfer => transfer.v.tier || 9)) }))
+      .sort((a, b) => a.best - b.best || b.samples - a.samples || b.rows.length - a.rows.length || a.gene.localeCompare(b.gene)));
+  }
+  return kept.get(key);
 }
 // The document's hotspots as far as the filter's rows still make one: two insertions or more, of two samples or more
 function hotspotsOf(filter) {
-  const inside = new Set(select(filter));
-  return (DOC?.hotspots ?? []).map(spot => { const rows = (spot.transfers ?? []).map(id => BY_ID.get(id)).filter(transfer => inside.has(transfer)); return { spot, area: `${spot.chr}:${spot.start}-${spot.stop}`, rows, samples: unique(rows.flatMap(transfer => transfer.v.samples)).length }; })
-    .filter(row => row.rows.length > 1 && row.samples > 1).sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length);
+  const f = tidy(filter), key = `hotspots ${address("", askOf(f))}`;
+  if (!kept.has(key)) {
+    const inside = new Set(select(f));
+    kept.set(key, (DOC?.hotspots ?? []).map(spot => { const rows = (spot.transfers ?? []).map(id => BY_ID.get(id)).filter(transfer => inside.has(transfer)); return { spot, area: `${spot.chr}:${spot.start}-${spot.stop}`, rows, samples: unique(rows.flatMap(transfer => transfer.v.samples)).length }; })
+      .filter(row => row.rows.length > 1 && row.samples > 1).sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length));
+  }
+  return kept.get(key);
 }
 
 // What these two pages can be asked: the evidence level, category, family, donor and sample
@@ -24,7 +32,9 @@ function viewGenes(route) {
     pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `The ${HOST()} genes that the ${levelled(filter)} fall in.` : `Where the insertions of several samples lie close together. No gene file was given to this run, so genes are not named.`, levelMenu(filter, at)));
   if (ANNOTATED || all) root.append(mapFilters(filter, at, ANNOTATED ? "genes" : "hotspots"));
   if (ANNOTATED) {
-    const where = unique(TRANSFERS.map(transfer => transfer.v.where).filter(Boolean)).sort((a, b) => count({ ...filter, where: b }) - count({ ...filter, where: a })).filter(name => count({ ...filter, where: name }));
+    const whereCounts = new Map();
+    for (const transfer of select(filter)) if (transfer.v.where) whereCounts.set(transfer.v.where, (whereCounts.get(transfer.v.where) ?? 0) + 1);
+    const where = [...whereCounts.keys()].sort((a, b) => (whereCounts.get(b) ?? 0) - (whereCounts.get(a) ?? 0));
     if (where.length) root.append(h("p", { class: "sentence" }, "Of ", insertionTally(filter), ", ", where.flatMap((name, i) => [i ? (i === where.length - 1 ? " and " : ", ") : "", tally({ ...filter, where: name }, found => `${number(found)} ${found === 1 ? "lies" : "lie"} ${name === "intergenic" ? "between genes" : name === "intron" ? "in an intron" : name === "exon" ? "in an exon" : `in ${name}`}`)]), "."));
     root.append(h("div", { class: "listhead" }, h("p", { role: "status", "data-total": genes.length }, bold(number(genes.length)), ` ${genes.length === 1 ? "gene" : "genes"} hit by ${levelled(filter)}`)));
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([

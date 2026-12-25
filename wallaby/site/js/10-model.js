@@ -389,6 +389,7 @@ function buildRelations() {
 const onlyShort = (donor, sample) => !READS.get(donor)?.has(sample) && (DEPTH_BY_SAMPLE.get(sample)?.get(donor)?.reads ?? 0) > 0;
 // How much of a donor the samples hold: {samples: with reads of it, reads, perMillion: added over the samples, peak: the most in one}
 const donorReads = name => DONOR_READS_CACHE.get(name) ?? EMPTY_READS;
+const studyCountOf = transfer => transfer.n_studies ?? unique(transfer.v.samples.map(s => BY_SAMPLE.get(s)?.study || s)).length;
 
 // What is worked out once for each insertion, and kept in `transfer.v`. What takes longer to make (the joins, each sample's share, the cautions and the reasons in
 // words) is made the first time it is asked for: a run of many samples has tens of thousands of insertions and most are never opened.

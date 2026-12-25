@@ -10,6 +10,7 @@ The script is kept as several files in site/js, read in the order of their names
 script of the page. A run reads the files of site/ each time it writes the page, so site/index.html may only use the slots that write_page fills.
 """
 import base64
+from collections import Counter
 import gzip
 import html
 import json
@@ -112,7 +113,8 @@ def donors_line(results, shown):
         counts[each.get("virus")] = counts.get(each.get("virus"), 0) + 1
     if not labels or not all(name in labels for name in counts):
         return ""
-    repeated = [label for label in labels.values() if list(labels.values()).count(label) > 1]  # an address then says the name of the sequence
+    label_counts = Counter(labels.values())
+    repeated = {label for label, n in label_counts.items() if n > 1}  # an address then says the name of the sequence
     items = [f"<li><b data-plain=\"{html.escape('donor=' + quote(name if labels[name] in repeated else labels[name], safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(labels[name], labels[name]))}</li>"
              for name, count in sorted(counts.items(), key=lambda each: -each[1])]
     return "<ul class=\"levels\">" + "".join(items) + "</ul>"

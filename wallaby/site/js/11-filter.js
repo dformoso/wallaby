@@ -200,15 +200,57 @@ function tierChoices(filter) {
   if (!choices.some(choice => choice.tier === now.tier)) choices.splice(-1, 0, now); // an address can ask for levels that no chip stands for: then that choice gets a chip
   return choices;
 }
+// Single-pass exact counts for a facet menu on the insertions list: matches count({ ...filter, [field]: value })
+const FACET_FIELDS = new Set(["sample", "chr", "where", "shared", "caution"]);
+function facetCounts(filter, field) {
+  const base = select(without(filter, field)), counts = new Map();
+  const bump = k => counts.set(k, (counts.get(k) ?? 0) + 1);
+  for (const t of base) {
+    if (field === "sample") for (const sName of unique(t.v.samples)) bump(sName);
+    else if (field === "chr") bump(t.chr);
+    else if (field === "where") bump(t.v.where || "unknown");
+    else if (field === "shared") { if (t.v.nsamples >= 2) bump("true"); }
+    else if (field === "caution") {
+      const codes = unique(t.v.flagCodes);
+      if (codes.length) { bump("any"); for (const code of codes) bump(code); }
+      else bump("none");
+    }
+  }
+  return { total: base.length, counts };
+}
 // The donors that have rows under the other conditions, most first: [{name, count}]
 function donorChoices(filter, list = "insertions") {
   const f = tidy(filter), rest = without(f, "donor"), rows = [];
   const bioRank = name => (f.kind === "vector" || f.kind === "control" ? 0 : isBioKind(CONTIG.get(name)?.kind) ? 0 : 1);
+  let countsInRest = null, genesUsual = null;
+  if (list === "insertions") {
+    countsInRest = new Map();
+    for (const t of select(rest)) countsInRest.set(t.v.donor, (countsInRest.get(t.v.donor) ?? 0) + 1);
+  } else if (list === "genes") {
+    countsInRest = new Map();
+    genesUsual = new Map();
+    for (const t of select(rest)) {
+      let set = countsInRest.get(t.v.donor);
+      if (!set) { set = new Set(); countsInRest.set(t.v.donor, set); }
+      for (const g of t.v.genes) set.add(g);
+    }
+    for (const t of select({})) {
+      let set = genesUsual.get(t.v.donor);
+      if (!set) { set = new Set(); genesUsual.set(t.v.donor, set); }
+      for (const g of t.v.genes) set.add(g);
+    }
+  }
   for (const contig of CONTIGS) {
     if (!byDonor.has(contig.name)) continue;
     if (f.kind && (f.kind === "bio" ? !isBioKind(contig.kind) : contig.kind !== f.kind)) continue;
     if (f.family && donorFamily(contig.name).toLowerCase() !== f.family.toLowerCase()) continue;
-    rows.push({ name: contig.name, count: sizeOf(list, { ...rest, donor: [contig.name] }), usual: sizeOf(list, { donor: [contig.name] }) });
+    const cVal = list === "insertions" ? (countsInRest.get(contig.name) ?? 0)
+      : list === "genes" ? (countsInRest.get(contig.name)?.size ?? 0)
+      : sizeOf(list, { ...rest, donor: [contig.name] });
+    const uVal = list === "insertions" ? (DONOR_MAIN_COUNTS.get(contig.name) ?? 0)
+      : list === "genes" ? (genesUsual.get(contig.name)?.size ?? 0)
+      : sizeOf(list, { donor: [contig.name] });
+    rows.push({ name: contig.name, count: cVal, usual: uVal });
   }
   return rows.sort((a, b) => (bioRank(a.name) - bioRank(b.name)) || (b.count - a.count) || (b.usual - a.usual));
 }

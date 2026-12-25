@@ -807,7 +807,8 @@ function drawOverviewChromosomes(host, filter, rows) {
 // ---------- Tab 4: Recurrence & Hotspots ----------
 
 function drawOverviewHotspots(host, filter, rows) {
-  const recurrent = rows.filter(transfer => transfer.v.nsamples >= 2).sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank).slice(0, 10);
+  const hasStudy = SAMPLES.some(sample => sample.study);
+  const recurrent = rows.filter(transfer => transfer.v.nsamples >= 2).sort((a, b) => (hasStudy ? studyCountOf(b) - studyCountOf(a) : 0) || b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank).slice(0, 10);
   const spots = hotspotsOf(filter).slice(0, 10);
 
   const left = h("div", { class: "stack-s" },
@@ -815,8 +816,8 @@ function drawOverviewHotspots(host, filter, rows) {
     SAMPLES.length > 1
       ? (recurrent.length
         ? tableFrom({
-            head: ["Place", ANNOTATED ? "Gene" : "Donor", "Samples", "Evidence"],
-            rows: recurrent.map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.nsamples, evidence(t.v.tier)]),
+            head: ["Place", ANNOTATED ? "Gene" : "Donor", "Samples", ...(hasStudy ? ["Studies"] : []), "Evidence"],
+            rows: recurrent.map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.nsamples, ...(hasStudy ? [studyCountOf(t)] : []), evidence(t.v.tier)]),
           })
         : h("p", { class: "muted" }, "No insertion in the current selection is shared by 2 or more samples."))
       : (rows.length

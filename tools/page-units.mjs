@@ -520,7 +520,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -959,6 +959,37 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     rb.isConnected = true;
     dom.redrawAll();
     assert.equal(rb.findAll(n => n.attrs.class === "rs-bar").length, 1, "readsBlock renders read-support composition strip");
+  });
+  check("Loop 6 facetCounts and single-pass donorChoices match count(), and studyCountOf renders .stag badge", () => {
+    const contigs = [
+      { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true },
+      { name: "is6110", label: "IS6110", kind: "bacterial_te", length: 1360, circular: false, info: { Family: "IS3" } },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1, flags: [flag("shared_junction", "sj")] }), virus: "hpv18", chr: "chr1", genes: "MYC", where: "intron", samples: ["S1", "S2"], n_samples: 2, n_studies: 2, breakpoint: joinFor(1100, { donor_chrom: "hpv18" }), joins: [joinFor(1100, { donor_chrom: "hpv18" })] },
+        { ...engineCall(2, { tier: 2 }), virus: "is6110", chr: "chr2", genes: "TP53, MYC", where: "exon", samples: ["S1"], n_samples: 1, breakpoint: joinFor(2100, { donor_chrom: "is6110" }), joins: [joinFor(2100, { donor_chrom: "is6110" })] },
+        { ...engineCall(3, { tier: 3, flags: [flag("one_sided", "one")] }), virus: "hpv18", chr: "chr1", genes: "", where: "intergenic", samples: ["S3"], n_samples: 1, breakpoint: joinFor(3100, { donor_chrom: "hpv18" }), joins: [joinFor(3100, { donor_chrom: "hpv18" })] },
+      ]),
+      donor: { name: "screen_v3", length: 9217, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chr2", 242193529]] },
+      samples: [{ name: "S1", stage: "done", study: "P1" }, { name: "S2", stage: "done", study: "P2" }, { name: "S3", stage: "done", study: "P3" }],
+    });
+    const fAll = { tier: "all" };
+    for (const [field, val] of [["sample", "S1"], ["sample", "S2"], ["chr", "chr1"], ["chr", "chr2"], ["where", "intron"], ["where", "exon"], ["shared", true], ["caution", "any"], ["caution", "none"], ["caution", "shared_junction"]]) {
+      const fast = dom.facetCounts(fAll, field);
+      assert.equal(fast.counts.get(String(val)) ?? 0, dom.count({ ...fAll, [field]: val }), `facetCounts mismatch for ${field}=${val}`);
+      assert.equal(fast.total, dom.count(fAll));
+    }
+    const dcIns = dom.donorChoices({ tier: "all" }, "insertions");
+    same(dcIns.map(r => [r.name, r.count, r.usual]), [["hpv18", 2, 1], ["is6110", 1, 1]]);
+    const dcGenes = dom.donorChoices({ tier: "all" }, "genes");
+    same(dcGenes.map(r => [r.name, r.count, r.usual]), [["is6110", 2, 2], ["hpv18", 1, 1]]);
+    assert.equal(dom.studyCountOf(dom.TRANSFERS.find(t => t.id === 1)), 2);
+    const sCol = dom.insertionColumns({}).find(c => c.key === "sample");
+    const rendered = domContext.document.createElement("div");
+    rendered.append(...sCol.render(dom.TRANSFERS.find(t => t.id === 1)));
+    assert.equal(rendered.findAll(n => n.attrs.class === "stag").length, 1, "sample cell shows multi-study badge");
   });
 }
 

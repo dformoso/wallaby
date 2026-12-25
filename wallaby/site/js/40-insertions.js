@@ -19,7 +19,7 @@ function insertionColumns(fixed = {}) {
   const small = text => (text ? h("small", null, text) : null);
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", render: ({ v }) => { const sName = v.samples[0]; const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer); const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null, studies >= 2 ? h("small", { class: "stag" }, `${number(studies)} studies`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "Locus ID", render: ({ id }) => String(id), value: ({ id }) => id },
     { key: "chr", label: "Chromosome", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
@@ -136,7 +136,10 @@ function donorChips(filter, at = listHref, list = "insertions") {
 // A menu of one field of the filter: everything, then each value with the rows it would leave
 function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {
   const f = tidy(filter), rest = without(f, field);
-  const options = [{ text: everything, href: at(rest), count: sizeOf(list, rest), current: !f[field] }, ...values.map(({ value, text }) => { const other = { ...f, [field]: value }; return { text, href: at(other), count: sizeOf(list, other), current: String(f[field]) === String(value) }; })];
+  const fast = list === "insertions" && FACET_FIELDS.has(field) ? facetCounts(f, field) : null;
+  const countOf = value => (fast ? (fast.counts.get(String(value)) ?? 0) : sizeOf(list, { ...f, [field]: value }));
+  const totalCount = fast ? fast.total : sizeOf(list, rest);
+  const options = [{ text: everything, href: at(rest), count: totalCount, current: !f[field] }, ...values.map(({ value, text }) => ({ text, href: at({ ...f, [field]: value }), count: countOf(value), current: String(f[field]) === String(value) }))];
   if (!options.some(option => option.current)) options.push({ text: conditions(f).find(each => each.field === field)?.text ?? String(f[field]), href: at(f), count: sizeOf(list, f), current: true });
   return menu(label, options.filter(option => option.count || option.current), { key: `menu-${field}`, list });
 }
