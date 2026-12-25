@@ -116,7 +116,7 @@ while ($true) {
     $gpuTag = (docker images -q dformoso/wallaby-engine:2026.12-gpu 2>$null) -join ''
     if ($gpuTag) { $env:WALLABY_ENGINE_IMAGE = 'dformoso/wallaby-engine:2026.12-gpu' }
     Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT)) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE)"
-    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" --serve 8765 2>&1 | Add-Content (Join-Path $state "$name.log")
+    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" 2>&1 | Add-Content (Join-Path $state "$name.log")
     Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
     if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
     if (Pending) {
