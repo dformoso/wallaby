@@ -27,8 +27,8 @@ function dot(parent, x, y, tier, radius = 5) {
   return parent.appendChild(s("circle", { cx: x, cy: y, r: radius, fill: tierFill(tier), stroke: "var(--bg)", "stroke-width": 2 }));
 }
 function insertionTip(transfer) {
-  const v = transfer.v;
-  return [`${donorLabel(v.donor)} at ${v.locusText}`, `${tierInfo(v.tier).label}, ${plural(v.nsamples, "sample")}, ${plural(v.crossing, "read pair")}`, spotText(transfer)].filter(Boolean);
+  const v = transfer.v, shortName = donorShortLabel(v.donor, 28), fullName = donorCommonName(v.donor);
+  return [`${shortName} at ${v.locusText}`, fullName && fullName !== shortName ? short(fullName, 72) : "", `${tierInfo(v.tier).label}, ${plural(v.nsamples, "sample")}, ${plural(v.crossing, "read pair")}`, spotText(transfer)].filter(Boolean);
 }
 
 // ---------- Where the insertions lie ----------
@@ -133,7 +133,7 @@ function genomeChart(transfers) {
     draw: host => genomeStrip(host, transfers, genomeMode),
     table: () => ({
       head: ["Place", "Donor", "Gene", "Evidence", "Samples", "Read pairs"],
-      rows: [...transfers].sort((a, b) => a.v.position - b.v.position).map(transfer => [h("a", { href: insertionHref(transfer) }, transfer.v.locusText), donorLabel(transfer.v.donor), transfer.v.genes[0] ?? "–", tierInfo(transfer.v.tier).label, transfer.v.nsamples, transfer.v.crossing]),
+      rows: [...transfers].sort((a, b) => a.v.position - b.v.position).map(transfer => [h("a", { href: insertionHref(transfer) }, transfer.v.locusText), donorShortLabel(transfer.v.donor, 28), transfer.v.genes[0] ?? "–", tierInfo(transfer.v.tier).label, transfer.v.nsamples, transfer.v.crossing]),
     }),
     actions: (() => {
       let box = null;
@@ -243,7 +243,7 @@ function qcStrip(host, samples) {
       const tall = finite(value) ? Math.max(2, panel.scale(value) * (panelHeight - 24)) : 0;
       if (tall) link.append(s("rect", { x, y: panel.y + panelHeight - tall, width: barWidth, height: tall, rx: Math.min(3, barWidth / 3), fill: panel.odd.has(at) ? "var(--warn)" : "var(--ink-3)" }));
       link.append(s("rect", { x: left + at * column, y: panel.y, width: column, height: panelHeight, fill: "transparent" }));
-      tipOn(link, () => [sample.name, `${plural(sample.sequenced ?? 0, "pair")} sequenced`, `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, "pair")})`, panel.odd.has(at) ? "unlike most samples" : ""].filter(Boolean));
+      tipOn(link, () => [sample.name, sampleDonorFacts(sample), `${plural(sample.sequenced ?? 0, "pair")} sequenced`, `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, "pair")})`, panel.odd.has(at) ? "unlike most samples" : ""].filter(Boolean));
       svg.append(link);
       if (panel.odd.has(at) && tall) svg.append(s("text", { x: clamp(x + barWidth / 2, 40, width - 40), y: panel.y + panelHeight - tall - 6, "text-anchor": "middle", class: "strong halo" }, sample.name.length > 14 ? `${sample.name.slice(0, 13)}…` : sample.name));
     });

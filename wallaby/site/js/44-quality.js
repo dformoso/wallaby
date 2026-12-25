@@ -53,8 +53,8 @@ function viewQualityOf(route) {
     { label: "Adapters cut from", value: sample.adapter_trimmed != null ? plural(sample.adapter_trimmed, "pair") : null }, { label: "Downloaded", value: sample.input_gb ? size(sample.input_gb) : null, note: sample.accession }]),
     sample.quality?.length ? qualityCurves(sample) : null));
 
-  const donors = CONTIGS.map(contig => ({ contig, reads: READS.get(contig.name)?.get(name) })).filter(row => row.reads).sort((a, b) => b.reads.per_million - a.reads.per_million);
-  root.append(block("Reads mapped to the donor", { id: "to-donor" }, facts([fact("viral_fraction", `${plural(sample.donor_pairs ?? 0, "pair")}`), MULTI ? { label: "Donors with reads", value: number(donors.length), note: `of ${number(CONTIGS.length)} searched for` } : null])), ...depthCharts(sample));
+  const donorsCount = SAMPLE_READS.get(name)?.size ?? 0;
+  root.append(block("Reads mapped to the donor", { id: "to-donor" }, facts([fact("viral_fraction", `${plural(sample.donor_pairs ?? 0, "pair")}`), MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)} searched for` } : null])), ...depthCharts(sample));
 
   root.append(block(`Reads mapped to ${HOST()}`, { id: "to-human" }, facts([
     { label: "Read pairs that cross", term: "crossing", value: number(sample.crossing), note: "one side on each genome" }, { label: "Chimeric reads", term: "chimeric", value: number(sample.split), note: "before places are called" },
@@ -67,18 +67,29 @@ function viewQualityOf(route) {
 function depthCharts(sample) {
   const depth = sample.donor_depth;
   if (!depth) return [];
-  const mine = select({ sample: sample.name }), joinsOn = contig => mine.filter(transfer => transfer.v.donor === contig.name).flatMap(transfer => {
+  const mineByDonor = new Map();
+  for (const transfer of select({ sample: sample.name })) {
+    let bucket = mineByDonor.get(transfer.v.donor);
+    if (!bucket) { bucket = []; mineByDonor.set(transfer.v.donor, bucket); }
+    bucket.push(transfer);
+  }
+  const joinsOn = contig => (mineByDonor.get(contig.name) ?? []).flatMap(transfer => {
     const own = transfer.v.own.get(sample.name)?.breakpoint, join = own?.donor != null && transfer.v.joins.find(each => each.donor === own.donor);
     return own?.donor != null ? [{ pos: own.donor, tier: transfer.v.tier, flank: join?.flank, orientation: join?.orientation, contig: contig.name, transfer: transfer.id, fragments: join?.fragments }] : [];
   });
-  const rows = CONTIGS.map(contig => ({ contig, reads: READS.get(contig.name)?.get(sample.name), mean: (depth.contigs?.find(each => each.name === contig.name) ?? (MULTI ? null : depth))?.mean ?? [], joins: joinsOn(contig) }))
+  const dMap = DEPTH_BY_SAMPLE.get(sample.name), sReads = SAMPLE_READS.get(sample.name);
+  const candidates = MULTI ? [...new Set([...(dMap?.keys() ?? []), ...mineByDonor.keys()])].map(name => CONTIG.get(name)).filter(Boolean) : CONTIGS;
+  const rows = candidates.map(contig => ({ contig, reads: sReads?.get(contig.name), mean: (dMap?.get(contig.name) ?? (MULTI ? null : depth))?.mean ?? [], joins: joinsOn(contig) }))
     .filter(row => row.mean.length && (row.reads || row.joins.length)).sort((a, b) => b.joins.length - a.joins.length || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
-  const draw = ({ contig, reads, mean, joins }, at) => chart(`depth-${at}`, `Read depth along ${contig.label}`, { level: "h3", hint: `${reads ? plural(reads.reads, "read") : "Only short matches"}${joins.length ? `; ${plural(joins.length, "join")} of this sample marked` : ""}`,
-    actions: h("a", { class: "btn", href: donorHref(contig.name, { sample: sample.name }) }, "This donor"), legend: joins.length ? levelLegend() : undefined,
-    draw: host => donorTrack(host, { junctions: joins.length ? joins : null, depth: { bin: depth.bin, mean }, lanes: 4, depthLabel: "mean depth", contig, aria: `Depth of the reads of ${sample.name} along ${contig.label}, with its genes${joins.length ? " and the joins of its insertions" : ""}.` }),
-    table: () => ({ head: ["Bases", "Mean depth"], rows: mean.map((value, bin) => [`${number(bin * depth.bin + 1)}–${number(Math.min(contig.length, (bin + 1) * depth.bin))}`, value]) }) });
+  const draw = ({ contig, reads, mean, joins }, at) => {
+    const sLabel = donorShortLabel(contig.name, 32);
+    return chart(`depth-${at}`, `Read depth along ${sLabel}`, { level: "h3", hint: `${reads ? plural(reads.reads, "read") : "Only short matches"}${joins.length ? `; ${plural(joins.length, "join")} of this sample marked` : ""}`,
+      actions: h("a", { class: "btn", href: donorHref(contig.name, { sample: sample.name }) }, "This donor"), legend: joins.length ? levelLegend() : undefined,
+      draw: host => donorTrack(host, { junctions: joins.length ? joins : null, depth: { bin: depth.bin, mean }, lanes: 4, depthLabel: "mean depth", contig, aria: `Depth of the reads of ${sample.name} along ${sLabel}, with its genes${joins.length ? " and the joins of its insertions" : ""}.` }),
+      table: () => ({ head: ["Bases", "Mean depth"], rows: mean.map((value, bin) => [`${number(bin * depth.bin + 1)}–${number(Math.min(contig.length, (bin + 1) * depth.bin))}`, value]) }) });
+  };
   const first = rows.slice(0, 2).map(draw), rest = rows.slice(2);
-  return rest.length ? [...first, h("div", { class: "folds" }, fold(`Read depth along ${plural(rest.length, "more donor")}`, () => h("div", { class: "stack" }, rest.slice(0, 12).map((row, at) => draw(row, at + 2)), rest.length > 12 ? h("p", { class: "note" }, `And ${listOf(rest.slice(12).map(row => row.contig.label), 20)}, on their own pages.`) : null), { id: "more-depth", hint: listOf(rest.map(row => row.contig.label), 4) }))] : first;
+  return rest.length ? [...first, h("div", { class: "folds" }, fold(`Read depth along ${plural(rest.length, "more donor")}`, () => h("div", { class: "stack" }, rest.slice(0, 12).map((row, at) => draw(row, at + 2)), rest.length > 12 ? h("p", { class: "note" }, `And ${listOf(rest.slice(12).map(row => donorShortLabel(row.contig.name, 26)), 20)}, on their own pages.`) : null), { id: "more-depth", hint: listOf(rest.map(row => donorShortLabel(row.contig.name, 26)), 4) }))] : first;
 }
 
 // Mean quality along each read, before and after trimming

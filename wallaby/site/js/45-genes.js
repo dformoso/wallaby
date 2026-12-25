@@ -14,8 +14,8 @@ function hotspotsOf(filter) {
     .filter(row => row.rows.length > 1 && row.samples > 1).sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length);
 }
 
-// What these two pages can be asked: the evidence level, the donor and the sample
-const ofMap = filter => tidy({ tier: filter.tier, donor: filter.donor, sample: filter.sample });
+// What these two pages can be asked: the evidence level, category, family, donor and sample
+const ofMap = filter => tidy({ tier: filter.tier, kind: filter.kind, family: filter.family, donor: filter.donor, sample: filter.sample });
 const mapFilters = (filter, at, list) => h("div", { class: "filters" }, kindChips(filter, at, list), donorChips(filter, at, list), SAMPLES.length > 1 ? h("div", { class: "menus line" }, fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), filter, at, list)) : null);
 
 function viewGenes(route) {

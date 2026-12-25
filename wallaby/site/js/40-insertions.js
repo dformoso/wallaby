@@ -4,6 +4,14 @@
 
 const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such as chr17_KI270729v1_random may go over two lines
 // `fixed`: what the page of the table is about, and so does not need a column of its own
+function statusTag(transfer) {
+  if (transfer.is_control) return h("small", { class: "dtag bad" }, "Control");
+  if (transfer.human_repeat?.inside) return h("small", { class: "dtag warn" }, "Known human TE");
+  const kind = CONTIG.get(transfer.v.donor)?.kind;
+  if (transfer.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te")) return h("small", { class: "dtag ok" }, "Outside human TE");
+  if (kind === "vector") return h("small", { class: "dtag muted" }, "Vector");
+  return null;
+}
 function insertionColumns(fixed = {}) {
   const small = text => (text ? h("small", null, text) : null);
   return [
@@ -15,7 +23,7 @@ function insertionColumns(fixed = {}) {
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
     { key: "pairs", label: "Read pairs that cross", numeric: true, render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
-    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => tipOn(h("span", null, donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), value: ({ v }) => donorLabel(v.donor) }] : []),
+    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: transfer => { const { v } = transfer; return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", null, donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), statusTag(transfer)]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
     { key: "checks", label: "Checks", title: `One mark for each check of the numbers of the insertion${PROVEN_BY_ENGINE ? " and of the engine's own checks" : ""}: filled passed, dashed failed, a short bar does not apply. Open the insertion to see what each one asked.`, render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
     { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
@@ -106,7 +114,7 @@ function kindChips(filter, at = listHref, list = "insertions") {
   }
   for (const kind of KINDS) {
     const kf = { ...base, kind }, n = sizeOf(list, kf), usual = sizeOf(list, { ...NO_FILTER, kind });
-    if (n || usual || f.kind === kind) chips.push(chip(kindName(kind), { href: at(kf), count: n, current: f.kind === kind, key: `kind-${kind}`, list }));
+    if (n || usual || f.kind === kind) chips.push(chip(kindName(kind), { href: at(kf), count: n, current: f.kind === kind, key: `kind-${kind}`, mark: kindDot(kind), list }));
   }
   return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
 }

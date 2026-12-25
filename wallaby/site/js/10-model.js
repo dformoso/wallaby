@@ -20,7 +20,10 @@ let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], te
 let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
 let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = []; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
 const CONTIG = new Map(); // name: {name, id: as the results call it, label: as the page writes it, kind, length, circular, index, genes, info, sequence}
-let PAIRS = new Map(), READS = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
+let LABEL_COUNTS = new Map(), BY_LABEL = new Map(), BY_ID_KEY = new Map(), BY_LABEL_LOWER = new Map();
+let BY_GENE = new Map(), GENE_MODELS_BY_NAME = new Map();
+let PAIRS = new Map(), READS = new Map(), SAMPLE_READS = new Map(), DEPTH_BY_SAMPLE = new Map(), DONOR_READS_CACHE = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
+const EMPTY_READS = { samples: 0, reads: 0, perMillion: 0, peak: 0 };
 let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
 const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
 
@@ -58,6 +61,20 @@ function adopt(packed) {
   BY_ID = new Map(TRANSFERS.map(transfer => [transfer.id, transfer]));
   COUNTED = new Set(TRANSFERS.flatMap(transfer => transfer.loci ?? []));
   GRADED = !TRANSFERS.length || TRANSFERS.some(transfer => transfer.v.tier > 0); // an older document has no tiers
+  BY_GENE = new Map();
+  GENE_MODELS_BY_NAME = new Map();
+  for (const transfer of TRANSFERS) {
+    for (const g of transfer.v.genes) {
+      const up = g.toUpperCase();
+      let bucket = BY_GENE.get(up);
+      if (!bucket) { bucket = []; BY_GENE.set(up, bucket); }
+      bucket.push(transfer);
+    }
+    for (const model of transfer.gene_models ?? []) {
+      const up = String(model.name ?? "").toUpperCase();
+      if (up && !GENE_MODELS_BY_NAME.has(up)) GENE_MODELS_BY_NAME.set(up, { chr: transfer.chr, model });
+    }
+  }
   buildRelations();
   resetLists();
 }
@@ -192,19 +209,19 @@ function geneHoverLines(geneName) {
   const lines = [info?.name ? `${name} — ${info.name}` : name];
   const meta = [info?.type, info?.location, info?.group ? short(String(info.group), 56) : ""].filter(Boolean).join(" · ");
   if (meta) lines.push(meta);
-  const hits = TRANSFERS.filter(t => t.v.genes.some(g => g.toUpperCase() === up));
-  const modelHolder = hits.find(t => (t.gene_models ?? []).some(m => String(m.name ?? "").toUpperCase() === up))
-    ?? TRANSFERS.find(t => (t.gene_models ?? []).some(m => String(m.name ?? "").toUpperCase() === up));
-  if (modelHolder) {
-    const m = modelHolder.gene_models.find(each => String(each.name ?? "").toUpperCase() === up);
-    if (m) {
-      const span = m.end >= m.start ? m.end - m.start + 1 : 0;
-      const parts = [`${modelHolder.chr}:${number(m.start)}–${number(m.end)}`];
-      if (span) parts.push(distance(span));
-      if (m.strand && m.strand !== ".") parts.push(`${m.strand === "-" ? "−" : "+"} strand`);
-      if (m.exons?.length) parts.push(plural(m.exons.length, "exon"));
-      lines.push(parts.join(" · "));
-    }
+  const hits = BY_GENE.get(up) ?? [];
+  const hitModelHolder = hits.find(t => (t.gene_models ?? []).some(m => String(m.name ?? "").toUpperCase() === up));
+  const modelEntry = hitModelHolder
+    ? { chr: hitModelHolder.chr, model: hitModelHolder.gene_models.find(each => String(each.name ?? "").toUpperCase() === up) }
+    : GENE_MODELS_BY_NAME.get(up);
+  if (modelEntry?.model) {
+    const m = modelEntry.model;
+    const span = m.end >= m.start ? m.end - m.start + 1 : 0;
+    const parts = [`${modelEntry.chr}:${number(m.start)}–${number(m.end)}`];
+    if (span) parts.push(distance(span));
+    if (m.strand && m.strand !== ".") parts.push(`${m.strand === "-" ? "−" : "+"} strand`);
+    if (m.exons?.length) parts.push(plural(m.exons.length, "exon"));
+    lines.push(parts.join(" · "));
   }
   if (hits.length) {
     const sampleSet = new Set(hits.flatMap(t => t.v.samples));
@@ -259,6 +276,10 @@ function buildContigs(doc) {
   SCREEN = doc.screen?.donors?.length ? doc.screen : null;
   const genes = groupedBy(doc.donor?.genes ?? [], gene => gene.contig ?? "");
   CONTIG.clear();
+  LABEL_COUNTS = new Map();
+  BY_LABEL = new Map();
+  BY_ID_KEY = new Map();
+  BY_LABEL_LOWER = new Map();
   CONTIGS = listed.map((each, index) => {
     const lib = library.get(each.name) ?? {}, scr = screened.get(each.name) ?? {};
     const length = each.length ?? lib.length ?? scr.length ?? DONOR.length, circular = Boolean(each.circular ?? lib.circular ?? DONOR.circular);
@@ -267,6 +288,11 @@ function buildContigs(doc) {
     const contig = { name: each.name, id, label: VIRUS_NAMES[id] ?? id, kind: each.kind ?? lib.kind ?? scr.kind ?? "donor", length, circular, index,
       genes: mine.map(gene => withPieces(gene, length, circular)), info: lib.info ?? each.info ?? null, sequence: lib.sequence ?? "" };
     CONTIG.set(contig.name, contig);
+    LABEL_COUNTS.set(contig.label, (LABEL_COUNTS.get(contig.label) ?? 0) + 1);
+    if (!BY_LABEL.has(contig.label)) BY_LABEL.set(contig.label, contig.name);
+    if (!BY_ID_KEY.has(contig.id)) BY_ID_KEY.set(contig.id, contig.name);
+    const lower = contig.label.toLowerCase();
+    if (!BY_LABEL_LOWER.has(lower)) BY_LABEL_LOWER.set(lower, contig.name);
     return contig;
   });
   KINDS = ["virus", "bacterial_te", "shared_te", "transposon", "vector", "control", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
@@ -296,8 +322,12 @@ const contigOf = name => CONTIG.get(name) ?? (MULTI ? null : CONTIGS[0] ?? null)
 const donorLabel = name => (MULTI ? CONTIG.get(name)?.label ?? name ?? "" : DONOR.name);
 const kindName = kind => KIND_NAMES[kind] ?? `${upper(kind)} sequences`;
 // How a donor is written in an address: its label, unless two share one
-const donorKey = name => { const label = donorLabel(name); return CONTIGS.filter(contig => contig.label === label).length > 1 ? name : label; };
-const donorFromKey = key => CONTIGS.find(contig => contig.name === key)?.name ?? CONTIGS.find(contig => contig.label === key)?.name ?? CONTIGS.find(contig => contig.id === key)?.name ?? CONTIGS.find(contig => contig.label.toLowerCase() === key.toLowerCase())?.name ?? null;
+const donorKey = name => { const label = donorLabel(name); return (LABEL_COUNTS.get(label) ?? 0) > 1 ? name : label; };
+const donorFromKey = key => {
+  if (key == null) return null;
+  const s = String(key);
+  return CONTIG.has(s) ? s : BY_LABEL.get(s) ?? BY_ID_KEY.get(s) ?? BY_LABEL_LOWER.get(s.toLowerCase()) ?? null;
+};
 // The place on a donor sequence as it is written: "HPV16:223" (with one sequence, the donor's name)
 const donorPlace = (point, fallback) => (point?.donor != null ? `${donorLabel(point.donor_chrom ?? fallback)}:${number(point.donor)}` : "");
 
@@ -305,12 +335,31 @@ const donorPlace = (point, fallback) => (point?.donor != null ? `${donorLabel(po
 function buildRelations() {
   PAIRS = new Map();
   READS = new Map();
+  SAMPLE_READS = new Map();
+  DEPTH_BY_SAMPLE = new Map();
+  DONOR_READS_CACHE = new Map();
   for (const transfer of TRANSFERS) {
     const bySample = PAIRS.get(transfer.v.donor) ?? new Map();
     PAIRS.set(transfer.v.donor, bySample);
     for (const sample of transfer.v.samples) { const list = bySample.get(sample); if (list) list.push(transfer); else bySample.set(sample, [transfer]); }
   }
-  const put = (donor, sample, reads, rate) => { const row = READS.get(donor) ?? new Map(); READS.set(donor, row); row.set(sample, { reads, per_million: rate }); };
+  const put = (donor, sample, reads, rate) => {
+    const info = { reads, per_million: rate };
+    let row = READS.get(donor);
+    if (!row) { row = new Map(); READS.set(donor, row); }
+    row.set(sample, info);
+    let sRow = SAMPLE_READS.get(sample);
+    if (!sRow) { sRow = new Map(); SAMPLE_READS.set(sample, sRow); }
+    sRow.set(donor, info);
+  };
+  for (const sample of SAMPLES) {
+    const contigs = sample.donor_depth?.contigs;
+    if (contigs?.length) {
+      const dMap = new Map();
+      for (const each of contigs) dMap.set(each.name, each);
+      DEPTH_BY_SAMPLE.set(sample.name, dMap);
+    }
+  }
   if (SCREEN?.cells) {
     for (const cell of SCREEN.cells) if (cell.reads || cell.per_million) put(cell.donor, cell.sample, cell.reads ?? 0, cell.per_million ?? 0);
   } else {
@@ -320,14 +369,20 @@ function buildRelations() {
       else if (CONTIGS.length && sample.donor_pairs) put(CONTIGS[0].name, sample.name, sample.donor_pairs, sample.viral_fraction != null ? sample.viral_fraction * 1e6 : 0);
     }
   }
+  for (const [donor, row] of READS) {
+    let reads = 0, perMillion = 0, peak = 0;
+    for (const each of row.values()) {
+      reads += each.reads ?? 0;
+      perMillion += each.per_million ?? 0;
+      if ((each.per_million ?? 0) > peak) peak = each.per_million;
+    }
+    DONOR_READS_CACHE.set(donor, { samples: row.size, reads, perMillion, peak });
+  }
 }
 // Reads of a donor that match it over 20 to 29 bases only: a human genome has them by the thousand, so they do not say that the donor is there
-const onlyShort = (donor, sample) => !READS.get(donor)?.has(sample) && (BY_SAMPLE.get(sample)?.donor_depth?.contigs?.find(each => each.name === donor)?.reads ?? 0) > 0;
+const onlyShort = (donor, sample) => !READS.get(donor)?.has(sample) && (DEPTH_BY_SAMPLE.get(sample)?.get(donor)?.reads ?? 0) > 0;
 // How much of a donor the samples hold: {samples: with reads of it, reads, perMillion: added over the samples, peak: the most in one}
-function donorReads(name) {
-  const rows = [...(READS.get(name)?.values() ?? [])];
-  return { samples: rows.length, reads: sum(rows, "reads"), perMillion: sum(rows, "per_million"), peak: top(rows.map(row => row.per_million)) };
-}
+const donorReads = name => DONOR_READS_CACHE.get(name) ?? EMPTY_READS;
 
 // What is worked out once for each insertion, and kept in `transfer.v`. What takes longer to make (the joins, each sample's share, the cautions and the reasons in
 // words) is made the first time it is asked for: a run of many samples has tens of thousands of insertions and most are never opened.

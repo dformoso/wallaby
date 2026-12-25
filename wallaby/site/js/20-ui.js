@@ -15,6 +15,7 @@ function levelLegend(...extra) {
   return h("div", { class: "legend" }, [1, 2, 3, 4].map(tier => h("span", null, h("i", { class: `sw t${tier}` }), tierInfo(tier).label)), ...extra);
 }
 const tierFill = tier => `var(--t${tier >= 1 && tier <= 4 ? tier : 0})`;
+const kindDot = kind => h("i", { class: `kdot k-${kind || "donor"}`, "aria-hidden": "true" });
 
 // ---------- Numbers that lead to a list ----------
 

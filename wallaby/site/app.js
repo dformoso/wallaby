@@ -268,6 +268,26 @@ function paintStatus(status) {
   const batchText = `${number(done)} of ${plural(total, "sample")} done${failed ? `, ${number(failed)} failed` : ""}`;
   say($("live-count"), target > total ? `${number(done)} of ${number(target)} WGS done (${batchText} in batch).` : `${batchText}.`);
   const bar = $("live-bar");
+  let cohort = $("live-cohort");
+  if (target > total) {
+    if (!cohort && bar?.parentElement) {
+      cohort = h("div", { id: "live-cohort", class: "cohort-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(target) },
+        h("span", { class: "cohort-track" }, h("b")),
+        h("small", { class: "cohort-pct" }));
+      bar.parentElement.insertBefore(cohort, bar);
+    }
+    if (cohort) {
+      const pct = clamp(done / target * 100, 0, 100);
+      cohort.hidden = false;
+      cohort.setAttribute("aria-valuenow", String(done));
+      cohort.setAttribute("aria-valuemax", String(target));
+      cohort.setAttribute("aria-label", `${number(done)} of ${number(target)} WGS done (${fixed(pct, 1)}%)`);
+      cohort.firstElementChild.firstElementChild.style.width = `${pct}%`;
+      say(cohort.lastElementChild, `${fixed(pct, 1)}% of ${number(target)} WGS`);
+    }
+  } else if (cohort) {
+    cohort.hidden = true;
+  }
   if (bar.children.length !== total) bar.replaceChildren(...entries.map(() => h("span", null, h("b"))));
   entries.forEach(([name, each], index) => {
     const segment = bar.children[index];

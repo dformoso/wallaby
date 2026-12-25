@@ -11,11 +11,19 @@ function viewSamples(route) {
   if (warn) root.append(warn);
   if (!SAMPLES.length) return finish("Samples", root, "samples");
   const hasStudy = SAMPLES.some(sample => sample.study);
-  const donorsOf = sample => unique(select({ ...filter, sample: sample.name }).map(transfer => donorShortLabel(transfer.v.donor, 20)));
+  const bySampleFiltered = new Map();
+  for (const transfer of select(filter)) {
+    for (const sName of transfer.v.samples) {
+      let bucket = bySampleFiltered.get(sName);
+      if (!bucket) { bucket = []; bySampleFiltered.set(sName, bucket); }
+      bucket.push(transfer);
+    }
+  }
+  const donorsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => donorShortLabel(transfer.v.donor, 20)));
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null, sampleDonorFacts(sample) ? h("small", null, sampleDonorFacts(sample)) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => sample.study || "–", value: sample => sample.study || "" }] : []),
-    { key: "found", label: "Putative insertions", numeric: true, render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => count({ ...filter, sample: sample.name }) },
+    { key: "found", label: "Putative insertions", numeric: true, render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
     ...(MULTI ? [{ key: "donors", label: "Donors in them", wrap: true, render: sample => listOf(donorsOf(sample), 3) || "–", value: sample => donorsOf(sample).length }] : []),
     { key: "reach", label: "Reads that reach a donor, per million", numeric: true, render: sample => (sample.viral_fraction == null ? "–" : perMillion(sample.viral_fraction * 1e6)), value: sample => sample.viral_fraction ?? -1 },
     { key: "pairs", label: "Read pairs sequenced", numeric: true, render: sample => number(sample.sequenced), value: sample => sample.sequenced ?? -1 },
@@ -108,7 +116,19 @@ function viewSample(route) {
 const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sample)?.reads; return reads ? number(reads) : onlyShort(donor, sample) ? h("span", { class: "muted" }, "only short matches") : "0"; };
 // The donors that this sample has reads of: joined to human or only there
 function donorsHere(sample, filter) {
-  const rows = CONTIGS.map(contig => ({ contig, reads: READS.get(contig.name)?.get(sample.name), found: count({ tier: filter.tier, sample: sample.name, donor: [contig.name] }) })).filter(row => row.reads || row.found).sort((a, b) => b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
+  const foundByDonor = new Map();
+  for (const transfer of select({ tier: filter.tier, sample: sample.name })) {
+    foundByDonor.set(transfer.v.donor, (foundByDonor.get(transfer.v.donor) ?? 0) + 1);
+  }
+  const sReads = SAMPLE_READS.get(sample.name);
+  const names = new Set([...foundByDonor.keys(), ...(sReads?.keys() ?? [])]);
+  const rows = [];
+  for (const dName of names) {
+    const contig = CONTIG.get(dName);
+    if (!contig) continue;
+    rows.push({ contig, reads: sReads?.get(dName), found: foundByDonor.get(dName) ?? 0 });
+  }
+  rows.sort((a, b) => b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   return block("Donors found in it", { id: "donors-here", hint: rows.length ? `A donor with reads and no insertion is in the DNA without being joined to ${HOST()} DNA.` : "" }, sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, donorShortLabel(row.contig.name, 36)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
     { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },

@@ -14,33 +14,40 @@ function selectDonors({ q = "", kind = "", family = "", all = false } = {}) {
 function viewDonors(route) {
   if (route.args[0] === "samples") return viewMatrix(route);
   if (!MULTI && CONTIGS.length === 1) return viewDonor({ ...route, args: [CONTIGS[0].name] });
-  const ask = donorAskFrom(route.query), at = more => address("donors", donorAsk({ ...ask, ...more })), rows = selectDonors(ask).map(contig => ({ contig, ...donorReads(contig.name), found: count({ tier: ask.tier, donor: [contig.name] }) })).sort((a, b) => b.found - a.found || b.perMillion - a.perMillion || a.contig.index - b.contig.index);
-  const root = h("div", { class: "stack" }), joined = CONTIGS.filter(contig => count({ tier: ask.tier, donor: [contig.name] })).length, choice = more => ({ ...ask, ...more }), donorChip = (label, more, current, key) => { const other = choice(more), n = selectDonors(other).length; return n || current ? h("a", { class: "chip", href: at(more), "aria-current": current ? "true" : undefined, "data-key": key, "data-count": n, "data-list": "donors" }, h("span", { class: "l" }, label), " ", h("span", { class: "n" }, number(n))) : null; };
+  const ask = donorAskFrom(route.query), at = more => address("donors", donorAsk({ ...ask, ...more }));
+  const donorCounts = new Map(), insByKind = new Map();
+  for (const transfer of select({ tier: ask.tier })) {
+    donorCounts.set(transfer.v.donor, (donorCounts.get(transfer.v.donor) ?? 0) + 1);
+    const kind = CONTIG.get(transfer.v.donor)?.kind ?? "donor";
+    insByKind.set(kind, (insByKind.get(kind) ?? 0) + 1);
+  }
+  const rows = selectDonors(ask).map(contig => ({ contig, ...donorReads(contig.name), found: donorCounts.get(contig.name) ?? 0 })).sort((a, b) => b.found - a.found || b.perMillion - a.perMillion || a.contig.index - b.contig.index);
+  const root = h("div", { class: "stack" }), joined = donorCounts.size, choice = more => ({ ...ask, ...more }), donorChip = (label, more, current, key) => { const other = choice(more), n = selectDonors(other).length; return n || current ? h("a", { class: "chip", href: at(more), "aria-current": current ? "true" : undefined, "data-key": key, "data-count": n, "data-list": "donors" }, h("span", { class: "l" }, label), " ", h("span", { class: "n" }, number(n))) : null; };
   if (SCREEN && MULTI) root.append(subtabs("Donors views", [["Donors & Library", address("donors", { tier: ask.tier }), true], ["All Donors × Samples", address("donors/samples", { tier: ask.tier }), false]]));
   root.append(pageHead("Donors", CONTIGS.length ? `The run looked for ${number(CONTIGS.length)} donor sequences. Reads of these samples match ${number(READS.size)} of them well, and ${number(joined)} ${joined === 1 ? "has" : "have"} ${levelled({ tier: ask.tier }).replace("every", "any")}${joined > READS.size ? ", some of which rest on short matches only" : ""}.` : "The donor is not described in these results.", levelMenu(tidy({ tier: ask.tier }), other => at({ tier: other.tier }))));
   if (!CONTIGS.length) return finish("Donors", root, "donors");
   if (KINDS.length > 1) {
-    root.append(h("div", { class: "insights-strip", role: "group", "aria-label": "Library summary by category" }, KINDS.map(kind => {
-      const libIn = CONTIGS.filter(c => c.kind === kind), foundIn = libIn.filter(isFound).length;
-      const insIn = count({ tier: ask.tier, kind });
-      return h("a", { class: `insight-card${ask.kind === kind ? " active" : ""}`, href: at({ kind: ask.kind === kind ? "" : kind, family: "" }), "aria-current": ask.kind === kind ? "true" : undefined },
-        h("span", { class: "ic-k" }, kindName(kind)), h("b", { class: "ic-n" }, number(libIn.length)), h("small", { class: "ic-d" }, `${number(foundIn)} detected · ${number(insIn)} calls`));
-    })));
+    const libByKind = new Map(), foundByKind = new Map();
+    for (const c of CONTIGS) {
+      libByKind.set(c.kind, (libByKind.get(c.kind) ?? 0) + 1);
+      if (isFound(c)) foundByKind.set(c.kind, (foundByKind.get(c.kind) ?? 0) + 1);
+    }
+    root.append(h("div", { class: "insights-strip", role: "group", "aria-label": "Library summary by category" }, KINDS.map(kind => h("a", { class: `insight-card${ask.kind === kind ? " active" : ""}`, href: at({ kind: ask.kind === kind ? "" : kind, family: "" }), "aria-current": ask.kind === kind ? "true" : undefined },
+      h("span", { class: "ic-k" }, kindDot(kind), kindName(kind)), h("b", { class: "ic-n" }, number(libByKind.get(kind) ?? 0)), h("small", { class: "ic-d" }, `${number(foundByKind.get(kind) ?? 0)} detected · ${number(insByKind.get(kind) ?? 0)} calls`)))));
   }
   const famStats = new Map();
-  for (const c of CONTIGS) {
-    if (ask.kind && c.kind !== ask.kind) continue;
+  for (const c of selectDonors({ ...ask, family: "" })) {
     const fam = donorFamily(c.name);
     let st = famStats.get(fam);
-    if (!st) { st = { fam, found: 0, total: 0 }; famStats.set(fam, st); }
-    st.total++;
+    if (!st) { st = { fam, count: 0, found: 0 }; famStats.set(fam, st); }
+    st.count++;
     if (isFound(c)) st.found++;
   }
-  const famList = [...famStats.values()].sort((a, b) => b.found - a.found || b.total - a.total || a.fam.localeCompare(b.fam)).slice(0, 80);
-  if (ask.family && !famList.some(item => item.fam.toLowerCase() === ask.family.toLowerCase())) famList.unshift({ fam: ask.family, found: 0, total: famStats.get(ask.family)?.total ?? 0 });
+  const famList = [...famStats.values()].sort((a, b) => b.count - a.count || b.found - a.found || a.fam.localeCompare(b.fam)).slice(0, 80);
+  if (ask.family && !famList.some(item => item.fam.toLowerCase() === ask.family.toLowerCase())) famList.unshift({ fam: ask.family, count: 0, found: 0 });
   const famMenu = famList.length > 1 ? menu("Family", [
     { text: "All families", href: at({ family: "" }), current: !ask.family },
-    ...famList.map(item => ({ text: short(item.fam, 30), title: item.fam, href: at({ family: item.fam }), current: ask.family.toLowerCase() === item.fam.toLowerCase(), count: ask.all ? item.total : item.found })),
+    ...famList.map(item => ({ text: short(item.fam, 30), title: item.fam, href: at({ family: item.fam }), current: ask.family.toLowerCase() === item.fam.toLowerCase(), count: item.count })),
   ], { key: "donor-family", list: "donors" }) : null;
   root.append(h("p", { class: "note" }, `A donor with reads but no insertion is in the DNA of a sample without being joined to ${HOST()} DNA: a virus that lives beside the chromosomes, a laboratory vector, or contamination. `, SCREEN && MULTI ? h("a", { href: address("donors/samples") }, "See every donor in every sample") : null),
     h("div", { class: "filters" }, h("div", { class: "choice" }, h("span", { class: "label" }, "Show"), donorChip("Found in the samples", { all: false }, !ask.all, "found"), donorChip("All that were looked for", { all: true }, ask.all, "all")),
@@ -82,15 +89,30 @@ function unjoinedNote(contig) {
 }
 function viewMatrix(route) {
   const ask = donorAskFrom(route.query), at = more => address("donors/samples", donorAsk({ ...ask, ...more })), rank = new Map((SCREEN?.by_donor ?? []).map((each, i) => [each.donor, i]));
-  const rowsOf = more => selectDonors({ ...ask, ...more }).map(contig => ({ contig, ...donorReads(contig.name), found: count({ tier: ask.tier, donor: [contig.name] }) })).filter(row => row.samples || row.found);
-  const rows = rowsOf({}).sort((a, b) => b.found - a.found || (rank.get(a.contig.name) ?? 1e6) - (rank.get(b.contig.name) ?? 1e6) || b.perMillion - a.perMillion);
+  const donorCounts = new Map(), pairCounts = new Map();
+  for (const transfer of select({ tier: ask.tier })) {
+    donorCounts.set(transfer.v.donor, (donorCounts.get(transfer.v.donor) ?? 0) + 1);
+    for (const sName of transfer.v.samples) {
+      const k = `${transfer.v.donor}\0${sName}`;
+      pairCounts.set(k, (pairCounts.get(k) ?? 0) + 1);
+    }
+  }
+  const kindCounts = new Map();
+  let kindTotal = 0;
+  for (const contig of selectDonors({ ...ask, kind: "" })) {
+    if (donorReads(contig.name).samples || donorCounts.get(contig.name)) {
+      kindTotal++;
+      kindCounts.set(contig.kind, (kindCounts.get(contig.kind) ?? 0) + 1);
+    }
+  }
+  const rows = selectDonors(ask).map(contig => ({ contig, ...donorReads(contig.name), found: donorCounts.get(contig.name) ?? 0 })).filter(row => row.samples || row.found).sort((a, b) => b.found - a.found || (rank.get(a.contig.name) ?? 1e6) - (rank.get(b.contig.name) ?? 1e6) || b.perMillion - a.perMillion);
   const root = h("div", { class: "stack" });
   root.append(subtabs("Donors views", [["Donors & Library", address("donors", { tier: ask.tier }), false], ["All Donors × Samples", address("donors/samples", { tier: ask.tier }), true]]),
     pageHead("Every donor in every sample", `The stronger the colour of a square, the more reads of that donor the sample has. A number is how many ${levelled({ tier: ask.tier })} were found there with it.`, levelMenu(tidy({ tier: ask.tier }), other => at({ tier: other.tier }))));
-  root.append(h("div", { class: "filters" }, KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Kind"), [["Any", ""], ...KINDS.map(kind => [kindName(kind), kind])].map(([label, kind]) => { const n = rowsOf({ kind }).length; return n || ask.kind === kind ? h("a", { class: "chip", href: at({ kind }), "aria-current": ask.kind === kind ? "true" : undefined, "data-key": `kind-${kind}` }, h("span", { class: "l" }, label), " ", h("span", { class: "n" }, number(n))) : null; })) : null,
+  root.append(h("div", { class: "filters" }, KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Kind"), [["Any", ""], ...KINDS.map(kind => [kindName(kind), kind])].map(([label, kind]) => { const n = kind ? kindCounts.get(kind) ?? 0 : kindTotal; return n || ask.kind === kind ? h("a", { class: "chip", href: at({ kind }), "aria-current": ask.kind === kind ? "true" : undefined, "data-key": `kind-${kind}` }, kind ? kindDot(kind) : null, h("span", { class: "l" }, label), " ", h("span", { class: "n" }, number(n))) : null; })) : null,
     h("div", { class: "menus line" }, donorSearch(ask, at))));
   const square = (contig, sample) => {
-    const reads = READS.get(contig.name)?.get(sample.name), found = count({ tier: ask.tier, donor: [contig.name], sample: sample.name });
+    const reads = READS.get(contig.name)?.get(sample.name), found = pairCounts.get(`${contig.name}\0${sample.name}`) ?? 0;
     if (!reads && !found) return null;
     const words = `${contig.label} in ${sample.name}: ${reads ? `${plural(reads.reads, "read")}, ${perMillion(reads.per_million, reads.reads)} per million read pairs` : "only short matches"}, ${found ? `${number(found)} ${insertionWord(found)}` : "no insertion"}`;
     const node = h("a", { class: `cell${found ? " joined" : ""}`, href: found ? listHref({ tier: ask.tier, donor: [contig.name], sample: sample.name }) : donorHref(contig.name, { sample: sample.name }), "aria-label": words, style: { "--level": reads ? shadeOf(reads.per_million) : 0 }, ...(found ? { "data-count": found, "data-list": "insertions" } : {}) }, found ? h("b", null, number(found)) : "");
@@ -117,7 +139,7 @@ const donorState = { split: "none", depth: "sum" };
 // The read depth along a donor: of one sample, or of all of them added
 function depthOfDonor(name, which) {
   if (which === "none") return null;
-  const of = sample => (sample?.donor_depth?.contigs?.find(each => each.name === name) ?? (MULTI ? null : sample?.donor_depth))?.mean ?? [];
+  const of = sample => (DEPTH_BY_SAMPLE.get(sample?.name)?.get(name) ?? (MULTI ? null : sample?.donor_depth))?.mean ?? [];
   if (which !== "sum") { const sample = BY_SAMPLE.get(which), mean = of(sample); return mean.length ? { bin: sample.donor_depth.bin, mean } : null; }
   const used = SAMPLES.filter(sample => of(sample).length);
   if (!used.length) return null;

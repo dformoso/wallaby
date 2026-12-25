@@ -497,7 +497,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
 // ---------- the stand-in DOM checks for the held UI, the rank panel, the Help block, and the compact fingerprint ----------
 {
   class FakeNode {
-    constructor(tag, text = "") { this.tag = tag; this.text = text; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; }
+    constructor(tag, text = "") { this.tag = tag; this.text = text; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
     setAttribute(name, value) { this.attrs[name] = String(value); }
     getAttribute(name) { return this.attrs[name] ?? null; }
     removeAttribute(name) { delete this.attrs[name]; }
@@ -517,7 +517,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorChips, kindChips, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -774,6 +774,37 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // Fallback without DOC.gene_info
     dom.adopt({ ...documentOf(NEW_LEGEND, [baseCall(1, "CASC19")]), donor: { name: "screen_v3", length: 7857, genes: [], contigs }, samples: [{ name: "S1", stage: "done" }] });
     assert.match(dom.geneHoverLines("CASC19").join("\n"), /CASC19 — cancer susceptibility 19/);
+  });
+  check("O(1) donorKey/donorFromKey disambiguate duplicate labels, ofMap keeps kind/family, and kindDot/statusTag render cleanly", () => {
+    const contigs = [
+      { name: "seq_a", label: "IS1", kind: "bacterial_te", length: 768, circular: false, info: { Family: "IS1" } },
+      { name: "seq_b", label: "IS1", kind: "bacterial_te", length: 770, circular: false, info: { Family: "IS1" } },
+      { name: "seq_s", label: "IS630", kind: "shared_te", length: 1159, circular: false, info: { Family: "IS630" } },
+      { name: "seq_v", label: "pUC19", kind: "vector", length: 2686, circular: true },
+      { name: "seq_c", label: "Ac", kind: "control", length: 4565, circular: false },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "seq_a", outside_known_human_te: true, breakpoint: joinFor(1100, { donor_chrom: "seq_a" }), joins: [joinFor(1100, { donor_chrom: "seq_a" })] },
+        { ...engineCall(2, { tier: 3, held: 1, flags: [flag("known_human_te_site", "Inside")] }), virus: "seq_s", human_repeat: { inside: true }, breakpoint: joinFor(2100, { donor_chrom: "seq_s" }), joins: [joinFor(2100, { donor_chrom: "seq_s" })] },
+        { ...engineCall(3, { tier: 2 }), virus: "seq_v", breakpoint: joinFor(3100, { donor_chrom: "seq_v" }), joins: [joinFor(3100, { donor_chrom: "seq_v" })] },
+        { ...engineCall(4, { tier: 1 }), virus: "seq_c", is_control: true, breakpoint: joinFor(4100, { donor_chrom: "seq_c" }), joins: [joinFor(4100, { donor_chrom: "seq_c" })] },
+      ]),
+      donor: { name: "screen_v3", length: 9948, genes: [], contigs },
+    });
+    assert.equal(dom.donorKey("seq_a"), "seq_a", "duplicate label uses contig name");
+    assert.equal(dom.donorKey("seq_b"), "seq_b", "duplicate label uses contig name");
+    assert.equal(dom.donorKey("seq_s"), "IS630", "unique label uses label");
+    assert.equal(dom.donorFromKey("seq_b"), "seq_b");
+    assert.equal(dom.donorFromKey("is630"), "seq_s", "case-insensitive lookup works");
+    assert.equal(dom.donorFromKey("missing_xyz"), null);
+    const keptMap = dom.ofMap({ tier: "all", kind: "bacterial_te", family: "IS1", chr: "chr1", sample: "S1" });
+    same([keptMap.kind, keptMap.family, keptMap.sample, keptMap.chr], ["bacterial_te", "IS1", "S1", ""]);
+    assert.equal(dom.kindDot("bacterial_te").attrs.class, "kdot k-bacterial_te");
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 1)).textContent, "Outside human TE");
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 2)).textContent, "Known human TE");
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 3)).textContent, "Vector");
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 4)).textContent, "Control");
   });
 }
 

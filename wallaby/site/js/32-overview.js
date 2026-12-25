@@ -78,7 +78,7 @@ function insightsStrip(filter) {
       "data-count": n,
       "data-list": "insertions",
       "aria-current": filter.kind === kind ? "true" : undefined,
-    }, h("span", { class: "ic-k" }, kindName(kind)), h("b", { class: "ic-n" }, number(n)), h("small", { class: "ic-d" }, detail));
+    }, h("span", { class: "ic-k" }, kindDot(kind), kindName(kind)), h("b", { class: "ic-n" }, number(n)), h("small", { class: "ic-d" }, detail));
     return card;
   });
   return h("div", { class: "insights-strip", role: "group", "aria-label": "Findings by donor category" }, cards);
