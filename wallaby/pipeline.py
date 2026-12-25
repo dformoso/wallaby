@@ -893,9 +893,6 @@ class Run:
         carried = self.donor_length <= LIBRARY_BASES
         info = dataset.donor_info or {}
         self.library = [{**each, "info": info.get(each["name"], {}), "sequence": sequences[each["name"]] if carried else ""} for each in self.contigs]
-        if not carried:
-            self.warnings.append(f"The donor holds {self.donor_length:,} bases, more than the page carries ({LIBRARY_BASES:,}): the library lists "
-                                 "its sequences without their bases.")
         self.notify("__init__", "ready")
         await asyncio.gather(*(self.sample(number, each, donor, recipient) for number, each in enumerate(dataset.samples)))
         try:
