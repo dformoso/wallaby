@@ -1,0 +1,5 @@
+# Optional GPU layer on top of dformoso/wallaby-engine:2026.12 (RTX 5080 / CUDA 13.x).
+# Build: docker build -f docker/engine/Dockerfile.gpu -t dformoso/wallaby-engine:2026.12-gpu .
+# Activated automatically by tools/keep-going.ps1 when present.
+FROM dformoso/wallaby-engine:2026.12
+RUN pip install --no-cache-dir cupy-cuda13x nvidia-nvcomp-cu13 "cuda-toolkit[cudart,nvrtc]==13.*"

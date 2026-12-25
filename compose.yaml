@@ -7,10 +7,10 @@ services:
   # there is one and publishes the live page (-p) when asked with --serve PORT.
   engine:
     build: docker/engine
-    image: dformoso/wallaby-engine:2026.12
+    image: ${WALLABY_ENGINE_IMAGE:-dformoso/wallaby-engine:2026.12}
     init: true
     shm_size: 24gb  # for --work /dev/shm/wallaby, which keeps scratch files and indexes in memory, and for the slices of an SRA file that is streamed through a scan; below the 31 GB Docker has by default
-    mem_limit: 26g  # fits inside Docker's ~31 GB default WSL2 VM cap while allowing --memory-gb 20; raise to 48g after setting memory=52GB in .wslconfig
+    mem_limit: ${WALLABY_MEM_LIMIT:-30g}  # max safe inside Docker's 31.2 GiB WSL2 VM cap minus ~1 GB; raise to 55g after setting memory=56GB in .wslconfig
     environment:
       NUMBA_CACHE_DIR: /work/numba
     volumes:
