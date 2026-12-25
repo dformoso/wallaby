@@ -31,11 +31,11 @@ function crossOf(human, donor) {
 
 // The kinds of evidence, in the order they are drawn, with the names of the first Wallaby (chimeric, hybrid)
 const GROUPS = {
-  chimeric: { title: "Chimeric reads", one: "one read runs from human straight into the donor", many: "chimeric" },
-  hybrid: { title: "Hybrid pairs", one: "one read on human, the other on the donor", many: "hybrid" },
-  human2: { title: "Both reads on human", one: "and one of them also matches the donor", many: "both on human" },
-  donor2: { title: "Both reads on the donor", one: "and one of them also matches human", many: "both on the donor" },
-  other: { title: "Other pairs", one: "a read that crosses between the genomes at another place", many: "other" },
+  chimeric: { title: "Chimeric reads", one: "One read crosses straight from host into donor", many: "chimeric" },
+  hybrid: { title: "Hybrid pairs", one: "One mate on host, one on donor", many: "hybrid" },
+  human2: { title: "Both on human", one: "Both mates on host; one also matches donor", many: "both on human" },
+  donor2: { title: "Both on donor", one: "Both mates on donor; one also matches host", many: "both on the donor" },
+  other: { title: "Other pairs", one: "Crosses between genomes elsewhere", many: "other" },
 };
 
 // Two pairs are copies of one another when every match of one is a match of the other, to the base and to the strand (and both fit only here or neither does).
@@ -382,9 +382,11 @@ function stepRows(host, pickers) {
 }
 // `whole`: every row that could be drawn, of which a long list draws the first; the heading says how many of how many, and how many pairs the rows are
 function groupHeading(group, reads, whole) {
-  const all = whole.filter(pair => pair.group === group.name), pairs = sum(all, "n"), drawn = group.rows.length, distinct = new Set(all.map(pair => pair.key)).size; // the rows that are opened one by one are still copies
-  return h("h3", { class: "rgroup" }, h("span", { class: "t" }, group.title), h("span", { class: "n" }, drawn < all.length ? `${number(drawn)} of ${number(all.length)}` : number(drawn)),
-    h("span", { class: "d" }, `${group.one}${pairs > distinct ? ` (${plural(pairs, "pair")}, ${number(distinct)} distinct: the rest are identical copies)` : ""}`));
+  const all = whole.filter(pair => pair.group === group.name), pairs = sum(all, "n"), drawn = group.rows.length, distinct = new Set(all.map(pair => pair.key)).size, copies = pairs - distinct; // opened copy rows still count as copies
+  return h("h3", { class: "rgroup" },
+    tipOn(h("span", { class: "t tipq", tabindex: "0" }, group.title), [group.title, group.one]),
+    h("span", { class: "n" }, drawn < all.length ? `${number(drawn)} / ${number(all.length)}` : number(drawn)),
+    copies > 0 ? tipOn(h("span", { class: "d tipq", tabindex: "0" }, `· ${plural(copies, "copy", "copies")}`), [`${plural(pairs, "pair")} · ${number(distinct)} distinct`, `${plural(copies, "identical copy", "identical copies")}`]) : null);
 }
 
 // The ×N badge of a row of identical copies: its width, from the number of characters
@@ -439,8 +441,8 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
   }
   if (band?.count) {
     graph.append(h("h3", { class: "rgroup weakband" }, h("a", { class: "t", href: band.href, "aria-expanded": String(band.open), "data-key": "weak-band" }, `${plural(band.count, "weak read")} – ${band.open ? "hide" : "show"}`),
-      band.open && weak.length < band.rows ? h("span", { class: "n" }, `${number(weak.length)} of ${number(band.rows)} rows`) : null,
-      h("span", { class: "d" }, "fits other places too, matches only a few bases, or has a match that does not fit at the join")));
+      band.open && weak.length < band.rows ? h("span", { class: "n" }, `${number(weak.length)} / ${number(band.rows)}`) : null,
+      tipQ("?", "Fits other places, <35 bp match, or off-join")));
     if (band.open && weak.length) {
       const svg = rowsOf(weak);
       graph.append(svg);
@@ -490,7 +492,7 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
   const low = y + bar + 16, tight = frame.left && frame.right && x.right - x.left < 150;
   for (const [end, human, donor, way] of [[frame.left, humanL, x.donorL, 1], [frame.right, humanR, x.donorR, -1]]) {
     if (!end) continue;
-    const mine = `${end.state === "near" ? (narrow ? "~" : "near ") : ""}${number(end.at)}`, other = end.donor != null ? number(end.donor) : "base not known";
+    const mine = `${end.state === "near" ? (narrow ? "~" : "near ") : ""}${number(end.at)}`, other = end.donor != null ? number(end.donor) : "unknown";
     const atHuman = inside(human - way * 5, way > 0 ? "end" : "start", mine), atDonor = inside(donor + way * 5, way > 0 ? "start" : "end", other), meet = way > 0 ? atHuman + 3 > atDonor : atDonor + 3 > atHuman; // the two would run into each other: the second goes on a line below
     text(human - way * 5, low, mine, way > 0 ? "end" : "start", "num");
     text(donor + way * 5, (tight && way < 0) || meet ? low + 13 : low, other, way > 0 ? "start" : "end", "num");
@@ -541,7 +543,7 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
   host.replaceChildren();
   const everyone = whole.flatMap(item => item.members ?? [item]); // the depth counts every pair, the copies of a row too
   const width = Math.max(280, Math.floor(host.clientWidth || 800)), own = genome === "human", frame = frameOf(reads), pileDonor = frame.joinDonor ?? reads.donor, stretches = stretchesOf(reads, genome, everyone, pileDonor), { row, bar } = rowHeight(pairs.length);
-  if (!stretches.length) { host.append(h("p", { class: "note" }, "No read matches this genome here.")); return; }
+  if (!stretches.length) { host.append(h("p", { class: "note" }, "No reads on this genome.")); return; }
   const gap = 18, bases = sum(stretches, each => each.to - each.from + 1), k = (width - gap * (stretches.length - 1)) / bases;
   let at = 0;
   for (const each of stretches) { each.x0 = at; each.x1 = at + (each.to - each.from + 1) * k; each.x = base => each.x0 + (base - each.from) * k; at = each.x1 + gap; }
@@ -580,7 +582,7 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
     dHit.addEventListener("pointerleave", () => { dCursor.setAttribute("hidden", ""); hideTip(); });
     head.append(dCursor, dHit);
   });
-  head.append(s("text", { x: width, y: 14, "text-anchor": "end" }, `up to ${plural(deepest, "read")} deep${reads.kept < reads.crossing ? ` in the ${number(everyone.length)} pairs kept` : ""}`));
+  head.append(s("text", { x: width, y: 14, "text-anchor": "end" }, `max ${number(deepest)}×${reads.kept < reads.crossing ? ` (${number(everyone.length)} kept)` : ""}`));
   for (const { words, px, half, x, y } of names) {
     graph.append(h("i", { class: "joinline", style: { left: `${px}px` } }));
     head.append(s("rect", { x: x - half, y: floor + y - 13, width: 2 * half, height: 18, class: "plate" }), s("text", { x, y: floor + y, "text-anchor": "middle", class: "strong num" }, words));
@@ -631,7 +633,7 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
   if (track) graph.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, own ? "Genes" : `Genes of ${shortDonor}`)), track);
   host.append(graph);
   const away = everyone.flatMap(partsOf).filter(part => !stretches.some(each => part[1] >= each.from && part[0] <= each.to)).length;
-  if (away) host.append(h("p", { class: "note" }, `${plural(away, "match", "matches")} of these reads ${away === 1 ? "lies" : "lie"} further away on ${own ? reads.chr : shortDonor} and ${away === 1 ? "is" : "are"} not drawn; the table lists ${away === 1 ? "it" : "them"}.`));
+  if (away) host.append(h("p", { class: "note" }, `${plural(away, "match", "matches")} off-window on ${own ? reads.chr : shortDonor} `, tipQ("(in table)", "Switch to the Table tab to inspect matches outside the plotted window.")));
 }
 // On which side of a donor match the read goes on into human, as the donor's own bases run
 function crossDonorSide(human, donor) {
@@ -686,9 +688,9 @@ function pairTable(reads, pairs) {
     { key: "human", label: `Matches ${HOST()} at`, wrap: true, render: pair => spans(pair.human, reads.chr), value: pair => pair.human[0]?.[0] ?? 0 },
     { key: "donor", label: hasContig ? "Matches donor at" : `Matches ${donorShortLabel(reads.best?.donor_chrom ?? reads.donor, 22)} at`, wrap: true, render: pair => spans(pair.donor), value: pair => pair.donor[0]?.[0] ?? 0 },
     { key: "reach", label: "Reach (H / D)", numeric: true, render: reachPair, value: pair => reachOf(pair) ?? 0 },
-    { key: "copies", label: "Identical copies", render: pair => number(pair.n ?? 1), value: pair => pair.n ?? 1 },
-    { key: "sure", label: "Fits only here", render: pair => (pair.sure ? "yes" : "no"), value: pair => (pair.sure ? 0 : 1) },
-    { key: "weak", label: "Weak evidence because", wrap: true, render: pair => pair.weak || "", value: pair => pair.weak || "" },
+    { key: "copies", label: "Copies", render: pair => number(pair.n ?? 1), value: pair => pair.n ?? 1 },
+    { key: "sure", label: "Unique", render: pair => (pair.sure ? "yes" : "no"), value: pair => (pair.sure ? 0 : 1) },
+    { key: "weak", label: "Weak reason", wrap: true, render: pair => pair.weak || "", value: pair => pair.weak || "" },
   ], pairs, { id: "pairs", limit: 50, label: "The read pairs, one row each" });
 }
 
@@ -699,10 +701,10 @@ function drawSketch(host, reads) {
   const frame = frameOf(reads), width = Math.max(280, Math.floor(host.clientWidth || 800)), rows = [], main = frame.right ?? frame.left;
   for (const end of [frame.left, frame.right].filter(each => each?.join)) {
     const { join } = end, hasReach = Boolean(join.reach), [human, donor] = join.reach ?? [90, 0];
-    if (join.donor != null) rows.push({ end, human: [0, human], donor: [0, donor], hasReach, title: GROUPS.chimeric.title, n: join.split ?? 0, words: `${join.split === 1 ? "fragment" : "fragments"} with a read across this join; the bar is as long as the longest match on each side` });
-    else rows.push({ end, human: [0, human], hasReach, title: "Reads cut short", n: join.fragments ?? 0, words: "fragments whose reads stop matching at this base" });
+    if (join.donor != null) rows.push({ end, human: [0, human], donor: [0, donor], hasReach, title: GROUPS.chimeric.title, n: join.split ?? 0, words: "Longest match per side" });
+    else rows.push({ end, human: [0, human], hasReach, title: "Reads cut short", n: join.fragments ?? 0, words: "Clipped at join" });
   }
-  if (reads.hybrid) rows.push({ end: main, human: [60, 180], donor: [60, 180], pair: true, title: GROUPS.hybrid.title, n: reads.hybrid, words: `${GROUPS.hybrid.one}; where they lie is not kept` });
+  if (reads.hybrid) rows.push({ end: main, human: [60, 180], donor: [60, 180], pair: true, title: GROUPS.hybrid.title, n: reads.hybrid, words: "Positions not stored" });
   if (!rows.length) return false;
   const reach = (side, genome) => top(rows.filter(row => row.end.side === side && row[genome]).map(row => row[genome][1])), high = 34, bar = 15;
   const layout = layoutOf([], frame, width, { hl: reach("left", "human"), dl: reach("left", "donor"), dr: reach("right", "donor"), hr: reach("right", "human") }), k = layout.k, graph = h("div", { class: "rgraph", role: "group", "aria-label": `${headWords(frame, reads)} ${rows.map(row => `${row.title}: ${row.n} ${row.words}`).join(". ")}.` });
@@ -715,7 +717,7 @@ function drawSketch(host, reads) {
     if (!donor) svg.append(s("line", { x1: right ? h0 - 60 * k : h1, x2: right ? h0 : h1 + 60 * k, y1: y, y2: y, class: "rest", "stroke-width": 5 }));
     readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fill(!right), hollow: pair, bases: pair || !hasReach ? 0 : human[1] - human[0] });
     if (donor) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fill(!right), hollow: pair, bases: pair || !hasReach ? 0 : donor[1] - donor[0] });
-    graph.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, title), h("span", { class: "n" }, number(n)), h("span", { class: "d" }, words)), svg);
+    graph.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, title), [title, words]), h("span", { class: "n" }, number(n))), svg);
   }
   host.append(graph);
   return true;
