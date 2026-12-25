@@ -520,7 +520,7 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
   const gap = 18, bases = sum(stretches, each => each.to - each.from + 1), k = (width - gap * (stretches.length - 1)) / bases;
   let at = 0;
   for (const each of stretches) { each.x0 = at; each.x1 = at + (each.to - each.from + 1) * k; each.x = base => each.x0 + (base - each.from) * k; at = each.x1 + gap; }
-  const partsOf = pair => (own ? pair.human : pair.donor), color = own ? "human" : "donor", other = own ? "donor" : "human", title = own ? `${upper(HOST())}, ${reads.chr}` : donorLabel(reads.donor);
+  const partsOf = pair => (own ? pair.human : pair.donor), color = own ? "human" : "donor", other = own ? "donor" : "human", shortDonor = donorShortLabel(reads.donor, 26), title = own ? `${upper(HOST())}, ${reads.chr}` : shortDonor;
   const graph = h("div", { class: "rgraph pile", tabindex: "0", role: "group", "aria-label": `The same ${plural(pairs.length, "read pair")} on ${title} alone, with the read depth above them. Arrow keys go through them. The table view lists the same.` });
 
   // the ruler and the depth
@@ -541,6 +541,19 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
       if (px < each.x0 + 30 || px > each.x1 - 30 || names.some(name => Math.abs(name.x - px) < name.half + 34)) continue; // the join is named there
       head.append(s("line", { class: "axis", x1: px, x2: px, y1: floor, y2: floor + 5 }), s("text", { x: px, y: floor + 18, "text-anchor": "middle", class: "num" }, number(tick)));
     }
+    const dCursor = s("line", { class: "depth-cursor", x1: each.x0, x2: each.x0, y1: 24, y2: floor, hidden: "" });
+    const dHit = s("rect", { class: "depth-hit", x: each.x0, y: 24, width: Math.max(1, each.x1 - each.x0), height: floor - 24, fill: "transparent" });
+    dHit.addEventListener("pointermove", event => {
+      const box = head.getBoundingClientRect();
+      const px = clamp((event.clientX - box.left) * (width / Math.max(1, box.width)), each.x0, each.x1);
+      const b = clamp(Math.round(each.from + (px - each.x0) / Math.max(1e-6, k)), each.from, each.to);
+      dCursor.removeAttribute("hidden");
+      dCursor.setAttribute("x1", px);
+      dCursor.setAttribute("x2", px);
+      showTip(event.clientX, event.clientY, [`${own ? reads.chr : donorShortLabel(reads.donor, 24)}:${number(b)}`, `${plural(deep[which][b - each.from] ?? 0, "read")} deep`]);
+    });
+    dHit.addEventListener("pointerleave", () => { dCursor.setAttribute("hidden", ""); hideTip(); });
+    head.append(dCursor, dHit);
   });
   head.append(s("text", { x: width, y: 14, "text-anchor": "end" }, `up to ${plural(deepest, "read")} deep${reads.kept < reads.crossing ? ` in the ${number(everyone.length)} pairs kept` : ""}`));
   for (const { words, px, half, x, y } of names) {
@@ -589,11 +602,11 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
     pickers.push({ pick: pickRows(host, svg, lines, row, line => line.items.length === 1 ? pairLines(line.items[0].pair, reads) : [plural(line.items.length, "read pair"), ...line.items.slice(0, 4).map(item => `${item.pair.name}: ${number(item.parts[0][0])}–${number(item.parts.at(-1)[1])}`)]), count: lines.length });
   }
   stepRows(graph, pickers);
-  const track = genesUnder(stretches, genes, width);
-  if (track) graph.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, own ? "Genes" : `Genes of ${donorLabel(reads.donor)}`)), track);
+  const track = genesUnder(stretches, genes, width, { own });
+  if (track) graph.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, own ? "Genes" : `Genes of ${shortDonor}`)), track);
   host.append(graph);
   const away = everyone.flatMap(partsOf).filter(part => !stretches.some(each => part[1] >= each.from && part[0] <= each.to)).length;
-  if (away) host.append(h("p", { class: "note" }, `${plural(away, "match", "matches")} of these reads ${away === 1 ? "lies" : "lie"} further away on ${own ? reads.chr : donorLabel(reads.donor)} and ${away === 1 ? "is" : "are"} not drawn; the table lists ${away === 1 ? "it" : "them"}.`));
+  if (away) host.append(h("p", { class: "note" }, `${plural(away, "match", "matches")} of these reads ${away === 1 ? "lies" : "lie"} further away on ${own ? reads.chr : shortDonor} and ${away === 1 ? "is" : "are"} not drawn; the table lists ${away === 1 ? "it" : "them"}.`));
 }
 // On which side of a donor match the read goes on into human, as the donor's own bases run
 function crossDonorSide(human, donor) {
@@ -601,7 +614,7 @@ function crossDonorSide(human, donor) {
   return humanFirst === (donor[4] !== "-") ? "before" : "after";
 }
 // Genes in the stretches shown: a line from start to end, a box for each exon
-function genesUnder(stretches, genes, width) {
+function genesUnder(stretches, genes, width, { own = true } = {}) {
   const lanes = [];
   for (const gene of genes) for (const each of stretches) {
     const from = Math.max(each.from, gene.start), to = Math.min(each.to, gene.end);
@@ -617,10 +630,14 @@ function genesUnder(stretches, genes, width) {
   lanes.forEach((lane, n) => {
     for (const { gene, each, x0, x1 } of lane.items) {
       const y = n * row + 8;
-      svg.append(s("line", { x1: x0, x2: x1, y1: y, y2: y, class: "geneline" }));
+      const target = own ? s("a", { class: "gene-link", href: geneHref(gene.name, { tier: "all" }) }) : s("g");
+      if (own) target.append(s("rect", { x: x0, y: y - 7, width: Math.max(24, x1 - x0), height: 32, fill: "transparent" }));
+      target.append(s("line", { x1: x0, x2: x1, y1: y, y2: y, class: "geneline" }));
       let boxes = 0;
-      for (const [a, b] of gene.exons ?? gene.pieces ?? [[gene.start, gene.end]]) if (b >= each.from && a <= each.to) { boxes++; svg.append(s("rect", { x: Math.max(each.x0, each.x(a)), y: y - 5, width: Math.max(2, Math.min(each.x1, each.x(b + 1)) - Math.max(each.x0, each.x(a))), height: 10, rx: 1.5, class: "exon" })); }
-      svg.append(s("text", { x: x0, y: y + 19, class: "strong" }, `${gene.name}${gene.strand === "-" ? " ←" : gene.strand === "+" ? " →" : ""}${gene.exons && !boxes ? " (intron)" : ""}`));
+      for (const [a, b] of gene.exons ?? gene.pieces ?? [[gene.start, gene.end]]) if (b >= each.from && a <= each.to) { boxes++; target.append(s("rect", { x: Math.max(each.x0, each.x(a)), y: y - 5, width: Math.max(2, Math.min(each.x1, each.x(b + 1)) - Math.max(each.x0, each.x(a))), height: 10, rx: 1.5, class: "exon" })); }
+      target.append(s("text", { x: x0, y: y + 19, class: "strong" }, `${gene.name}${gene.strand === "-" ? " ←" : gene.strand === "+" ? " →" : ""}${gene.exons && !boxes ? " (intron)" : ""}`));
+      if (own) tipOn(target, () => geneHoverLines(gene.name));
+      svg.append(target);
     }
   });
   return svg;
@@ -629,11 +646,17 @@ function genesUnder(stretches, genes, width) {
 // Every read pair as a row of text: what the pictures show, to read or to copy
 function pairTable(reads, pairs) {
   const spans = (parts, chr) => parts.map(([start, end, , , strand]) => `${chr ? `${chr}:` : ""}${number(start)}–${number(end)} ${strand === "-" ? "reverse" : "forward"}`).join("; ");
+  const reachPair = pair => {
+    if (pair.cross && !pair.cross.unclear) return `${number(pair.cross.reach[0])} / ${number(pair.cross.reach[1])} bp`;
+    if (pair.human.length && pair.donor.length) return `${number(longest(pair.human))} / ${number(longest(pair.donor))} bp`;
+    return "–";
+  };
   return sortableTable([
     { key: "name", label: "Read pair", render: pair => h("span", { class: "mono" }, pair.name), value: pair => pair.name },
     { key: "kind", label: "Kind", render: pair => upper(GROUPS[pair.group].many), value: pair => Object.keys(GROUPS).indexOf(pair.group) },
     { key: "human", label: `Matches ${HOST()} at`, wrap: true, render: pair => spans(pair.human, reads.chr), value: pair => pair.human[0]?.[0] ?? 0 },
-    { key: "donor", label: `Matches ${donorLabel(reads.donor)} at`, wrap: true, render: pair => spans(pair.donor), value: pair => pair.donor[0]?.[0] ?? 0 },
+    { key: "donor", label: `Matches ${donorShortLabel(reads.donor, 22)} at`, wrap: true, render: pair => spans(pair.donor), value: pair => pair.donor[0]?.[0] ?? 0 },
+    { key: "reach", label: "Reach (H / D)", numeric: true, render: reachPair, value: pair => reachOf(pair) ?? 0 },
     { key: "copies", label: "Identical copies", render: pair => number(pair.n ?? 1), value: pair => pair.n ?? 1 },
     { key: "sure", label: "Fits only here", render: pair => (pair.sure ? "yes" : "no"), value: pair => (pair.sure ? 0 : 1) },
     { key: "weak", label: "Weak evidence because", wrap: true, render: pair => pair.weak || "", value: pair => pair.weak || "" },

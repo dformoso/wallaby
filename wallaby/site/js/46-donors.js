@@ -153,14 +153,33 @@ function joinsAlong(name, filter) {
 }
 const safeLink = text => (/^https?:\/\/[^\s]+$/i.test(String(text)) ? String(text) : null);
 
+function joinBalanceStrip(joins) {
+  const fwd = joins.filter(j => j.orientation === "+").length, rev = joins.filter(j => j.orientation === "-").length;
+  const left = joins.filter(j => j.flank === "L").length, right = joins.filter(j => j.flank === "R").length;
+  const bar = (label, aLbl, a, aCls, bLbl, b, bCls) => {
+    const tot = a + b;
+    if (!tot) return null;
+    return h("div", { class: "jb-item" },
+      h("span", { class: "muted small" }, label),
+      h("div", { class: "jb-bar", role: "img", "aria-label": `${label}: ${aLbl} ${a}, ${bLbl} ${b}` },
+        a ? h("i", { class: aCls, style: { width: `${(a / tot * 100).toFixed(1)}%` } }) : null,
+        b ? h("i", { class: bCls, style: { width: `${(b / tot * 100).toFixed(1)}%` } }) : null),
+      h("div", { class: "legend small" },
+        h("span", null, h("i", { class: `sw ${aCls}` }), `${aLbl} (${number(a)})`),
+        h("span", null, h("i", { class: `sw ${bCls}` }), `${bLbl} (${number(b)})`)));
+  };
+  const items = [bar("Orientation", "Forward (+)", fwd, "jb-fwd", "Reversed (−)", rev, "jb-rev"), bar("Insertion ends", "Left end (L)", left, "jb-left", "Right end (R)", right, "jb-right")].filter(Boolean);
+  return items.length ? h("div", { class: "join-balance", "aria-label": "Join orientation and end balance" }, items) : null;
+}
+
 function viewDonor(route) {
   const contig = CONTIG.get(route.args[0]) ?? CONTIG.get(donorFromKey(route.args[0] ?? ""));
   if (!contig) return notFound("There is no such donor", `No donor is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("donors", { all: true }) }, "All donors"), "donors");
-  const name = contig.name, label = contig.label, query = route.query, fixed_ = { donor: MULTI ? [name] : [] }, filter = tidy({ ...filterFrom(query), ...fixed_ }), at = other => address(`donor/${encodeURIComponent(name)}`, { ...askOf(other), donor: [] });
+  const name = contig.name, label = contig.label, shortLabel = donorShortLabel(name, 48), query = route.query, fixed_ = { donor: MULTI ? [name] : [] }, filter = tidy({ ...filterFrom(query), ...fixed_ }), at = other => address(`donor/${encodeURIComponent(name)}`, { ...askOf(other), donor: [] });
   const reads = donorReads(name), info = Object.entries(contig.info ?? {}).filter(([key]) => !["length", "accession", "name"].includes(key.toLowerCase())), sample = BY_SAMPLE.has(query.get("sample")) ? query.get("sample") : "", site = BY_ID.get(Number(query.get("site"))), root = h("div", { class: "stack" });
   const listed = tidy({ ...filter, sample: "" }); // "sample" says here whose reads come first; it does not narrow the list
   if (MULTI) root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("donors") }, icon("left"), "All donors"), site ? h("a", { class: "back", href: insertionHref(site) }, `Back to insertion ${site.id}`) : null));
-  root.append(h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Donor ${label}`), h("p", { class: "sub" }, [donorCommonName(name) !== label ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), plural(contig.length, "base"), contig.circular ? "circular" : "linear", name !== label ? name : ""].filter(Boolean).join(" · "))));
+  root.append(h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Donor ${shortLabel}`), h("p", { class: "sub" }, [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), plural(contig.length, "base"), contig.circular ? "circular" : "linear", name !== label ? name : ""].filter(Boolean).join(" · "))));
   const all = count({ ...fixed_, tier: "all" }), mainOnes = count(fixed_);
   root.append(h("p", { class: "sentence" }, reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(SAMPLES.length, "sample")}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? `, but no insertion: ${unjoinedNote(contig)}.` : "."));
 
@@ -170,18 +189,20 @@ function viewDonor(route) {
   if (sample) donorState.depth = sample;
   if (!whose.some(([key]) => key === donorState.depth)) donorState.depth = "sum";
   const ltrs = contig.genes.filter(gene => gene.kind === "LTR");
-  const map = chart("donor-map", `Genes, joins and reads along ${label}`, { hint: contig.sequence ? "Click the map to read the bases there." : "",
+  const balance = joins.length >= 2 ? joinBalanceStrip(joins) : null;
+  if (balance) root.append(balance);
+  const map = chart("donor-map", `Genes, joins and reads along ${shortLabel}`, { hint: contig.sequence ? "Click the map to read the bases there." : "",
     actions: h("div", { class: "menus" }, joins.length ? choose("Joins", [["none", "All together"], ["flank", "Left and right ends apart"], ["orientation", "Forward and reversed apart"]], donorState.split, value => { donorState.split = value; map.redraw(); }) : null, whose.length > 2 ? choose("Reads of", whose, donorState.depth, value => { donorState.depth = value; map.redraw(); }) : null),
     legend: joins.length ? levelLegend() : undefined,
     draw: host => donorTrack(host, { junctions: joins.length ? joins : null, split: donorState.split, depth: depthOfDonor(name, donorState.depth), depthLabel: donorState.depth === "sum" ? "reads, all samples added" : "mean depth", lanes: 8, contig, arrows: true, onPick: contig.sequence ? base => viewer?.jump(base) : null,
-      aria: `${label}, ${plural(contig.length, "base")}, with its genes, ${plural(joins.length, "join")} and the depth of the reads. The table view lists the joins.` }),
+      aria: `${shortLabel}, ${plural(contig.length, "base")}, with its genes, ${plural(joins.length, "join")} and the depth of the reads. The table view lists the joins.` }),
     table: () => donorTable(joins),
-    note: [joins.length ? `${plural(joins.length, "join")} of the ${levelled(listed)} ${joins.length === 1 ? "was" : "were"} read through to the base on ${label}: ${number(joins.filter(join => join.orientation === "+").length)} with the donor forward and ${number(joins.filter(join => join.orientation === "-").length)} reversed; ${number(joins.filter(join => join.flank === "L").length)} at the left end and ${number(joins.filter(join => join.flank === "R").length)} at the right end. ` : "", unread ? `For ${plural(unread, "insertion")} no read runs through the join, so the base on ${label} is not known. ` : "",
-      contig.genes.length ? "Boxes are genes, and tinted boxes are repeats at the ends (LTR). " : `No gene is marked on ${label}. `,
+    note: [joins.length ? `${plural(joins.length, "join")} of the ${levelled(listed)} ${joins.length === 1 ? "was" : "were"} read through to the base on ${shortLabel}: ${number(joins.filter(join => join.orientation === "+").length)} with the donor forward and ${number(joins.filter(join => join.orientation === "-").length)} reversed; ${number(joins.filter(join => join.flank === "L").length)} at the left end and ${number(joins.filter(join => join.flank === "R").length)} at the right end. ` : "", unread ? `For ${plural(unread, "insertion")} no read runs through the join, so the base on ${shortLabel} is not known. ` : "",
+      contig.genes.length ? "Boxes are genes, and tinted boxes are repeats at the ends (LTR). " : `No gene is marked on ${shortLabel}. `,
       ltrs.length >= 2 && ltrs[0].start <= 10 && ltrs.at(-1).end >= contig.length - 10 ? `This reference is the RNA form of the genome, ${ltrs[0].name} at the start and ${ltrs.at(-1).name} at the end, with no complete LTR: in a provirus human DNA meets it at base ${number(ltrs.at(-1).start)} and at base ${number(ltrs[0].end)}, so joins gather there and not at the two ends.` : ""].join("") });
   root.append(map);
 
-  if (all) root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, `Putative insertions of ${label}`), h("div", { class: "filters" }, levelChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
+  if (all) root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, `Putative insertions of ${shortLabel}`), h("div", { class: "filters" }, levelChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
     genesHit ? h("p", { class: "note" }, "They fall in ", tally(ofMap(listed), found => plural(found, `${HOST()} gene`), { list: "genes" }), ".") : null));
 
   const holders = SAMPLES.map(each => ({ sample: each.name, reads: READS.get(name)?.get(each.name), found: count({ ...fixed_, tier: listed.tier, sample: each.name }) })).filter(row => row.reads || row.found).sort((a, b) => (b.sample === sample) - (a.sample === sample) || b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
@@ -199,7 +220,7 @@ function viewDonor(route) {
   root.append(h("div", { class: "folds" }, info.length ? fold("About this sequence", () => facts([{ label: "Name", value: name }, ...info.map(([key, value]) => ({ label: upper(String(key).replaceAll("_", " ")), value: safeLink(value) ? h("a", { href: safeLink(value), target: "_blank", rel: "noopener noreferrer" }, String(value).replace(/^https?:\/\//, "")) : String(value) }))]), { id: "about", hint: contig.info?.Virus ?? contig.info?.Organism ?? "" }) : null,
     contig.genes.length ? fold("Its genes as a table", () => tableFrom({ head: ["Name", "Kind", "Strand", "From", "To", "Parts"], rows: contig.genes.map(gene => [gene.name, gene.kind ?? "gene", gene.strand ?? "–", number(gene.start), number(gene.end), gene.parts?.length > 1 ? gene.parts.map(([a, b]) => `${number(a)}–${number(b)}`).join(", ") : "–"]) }), { id: "gene-table", hint: number(contig.genes.length) }) : null));
   root.append(sequenceBlock(contig, { at: query.get("at") ? Number(query.get("at")) : null, region: query.get("region"), gene: query.get("gene"), rc: query.get("rc") === "1", junctions: joinsAlong(name, { tier: "all" }) }, made => { viewer = made; }));
-  return finish(`Donor ${label}`, root, "donors");
+  return finish(`Donor ${shortLabel}`, root, "donors");
 }
 
 // Each sample's depth as a small strip on the scale of the map

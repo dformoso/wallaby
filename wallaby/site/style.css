@@ -298,6 +298,14 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .top-genes-chart a:hover rect:first-child { fill: var(--tint-2); }
 .top-genes-chart .fb-label { fill: var(--ink); font-size: 12px; }
 .top-genes-chart .fb-val { fill: var(--ink-2); font-size: 11px; }
+.join-balance { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
+.jb-item { display: grid; gap: 6px; }
+.jb-bar { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.jb-bar i { display: block; height: 100%; }
+.jb-fwd { background: var(--k-bact); }
+.jb-rev { background: var(--k-shared); }
+.jb-left { background: var(--t1); }
+.jb-right { background: var(--t3); }
 .c-start, .c-end, .c-id, .c-reads { white-space: nowrap; }
 .sheet.cards .c-chr { width: 92px; }
 .sheet.cards .c-pairs { min-width: 98px; }

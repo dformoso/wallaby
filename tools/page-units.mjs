@@ -513,14 +513,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     set textContent(value) { this.text = String(value); this.children = []; }
     findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
   }
-  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "45-genes", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1023,6 +1023,37 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const strip = dom.genesOverviewStrip({ tier: "all" }, [{ gene: "MYC", rows: dom.TRANSFERS, samples: 2, best: 1 }], new Map([["intron", 1], ["exon", 1]]));
     assert.equal(strip.findAll(n => n.attrs.class === "reg-bar").length, 1, "renders region stacked bar");
     assert.equal(strip.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("top-genes-chart")).length, 1, "renders top genes SVG chart");
+  });
+  check("Loop 9 adds drawPile crosshair & human gene links, pairTable reach column, joinBalanceStrip, and qcSummaryFacts", () => {
+    const contigs = [{ name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true, genes: [] }];
+    const locus = {
+      key: "S1:1", id: 1, chr: "chr8", start: 1000, stop: 1300, sample: "S1", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, significant: true, log10_e: -20,
+      breakpoints: [joinFor(1100, { donor_chrom: "hpv18" })],
+      detail: [[0, "S1.1", [[1000, 1055, 0, 94, "+"]], [[500, 593, 56, 0, "+"]], 3]],
+      viruses: { hpv18: 1 },
+    };
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "hpv18", chr: "chr8", loci: ["S1:1"], breakpoint: joinFor(1100, { donor_chrom: "hpv18" }), joins: [joinFor(1100, { donor_chrom: "hpv18" })] }]),
+      donor: { name: "screen_v3", length: 7857, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr8", 145138636]] },
+      samples: [
+        { name: "S1", stage: "done", sequenced: 10_000_000, q30: 0.92, duplication: 0.08, insert_peak: 350, viral_fraction: 1e-4, alone: 5 },
+        { name: "S2", stage: "done", sequenced: 12_000_000, q30: 0.90, duplication: 0.12, insert_peak: 340, viral_fraction: 2e-4, alone: 7 },
+      ],
+      loci: [locus],
+    });
+    const reads = dom.readsOf(dom.TRANSFERS[0], "S1");
+    const pileHost = domContext.document.createElement("div");
+    dom.drawPile(pileHost, reads, reads.pairs, "human", { genes: [{ name: "MYC", start: 900, end: 1400, strand: "+", exons: [[950, 1050]] }], whole: reads.pairs });
+    assert.equal(pileHost.findAll(n => n.attrs.class === "depth-cursor").length, 1, "drawPile renders depth crosshair");
+    assert.equal(pileHost.findAll(n => n.attrs.class === "depth-hit").length, 1, "drawPile renders depth hit zone");
+    assert.equal(pileHost.findAll(n => n.tag === "a" && n.attrs.class === "gene-link").length, 1, "drawPile wraps human gene in clickable link");
+    const pt = dom.pairTable(reads, reads.pairs);
+    assert.ok(pt.textContent.includes("Reach (H / D)") && pt.textContent.includes("56 / 94 bp"), "pairTable displays H/D reach");
+    const jb = dom.joinBalanceStrip([{ orientation: "+", flank: "L" }, { orientation: "-", flank: "R" }, { orientation: "+", flank: "L" }]);
+    assert.ok(jb && jb.textContent.includes("Forward (+) (2)") && jb.textContent.includes("Reversed (−) (1)") && jb.textContent.includes("Left end (L) (2)"));
+    const qc = dom.qcSummaryFacts(dom.TRANSFERS.length ? [{ name: "S1", sequenced: 10_000_000, q30: 0.92, duplication: 0.08, insert_peak: 350 }, { name: "S2", sequenced: 12_000_000, q30: 0.90, duplication: 0.12, insert_peak: 340 }] : [], []);
+    assert.ok(qc.textContent.includes("Total sequenced") && qc.textContent.includes("Median Q30") && qc.textContent.includes("0 of 2"));
   });
 }
 

@@ -25,12 +25,26 @@ const QC_COLUMNS = () => [
   { key: "viral_fraction", label: "Reads that reach a donor", term: "viral", format: fractionText, heading: "Reads that reach a donor, per million", cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray fragments", term: "alone", format: number },
 ];
 
+function qcSummaryFacts(known, odd) {
+  const rep = qcReport();
+  const fragMed = rep.insert_peak.median;
+  return facts([
+    { label: "Total sequenced", value: `${compact(sum(known, "sequenced"))} pairs`, note: `across ${plural(known.length, "sample")}` },
+    { label: "Median pairs / sample", value: compact(rep.sequenced.median) },
+    { label: "Median Q30", value: percent(rep.q30.median) },
+    { label: "Median duplication", value: percent(rep.duplication.median) },
+    finite(fragMed) && fragMed > 0 ? { label: "Median fragment", value: `${number(Math.round(fragMed))} bases` } : null,
+    { label: "Outlier samples", value: `${number(odd.length)} of ${number(known.length)}`, odd: odd.length > 0, note: odd.length ? "flagged with warning icon below" : "all within typical spread" },
+  ]);
+}
+
 function viewQuality(route) {
   if (route.args[0]) return viewQualityOf(route);
   const known = SAMPLES.filter(sample => sample.sequenced !== undefined), odd = known.filter(sample => QC_COLUMNS().some(column => isOdd(sample, column.key))), root = h("div", { class: "stack" });
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples"), false], ["Quality Control", qualityHref(), true]]),
     pageHead("Quality control", known.length ? `How good the reads of each sample are. ${known.length < 6 ? "" : odd.length ? `Figures with a sign are unlike those of most samples: ${listOf(odd.map(sample => sample.name), 4)}. ` : "No sample stands out from the others. "}Choose a sample for its full report.` : "No sample has been read yet."));
   if (!known.length) return finish("Quality control", root, "samples");
+  if (known.length >= 2) root.append(qcSummaryFacts(known, odd));
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...QC_COLUMNS().map(column => { const show = column.cell ?? column.format; return { key: column.key, label: column.heading ?? column.label, numeric: true, value: sample => sample[column.key] ?? -1,
