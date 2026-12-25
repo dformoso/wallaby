@@ -517,7 +517,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorChips, sampleHoverLines, sampleDonorFacts };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorChips, kindChips, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -664,6 +664,81 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const filteredChips = dom.donorChips({ chr: "chr2" });
     const zeroChips = filteredChips.findAll(n => (n.attrs.class ?? "").includes("chip zero"));
     assert.ok(zeroChips.length > 0 && zeroChips.every(n => !("title" in n.attrs)), "zero-count donor chips omit native title so #tip is not shadowed");
+  });
+  check("screen_v3 categories (bacterial_te, shared_te, control), repeat cautions, and cohort_target render cleanly", () => {
+    const contigs = [
+      { name: "is1", label: "IS1", kind: "bacterial_te", length: 768, circular: false, info: { Family: "IS1" } },
+      { name: "is630", label: "IS630", kind: "shared_te", length: 1159, circular: false, info: { Family: "IS630" } },
+      { name: "ctrl_Ac", label: "Ac", kind: "control", length: 4565, circular: false, info: { Organism: "Zea mays" } },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "is1", outside_known_human_te: true, breakpoint: joinFor(1100, { donor_chrom: "is1" }), joins: [joinFor(1100, { donor_chrom: "is1" })] },
+        { ...engineCall(2, { tier: 3, held: 1, flags: [flag("known_human_te_site", "Inside Tigger1")] }), virus: "is630", human_repeat: { name: "Tigger1", family: "DNA/TcMar-Tigger", distance: 0, inside: true }, breakpoint: joinFor(2100, { donor_chrom: "is630" }), joins: [joinFor(2100, { donor_chrom: "is630" })] },
+        { ...engineCall(3, { tier: 1, flags: [flag("negative_control", "Control")] }), virus: "ctrl_Ac", is_control: true, breakpoint: joinFor(3100, { donor_chrom: "ctrl_Ac" }), joins: [joinFor(3100, { donor_chrom: "ctrl_Ac" })] },
+      ]),
+      meta: { tiers: NEW_LEGEND, calling: { alpha: 0.05 }, annotated: true, finished: false, cohort_target: 300 },
+      donor: { name: "screen_v3", length: 6492, genes: [], contigs },
+    });
+    assert.match(dom.donorHoverLines("is1").join("\n"), /Bacterial-only/);
+    assert.match(dom.donorHoverLines("is630").join("\n"), /Shared bacterial & human TE/);
+    assert.match(dom.donorHoverLines("ctrl_Ac").join("\n"), /Negative control/);
+    const tBact = dom.TRANSFERS.find(t => t.id === 1);
+    const tShared = dom.TRANSFERS.find(t => t.id === 2);
+    const tCtrl = dom.TRANSFERS.find(t => t.id === 3);
+    assert.equal(tBact.v.checks.states[7], "pass", "bacterial_te passes clean check");
+    assert.equal(tShared.v.checks.states[7], "fail", "known_human_te_site fails clean check");
+    assert.equal(tCtrl.v.checks.states[7], "fail", "negative_control fails clean check");
+    assert.equal(dom.cautionWord("known_human_te_site"), "known human TE site");
+    assert.equal(dom.cautionWord("negative_control"), "negative control");
+    assert.match(dom.datasetLine().textContent, /1 \/ 300 WGS/, "datasetLine shows Cohort done / 300 WGS");
+  });
+  check("donorFamily, kindChips, bio-only filter, insightsStrip, and By family overview tab work with exact counts", () => {
+    const contigs = [
+      { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true },
+      { name: "phage_mu", label: "phage_mu", kind: "virus", length: 36717, circular: false, info: { Phage: "true" } },
+      { name: "is6110", label: "IS6110", kind: "bacterial_te", length: 1360, circular: false, info: { Family: "IS3" } },
+      { name: "is630", label: "IS630", kind: "shared_te", length: 1159, circular: false, info: { Family: "IS630" } },
+      { name: "uv_ill", label: "Illumina PCR Primer", kind: "vector", length: 58, circular: false },
+      { name: "vec_puc", label: "Cloning vector pUC19", kind: "vector", length: 2686, circular: true },
+      { name: "ctrl_Ac", label: "Ac", kind: "control", length: 4565, circular: false, info: { Organism: "Zea mays" } },
+    ];
+    const mk = (id, virus, gene = "MYC", tier = 1, extra = {}) => ({
+      ...engineCall(id, { tier }), virus, genes: gene, where: "intron", chr: "chr1",
+      start: 1000 * id, stop: 1000 * id + 300, samples: ["S1"], n_samples: 1,
+      breakpoint: joinFor(1000 * id + 100, { donor_chrom: virus }), joins: [joinFor(1000 * id + 100, { donor_chrom: virus })],
+      ...extra,
+    });
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        mk(1, "hpv18", "MYC", 1),
+        mk(2, "is6110", "TP53", 1, { outside_known_human_te: true }),
+        mk(3, "is630", "BRCA1", 1, { outside_known_human_te: true }),
+        mk(4, "uv_ill", "GAPDH", 2),
+        mk(5, "ctrl_Ac", "ACTB", 2),
+      ]),
+      donor: { name: "screen_v3", length: 50000, genes: [], contigs },
+    });
+    assert.equal(dom.donorFamily("phage_mu"), "Bacteriophages");
+    assert.equal(dom.donorFamily("is6110"), "IS3");
+    assert.equal(dom.donorFamily("uv_ill"), "Sequencing primers & adapters");
+    assert.equal(dom.donorFamily("vec_puc"), "Cloning & expression vectors");
+    assert.equal(dom.donorFamily("ctrl_Ac"), "Negative controls");
+
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("kind=bio"))), 3);
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("kind=bacterial_te"))), 1);
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("family=IS3"))), 1);
+    const kc = dom.kindChips({});
+    assert.ok(kc && kc.textContent.includes("Biological only") && kc.textContent.includes("Bacterial-only TEs"));
+
+    dom.overviewState.tab = "families"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({});
+    assert.ok(ov.findAll(n => (n.attrs.class ?? "").includes("insights-strip")).length === 1, "insights strip rendered");
+    assert.ok(ov.textContent.includes("IS3") && ov.textContent.includes("Sequencing primers & adapters"), "By family tab lists families");
+    for (const link of ov.findAll(n => n.attrs["data-count"] != null && n.attrs["data-list"] === "insertions" && n.attrs.href)) {
+      const [, q = ""] = link.attrs.href.split("?");
+      assert.equal(Number(link.attrs["data-count"]), dom.count(dom.filterFrom(new URLSearchParams(q))), `count mismatch on ${link.attrs.href}`);
+    }
   });
 }
 

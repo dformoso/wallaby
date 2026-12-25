@@ -355,7 +355,7 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
     return why
 
 
-def warn(transfer, members, calling=None, control=()):
+def warn(transfer, members, calling=None, control=(), contig_kind=""):
     """Cautions for a reader, as [{code, text}]."""
     flags, point = [], transfer["breakpoint"]
     if not transfer["resolved"]:
@@ -406,10 +406,16 @@ def warn(transfer, members, calling=None, control=()):
         flags.append({"code": "lab_vector", "text": "Matches a lab vector or plasmid-backbone decoy sequence (engineered construct or plasmid carry-over, not a natural cross-species transfer)."})
     if any(each.get("diversity", {}).get("strand_biased") for each in members):
         flags.append({"code": "strand_bias", "text": "Strong strand imbalance among distinct human-side fragments (binomial p < 0.001): check for alignment or library bias."})
+    hr = transfer.get("human_repeat")
+    if hr and contig_kind in ("shared_te", "bacterial_te"):
+        where_text = "inside" if hr.get("inside") else f"within {hr['distance']:,} bp of"
+        flags.append({"code": "known_human_te_site", "text": f"Breakpoint lies {where_text} a known human reference transposon ({hr.get('family')}: {hr.get('name')}): verify this is a bacterial insertion and not an endogenous human repeat."})
+    if transfer.get("is_control"):
+        flags.append({"code": "negative_control", "text": "Matches a non-human eukaryotic negative-control TE (plant/insect/worm): expected to be absent from human DNA; indicates cross-mapping or contamination."})
     return flags
 
 
-def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=None, contigs=None, sample_studies=None):
+def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=None, contigs=None, sample_studies=None, repeats=None):
     """Adds tier, rank, why, flags and the rest to each transfer and puts them in order of relevance.
 
     `loci` is every locus with its "key"; `total` the number of samples in the run. `noise` is {"alone": {sample: fragments
@@ -417,7 +423,8 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     without it every place counts as significant. It may also hold "strong": {sample: {donor sequence: reads that match it well}}, with which a place
     is checked against the samples that lack the donor (see `donor_control`). `contigs` (optional donor contig dicts) enables mechanistic
     transposon fingerprinting and lab-vector tagging. `sample_studies` (optional {sample: study_id}) groups recurrence by distinct BioProject/study
-    so clonal replicates from one study do not outrank independent studies. Returns the same list.
+    so clonal replicates from one study do not outrank independent studies. `repeats` (optional Repeats table from UCSC RepeatMasker) annotates
+    known human TE sites and keeps only non-reference `shared_te` insertions in Confirmed/Probable. Returns the same list.
     """
     strong = (noise or {}).get("strong")
     by_key = {each["key"]: each for each in loci}
@@ -425,7 +432,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     for transfer in transfers:
-        for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector"):  # markers that are set only for some transfers, and that an earlier ranking may have left
+        for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "human_repeat", "outside_known_human_te"):  # markers that are set only for some transfers, and that an earlier ranking may have left
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         point_now = transfer["breakpoint"]
@@ -441,8 +448,19 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         transfer["both_flanks"] = {"L", "R"} <= flanks(transfer["joins"])
         transfer["orientation"] = point.get("orientation") if point else None
         contig = by_contig.get(transfer.get("virus") or "")
-        if contig and contig.get("kind") == "vector":
+        contig_kind = (contig or {}).get("kind") or ""
+        if contig_kind == "vector":
             transfer["is_vector"] = True
+        elif contig_kind == "control":
+            transfer["is_control"] = True
+        if repeats is not None:
+            r_start = point["recipient"] if resolved(point) else transfer["start"]
+            r_stop = point["recipient"] if resolved(point) else transfer["stop"]
+            hit = repeats.overlap(transfer["chr"], r_start, r_stop, flank=500)
+            if hit:
+                transfer["human_repeat"] = hit
+            elif contig_kind in ("shared_te", "bacterial_te"):
+                transfer["outside_known_human_te"] = True
         fp = fingerprint_transfer(transfer, contig) if contig else None
         if fp:
             transfer["te_fingerprint"] = fp
@@ -467,12 +485,14 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             before = 3
         if control and transfer["tier"] < 3:
             transfer["tier"] = 3  # a sample that shows the place has too few reads of the donor to hold an insertion of it
+        if contig_kind == "shared_te" and transfer.get("human_repeat") and transfer["human_repeat"].get("inside") and transfer["tier"] < 3:
+            transfer["tier"] = 3  # only non-reference insertions outside known human TE sites reach Confirmed/Probable
         if before <= 2 < transfer["tier"]:
             transfer["held"] = before  # the rule as it was made it Confirmed or Probable: its reads stay for the page (results.py keep_reads)
         transfer["tier_label"] = LABELS[transfer["tier"]]
         transfer["why"] = explain(transfer, total, donor, noise, labels, calling, checked, control if transfer.get("held") else ())
-        transfer["flags"] = warn(transfer, members, calling, control if transfer.get("held") else ())
-    transfers.sort(key=lambda each: (each["tier"], bool(each.get("held")), bool(each.get("is_vector")), -each["n_studies"], -each["n_samples"],
+        transfer["flags"] = warn(transfer, members, calling, control if transfer.get("held") else (), contig_kind=contig_kind)
+    transfers.sort(key=lambda each: (each["tier"], bool(each.get("held")), bool(each.get("is_vector")) or bool(each.get("is_control")), -each["n_studies"], -each["n_samples"],
                                      -(each["breakpoint"]["fragments"] if each["breakpoint"] else 0), -each["discordant"], -each["score"],
                                      chromosome_order(each["chr"]), each["start"]))
     for number, each in enumerate(transfers, 1):

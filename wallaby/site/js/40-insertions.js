@@ -92,6 +92,24 @@ function levelChips(filter, at = listHref) {
   return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
     tierChoices(filter).map(choice => { const tiers = tiersOf(choice); return chip(tiers ? upper(tierWords(choice)) : "All", { href: at(choice), count: count(choice), current: sameFilter(choice, filter), key: `tier-${choice.tier}`, mark: tiers?.length === 1 ? strength(tiers[0]) : null }); }));
 }
+function kindChips(filter, at = listHref, list = "insertions") {
+  if (!MULTI || KINDS.length < 2) return null;
+  const f = tidy(filter), base = { ...f, kind: "", family: "", donor: [] };
+  const hasNonBio = KINDS.some(kind => !isBioKind(kind));
+  const chips = [chip("All", { href: at(base), count: sizeOf(list, base), current: !f.kind, key: "kind-", list })];
+  if (hasNonBio) {
+    const bioFilter = { ...base, kind: "bio" };
+    const nBio = sizeOf(list, bioFilter);
+    if (nBio || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") {
+      chips.push(chip("Biological only", { href: at(bioFilter), count: nBio, current: f.kind === "bio", key: "kind-bio", list }));
+    }
+  }
+  for (const kind of KINDS) {
+    const kf = { ...base, kind }, n = sizeOf(list, kf), usual = sizeOf(list, { ...NO_FILTER, kind });
+    if (n || usual || f.kind === kind) chips.push(chip(kindName(kind), { href: at(kf), count: n, current: f.kind === kind, key: `kind-${kind}`, list }));
+  }
+  return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
+}
 function donorChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || byDonor.size < 2) return null;
   const f = tidy(filter), rest = without(f, "donor"), all = donorChoices(f, list), rows = all.filter(row => row.count || row.usual), chosen = f.donor.length === 1 ? f.donor[0] : "";
@@ -102,7 +120,7 @@ function donorChips(filter, at = listHref, list = "insertions") {
     chip("All", { href: at(rest), count: sizeOf(list, rest), current: !f.donor.length, key: "donor-", list }),
     shown.map(row => { const node = chip(donorShortLabel(row.name), { href: at({ ...f, donor: [row.name] }), count: row.count, current: row.name === chosen, title: "", key: `donor-${row.name}`, list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => [...donorHoverLines(row.name), ...(!row.count ? ["None under these conditions"] : [])]) : node; }),
     f.donor.length > 1 ? (() => { const node = chip(f.donor.map(name => donorShortLabel(name, 18)).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, title: "", key: "donor-several", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => f.donor.map(donorCommonName)) : node; })() : null,
-    more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorShortLabel(row.name, 28), title: donorCommonName(row.name), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
+    more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorShortLabel(row.name, 28), title: donorCommonName(row.name), group: kindName(CONTIG.get(row.name)?.kind ?? "donor"), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
 }
 // A menu of one field of the filter: everything, then each value with the rows it would leave
 function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {
@@ -137,7 +155,7 @@ function watchField() {
 }
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters" }, levelChips(f, at), donorChips(f, at),
+  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 
@@ -170,7 +188,8 @@ function howToRead() {
 }
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
-  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, part("Donor", MULTI ? `${DONOR.name} (${number(CONTIGS.length)} sequences)` : DONOR.name), part("Recipient", RECIP.name));
+  const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
+  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", MULTI ? `${DONOR.name} (${number(CONTIGS.length)} sequences)` : DONOR.name), part("Recipient", RECIP.name));
 }
 
 function viewInsertions(route) {

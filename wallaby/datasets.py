@@ -42,6 +42,8 @@ class Dataset:
     library: str = "dna"  # "rna" when the reads come from transcripts: a join then shows where a transcript passes between genomes
     donor_title: str = ""  # what the page calls the donor, such as "viruses and transposons"; the file's name when empty
     recipient_title: str = ""  # and the recipient, such as "human (hg38)"
+    recipient_repeats: Path | None = None  # optional UCSC RepeatMasker TE BED.gz for non-reference filtering
+    cohort_target: int = 0  # optional multi-batch cohort target (e.g. 300) shown on the site
 
 
 def open_text(path):
@@ -175,7 +177,9 @@ def from_toml(file):
                    donor_circular=tuple(circular) if isinstance(circular, list) else circular,
                    donor_labels={**labels, **values.get("labels", {})} or None, donor_kinds=kinds or None,
                    donor_info=info or None, library=values.get("library", "dna"), donor_title=values.get("donor_title", ""),
-                   recipient_title=values.get("recipient_title", ""))
+                   recipient_title=values.get("recipient_title", ""),
+                   recipient_repeats=path(values.get("recipient_repeats")),
+                   cohort_target=int(values.get("cohort_target", 0) or 0))
 
 
 def from_simulation(folder):

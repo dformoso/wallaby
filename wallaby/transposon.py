@@ -30,12 +30,27 @@ _FAMILY_PROFILES = [
     (r"\btn10\b", {"family": "Tn10", "class": "bacterial transposon", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": True}),
     (r"\btn903\b", {"family": "Tn903 (IS903)", "class": "bacterial transposon", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": True}),
     (r"\bis1\b", {"family": "IS1", "class": "bacterial IS", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": False}),
-    (r"\bis3\b|\bis150\b", {"family": "IS3", "class": "bacterial IS", "terminal": "TIR", "tsd": (3, 4), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis3\b|\bis150\b|\bis6110\b", {"family": "IS3", "class": "bacterial IS", "terminal": "TIR", "tsd": (3, 4), "tsd_motif": "", "vector_risk": False}),
     (r"\bis5\b", {"family": "IS5", "class": "bacterial IS", "terminal": "TIR", "tsd": (4, 4), "tsd_motif": "", "vector_risk": False}),
-    (r"\bis26\b", {"family": "IS6 (IS26)", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis6\b|\bis26\b|\bis4351\b|\btn4351\b", {"family": "IS6 (IS26/IS4351)", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis21\b", {"family": "IS21", "class": "bacterial IS", "terminal": "TIR", "tsd": (4, 8), "tsd_motif": "", "vector_risk": False}),
     (r"\bis30\b", {"family": "IS30", "class": "bacterial IS", "terminal": "TIR", "tsd": (2, 3), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis66\b", {"family": "IS66", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis110\b", {"family": "IS110", "class": "bacterial IS", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
     (r"\bis186\b", {"family": "IS4 (IS186)", "class": "bacterial IS", "terminal": "TIR", "tsd": (10, 12), "tsd_motif": "", "vector_risk": False}),
-    (r"\bis200\b", {"family": "IS200/IS605", "class": "bacterial IS", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis200\b|\bis605\b", {"family": "IS200/IS605", "class": "bacterial IS", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis256\b", {"family": "IS256", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 9), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis481\b", {"family": "IS481", "class": "bacterial IS", "terminal": "TIR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis982\b", {"family": "IS982", "class": "bacterial IS", "terminal": "TIR", "tsd": (5, 9), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis1182\b", {"family": "IS1182", "class": "bacterial IS", "terminal": "TIR", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis1380\b", {"family": "IS1380", "class": "bacterial IS", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis1595\b", {"family": "IS1595", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bisl3\b", {"family": "ISL3", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\btn21\b|\btn501\b|\btn551\b|\btn1546\b|\btn4401\b", {"family": "Tn3-family", "class": "bacterial transposon", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
+    (r"\btn554\b", {"family": "Tn554", "class": "bacterial transposon", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\btn916\b|\btn5397\b|\bctndot\b", {"family": "conjugative transposon (ICE)", "class": "bacterial transposon", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bgroup ii intron\b|\bll\.ltrb\b|\brmint1\b", {"family": "Group II intron", "class": "bacterial retroelement", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bphage[_ ]mu\b|\bnc_000929\b", {"family": "phage Mu", "class": "transposable phage", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
     (r"\bhiv-?1\b|\bk03455\b|\baf033819\b", {"family": "HIV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
     (r"\bhtlv-?1\b|\bnc_001436\b", {"family": "HTLV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
     (r"\biap\b|\bmusd\b|\betn\b", {"family": "ERVK-like (IAP/MusD/ETn)", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
@@ -112,7 +127,9 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
     profile = family_of(donor_name, label, info) or {
         "family": label, "class": kind, "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": kind == "vector",
     }
-    vector_risk = bool(profile.get("vector_risk") or kind == "vector")
+    if kind == "control":
+        profile = {**profile, "class": "negative control", "vector_risk": False}
+    vector_risk = bool(profile.get("vector_risk") or kind == "vector") if kind != "control" else False
     notes = []
     if vector_risk:
         notes.append("Known lab vector or plasmid-backbone element (engineered/carry-over risk).")

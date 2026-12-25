@@ -2,13 +2,13 @@
 
 // ---------- The list ----------
 
-// What the list of donors is asked: {q, kind, all: also those that no sample has, tier: the evidence level that its insertions are counted at}
-const donorAsk = ask => ({ q: ask.q, kind: ask.kind, all: ask.all, tier: tidy({ tier: ask.tier }).tier });
-const donorAskFrom = query => ({ q: query.get("q") ?? "", kind: KINDS.includes(query.get("kind")) ? query.get("kind") : "", all: query.get("all") === "1", tier: filterFrom(query).tier });
+// What the list of donors is asked: {q, kind, family, all: also those that no sample has, tier: the evidence level that its insertions are counted at}
+const donorAsk = ask => ({ q: ask.q, kind: ask.kind, family: ask.family || "", all: ask.all, tier: tidy({ tier: ask.tier }).tier });
+const donorAskFrom = query => ({ q: query.get("q") ?? "", kind: KINDS.includes(query.get("kind")) ? query.get("kind") : "", family: query.get("family") ?? "", all: query.get("all") === "1", tier: filterFrom(query).tier });
 const isFound = contig => READS.has(contig.name) || byDonor.has(contig.name);
-function selectDonors({ q = "", kind = "", all = false } = {}) {
-  const text = q.trim().toLowerCase();
-  return CONTIGS.filter(contig => (all || isFound(contig)) && (!kind || contig.kind === kind) && (!text || `${contig.label} ${contig.id} ${contig.name} ${Object.values(contig.info ?? {}).join(" ")}`.toLowerCase().includes(text)));
+function selectDonors({ q = "", kind = "", family = "", all = false } = {}) {
+  const text = q.trim().toLowerCase(), fam = family.trim().toLowerCase();
+  return CONTIGS.filter(contig => (all || isFound(contig)) && (!kind || contig.kind === kind) && (!fam || donorFamily(contig.name).toLowerCase() === fam) && (!text || `${contig.label} ${contig.id} ${contig.name} ${donorFamily(contig.name)} ${Object.values(contig.info ?? {}).join(" ")}`.toLowerCase().includes(text)));
 }
 
 function viewDonors(route) {
@@ -19,10 +19,33 @@ function viewDonors(route) {
   if (SCREEN && MULTI) root.append(subtabs("Donors views", [["Donors & Library", address("donors", { tier: ask.tier }), true], ["All Donors × Samples", address("donors/samples", { tier: ask.tier }), false]]));
   root.append(pageHead("Donors", CONTIGS.length ? `The run looked for ${number(CONTIGS.length)} donor sequences. Reads of these samples match ${number(READS.size)} of them well, and ${number(joined)} ${joined === 1 ? "has" : "have"} ${levelled({ tier: ask.tier }).replace("every", "any")}${joined > READS.size ? ", some of which rest on short matches only" : ""}.` : "The donor is not described in these results.", levelMenu(tidy({ tier: ask.tier }), other => at({ tier: other.tier }))));
   if (!CONTIGS.length) return finish("Donors", root, "donors");
+  if (KINDS.length > 1) {
+    root.append(h("div", { class: "insights-strip", role: "group", "aria-label": "Library summary by category" }, KINDS.map(kind => {
+      const libIn = CONTIGS.filter(c => c.kind === kind), foundIn = libIn.filter(isFound).length;
+      const insIn = count({ tier: ask.tier, kind });
+      return h("a", { class: `insight-card${ask.kind === kind ? " active" : ""}`, href: at({ kind: ask.kind === kind ? "" : kind, family: "" }), "aria-current": ask.kind === kind ? "true" : undefined },
+        h("span", { class: "ic-k" }, kindName(kind)), h("b", { class: "ic-n" }, number(libIn.length)), h("small", { class: "ic-d" }, `${number(foundIn)} detected · ${number(insIn)} calls`));
+    })));
+  }
+  const famStats = new Map();
+  for (const c of CONTIGS) {
+    if (ask.kind && c.kind !== ask.kind) continue;
+    const fam = donorFamily(c.name);
+    let st = famStats.get(fam);
+    if (!st) { st = { fam, found: 0, total: 0 }; famStats.set(fam, st); }
+    st.total++;
+    if (isFound(c)) st.found++;
+  }
+  const famList = [...famStats.values()].sort((a, b) => b.found - a.found || b.total - a.total || a.fam.localeCompare(b.fam)).slice(0, 80);
+  if (ask.family && !famList.some(item => item.fam.toLowerCase() === ask.family.toLowerCase())) famList.unshift({ fam: ask.family, found: 0, total: famStats.get(ask.family)?.total ?? 0 });
+  const famMenu = famList.length > 1 ? menu("Family", [
+    { text: "All families", href: at({ family: "" }), current: !ask.family },
+    ...famList.map(item => ({ text: short(item.fam, 30), title: item.fam, href: at({ family: item.fam }), current: ask.family.toLowerCase() === item.fam.toLowerCase(), count: ask.all ? item.total : item.found })),
+  ], { key: "donor-family", list: "donors" }) : null;
   root.append(h("p", { class: "note" }, `A donor with reads but no insertion is in the DNA of a sample without being joined to ${HOST()} DNA: a virus that lives beside the chromosomes, a laboratory vector, or contamination. `, SCREEN && MULTI ? h("a", { href: address("donors/samples") }, "See every donor in every sample") : null),
     h("div", { class: "filters" }, h("div", { class: "choice" }, h("span", { class: "label" }, "Show"), donorChip("Found in the samples", { all: false }, !ask.all, "found"), donorChip("All that were looked for", { all: true }, ask.all, "all")),
-      KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Kind"), donorChip("Any", { kind: "" }, !ask.kind, "kind-"), KINDS.map(kind => donorChip(kindName(kind), { kind }, ask.kind === kind, `kind-${kind}`))) : null,
-      h("div", { class: "menus line" }, donorSearch(ask, at))));
+      KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Kind"), donorChip("Any", { kind: "", family: "" }, !ask.kind, "kind-"), KINDS.map(kind => donorChip(kindName(kind), { kind, family: "" }, ask.kind === kind, `kind-${kind}`))) : null,
+      h("div", { class: "menus line" }, famMenu, donorSearch(ask, at))));
   root.append(rows.length ? sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { tier: ask.tier }) }, donorShortLabel(row.contig.name, 42)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
     { key: "kind", label: "Kind", render: row => upper(KIND_WORD[row.contig.kind] ?? row.contig.kind), value: row => row.contig.kind },

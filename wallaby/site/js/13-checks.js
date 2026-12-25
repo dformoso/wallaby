@@ -149,6 +149,8 @@ function checklistOf(transfer, v, words = false) {
   const why = [];
   if (MITOCHONDRIAL.test(transfer.chr)) { why.push("on the mitochondrial genome"); caution("mitochondrial"); }
   if (contig?.kind === "vector" || v.engineCodes.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
+  if (contig?.kind === "control" || v.engineCodes.includes("negative_control")) why.push("matches a negative-control element (non-human eukaryote)");
+  if (v.engineCodes.includes("known_human_te_site")) why.push("overlaps or lies near a known human reference transposon");
   if (v.engineCodes.includes("organism_background")) why.push("bulk DNA from the donor organism was detected in the sample");
   if (contig?.kind === "transposon" && String(contig.info?.["Tool in human cells"]).toLowerCase() !== "true") { why.push(`an element of ${contig.info?.Organism ?? "another species"}`); caution("other_species"); }
   if (v.engineCodes.includes("low_uniqueness")) why.push("most reads fit other places too");

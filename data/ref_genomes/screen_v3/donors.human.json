@@ -1,0 +1,305 @@
+{
+ "k": 25,
+ "dust": 2.0,
+ "high_copy_mask": 50,
+ "genomes": [
+  "hg38.analysisSet.noEBV.fa.gz",
+  "hs1.fa.gz"
+ ],
+ "genome_bases_read": 6217042788,
+ "candidates": 8288,
+ "kept": 8220,
+ "removed": 68,
+ "by_kind": {
+  "virus": 25,
+  "bacterial_te": 5274,
+  "shared_te": 325,
+  "vector": 2593,
+  "control": 3
+ },
+ "total_bases": 9914059,
+ "strict_shared_windows": 0,
+ "seconds": 686.7,
+ "removed_examples": [
+  {
+   "name": "PX675714.1",
+   "label": "lenti_backbone",
+   "kind": "vector",
+   "share": 0.1034,
+   "masked_fraction": 0.12
+  },
+  {
+   "name": "gnl|uv|NGB00012.1:1-59",
+   "label": "CLONTECH SMART CDS III/3'PCR primer",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.6271
+  },
+  {
+   "name": "gnl|uv|NGB00009.1:1-57",
+   "label": "CLONTECH SMART cDNA synthesis primer",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.6842
+  },
+  {
+   "name": "gnl|uv|NGB00005.1:1-52",
+   "label": "CLONTECH Marathon cDNA synthesis primer",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.7115
+  },
+  {
+   "name": "gnl|uv|NGB00062.1:1-51",
+   "label": "CLONTECH 3'-AmpliFINDER CDS primer",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5882
+  },
+  {
+   "name": "gnl|uv|NGB00079.1:1-50",
+   "label": "Stratagene 1st strand cDNA synthesis primer",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 1.0
+  },
+  {
+   "name": "gnl|uv|DQ666273.1:28-245",
+   "label": "Cloning vector pDNR-Dual",
+   "kind": "vector",
+   "share": 0.0515,
+   "masked_fraction": 0.156
+  },
+  {
+   "name": "gnl|uv|EU140753.1:310-412",
+   "label": "Cloning vector pEPIFOS-5",
+   "kind": "vector",
+   "share": 0.0253,
+   "masked_fraction": 0.2524
+  },
+  {
+   "name": "gnl|uv|U13188.1:1-53",
+   "label": "Cloning vector pGAD10",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.6038
+  },
+  {
+   "name": "gnl|uv|NGB00601.1:1-64",
+   "label": "Cloning vector pSMART2IFD",
+   "kind": "vector",
+   "share": 0.025,
+   "masked_fraction": 0.3906
+  },
+  {
+   "name": "gnl|uv|NGB00577.1:1-57",
+   "label": "CLONTECH 3'-RACE CDS Primer A",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.6842
+  },
+  {
+   "name": "gnl|uv|NGB00595.1:7-57",
+   "label": "Evrogen Mint CDS-1 adapter",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.7647
+  },
+  {
+   "name": "gnl|uv|NGB00970.1:1-53",
+   "label": "ABI SOLiD SAGE Dynabeads Oligo-dT EcoP Primer",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.6604
+  },
+  {
+   "name": "gnl|uv|NGB00596.1:1-52",
+   "label": "Evrogen Mint CDS-Gsu adapter",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5962
+  },
+  {
+   "name": "gnl|uv|GU339046.1:5854-6432-49",
+   "label": "Cloning vector pMQ300",
+   "kind": "vector",
+   "share": 0.0207,
+   "masked_fraction": 0.0732
+  },
+  {
+   "name": "gnl|uv|NGB00171.1:8-66",
+   "label": "Oligo-dT primer used in I.M.A.G.E. library NIH_MGC_200 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.6271
+  },
+  {
+   "name": "gnl|uv|NGB00265.1:1-64",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares MPR0 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5156
+  },
+  {
+   "name": "gnl|uv|NGB00231.1:1-63",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NMKWNP and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5238
+  },
+  {
+   "name": "gnl|uv|NGB00215.1:1-61",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NIH_MGC_36 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5574
+  },
+  {
+   "name": "gnl|uv|NGB00248.1:1-60",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Lu19 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.55
+  },
+  {
+   "name": "gnl|uv|NGB00190.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Br1.1 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00191.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Co10 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00193.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_GC3 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5593
+  },
+  {
+   "name": "gnl|uv|NGB00197.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Pr21 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00213.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Brn25 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00214.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Brn23 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5593
+  },
+  {
+   "name": "gnl|uv|NGB00221.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_CLL1 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00223.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NMUR and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5932
+  },
+  {
+   "name": "gnl|uv|NGB00225.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NMHy and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00230.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NHCeC and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00240.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NMGB and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5593
+  },
+  {
+   "name": "gnl|uv|NGB00244.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Co3 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00247.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Co8 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5254
+  },
+  {
+   "name": "gnl|uv|NGB00249.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares 4NbMP13.5-14.5 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5424
+  },
+  {
+   "name": "gnl|uv|NGB00255.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NbME13.5-14.5 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5085
+  },
+  {
+   "name": "gnl|uv|NGB00257.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NHCe and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5593
+  },
+  {
+   "name": "gnl|uv|NGB00259.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NMPu and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5593
+  },
+  {
+   "name": "gnl|uv|NGB00269.1:1-59",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library NCI_CGAP_Brn50 and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5763
+  },
+  {
+   "name": "gnl|uv|NGB00199.1:1-58",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NbMMG and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.5517
+  },
+  {
+   "name": "gnl|uv|NGB00219.1:1-58",
+   "label": "NotI oligo-dT primer used in I.M.A.G.E. library Soares NMEBA and other libraries",
+   "kind": "vector",
+   "share": 0.0,
+   "masked_fraction": 0.6034
+  }
+ ]
+}

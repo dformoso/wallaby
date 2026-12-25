@@ -252,6 +252,8 @@ function viewInsertion(route) {
     { label: `Join on ${label}`, value: joinAt.some(join => join.donor != null) ? joinAt.filter(join => join.donor != null).map(join => number(join.donor)).join(" and ") : "not known", note: v.orientation ? `the donor reads ${v.orientation === "+" ? "forward" : "backwards"} here` : "its direction is not known" },
     ANNOTATED ? { label: "Gene", value: v.genes.length ? listOf(v.genes, 3) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
     SAMPLES.length > 1 ? { label: "Seen in", value: `${number(v.nsamples)} of ${number(SAMPLES.length)} samples` } : null,
+    transfer.outside_known_human_te ? { label: "Human repeat context", value: "Outside known human TE sites", note: "No RepeatMasker TE within 500 bp" }
+      : transfer.human_repeat ? { label: "Human repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `Near (${number(transfer.human_repeat.distance)} bp)`} ${transfer.human_repeat.family}: ${transfer.human_repeat.name}`, note: "Known hg38 RepeatMasker TE site" } : null,
   ])));
 
   // the way on: the sample's quality, the sample, the donor, the genes, a genome browser

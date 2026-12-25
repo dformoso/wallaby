@@ -47,11 +47,26 @@ function chip(label, { href, count: found, current = false, key, mark, title, li
   if (!found && found != null && !current) return h("span", { class: "chip zero", title: title === "" ? undefined : (title ?? "None under these conditions") }, inside);
   return h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, title: title || undefined, ...(found != null ? { "data-count": found, "data-list": list } : {}) }, inside);
 }
-// A menu whose entries are addresses. options: [{text, href, current, count, title}]
+// A menu whose entries are addresses. options: [{text, href, current, count, title, group}]
 function menu(label, options, { key, wide, list = "insertions" } = {}) {
-  const control = h("select", { "data-key": key, onchange: () => goTo(options[control.selectedIndex].href, { keep: true }) },
-    options.map(option => h("option", { value: option.href, selected: option.current, title: option.title || undefined, ...(option.count != null ? { "data-count": option.count, "data-list": list } : {}) }, option.count != null ? `${option.text} (${number(option.count)})` : option.text)));
-  control.selectedIndex = Math.max(0, options.findIndex(option => option.current));
+  const makeOpt = option => h("option", { value: option.href, selected: option.current, title: option.title || undefined, ...(option.count != null ? { "data-count": option.count, "data-list": list } : {}) }, option.count != null ? `${option.text} (${number(option.count)})` : option.text);
+  let kids;
+  if (options.some(option => option.group)) {
+    const loose = [], groups = new Map();
+    for (const option of options) {
+      if (!option.group) loose.push(makeOpt(option));
+      else {
+        let bucket = groups.get(option.group);
+        if (!bucket) { bucket = []; groups.set(option.group, bucket); }
+        bucket.push(makeOpt(option));
+      }
+    }
+    kids = [...loose, ...[...groups.entries()].map(([gLabel, items]) => h("optgroup", { label: gLabel }, items))];
+  } else {
+    kids = options.map(makeOpt);
+  }
+  const control = h("select", { "data-key": key, onchange: () => goTo(options.find(o => o.href === control.value)?.href ?? control.value, { keep: true }) }, kids);
+  control.value = options.find(option => option.current)?.href ?? options[0]?.href ?? "";
   return h("label", { class: `menu${wide ? " wide" : ""}` }, h("span", null, label), control);
 }
 // The same kind of choice for what only changes a drawing: nothing is counted, so it stays out of the address

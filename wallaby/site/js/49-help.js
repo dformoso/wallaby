@@ -26,6 +26,8 @@ const CAUTION_HELP = [
   ["lab_vector", "Matches a lab vector or plasmid-backbone decoy (engineered construct or plasmid carry-over, not a natural transfer)."],
   ["strand_bias", "Strong strand imbalance among distinct human-side fragments (binomial p < 0.001): check for alignment or library bias."],
   ["organism_background", "Bulk DNA from the donor element's source organism was detected in the sample: likely contamination rather than horizontal transfer."],
+  ["known_human_te_site", "The breakpoint lies inside or within 500 bp of a known human reference transposon (UCSC RepeatMasker): verify this is a bacterial insertion rather than an endogenous human repeat."],
+  ["negative_control", "Matches a non-human eukaryotic negative-control TE (plant, insect, or worm): expected to be absent from human DNA; indicates cross-mapping or contamination."],
 ];
 
 function howItWorksCard(host) {
@@ -36,12 +38,13 @@ function howItWorksCard(host) {
     ["4. Evidence & rank", "Chimeric (split) reads and hybrid pairs collapse exact PCR copies, test against sample noise, fingerprint TSDs/termini, and rank across studies."],
   ];
   const defenses = [
-    ["Shared-sequence masking", "Every donor 25-mer (and ≥35 bp near-match) shared with hg38 (and T2T-CHM13v2 in screen_v2) is masked to N; 0 shared 25-mers remain."],
+    ["Shared-sequence masking", "Every donor 25-mer shared with hg38 + T2T-CHM13v2 is masked to N on viruses, bacterial-only TEs, vectors, and controls (0 shared 25-mers remain)."],
+    ["Shared TEs & RepeatMasker", "Bacterial TEs homologous to human TEs (e.g. IS630, Group II introns) stay in a separate shared_te group, annotated against hg38 RepeatMasker so only non-reference insertions outside known human TE sites reach Confirmed/Probable."],
     ["Presence floor (≥30)", "A donor only counts as present in a sample from alignments scoring ≥30 (a human genome has ~500k stray hits at score 20, ~150 at 30)."],
     ["Strict tier checks", "Confirmed/Probable require ≥35 bp read reach (≥30 unique bases), ≥30 bp human+donor mates, PCR dedup (×N), and donor presence in every sample showing the place."],
     ["Repeats & chance", "Statistical E-value filters stray piles by sample noise; chrM, low-uniqueness, strand-bias, and unresolved multi-sample repeats are flagged or held back."],
-    ["Vectors & contaminants", "Lab vectors (pUC19, pEGFP, lenti, UniVec) and engineered transposons (piggyBac, Tn3) are tagged as vectors; organism sentinel checks bulk mouse/yeast/bacteria reads."],
-    ["TSD & termini proof", "True transposition leaves family-specific TSDs (e.g. 4 bp TTAA piggyBac, 5 bp HIV-1, 6 bp HTLV-1) at exact TIR/LTR ends; internal breaks are flagged."],
+    ["Vectors & negative controls", "Lab vectors (pUC19, pEGFP, UniVec) are flagged lab_vector and plant/insect/worm controls (Ac, P element, Cer1) are flagged negative_control; both sort below biological calls."],
+    ["TSD & termini proof", "True transposition leaves family-specific TSDs (e.g. 5 bp HIV-1/phage Mu, 9 bp Tn5/Tn10/IS1, 8 bp IS26) at exact TIR/LTR ends; internal breaks are flagged."],
   ];
   return h("section", { class: "block how-card", id: "how-it-works" },
     h("header", null, h("h2", null, "How Wallaby works (in 60 seconds)")),

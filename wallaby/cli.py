@@ -19,6 +19,7 @@ from .annotate import load_genes
 from .evidence import Rules
 from .loci import Calling
 from .pipeline import Run, Settings, free_gb, gate_usable, make_pool
+from .repeats import load_repeats
 from .scheduler import Budget
 from .stages import StageError
 from .telemetry import Telemetry
@@ -135,7 +136,9 @@ async def execute(dataset, settings, port=0, quiet=False):
     telemetry.start()
     budget = Budget(settings.threads, settings.memory_gb)
     genes = await asyncio.to_thread(load_genes, dataset.recipient_annotation) if dataset.recipient_annotation else None
-    run = Run(dataset, settings, budget, make_pool(settings.threads), genes)
+    repeats = (await asyncio.to_thread(load_repeats, dataset.recipient_repeats)
+               if dataset.recipient_repeats and dataset.recipient_repeats.exists() else None)
+    run = Run(dataset, settings, budget, make_pool(settings.threads), genes, repeats=repeats)
     versions, where = await asyncio.to_thread(tool_versions), machine(telemetry)
     if port:
         serve(settings.out, port)
@@ -165,6 +168,8 @@ async def execute(dataset, settings, port=0, quiet=False):
                 status = {"time": time.time(), "started": telemetry.begun_epoch, "dataset": dataset.name,
                           "threads": settings.threads, "busy": budget.busy_threads(), "samples": dict(run.status),
                           "telemetry": telemetry.merged(telemetry.samples[-120:])}
+                if dataset.cohort_target > 0:
+                    status["cohort_target"] = dataset.cohort_target
                 await asyncio.to_thread(results_module.write_json, settings.out / "status.json", status)
                 complained = False
             except Exception as error:  # a reading that cannot be taken or written must not end the readings
@@ -174,6 +179,9 @@ async def execute(dataset, settings, port=0, quiet=False):
             await asyncio.sleep(1)
 
     def changed(name, result):
+        if name == "__init__":
+            publisher.ask()
+            return
         if result is None:
             say(f"  {name}: FAILED {run.failures.get(name, '')[:140]}", flush=True)
         else:

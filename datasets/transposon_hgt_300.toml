@@ -1,13 +1,15 @@
-# Milestone 1: 300-genome human WGS screen for non-human transposons, integrating viruses, and lab vectors.
-# Uses data/ref_genomes/screen_v2 (12 viruses + proviral HIV-1 HXB2 + 57 non-relic transposons + lab-vector decoys),
-# masked to 0 shared 25-mers against BOTH hg38.analysisSet.noEBV.fa.gz and T2T-CHM13v2 (hs1.fa.gz).
-# Batches are appended from datasets/queue_te/ (first 12 batches of 25 = 300 runs; seed = 67 control/virus runs).
+# Milestone 1: 300-genome human WGS screen for human viruses/phages, bacterial-only transposons,
+# shared bacterial/human transposons (filtered outside known human TE sites via RepeatMasker),
+# lab-vector decoys, and 3 non-human eukaryotic negative controls.
+# Batches are appended from datasets/queue_te/ (12 batches of 25 = 300 runs).
 name = "transposon_hgt_300"
-donor = "data/ref_genomes/screen_v2/donors.fa"
-donor_annotation = "data/ref_genomes/screen_v2/donors.gff"
-donor_manifest = "data/ref_genomes/screen_v2/donors.json"
+donor = "data/ref_genomes/screen_v3/donors.fa"
+donor_annotation = "data/ref_genomes/screen_v3/donors.gff"
+donor_manifest = "data/ref_genomes/screen_v3/donors.json"
 recipient = "data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz"
 recipient_annotation = "data/annotation/gencode.v50.genes_exons.gtf.gz"
+recipient_repeats = "data/annotation/hg38.rmsk.te.bed.gz"
+cohort_target = 300
 library = "dna"
-donor_title = "viruses, transposons, and lab vectors"
+donor_title = "human viruses, bacterial transposons, and controls"
 recipient_title = "human (hg38)"

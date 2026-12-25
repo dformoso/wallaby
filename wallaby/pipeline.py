@@ -554,8 +554,8 @@ def failure_text(error):
 class Run:
     """One run of a dataset: its settings, its schedule, and a record of how each sample is getting on."""
 
-    def __init__(self, dataset, settings, budget, pool, genes=None):
-        self.dataset, self.budget, self.pool, self.genes = dataset, budget, pool, genes
+    def __init__(self, dataset, settings, budget, pool, genes=None, repeats=None):
+        self.dataset, self.budget, self.pool, self.genes, self.repeats = dataset, budget, pool, genes, repeats
         self.gate = settings.gate == "on" or (settings.gate == "auto" and gate_usable())
         self.settings = settings.resolved(len(dataset.samples), self.gate, sum(fasta_lengths(dataset.donor).values()))
         # an SRA file is streamed through the scan, not converted to files, where the gate runs (it reads plain text from a pipe) and the tools are here
@@ -630,7 +630,7 @@ class Run:
             usage=earlier["usage"] if earlier else telemetry.summary(*span), versions=versions, machine=machine,
             library=self.dataset.library, warnings=list(self.warnings), circular=bool(self.dataset.donor_circular),
             contigs=[dict(each) for each in self.contigs], donor_library=self.library,
-            sample_meta=sample_meta)
+            sample_meta=sample_meta, repeats=self.repeats, cohort_target=self.dataset.cohort_target)
 
     def keys(self, sample, donor, recipient):
         """What each step of a sample is made from. A step is redone when its key is not the one it was stamped with."""
@@ -896,6 +896,7 @@ class Run:
         if not carried:
             self.warnings.append(f"The donor holds {self.donor_length:,} bases, more than the page carries ({LIBRARY_BASES:,}): the library lists "
                                  "its sequences without their bases.")
+        self.notify("__init__", "ready")
         await asyncio.gather(*(self.sample(number, each, donor, recipient) for number, each in enumerate(dataset.samples)))
         try:
             await recipient.ready

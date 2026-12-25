@@ -264,7 +264,9 @@ function paintStatus(status) {
   $("live").classList.toggle("stalled", stalled);
   $("live-more").hidden = stalled; // what the machine did when the run was last heard of is not what it does now
   say($("live-state"), stalled ? "Stopped?" : "Running");
-  say($("live-count"), `${number(done)} of ${plural(total, "sample")} done${failed ? `, ${number(failed)} failed` : ""}.`);
+  const target = status.cohort_target || META.cohort_target || 0;
+  const batchText = `${number(done)} of ${plural(total, "sample")} done${failed ? `, ${number(failed)} failed` : ""}`;
+  say($("live-count"), target > total ? `${number(done)} of ${number(target)} WGS done (${batchText} in batch).` : `${batchText}.`);
   const bar = $("live-bar");
   if (bar.children.length !== total) bar.replaceChildren(...entries.map(() => h("span", null, h("b"))));
   entries.forEach(([name, each], index) => {

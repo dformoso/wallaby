@@ -20,7 +20,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", donor: [], sample: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
+const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
 const FIELDS = Object.keys(NO_FILTER);
 
 // A filter in its one form: every field there, and the same question always written the same way, so that two filters can be compared
@@ -31,6 +31,8 @@ function tidy(filter = {}) {
     const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 4)).sort();
     f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 4 ? "all" : String(tiers);
   } else f.tier = GRADED ? "all" : "";
+  f.kind = f.kind === "bio" || KINDS.includes(f.kind) ? f.kind : "";
+  f.family = String(f.family ?? "").trim();
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
   f.shared = Boolean(f.shared);
   f.q = (f.q ?? "").trim();
@@ -41,7 +43,7 @@ function tidy(filter = {}) {
 function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
-    tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
+    tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
     sample: get("sample"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
   });
 }
@@ -61,6 +63,8 @@ const tiersOf = filter => (filter.tier === "all" ? null : filter.tier ? filter.t
 // One test for each field; null where the field asks nothing
 const TESTS = {
   tier: f => { const tiers = tiersOf(f); return tiers && (transfer => tiers.includes(transfer.v.tier)); },
+  kind: f => (!f.kind ? null : f.kind === "bio" ? transfer => isBioKind(CONTIG.get(transfer.v.donor)?.kind) : transfer => CONTIG.get(transfer.v.donor)?.kind === f.kind),
+  family: f => (!f.family ? null : transfer => donorFamily(transfer.v.donor).toLowerCase() === f.family.toLowerCase()),
   donor: f => (f.donor.length ? transfer => f.donor.includes(transfer.v.donor) : null),
   sample: f => (f.sample ? transfer => transfer.v.samples.includes(f.sample) : null),
   chr: f => (f.chr ? transfer => transfer.chr === f.chr : null),
@@ -108,8 +112,14 @@ function selectPlaces(filter) {
   const f = tidy({ ...filter, tier: "", caution: "", shared: false }), key = `places ${address("", askOf(f))}`;
   if (!kept.has(key)) {
     const area = f.region ? parseRegion(f.region) : null, word = wordTest(f.q), wanted = f.where.split(",").filter(Boolean), gene = f.gene.toUpperCase();
-    kept.set(key, LOCI.filter(locus => !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.donor.length || f.donor.includes(donorOfLocus(locus))) && (!f.chr || locus.chr === f.chr)
-      && (!wanted.length || wanted.includes(locus.where || "unknown")) && (!gene || geneNames(locus.genes).some(name => name.toUpperCase() === gene)) && (!f.region || (area && overlaps(locus, area))) && (!word || word(locus))));
+    kept.set(key, LOCI.filter(locus => {
+      const ld = donorOfLocus(locus), lk = CONTIG.get(ld)?.kind;
+      return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.donor.length || f.donor.includes(ld))
+        && (!f.kind || (f.kind === "bio" ? isBioKind(lk) : lk === f.kind))
+        && (!f.family || donorFamily(ld).toLowerCase() === f.family.toLowerCase())
+        && (!f.chr || locus.chr === f.chr)
+        && (!wanted.length || wanted.includes(locus.where || "unknown")) && (!gene || geneNames(locus.genes).some(name => name.toUpperCase() === gene)) && (!f.region || (area && overlaps(locus, area))) && (!word || word(locus));
+    }));
   }
   return kept.get(key);
 }
@@ -121,6 +131,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   could_be_chance: "could be chance", short_overhang: "short match", shared_donor_end: "same donor end elsewhere",
   short_mates: "few pairs count", donor_absent: "a sample lacks the donor", // the engine's checks of its first two tiers (since 2026-12-25); short_overhang is one too: the join is not read through on its own
   lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "bulk donor organism DNA",
+  known_human_te_site: "known human TE site", negative_control: "negative control",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {
@@ -137,6 +148,8 @@ function levelled(filter, found = 2) {
 // What a filter asks beyond the evidence level, one entry for each field: {field, text}
 function conditions(filter) {
   const f = tidy(filter), out = [], put = (field, text) => out.push({ field, text });
+  if (f.kind) put("kind", f.kind === "bio" ? "biological only" : kindName(f.kind).toLowerCase());
+  if (f.family) put("family", `family ${f.family}`);
   if (f.donor.length) put("donor", listOf(f.donor.map(name => donorShortLabel(name, 24)), 3));
   if (f.sample) put("sample", f.sample);
   if (f.chr) put("chr", f.chr);
@@ -159,9 +172,15 @@ function tierChoices(filter) {
 }
 // The donors that have rows under the other conditions, most first: [{name, count}]
 function donorChoices(filter, list = "insertions") {
-  const rest = without(filter, "donor"), rows = [];
-  for (const contig of CONTIGS) if (byDonor.has(contig.name)) rows.push({ name: contig.name, count: sizeOf(list, { ...rest, donor: [contig.name] }), usual: sizeOf(list, { donor: [contig.name] }) });
-  return rows.sort((a, b) => b.count - a.count || b.usual - a.usual);
+  const f = tidy(filter), rest = without(f, "donor"), rows = [];
+  const bioRank = name => (f.kind === "vector" || f.kind === "control" ? 0 : isBioKind(CONTIG.get(name)?.kind) ? 0 : 1);
+  for (const contig of CONTIGS) {
+    if (!byDonor.has(contig.name)) continue;
+    if (f.kind && (f.kind === "bio" ? !isBioKind(contig.kind) : contig.kind !== f.kind)) continue;
+    if (f.family && donorFamily(contig.name).toLowerCase() !== f.family.toLowerCase()) continue;
+    rows.push({ name: contig.name, count: sizeOf(list, { ...rest, donor: [contig.name] }), usual: sizeOf(list, { donor: [contig.name] }) });
+  }
+  return rows.sort((a, b) => (bioRank(a.name) - bioRank(b.name)) || (b.count - a.count) || (b.usual - a.usual));
 }
 
 // ---------- When a list is empty: what there is instead ----------

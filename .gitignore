@@ -8,3 +8,7 @@ __pycache__/
 # large public data, fetched on request
 data/ref_genomes/human/
 data/annotation/
+data/ref_genomes/screen_v3/sources/
+data/ref_genomes/screen_v3/*.fa
+data/ref_genomes/screen_v3/donors.human.tsv
+data/ref_genomes/screen_v3/donors.json

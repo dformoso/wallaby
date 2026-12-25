@@ -6,7 +6,7 @@ function viewSamples(route) {
   const filter = ofPage(filterFrom(route.query)), at = other => address("samples", askOf(ofPage(other))), root = h("div", { class: "stack" });
   const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stage}`).join(", ");
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", askOf(filter)), true], ["Quality Control", qualityHref(), false]]),
-    pageHead("Samples", SAMPLES.length ? `${plural(SAMPLES.length, "sample")}, ${state}. Counting the ${levelled(filter)}.` : "This run has no samples.", levelMenu(filter, at)));
+    pageHead("Samples", SAMPLES.length ? `${plural(SAMPLES.length, "sample")}, ${state}${META.cohort_target > SAMPLES.length ? ` (${number(done)} / ${number(META.cohort_target)} cohort target)` : ""}. Counting the ${levelled(filter)}.` : "This run has no samples.", levelMenu(filter, at)));
   const warn = notices();
   if (warn) root.append(warn);
   if (!SAMPLES.length) return finish("Samples", root, "samples");

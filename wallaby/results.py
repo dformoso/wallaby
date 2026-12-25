@@ -170,6 +170,8 @@ class Findings:
     contigs: list = field(default_factory=list)  # the donor's sequences: [{name, label, length, circular}], one for each virus
     donor_library: list = field(default_factory=list)  # the same with what is known of each and its bases: [{..., info, sequence}]
     sample_meta: dict = field(default_factory=dict)  # {name: {study, description}} from the dataset manifest
+    repeats: object = None  # optional Repeats index from UCSC RepeatMasker TE BED.gz
+    cohort_target: int = 0  # optional multi-batch cohort target (e.g. 300) shown on the site
 
 
 def assemble(found):
@@ -216,7 +218,7 @@ def assemble(found):
                      "info": each.get("info") or lib_info.get(each["name"]) or {}} for each in found.contigs]
     sample_studies = {name: (found.sample_meta.get(name) or {}).get("study") or name for name in names}
     rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels,
-                   contigs=rank_contigs, sample_studies=sample_studies)
+                   contigs=rank_contigs, sample_studies=sample_studies, repeats=found.repeats)
     keep_reads(loci, transfers)
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
     insertions = {name: [each for each in transfers if name in each["samples"]] for name in names}
@@ -258,6 +260,7 @@ def assemble(found):
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "finished": not any(each.get("stage") not in ("done", "failed") for each in samples),
             "machine": found.machine, "versions": found.versions,
+            **({"cohort_target": found.cohort_target} if found.cohort_target > 0 else {}),
         },
         "donor": {"name": found.donor_name, "length": found.donor_length, "genes": found.donor_genes,
                   "circular": found.circular, "contigs": found.contigs},
@@ -267,7 +270,7 @@ def assemble(found):
         "transfers": transfers,
         "loci": loci,
         **tables,
-        "cohort": cohort_summary(transfers, samples, tables),
+        "cohort": {**cohort_summary(transfers, samples, tables), **({"cohort_target": found.cohort_target} if found.cohort_target > 0 else {})},
         "screen": screen_table(found, samples, transfers),
         "library": found.donor_library,
         "failures": found.failures,

@@ -12,7 +12,8 @@ const DEFAULT_TIERS = [
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
 const STAGES = ["waiting", "reading", "scanning", "aligning", "evidence", "done"];
-const KIND_NAMES = { virus: "Viruses", transposon: "Transposons", vector: "Lab vectors", donor: "Other sequences" }, KIND_WORD = { virus: "virus", transposon: "transposon", vector: "lab vector", donor: "sequence" };
+const KIND_NAMES = { virus: "Viruses & phages", bacterial_te: "Bacterial-only TEs", shared_te: "Shared TEs (bacteria & human)", transposon: "Transposons", vector: "Lab vectors", control: "Negative controls", donor: "Other sequences" },
+  KIND_WORD = { virus: "virus / phage", bacterial_te: "bacterial-only TE", shared_te: "shared bacterial/human TE", transposon: "transposon", vector: "lab vector", control: "negative control", donor: "sequence" };
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
@@ -79,6 +80,28 @@ const COMMON_NAMES = {
   hadv5: "Human adenovirus 5 (HAdV-5)",
   hiv1: "Human immunodeficiency virus 1 (HIV-1)",
   "HIV-1": "Human immunodeficiency virus 1 (HIV-1)",
+  hpv31: "Human papillomavirus 31 (HPV31)",
+  hpv33: "Human papillomavirus 33 (HPV33)",
+  hpv45: "Human papillomavirus 45 (HPV45)",
+  hpv52: "Human papillomavirus 52 (HPV52)",
+  hpv58: "Human papillomavirus 58 (HPV58)",
+  bkpyv: "BK polyomavirus (BKPyV)",
+  jcpyv: "JC polyomavirus (JCPyV)",
+  b19v: "Human parvovirus B19 (B19V)",
+  phage_mu: "Enterobacteria phage Mu (transposable phage)",
+  phage_p1: "Enterobacteria phage P1",
+  phage_lambda: "Enterobacteria phage lambda",
+  crassphage: "Carjivirus communis (crAssphage)",
+  CTnDOT: "Bacteroides conjugative transposon CTnDOT",
+  Tn916: "Enterococcus conjugative transposon Tn916",
+  Tn1546: "Enterococcus Tn3-family transposon Tn1546 (vanA)",
+  Tn5397: "Clostridioides difficile conjugative transposon Tn5397",
+  Tn551: "Staphylococcus aureus Tn3-family transposon Tn551",
+  Tn554: "Staphylococcus aureus site-specific transposon Tn554",
+  Tn4401: "Klebsiella pneumoniae Tn3-family transposon Tn4401 (KPC)",
+  IS6110: "Mycobacterium tuberculosis IS3-family element IS6110",
+  "Ll.LtrB": "Lactococcus lactis Group II intron Ll.LtrB",
+  RmInt1: "Sinorhizobium meliloti Group II intron RmInt1",
 };
 function donorCommonName(name) {
   const c = CONTIG.get(name);
@@ -94,6 +117,11 @@ function donorHoverLines(name) {
   lines.push([KIND_WORD[c.kind] ?? c.kind, c.length ? plural(c.length, "base") : "", c.circular ? "circular" : "linear", c.name !== c.label ? c.name : ""].filter(Boolean).join(" · "));
   if (c.info?.Organism || c.info?.Class || c.info?.Superfamily) lines.push([c.info.Organism, c.info.Superfamily || c.info.Class].filter(Boolean).join(" · "));
   else if (c.info?.Description) lines.push(short(String(c.info.Description), 100));
+  if (c.kind === "bacterial_te") lines.push("Bacterial-only (not in human genome)");
+  else if (c.kind === "shared_te") lines.push("Shared bacterial & human TE (scored outside known human TE sites)");
+  else if (c.kind === "control") lines.push("Negative control (non-human eukaryote; expected absent in human DNA)");
+  else if (String(c.info?.Phage ?? "").toLowerCase() === "true") lines.push("Human-associated / transposable bacteriophage");
+  if (c.info?.["Human homology"]) lines.push(short(String(c.info["Human homology"]), 110));
   if (String(c.info?.["Vector risk"] ?? "").toLowerCase() === "true") lines.push("Lab vector / plasmid-backbone risk");
   else if (c.kind === "transposon" && String(c.info?.["Tool in human cells"] ?? "").toLowerCase() === "true") lines.push("Used in human-cell assays or engineering");
   return lines;
@@ -109,6 +137,23 @@ function donorShortLabel(name, max = 24) {
     if (head.length >= 4) s = head;
   }
   return short(s || raw, max);
+}
+const BIO_KINDS = new Set(["virus", "bacterial_te", "shared_te", "transposon"]);
+const isBioKind = kind => BIO_KINDS.has(kind);
+function donorFamily(name) {
+  const c = CONTIG.get(name);
+  if (!c) return "Other";
+  if (c.info?.Family) return String(c.info.Family);
+  if (c.info?.Superfamily) return String(c.info.Superfamily);
+  if (c.kind === "virus") return String(c.info?.Phage ?? "").toLowerCase() === "true" ? "Bacteriophages" : c.label;
+  if (c.kind === "vector") {
+    const lbl = String(c.label ?? "");
+    if (/illumina|nextera|truseq|nebnext|rubicon|thruplex|primer|adapter|oligo/i.test(lbl)) return "Sequencing primers & adapters";
+    if (/cloning|expression|shuttle|plasmid|phagemid|cosmid|puc|pegfp|pt2|pbluescript|pfosill/i.test(lbl)) return "Cloning & expression vectors";
+    return "Other lab vectors";
+  }
+  if (c.kind === "control") return "Negative controls";
+  return KIND_NAMES[c.kind] ?? upper(c.kind);
 }
 function sampleDonorFacts(sample) {
   if (!sample) return "";
@@ -158,7 +203,7 @@ function buildContigs(doc) {
     CONTIG.set(contig.name, contig);
     return contig;
   });
-  KINDS = ["virus", "transposon", "vector", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
+  KINDS = ["virus", "bacterial_te", "shared_te", "transposon", "vector", "control", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
   for (const contig of CONTIGS) if (!KINDS.includes(contig.kind)) KINDS.push(contig.kind);
 }
 function groupedBy(list, key) {
