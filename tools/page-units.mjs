@@ -517,7 +517,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, sampleHoverLines, sampleDonorFacts };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -618,6 +618,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     dom.overviewState.tab = "cohort"; dom.overviewState.groupBy = "sample"; dom.overviewState.collapsed = false;
     const ovCanvas = dom.overviewBlock({});
     assert.ok(ovCanvas.findAll(n => n.tag === "canvas" && n.attrs.class === "cohort-canvas").length === 1, "50 samples switches to canvas");
+    // Virus common name & sample donor metadata hover helpers
+    assert.match(dom.donorCommonName("hpv18"), /Human papillomavirus 18/);
+    assert.match(dom.donorHoverLines("hpv18").join("\n"), /Human papillomavirus 18.*7,857 bases.*circular/s);
+    const metaSample = { name: "SRR9", study: "PRJNA1", study_title: "Test cohort", donor_age: "42", donor_sex: "female", cell_line: "HeLa", tissue: "cervix", disease: "carcinoma", sequenced: 1_000_000 };
+    assert.match(dom.sampleDonorFacts(metaSample), /Age 42.*Female.*HeLa.*cervix.*carcinoma/);
+    assert.match(dom.sampleHoverLines(metaSample).join("\n"), /SRR9 \(HeLa\).*Age 42.*PRJNA1: Test cohort/s);
   });
 }
 

@@ -32,7 +32,7 @@ function viewQuality(route) {
     pageHead("Quality control", known.length ? `How good the reads of each sample are. ${known.length < 6 ? "" : odd.length ? `Figures with a sign are unlike those of most samples: ${listOf(odd.map(sample => sample.name), 4)}. ` : "No sample stands out from the others. "}Choose a sample for its full report.` : "No sample has been read yet."));
   if (!known.length) return finish("Quality control", root, "samples");
   root.append(sortableTable([
-    { key: "name", label: "Sample", render: sample => h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), value: sample => sample.name },
+    { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...QC_COLUMNS().map(column => { const show = column.cell ?? column.format; return { key: column.key, label: column.heading ?? column.label, numeric: true, value: sample => sample[column.key] ?? -1,
       render: sample => (isOdd(sample, column.key) ? h("span", { class: "oddone", title: `Unlike most samples, whose median is ${show(qcReport()[column.key].median)}` }, icon("warn"), show(sample[column.key])) : show(sample[column.key])) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));

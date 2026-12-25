@@ -39,7 +39,7 @@ from .stages import StageError, run_chain
 from .versions import package_versions
 
 SCHEMA = 4  # raise it when what a step makes changes its meaning, so that results of the old kind are not reused
-EVIDENCE = 6  # the same for the last step alone (5: how far the reads of a breakpoint reach into each genome; 6: a reused gated scan is counted from the gate's report); 2 added the count of fragments that landed alone, 3 the virus of each locus and depth by sequence, 4 the reads of a donor that score 30 or more
+EVIDENCE = 7  # the same for the last step alone (7: exact counted pairs, start/strand diversity, junction quality; 6: a reused gated scan is counted from the gate's report; 5: how far the reads of a breakpoint reach into each genome)
 TRIM = [
     "--detect_adapter_for_pe",
     "--cut_front", "--cut_front_window_size", "1", "--cut_front_mean_quality", "3",
@@ -602,6 +602,22 @@ class Run:
         earlier = self.earlier_run() if not jobs and self.results and len(self.results) == len(self.dataset.samples) else None
         span = (min((job["start"] for job in jobs), default=0), max((job["end"] or 0 for job in jobs), default=0))
         settings = self.settings
+        sample_meta = {}
+        meta_file = Path(__file__).resolve().parent.parent / "datasets" / "sample_metadata.json"
+        external_meta = {}
+        if meta_file.exists():
+            try:
+                external_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                external_meta = {}
+        for each in self.dataset.samples:
+            merged = dict(external_meta.get(each.accession or each.name) or external_meta.get(each.name) or {})
+            if each.study:
+                merged["study"] = each.study
+            if each.note:
+                merged["description"] = each.note
+            if merged:
+                sample_meta[each.name] = merged
         return Findings(
             dataset=self.dataset.name, samples=[each.name for each in self.dataset.samples], results=dict(self.results),
             donor_name=self.donor_name, donor_length=self.donor_length, donor_genes=self.donor_genes,
@@ -614,8 +630,7 @@ class Run:
             usage=earlier["usage"] if earlier else telemetry.summary(*span), versions=versions, machine=machine,
             library=self.dataset.library, warnings=list(self.warnings), circular=bool(self.dataset.donor_circular),
             contigs=[dict(each) for each in self.contigs], donor_library=self.library,
-            sample_meta={each.name: {k: v for k, v in (("study", each.study), ("description", each.note)) if v}
-                         for each in self.dataset.samples if each.study or each.note})
+            sample_meta=sample_meta)
 
     def keys(self, sample, donor, recipient):
         """What each step of a sample is made from. A step is redone when its key is not the one it was stamped with."""

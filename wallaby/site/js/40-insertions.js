@@ -8,14 +8,14 @@ function insertionColumns(fixed = {}) {
   const small = text => (text ? h("small", null, text) : null);
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", render: ({ v }) => [breakable(v.samples[0] ?? "–"), v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null], value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+      : { key: "sample", label: "Sample", render: ({ v }) => { const sName = v.samples[0]; const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "Locus ID", render: ({ id }) => String(id), value: ({ id }) => id },
     { key: "chr", label: "Chromosome", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
     { key: "pairs", label: "Read pairs that cross", numeric: true, render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
-    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => donorLabel(v.donor), value: ({ v }) => donorLabel(v.donor) }] : []),
+    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => tipOn(h("span", null, donorLabel(v.donor)), () => donorHoverLines(v.donor)), value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
     { key: "checks", label: "Checks", title: `One mark for each check of the numbers of the insertion${PROVEN_BY_ENGINE ? " and of the engine's own checks" : ""}: filled passed, dashed failed, a short bar does not apply. Open the insertion to see what each one asked.`, render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
     { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
@@ -100,7 +100,7 @@ function donorChips(filter, at = listHref, list = "insertions") {
   const more = all.filter(row => row.count && !shown.some(each => each.name === row.name));
   return h("div", { class: "choice", role: "group", "aria-label": "Donor" }, h("span", { class: "label" }, "Donor"),
     chip("All", { href: at(rest), count: sizeOf(list, rest), current: !f.donor.length, key: "donor-", list }),
-    shown.map(row => chip(donorLabel(row.name), { href: at({ ...f, donor: [row.name] }), count: row.count, current: row.name === chosen, key: `donor-${row.name}`, list })),
+    shown.map(row => { const node = chip(donorLabel(row.name), { href: at({ ...f, donor: [row.name] }), count: row.count, current: row.name === chosen, key: `donor-${row.name}`, list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => donorHoverLines(row.name)) : node; }),
     f.donor.length > 1 ? chip(f.donor.map(donorLabel).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, key: "donor-several", list }) : null,
     more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorLabel(row.name), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
 }

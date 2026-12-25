@@ -120,6 +120,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   unresolved: "exact base not known", single_fragment: "one fragment only", one_sided: "one end found", duplicates: "many copies", low_uniqueness: "reads fit other places too", shared_junction: "same join in several samples",
   could_be_chance: "could be chance", short_overhang: "short match", shared_donor_end: "same donor end elsewhere",
   short_mates: "few pairs count", donor_absent: "a sample lacks the donor", // the engine's checks of its first two tiers (since 2026-12-25); short_overhang is one too: the join is not read through on its own
+  lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "bulk donor organism DNA",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {

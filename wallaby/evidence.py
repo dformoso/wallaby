@@ -42,6 +42,8 @@ class Evidence:
     unique: bool  # some recipient match is sure enough
     passes: bool  # some mate meets the read filters
     fragment: tuple  # equal for pairs that start at the same places, which are copies of one molecule
+    mismatch_rate: float = 0.0  # approximate mismatches per aligned base across primary recipient alignments
+    baseq_mean: float = 0.0  # mean PHRED base quality across primary mates (0 when missing)
 
 
 def mate_status(first, second, legacy_flags=False, min_mapped=0):
@@ -72,7 +74,7 @@ def start_of(segment):
     return (segment.chrom, segment.strand, segment.start if segment.strand == "+" else segment.end)
 
 
-def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None):
+def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None, mismatch_rate=0.0, baseq_mean=0.0):
     """Evidence for one pair, or None when it neither crosses nor contains a junction.
 
     `donor` and `recipient` each hold the segments of mate 1 and mate 2. `kind` fixes the pair's kind
@@ -98,6 +100,7 @@ def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None):
         sample, name, kind, found, donor, recipient,
         any(each.mapq >= rules.unique_mapq for each in (*recipient[0], *recipient[1]) if each.primary),
         passed, tuple(sorted(start_of(each) for each in primary)),
+        mismatch_rate, baseq_mean,
     )
 
 
@@ -148,12 +151,22 @@ def read_evidence(sample, donor_bam, recipient_bam, rules=Rules()):
             raise ValueError(f"{recipient_bam} is out of step with {donor_bam} at {name}: found {other_name}")
         totals["pairs"] += 1
         donor, primaries = mates_of(group)
-        recipient, _ = mates_of(other)
+        recipient, recip_primaries = mates_of(other)
         if not any(recipient[0]) and not any(recipient[1]):
             continue
         passed = any(passes(record.query_sequence, record.query_qualities, rules.limits)
                      for record in primaries if record is not None and record.query_sequence)
-        evidence = classify(sample, name, donor, recipient, passed, rules)
+        nm_total = aln_total = 0
+        for rec in other:
+            if rec.is_unmapped or rec.is_secondary or rec.is_supplementary:
+                continue
+            if rec.has_tag("NM") and rec.query_alignment_length:
+                nm_total += rec.get_tag("NM")
+                aln_total += rec.query_alignment_length
+        mm_rate = round(nm_total / aln_total, 4) if aln_total else 0.0
+        quals = [q for rec in primaries if rec is not None and rec.query_qualities for q in rec.query_qualities]
+        bq_mean = round(sum(quals) / len(quals), 1) if quals else 0.0
+        evidence = classify(sample, name, donor, recipient, passed, rules, mismatch_rate=mm_rate, baseq_mean=bq_mean)
         if evidence:
             found.append(evidence)
             totals["crossing"] += bool(evidence.kind)

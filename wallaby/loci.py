@@ -11,9 +11,12 @@ from dataclasses import dataclass
 from itertools import groupby
 from statistics import median
 
+from .clonality import diversity_and_strand
 from .evidence import KINDS
 
 SPLIT = "split"
+EXACT_MIN_MATE = 30  # matches rank.MIN_MATE for exact non-truncated pair counting
+EXACT_MARGIN = 50
 
 
 @dataclass(frozen=True)
@@ -101,16 +104,33 @@ def summarize(chrom, start, stop, indexes, usable, calling):
              for position in (segment.start, segment.end)]
     donor.sort()
     viruses = Counter(name for each in fragments.values() for name in {segment.chrom for mate in each.donor for segment in mate})
-    return {
+    # Exact non-truncated count of unique 1Md_1Mr molecules with >=30 bp on host here and >=30 bp on donor
+    exact_pairs = sum(
+        1 for each in sure
+        if each.kind == "1Md_1Mr" and not here(each)
+        and any(s.chrom == chrom and s.start <= stop + EXACT_MARGIN and s.end >= start - EXACT_MARGIN and s.length >= EXACT_MIN_MATE
+                for mate in each.recipient for s in mate)
+        and any(s.length >= EXACT_MIN_MATE for mate in each.donor for s in mate)
+    )
+    div = diversity_and_strand(pairs)
+    bq_vals = [each.baseq_mean for each in pairs if each.baseq_mean > 0]
+    mm_vals = [each.mismatch_rate for each in pairs if each.baseq_mean > 0 or each.mismatch_rate > 0]
+    jqual = {"baseq_mean": round(sum(bq_vals) / len(bq_vals), 1), "mismatch_rate": round(sum(mm_vals) / len(mm_vals), 4)} if bq_vals else None
+    out = {
         "chr": chrom, "start": start, "stop": stop, "reads": reads, "pairs": len(pairs),
         "fragments": len(fragments), "types": types, "kinds": dict(kinds),
         "split": split, "discordant": discordant, "shared": shared, "unique": len(sure),
+        "counted_pairs_exact": exact_pairs,
+        "diversity": div,
         "breakpoints": points, "viruses": dict(viruses.most_common()),
         "donor": [donor[int(len(donor) * 0.02)], donor[min(len(donor) - 1, int(len(donor) * 0.98))]] if donor else [0, 0],
         "score": 2 * split + discordant + 0.5 * shared,
         "confidence": confidence(best, discordant, split, calling),
         "detail": detail(pairs, chrom, calling),
     }
+    if jqual:
+        out["junction_quality"] = jqual
+    return out
 
 
 def confidence(best_breakpoint, discordant, split, calling):
@@ -296,7 +316,7 @@ def merge_samples(loci, calling=Calling()):
         viruses = Counter()
         for locus in members:
             viruses.update(locus.get("viruses", {}))
-        merged.append({
+        item = {
             "virus": viruses.most_common(1)[0][0] if viruses else "", "viruses": dict(viruses.most_common()),
             "chr": each["chr"], "start": each["start"], "stop": each["stop"],
             "samples": sorted({locus["sample"] for locus in members}),
@@ -309,7 +329,10 @@ def merge_samples(loci, calling=Calling()):
             "donor": [min(locus["donor"][0] for locus in members), max(locus["donor"][1] for locus in members)],
             "breakpoint": best_join(joins, calling),
             "joins": joins[:4],
-        })
+        }
+        if all("counted_pairs_exact" in locus for locus in members):
+            item["counted_pairs_exact"] = sum(locus["counted_pairs_exact"] for locus in members)
+        merged.append(item)
     merged.sort(key=lambda each: (-each["score"], each["chr"], each["start"]))
     for number, each in enumerate(merged, 1):
         each["id"] = number

@@ -170,7 +170,7 @@ function joinsTable(joins, chr, donor, transfer) {
 }
 function samplesTable(transfer, at) {
   return sortableTable([
-    { key: "sample", label: "Sample", render: row => h("a", { href: sampleHref(row.sample) }, row.sample), value: row => row.sample },
+    { key: "sample", label: "Sample", render: row => tipOn(h("a", { href: sampleHref(row.sample) }, row.sample), () => sampleHoverLines(row.sample)), value: row => row.sample },
     { key: "own", label: "This sample alone", render: row => evidence(row.tier ?? 0), value: row => row.tier ?? 9 },
     { key: "fragments", label: "DNA fragments", numeric: true, render: row => number(row.fragments), value: row => row.fragments },
     { key: "chimeric", label: "Chimeric", numeric: true, render: row => number(row.split), value: row => row.split },
@@ -232,7 +232,7 @@ function viewInsertion(route) {
   const view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "", at = more => insertionHref(transfer, { sample: route.query.get("sample"), view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more });
   lastInsertion = transfer.id;
   root.append(stepper(transfer),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${label} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, `Putative insertion ${transfer.id}`)),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${label} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, [donorCommonName(v.donor) !== label ? donorCommonName(v.donor) : "", `Putative insertion ${transfer.id}`].filter(Boolean).join(" · "))),
     verdict(transfer));
   if (META.note) root.append(notice("warn", h("p", null, META.note)));
 
@@ -264,7 +264,17 @@ function viewInsertion(route) {
 
   // everything else is here, closed
   const near = TRANSFERS.filter(other => other !== transfer && other.chr === transfer.chr && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
+  const teFp = transfer.te_fingerprint;
+  const teFold = teFp ? fold("Mechanistic fingerprint (TSD & termini)", () => facts([
+    { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
+    { label: "Verdict", value: String(teFp.verdict || "").replaceAll("_", " ") },
+    { label: "Element termini", value: teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? "at TIR/LTR end" : "internal break", note: `L: ${teFp.left_at_end == null ? "–" : teFp.left_at_end ? "end" : "internal"}, R: ${teFp.right_at_end == null ? "–" : teFp.right_at_end ? "end" : "internal"}` },
+    { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
+    { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
+    teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,
+  ]), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " ") }) : null;
   root.append(h("div", { class: "folds" },
+    teFold,
     fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: "the rule, the reasons, chance" }),
     fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed`, counted: true }),
     fold("The joins, base by base", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),

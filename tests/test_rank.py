@@ -122,6 +122,34 @@ def test_the_headline_counts_the_surest_and_leaves_the_weak_to_the_sentence():
     assert headline == "No confirmed or probable hiv gene transfers found" and "2 places have weaker evidence" in sentence
 
 
+def test_study_aware_recurrence_and_vector_downranking():
+    # Three clones from ONE study (PRJ1) should rank below two samples from TWO distinct studies (PRJ2, PRJ3),
+    # and a lab-vector contig should sort below non-vector calls within the same tier.
+    one_study = [locus(f"c{i}", i, [point(1000, 6, donor=50)], chr="chr1") for i in (1, 2, 3)]
+    two_studies = [locus("x1", 4, [point(1000, 6, donor=50)], chr="chr2"), locus("y1", 5, [point(1000, 6, donor=50)], chr="chr2")]
+    vec = [locus("z1", 6, [point(1000, 6, donor=50)], chr="chr3")]
+    t1 = transfer(one_study, chr="chr1", virus="hpv18", discordant=3)
+    t2 = transfer(two_studies, chr="chr2", virus="hpv18", discordant=2)
+    t3 = transfer(vec, chr="chr3", virus="pUC19", discordant=4)
+    contigs = [
+        {"name": "hpv18", "label": "HPV18", "kind": "virus", "length": 7857, "genes": [], "info": {}},
+        {"name": "pUC19", "label": "pUC19", "kind": "vector", "length": 2686, "genes": [], "info": {}},
+    ]
+    studies = {"c1": "PRJ1", "c2": "PRJ1", "c3": "PRJ1", "x1": "PRJ2", "y1": "PRJ3", "z1": "PRJ4"}
+    ranked = rank_transfers([t1, t2, t3], one_study + two_studies + vec, CALLING, 6, "panel", contigs=contigs, sample_studies=studies)
+    assert [r["chr"] for r in ranked] == ["chr2", "chr1", "chr3"]
+    assert ranked[0]["n_studies"] == 2
+    assert ranked[1]["n_studies"] == 1 and ranked[1]["n_samples"] == 3
+    assert ranked[2]["is_vector"] is True
+    assert any(f["code"] == "lab_vector" for f in ranked[2]["flags"])
+
+
+def test_counted_pairs_exact_prevents_truncation():
+    mem = [locus("a", 1, [], discordant=10, split=0, counted_pairs_exact=8, detail=[])]
+    res = real_pairs(mem)
+    assert res["pairs"] == 8 and res["stored"] == 10 and res["total"] == 10
+
+
 def test_fragments_that_only_end_at_the_base_are_not_called_split_reads():
     members = [locus("a", 1, [{**point(100, 40, donor=7), "split": 9}], discordant=6)]
     ranked = rank_transfers([transfer(members, discordant=6)], members, CALLING, 1, "hpv16")

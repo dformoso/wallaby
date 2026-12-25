@@ -1,0 +1,193 @@
+"""Mechanistic fingerprinting for transposon, retrovirus, and lab-vector insertions.
+
+Checks whether a putative insertion carries the physical molecular scars of active transposition:
+  * Exact element termini (TIRs or LTR ends, not internal random breaks)
+  * Family-expected target-site duplication (TSD) length (and motif when host reference sequence is supplied)
+  * Lab-vector / plasmid-backbone risk (e.g., piggyBac, Tol2, Tn3/bla, Tn5/neo, Tn10/tet, UniVec)
+
+All logic uses the standard library only so it runs both inside the engine container and on the host.
+"""
+import re
+
+END_TOLERANCE = 15  # bases from an element end (or annotated LTR edge) still counted as at the terminus
+MOSAIC_END_TN5 = "CTGTCTCTTATACACATCT"  # Nextera / ATAC-seq tagmentation end, 3 mismatches from wild-type Tn5 outer end
+
+# (regex on id/label/family, profile) — ordered most-specific first
+_FAMILY_PROFILES = [
+    (r"\bpiggybac\b", {"family": "piggyBac", "class": "DNA transposon", "terminal": "TIR", "tsd": (4, 4), "tsd_motif": "TTAA", "vector_risk": True}),
+    (r"\btol2\b", {"family": "hAT (Tol2)", "class": "DNA transposon", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": True}),
+    (r"\bfrog ?prince\b", {"family": "Tc1/mariner (FrogPrince)", "class": "DNA transposon", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": True}),
+    (r"\bminos\b", {"family": "Tc1/mariner (Minos)", "class": "DNA transposon", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": True}),
+    (r"\bsleeping ?beauty\b|\bmos1\b|\bmariner\b|\btc1\b|\bis630\b", {"family": "Tc1/mariner", "class": "DNA transposon", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": False}),
+    (r"\bhermes\b|\bhobo\b|\bac\b|\bds[_ ]|\btam3\b|\bhat\b", {"family": "hAT", "class": "DNA transposon", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bp[_ ]dmel\b|\bp element\b", {"family": "P element", "class": "DNA transposon", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bmudr\b|\bmutator\b", {"family": "Mutator (MULE)", "class": "DNA transposon", "terminal": "TIR", "tsd": (9, 11), "tsd_motif": "", "vector_risk": False}),
+    (r"\benspm\b|\bcacta\b", {"family": "CACTA (En/Spm)", "class": "DNA transposon", "terminal": "TIR", "tsd": (3, 3), "tsd_motif": "", "vector_risk": False}),
+    (r"\bhel\w*\b|\bhelitron\b", {"family": "Helitron", "class": "Helitron", "terminal": "rolling-circle", "tsd": (0, 0), "tsd_motif": "AT", "vector_risk": False}),
+    (r"\btn3\b|\btn1000\b", {"family": "Tn3", "class": "bacterial transposon", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": True}),
+    (r"\btn5\b", {"family": "Tn5", "class": "bacterial transposon", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": True}),
+    (r"\btn7\b", {"family": "Tn7", "class": "bacterial transposon", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": True}),
+    (r"\btn10\b", {"family": "Tn10", "class": "bacterial transposon", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": True}),
+    (r"\btn903\b", {"family": "Tn903 (IS903)", "class": "bacterial transposon", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": True}),
+    (r"\bis1\b", {"family": "IS1", "class": "bacterial IS", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis3\b|\bis150\b", {"family": "IS3", "class": "bacterial IS", "terminal": "TIR", "tsd": (3, 4), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis5\b", {"family": "IS5", "class": "bacterial IS", "terminal": "TIR", "tsd": (4, 4), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis26\b", {"family": "IS6 (IS26)", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis30\b", {"family": "IS30", "class": "bacterial IS", "terminal": "TIR", "tsd": (2, 3), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis186\b", {"family": "IS4 (IS186)", "class": "bacterial IS", "terminal": "TIR", "tsd": (10, 12), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis200\b", {"family": "IS200/IS605", "class": "bacterial IS", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bhiv-?1\b|\bk03455\b|\baf033819\b", {"family": "HIV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
+    (r"\bhtlv-?1\b|\bnc_001436\b", {"family": "HTLV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
+    (r"\biap\b|\bmusd\b|\betn\b", {"family": "ERVK-like (IAP/MusD/ETn)", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
+    (r"\bty1\b|\bty3\b|\bty4\b|\bty5\b|\btf1\b|\btf2\b|\bbare-?1\b|\btnt1\b|\btto1\b|\bcopia\b|\bgypsy\b|\bmdg1\b|\be?412\b|\b17\.6\b|\be?297\b|\broo\b|\bblood\b|\bzam\b|\bcer1\b|\bsushi\b|\bathila\b|\bidefix\b",
+     {"family": "LTR retrotransposon", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (4, 6), "tsd_motif": "", "vector_risk": False}),
+    (r"\br2bm\b|\br2\b", {"family": "R2 (28S rDNA)", "class": "LINE", "terminal": "polyA", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False, "target_note": "28S rDNA"}),
+    (r"\bl1\b|\bl2\b|\bcr1\b|\bjockey\b|\bi[_ ]dm\b|\bi element\b|\bbovb\b", {"family": "LINE", "class": "LINE", "terminal": "polyA", "tsd": (7, 20), "tsd_motif": "", "vector_risk": False}),
+    (r"\bb1[_ ]|\bb2[_ ]|\bid[_ ]b1\b|\bsine\b", {"family": "SINE", "class": "SINE", "terminal": "polyA", "tsd": (7, 20), "tsd_motif": "", "vector_risk": False}),
+    (r"\bpuc\d|\bpegfp|\bplko|\blenticrispr|\bpbluescript|\bpcdna|\bunivec|\bvector\b|\bplasmid\b",
+     {"family": "lab vector", "class": "vector", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": True}),
+]
+_COMPILED = [(re.compile(pattern, re.IGNORECASE), profile) for pattern, profile in _FAMILY_PROFILES]
+
+
+def family_of(name, label="", info=None):
+    """Returns the mechanistic profile dict for a donor sequence, or None when not a recognized TE/retrovirus/vector."""
+    info = info or {}
+    hay = " ".join(str(x) for x in (name, label, info.get("Virus", ""), info.get("Superfamily", ""), info.get("Class", ""), info.get("Description", "")) if x)
+    for pattern, profile in _COMPILED:
+        if pattern.search(hay):
+            return dict(profile)
+    return None
+
+
+def _ltr_edges(contig):
+    """Outer and inner LTR boundary coordinates for a donor contig (handles both proviral and RNA-form HIV-1)."""
+    length = (contig or {}).get("length") or 0
+    edges = {1, length} if length else set()
+    for gene in (contig or {}).get("genes") or []:
+        if gene.get("kind") == "LTR":
+            for coord in (gene.get("start"), gene.get("end")):
+                if isinstance(coord, int) and coord > 0:
+                    edges.add(coord)
+    return sorted(edges)
+
+
+def _ends_of(joins, best):
+    """Best left and right resolved joins consistent in orientation and donor contig."""
+    def pick(flank):
+        if best and best.get("flank") == flank:
+            return best
+        return next((j for j in joins if j.get("flank") == flank and j.get("donor") is not None), None)
+
+    left, right = pick("L"), pick("R")
+    if left and right:
+        turned = left.get("orientation") and right.get("orientation") and left["orientation"] != right["orientation"]
+        apart = abs(left["recipient"] - right["recipient"]) > 500
+        other = left.get("donor_chrom") and right.get("donor_chrom") and left["donor_chrom"] != right["donor_chrom"]
+        if turned or apart or other:
+            if (best and best.get("flank") == "L") or (not best and (left.get("fragments") or 0) >= (right.get("fragments") or 0)):
+                right = None
+            else:
+                left = None
+    return left, right
+
+
+def _near_edge(pos, edges, tol=END_TOLERANCE):
+    return pos is not None and bool(edges) and any(abs(pos - e) <= tol for e in edges)
+
+
+def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOLERANCE):
+    """Computes mechanistic transposition fingerprint for one transfer dict.
+
+    `contig` is the donor contig dict ({name, label, kind, length, genes?, info?}).
+    `host_seq` is an optional (seq_start_1based, uppercase_bases) tuple spanning the recipient breakpoint.
+    Returns None only when no donor name is available.
+    """
+    donor_name = transfer.get("virus") or (transfer.get("breakpoint") or {}).get("donor_chrom") or ""
+    if not donor_name and not contig:
+        return None
+    label = (contig or {}).get("label") or donor_name
+    kind = (contig or {}).get("kind") or "donor"
+    info = (contig or {}).get("info") or {}
+    profile = family_of(donor_name, label, info) or {
+        "family": label, "class": kind, "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": kind == "vector",
+    }
+    vector_risk = bool(profile.get("vector_risk") or kind == "vector")
+    notes = []
+    if vector_risk:
+        notes.append("Known lab vector or plasmid-backbone element (engineered/carry-over risk).")
+    if profile.get("family") == "Tn5":
+        notes.append(f"Check adapters: Tn5 tagmentation mosaic end ({MOSAIC_END_TN5}) resembles wild-type Tn5 outer end.")
+    if profile.get("target_note"):
+        notes.append(f"Canonical target: {profile['target_note']}.")
+
+    joins = transfer.get("joins") or []
+    best = transfer.get("breakpoint")
+    if best and best not in joins:
+        joins = [best, *joins]
+    left, right = _ends_of(joins, best)
+    edges = _ltr_edges(contig)
+    left_res = bool(left and left.get("donor") is not None and (left.get("split") or 0) > 0)
+    right_res = bool(right and right.get("donor") is not None and (right.get("split") or 0) > 0)
+    left_at_end = _near_edge(left["donor"], edges, tolerance) if left_res else None
+    right_at_end = _near_edge(right["donor"], edges, tolerance) if right_res else None
+    termini_ok = None
+    if left_res and right_res:
+        termini_ok = bool(left_at_end and right_at_end)
+    elif left_res or right_res:
+        termini_ok = bool(left_at_end if left_res else right_at_end)
+
+    # TSD length: positive = duplicated bases between left end (inclusive) and right start (inclusive)
+    observed_tsd_bp = None
+    tsd_seq = ""
+    tsd_match = None
+    motif_match = None
+    if left_res and right_res:
+        observed_tsd_bp = left["recipient"] - right["recipient"] + 1
+        lo, hi = profile.get("tsd") or (0, 0)
+        if hi > 0:
+            tsd_match = lo <= observed_tsd_bp <= hi
+        if host_seq and 0 < observed_tsd_bp <= 30:
+            seq_start, bases = host_seq
+            a = right["recipient"] - seq_start
+            b = a + observed_tsd_bp
+            if 0 <= a < b <= len(bases):
+                tsd_seq = bases[a:b].upper()
+                motif = (profile.get("tsd_motif") or "").upper()
+                if motif:
+                    motif_match = tsd_seq == motif
+                    if motif_match:
+                        notes.append(f"Observed {observed_tsd_bp} bp TSD matches expected {motif} motif.")
+                    else:
+                        notes.append(f"Observed {observed_tsd_bp} bp TSD ({tsd_seq}) does not match expected {motif} motif.")
+
+    # Verdict
+    if vector_risk and kind == "vector":
+        verdict = "lab_vector"
+    elif not (left_res or right_res):
+        verdict = "unresolved"
+    elif termini_ok and (tsd_match is True) and (motif_match is not False):
+        verdict = "canonical_vector" if vector_risk else "canonical_transposition"
+    elif termini_ok:
+        verdict = "vector_terminus" if vector_risk else "terminus_matched"
+    else:
+        verdict = "internal_fragment"
+        notes.append("Join lies inside the element rather than at its TIR/LTR terminus.")
+
+    return {
+        "family": profile["family"],
+        "class": profile["class"],
+        "terminal": profile["terminal"],
+        "expected_tsd": list(profile.get("tsd") or (0, 0)),
+        "expected_motif": profile.get("tsd_motif") or "",
+        "vector_risk": vector_risk,
+        "observed_tsd_bp": observed_tsd_bp,
+        "tsd_seq": tsd_seq,
+        "tsd_match": tsd_match,
+        "motif_match": motif_match,
+        "left_at_end": left_at_end,
+        "right_at_end": right_at_end,
+        "termini_ok": termini_ok,
+        "verdict": verdict,
+        "notes": notes,
+    }

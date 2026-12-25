@@ -208,7 +208,15 @@ def assemble(found):
             transfer["breakpoint_genes"] = point.get("genes", "")
         transfer["gene_models"] = found.genes.models(transfer["chr"], transfer["start"], transfer["stop"]) if found.genes else []
     labels = {each["name"]: each["label"] for each in found.contigs}
-    rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels)
+    contig_genes = {}
+    for g in found.donor_genes or []:
+        contig_genes.setdefault(g.get("contig") or "", []).append(g)
+    lib_info = {each["name"]: each.get("info") for each in (found.donor_library or [])}
+    rank_contigs = [{**each, "genes": contig_genes.get(each["name"], []) if len(found.contigs) > 1 else (found.donor_genes or []),
+                     "info": each.get("info") or lib_info.get(each["name"]) or {}} for each in found.contigs]
+    sample_studies = {name: (found.sample_meta.get(name) or {}).get("study") or name for name in names}
+    rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels,
+                   contigs=rank_contigs, sample_studies=sample_studies)
     keep_reads(loci, transfers)
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
     insertions = {name: [each for each in transfers if name in each["samples"]] for name in names}
@@ -219,10 +227,9 @@ def assemble(found):
         done = found.results.get(name)
         entry = {"name": name, **found.status.get(name, {"stage": "done" if done else "waiting"})}
         sample_info = found.sample_meta.get(name) or {}
-        if sample_info.get("study"):
-            entry["study"] = sample_info["study"]
-        if sample_info.get("description"):
-            entry["description"] = sample_info["description"]
+        for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument"):
+            if sample_info.get(meta_key):
+                entry[meta_key] = sample_info[meta_key]
         if done:
             quality = done["quality"]
             sequenced = quality.get("sequenced", 0)

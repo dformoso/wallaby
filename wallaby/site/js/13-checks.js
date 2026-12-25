@@ -148,6 +148,8 @@ function checklistOf(transfer, v, words = false) {
   // 6. places and donors that are known to mislead, and a repeat's way of showing in many samples at the same place
   const why = [];
   if (MITOCHONDRIAL.test(transfer.chr)) { why.push("on the mitochondrial genome"); caution("mitochondrial"); }
+  if (contig?.kind === "vector" || v.engineCodes.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
+  if (v.engineCodes.includes("organism_background")) why.push("bulk DNA from the donor organism was detected in the sample");
   if (contig?.kind === "transposon" && String(contig.info?.["Tool in human cells"]).toLowerCase() !== "true") { why.push(`an element of ${contig.info?.Organism ?? "another species"}`); caution("other_species"); }
   if (v.engineCodes.includes("low_uniqueness")) why.push("most reads fit other places too");
   put("clean", why.length ? "fail" : "pass", () => why.join("; "));

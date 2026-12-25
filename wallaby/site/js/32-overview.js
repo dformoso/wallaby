@@ -142,9 +142,10 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
   const headerCells = donors.map(contig => {
     const cellFilter = { ...filter, donor: MULTI ? [contig.name] : [] };
     const n = count(cellFilter);
-    return h("th", { scope: "col", class: "hm-col" },
-      h("a", { href: listHref(cellFilter), "data-count": n, "data-list": "insertions", title: `${contig.label}: ${plural(n, "insertion")}` },
-        h("span", { class: "hm-rot" }, short(contig.label, 14)), h("small", { class: "hm-tot" }, number(n))));
+    const link = h("a", { href: listHref(cellFilter), "data-count": n, "data-list": "insertions" },
+      h("span", { class: "hm-rot" }, short(contig.label, 14)), h("small", { class: "hm-tot" }, number(n)));
+    tipOn(link, () => [...donorHoverLines(contig.name), `${plural(n, "insertion")} matching current filter`]);
+    return h("th", { scope: "col", class: "hm-col" }, link);
   });
 
   const bodyRows = [];
@@ -168,7 +169,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
           style: { "--hm-bg": fill.bg },
           "aria-label": `${row.gene} with ${contig.label}: ${plural(n, "insertion")}, best ${tierWord(cell.best)}`,
         }, number(n));
-        tipOn(link, () => [`${row.gene} × ${contig.label}`, `${plural(n, "insertion")}, best ${tierWord(cell.best)}`]);
+        tipOn(link, () => [`${row.gene} × ${donorCommonName(contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cell.best)}`]);
         return h("td", { class: "hm-td" }, link);
       })));
   }
@@ -272,14 +273,19 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
 
   const head = h("tr", null,
     h("th", { scope: "col", class: "cm-row" }, overviewState.groupBy === "study" ? "Study / sample" : "Sample"),
-    donors.map(contig => h("th", { scope: "col", class: "hm-col" },
-      h("a", { href: donorHref(contig.name), title: contig.label }, h("span", { class: "hm-rot" }, short(contig.label, 14))))));
+    donors.map(contig => {
+      const link = h("a", { href: donorHref(contig.name) }, h("span", { class: "hm-rot" }, short(contig.label, 14)));
+      tipOn(link, () => donorHoverLines(contig.name));
+      return h("th", { scope: "col", class: "hm-col" }, link);
+    }));
 
   const bodyRows = [];
   const renderSampleRow = (sample, indented) => {
+    const sLink = h("a", { class: indented ? "" : "main", href: sampleHref(sample.name) }, sample.name);
+    tipOn(sLink, () => sampleHoverLines(sample));
     bodyRows.push(h("tr", { class: indented ? "cm-child" : "" },
       h("th", { scope: "row", class: "cm-row" },
-        h("a", { class: indented ? "" : "main", href: sampleHref(sample.name) }, sample.name),
+        sLink,
         shortStudyDesc(sample) && !indented ? h("small", null, shortStudyDesc(sample)) : null),
       donors.map(contig => {
         const info = READS.get(contig.name)?.get(sample.name);
@@ -295,10 +301,11 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
           "aria-label": `${sample.name} × ${contig.label}: ${info ? `${perMillion(info.per_million, info.reads)} RPM` : "no strong reads"}, ${n ? plural(n, "insertion") : "no insertion"}`,
         }, n ? h("b", null, number(n)) : "");
         tipOn(link, () => [
-          `${contig.label} in ${sample.name}`,
+          `${donorCommonName(contig.name)} in ${sample.name}`,
+          sampleDonorFacts(sample) || "",
           info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} per million)` : "only short matches",
           n ? `${plural(n, "insertion")} matching current filter` : "no insertion",
-        ]);
+        ].filter(Boolean));
         return h("td", { class: "hm-td" }, link);
       })));
   };
@@ -316,6 +323,14 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         "aria-expanded": String(isOpen),
         onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
       }, isOpen ? "▾ " : "▸ ", h("b", null, group.label));
+      const ages = unique(group.samples.map(s => s.donor_age).filter(Boolean));
+      const sexes = unique(group.samples.map(s => s.donor_sex).filter(Boolean));
+      const lines = unique(group.samples.map(s => s.cell_line).filter(Boolean));
+      tipOn(toggleBtn, () => [
+        group.label,
+        group.samples[0]?.study_title ? short(group.samples[0].study_title, 90) : (group.sub || ""),
+        `${plural(group.samples.length, "sample")}${lines.length ? ` · ${listOf(lines, 3)}` : ""}${sexes.length ? ` · ${sexes.join("/")}` : ""}${ages.length ? ` · Age ${listOf(ages, 4)}` : ""}`,
+      ].filter(Boolean));
       bodyRows.push(h("tr", { class: "cm-group" },
         h("th", { scope: "row", class: "cm-row" }, toggleBtn, h("small", null, `${plural(group.samples.length, "sample")}${group.sub ? ` · ${group.sub}` : ""}`)),
         donors.map(contig => {
@@ -460,10 +475,11 @@ function drawCohortCanvas(host, filter, donors) {
     const n = insCounts.get(`${sample.name}\0${contig.name}`) ?? 0;
     canvas.style.cursor = info || n ? "pointer" : "";
     showTip(event.clientX, event.clientY, [
-      `${contig.label} in ${sample.name}${sample.study ? ` (${sample.study})` : ""}`,
+      `${donorCommonName(contig.name)} in ${sample.name}${sample.study ? ` (${sample.study})` : ""}`,
+      sampleDonorFacts(sample) || "",
       info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} RPM)` : "no strong reads",
       n ? `${plural(n, "insertion")} — click to open` : "no insertion",
-    ]);
+    ].filter(Boolean));
   });
   canvas.addEventListener("pointerleave", hideTip);
   canvas.addEventListener("click", event => {

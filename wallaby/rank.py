@@ -13,6 +13,7 @@ import math
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, read_part, read_row
 from .significance import describe as chance_words, log10_joint
+from .transposon import fingerprint_transfer
 
 LABELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
 HOTSPOT_GAP = 50_000  # bases between neighbouring transfers that still make one stretch of chromosome
@@ -201,6 +202,11 @@ def real_pairs(members):
         total += found
         if not found:
             continue
+        if "counted_pairs_exact" in locus:
+            looked += 1
+            counted += min(found, int(locus["counted_pairs_exact"]))
+            stored += found
+            continue
         if locus["stop"] - locus["start"] + 1 < MIN_MATE:
             looked += 1
             stored += found
@@ -330,7 +336,11 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
     if transfer["both_flanks"]:
         why.append("both ends of the insertion were found")
     if transfer["n_samples"] > 1:
-        why.append(f"seen in {transfer['n_samples']} of {total} samples")
+        n_studies = transfer.get("n_studies")
+        if n_studies and n_studies < transfer["n_samples"]:
+            why.append(f"seen in {transfer['n_samples']} of {total} samples ({n_studies:,} {'study' if n_studies == 1 else 'studies'})")
+        else:
+            why.append(f"seen in {transfer['n_samples']} of {total} samples")
     if control:
         sample, fragments, reads = control[0]
         said = "no read that matches" if not reads else f"{plural(reads, 'read')} that {'matches' if reads == 1 else 'match'}"
@@ -392,26 +402,30 @@ def warn(transfer, members, calling=None, control=()):
     if joins and joins.most_common(1)[0][1] > 1:
         flags.append({"code": "shared_junction", "text": "The same join, to the base, shows in several samples: check for "
                                                          "a shared origin or contamination."})
+    if transfer.get("is_vector"):
+        flags.append({"code": "lab_vector", "text": "Matches a lab vector or plasmid-backbone decoy sequence (engineered construct or plasmid carry-over, not a natural cross-species transfer)."})
+    if any(each.get("diversity", {}).get("strand_biased") for each in members):
+        flags.append({"code": "strand_bias", "text": "Strong strand imbalance among distinct human-side fragments (binomial p < 0.001): check for alignment or library bias."})
     return flags
 
 
-def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=None):
+def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=None, contigs=None, sample_studies=None):
     """Adds tier, rank, why, flags and the rest to each transfer and puts them in order of relevance.
 
     `loci` is every locus with its "key"; `total` the number of samples in the run. `noise` is {"alone": {sample: fragments
     that landed alone}, "genome": bases, "reach": bases}, from which the chance of each place is worked out (see significance.py);
     without it every place counts as significant. It may also hold "strong": {sample: {donor sequence: reads that match it well}}, with which a place
-    is checked against the samples that lack the donor (see `donor_control`). A transfer that the rule before 2026-12-25 made Confirmed or Probable
-    and that the checks lowered has `held`, the tier it had, so that the reads behind it are kept for the page; `counted_pairs` says how many of its pairs
-    can be shown to count when that is fewer than all. Returns the same list. The same transfers can be ranked again (with other noise, say): what an earlier
-    ranking left in `held`, `counted_pairs` and `shared_end` is cleared first.
+    is checked against the samples that lack the donor (see `donor_control`). `contigs` (optional donor contig dicts) enables mechanistic
+    transposon fingerprinting and lab-vector tagging. `sample_studies` (optional {sample: study_id}) groups recurrence by distinct BioProject/study
+    so clonal replicates from one study do not outrank independent studies. Returns the same list.
     """
     strong = (noise or {}).get("strong")
     by_key = {each["key"]: each for each in loci}
+    by_contig = {c["name"]: c for c in (contigs or ())}
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     for transfer in transfers:
-        for stale in ("held", "counted_pairs", "shared_end"):  # markers that are set only for some transfers, and that an earlier ranking may have left
+        for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector"):  # markers that are set only for some transfers, and that an earlier ranking may have left
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         point_now = transfer["breakpoint"]
@@ -421,10 +435,17 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                 transfer["shared_end"] = {"donor": point_now["donor"], "places": places}
         point = transfer["breakpoint"]
         transfer["n_samples"] = len(transfer["samples"])
+        transfer["n_studies"] = len({(sample_studies or {}).get(s) or s for s in transfer["samples"]})
         transfer["fragments"] = sum(each["fragments"] for each in members)
         transfer["resolved"] = resolved(point)
         transfer["both_flanks"] = {"L", "R"} <= flanks(transfer["joins"])
         transfer["orientation"] = point.get("orientation") if point else None
+        contig = by_contig.get(transfer.get("virus") or "")
+        if contig and contig.get("kind") == "vector":
+            transfer["is_vector"] = True
+        fp = fingerprint_transfer(transfer, contig) if contig else None
+        if fp:
+            transfer["te_fingerprint"] = fp
         control = donor_control(members, transfer.get("virus"), strong, calling)
         transfer["by_sample"] = per_sample(members, calling, noise, {each[0] for each in control})
         checked = real_pairs(members)
@@ -451,8 +472,9 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         transfer["tier_label"] = LABELS[transfer["tier"]]
         transfer["why"] = explain(transfer, total, donor, noise, labels, calling, checked, control if transfer.get("held") else ())
         transfer["flags"] = warn(transfer, members, calling, control if transfer.get("held") else ())
-    transfers.sort(key=lambda each: (each["tier"], bool(each.get("held")), -each["n_samples"], -(each["breakpoint"]["fragments"] if each["breakpoint"] else 0),
-                                     -each["discordant"], -each["score"], chromosome_order(each["chr"]), each["start"]))
+    transfers.sort(key=lambda each: (each["tier"], bool(each.get("held")), bool(each.get("is_vector")), -each["n_studies"], -each["n_samples"],
+                                     -(each["breakpoint"]["fragments"] if each["breakpoint"] else 0), -each["discordant"], -each["score"],
+                                     chromosome_order(each["chr"]), each["start"]))
     for number, each in enumerate(transfers, 1):
         each["rank"] = number
     # identifiers follow the genome, so that they hold still while the ranking changes as samples finish

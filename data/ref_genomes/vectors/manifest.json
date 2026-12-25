@@ -1,0 +1,65 @@
+{
+ "library": "lab_vectors",
+ "elements": [
+  {
+   "id": "L09137.2",
+   "name": "pUC19",
+   "accession": "L09137.2",
+   "kind": "vector",
+   "circular": true,
+   "length": 2686,
+   "fasta": "data/ref_genomes/vectors/pUC19.fa",
+   "description": "Cloning vector pUC19 (ori + ampR/bla)",
+   "tool_in_human_cells": "true",
+   "vector_risk": "true"
+  },
+  {
+   "id": "U55762.1",
+   "name": "pEGFP-N1",
+   "accession": "U55762.1",
+   "kind": "vector",
+   "circular": true,
+   "length": 4733,
+   "fasta": "data/ref_genomes/vectors/pEGFP-N1.fa",
+   "description": "Mammalian expression vector pEGFP-N1 (CMV + EGFP + kanR/neo + SV40)",
+   "tool_in_human_cells": "true",
+   "vector_risk": "true"
+  },
+  {
+   "id": "X52328.1",
+   "name": "pBluescript_II_SK",
+   "accession": "X52328.1",
+   "kind": "vector",
+   "circular": true,
+   "length": 2961,
+   "fasta": "data/ref_genomes/vectors/pBluescript_II_SK.fa",
+   "description": "Phagemid cloning vector pBluescript II SK(+) (ampR/bla + lacZ)",
+   "tool_in_human_cells": "true",
+   "vector_risk": "true"
+  },
+  {
+   "id": "JQ692169.1",
+   "name": "pT2_SB",
+   "accession": "JQ692169.1",
+   "kind": "vector",
+   "circular": true,
+   "length": 8002,
+   "fasta": "data/ref_genomes/vectors/pT2_SB.fa",
+   "description": "Cloning vector pT2/Gene-Trap, complete sequence",
+   "tool_in_human_cells": "true",
+   "vector_risk": "true"
+  },
+  {
+   "id": "PX675714.1",
+   "name": "lenti_backbone",
+   "accession": "PX675714.1",
+   "kind": "vector",
+   "circular": true,
+   "length": 7084,
+   "fasta": "data/ref_genomes/vectors/lenti_backbone.fa",
+   "description": "Synthetic construct clone pLKO.1 puro_konckdown_GJA1, complete sequence",
+   "tool_in_human_cells": "true",
+   "vector_risk": "true"
+  }
+ ]
+}

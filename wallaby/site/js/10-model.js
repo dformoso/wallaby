@@ -12,7 +12,7 @@ const DEFAULT_TIERS = [
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
 const STAGES = ["waiting", "reading", "scanning", "aligning", "evidence", "done"];
-const KIND_NAMES = { virus: "Viruses", transposon: "Transposons", donor: "Other sequences" }, KIND_WORD = { virus: "virus", transposon: "transposon", donor: "sequence" };
+const KIND_NAMES = { virus: "Viruses", transposon: "Transposons", vector: "Lab vectors", donor: "Other sequences" }, KIND_WORD = { virus: "virus", transposon: "transposon", vector: "lab vector", donor: "sequence" };
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
@@ -64,6 +64,67 @@ function adopt(packed) {
 // The library calls some viruses by the name of their file. The page writes them as people do; the other name stays in the results and the CSV, and addresses and searches understand both.
 // The same list is in report.py, for the plain-HTML answer.
 const VIRUS_NAMES = { hpv16: "HPV16", hpv18: "HPV18", hbv: "HBV", htlv1: "HTLV-1", ebv: "EBV", kshv: "KSHV", hhv6a: "HHV-6A", hhv6b: "HHV-6B", mcpyv: "MCPyV", sv40: "SV40", aav2: "AAV2", hadv5: "HAdV-5" };
+const COMMON_NAMES = {
+  hpv16: "Human papillomavirus 16 (HPV16)",
+  hpv18: "Human papillomavirus 18 (HPV18)",
+  hbv: "Hepatitis B virus (HBV)",
+  htlv1: "Human T-lymphotropic virus 1 (HTLV-1)",
+  ebv: "Epstein-Barr virus / Human gammaherpesvirus 4 (EBV)",
+  kshv: "Kaposi's sarcoma-associated herpesvirus / HHV-8 (KSHV)",
+  hhv6a: "Human betaherpesvirus 6A (HHV-6A)",
+  hhv6b: "Human betaherpesvirus 6B (HHV-6B)",
+  mcpyv: "Merkel cell polyomavirus (MCPyV)",
+  sv40: "Simian virus 40 (SV40)",
+  aav2: "Adeno-associated virus 2 (AAV2)",
+  hadv5: "Human adenovirus 5 (HAdV-5)",
+  hiv1: "Human immunodeficiency virus 1 (HIV-1)",
+  "HIV-1": "Human immunodeficiency virus 1 (HIV-1)",
+};
+function donorCommonName(name) {
+  const c = CONTIG.get(name);
+  if (!c) return COMMON_NAMES[name] ?? COMMON_NAMES[String(name ?? "").toLowerCase()] ?? String(name ?? "");
+  const infoName = c.info?.Virus || c.info?.Vector;
+  if (infoName) return `${infoName}${c.label && !infoName.includes(c.label) ? ` (${c.label})` : ""}`;
+  return COMMON_NAMES[c.id] ?? COMMON_NAMES[c.label] ?? COMMON_NAMES[String(c.id ?? "").toLowerCase()] ?? COMMON_NAMES[String(c.label ?? "").toLowerCase()] ?? COMMON_NAMES[String(c.name ?? "").toLowerCase()] ?? c.label;
+}
+function donorHoverLines(name) {
+  const c = CONTIG.get(name);
+  if (!c) return [donorCommonName(name)];
+  const lines = [donorCommonName(name)];
+  lines.push([KIND_WORD[c.kind] ?? c.kind, c.length ? plural(c.length, "base") : "", c.circular ? "circular" : "linear", c.name !== c.label ? c.name : ""].filter(Boolean).join(" · "));
+  if (c.info?.Organism || c.info?.Class || c.info?.Superfamily) lines.push([c.info.Organism, c.info.Superfamily || c.info.Class].filter(Boolean).join(" · "));
+  else if (c.info?.Description) lines.push(short(String(c.info.Description), 100));
+  if (String(c.info?.["Vector risk"] ?? "").toLowerCase() === "true") lines.push("Lab vector / plasmid-backbone risk");
+  else if (c.kind === "transposon" && String(c.info?.["Tool in human cells"] ?? "").toLowerCase() === "true") lines.push("Used in human-cell assays or engineering");
+  return lines;
+}
+function sampleDonorFacts(sample) {
+  if (!sample) return "";
+  return [
+    sample.donor_age ? `Age ${sample.donor_age}` : "",
+    sample.donor_sex ? upper(sample.donor_sex) : "",
+    sample.cell_line ? `Cell line ${sample.cell_line}` : "",
+    sample.tissue ? `Tissue: ${sample.tissue}` : "",
+    sample.disease ? `Disease: ${sample.disease}` : "",
+    sample.ethnicity ? `Ancestry: ${sample.ethnicity}` : "",
+  ].filter(Boolean).join(" · ");
+}
+function sampleHoverLines(sampleOrName) {
+  const sample = typeof sampleOrName === "string" ? BY_SAMPLE.get(sampleOrName) : sampleOrName;
+  if (!sample) return [String(sampleOrName ?? "")];
+  const lines = [sample.cell_line ? `${sample.name} (${sample.cell_line})` : sample.name];
+  const facts = sampleDonorFacts(sample);
+  lines.push(facts || "Donor age/sex/tissue not recorded in BioSample");
+  if (sample.study || sample.study_title) lines.push([sample.study, sample.study_title ? short(sample.study_title, 78) : ""].filter(Boolean).join(": "));
+  else if (sample.description) lines.push(short(sample.description.split("|")[0].trim(), 84));
+  const stats = [
+    sample.biosample || "",
+    sample.sequenced ? `${number(sample.sequenced)} pairs` : "",
+    sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} donor RPM` : "",
+  ].filter(Boolean).join(" · ");
+  if (stats) lines.push(stats);
+  return lines;
+}
 
 // The donor's sequences, with what the document says of each. With one sequence the donor's own name is its label.
 function buildContigs(doc) {
@@ -85,7 +146,7 @@ function buildContigs(doc) {
     CONTIG.set(contig.name, contig);
     return contig;
   });
-  KINDS = ["virus", "transposon", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
+  KINDS = ["virus", "transposon", "vector", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
   for (const contig of CONTIGS) if (!KINDS.includes(contig.kind)) KINDS.push(contig.kind);
 }
 function groupedBy(list, key) {

@@ -67,26 +67,63 @@ def of_viruses(folder):
 NOISE = ("id", "name", "start", "end", "record_length", "md5_library", "ambiguous_bases", "in_library", "length")  # in the manifest, but said better elsewhere on the page
 
 
-def of_transposons(folder, raw=True):
+def of_vectors(folder):
+    """Entries of the lab-vector / plasmid-backbone decoy folder (kind='vector')."""
+    entries = []
+    manifest = folder / "manifest.json"
+    if manifest.exists():
+        loaded = json.loads(manifest.read_text(encoding="utf-8-sig"))
+        for each in loaded.get("elements", loaded) if isinstance(loaded, dict) else loaded:
+            fasta = ROOT / each["fasta"] if each.get("fasta") else folder / f"{each['name']}.fa"
+            if not fasta.exists():
+                continue
+            (name, _, sequence), = records(fasta)
+            info = {"Vector": each.get("name") or name, "Accession": each.get("accession") or name,
+                    "Description": each.get("description") or "", "Length": f"{len(sequence):,} bases",
+                    "Tool in human cells": "true", "Vector risk": "true"}
+            entries.append((name, each.get("name") or name, "vector", bool(each.get("circular", True)), sequence, [],
+                            {k: v for k, v in info.items() if v}))
+    univec = folder / "UniVec_Core.fa"
+    if univec.exists():
+        for name, label, sequence in records(univec):
+            if len(sequence) < 50:
+                continue
+            info = {"Vector": label or name, "Accession": name, "Source": "NCBI UniVec_Core",
+                    "Length": f"{len(sequence):,} bases", "Tool in human cells": "true", "Vector risk": "true"}
+            entries.append((name, label or name, "vector", False, sequence, [], info))
+    return entries
+
+
+def of_transposons(folder, raw=True, exclude_high_risk=False, excluded_out=None):
     """Entries of the transposon library: every element of nonhuman_tes.fa, labelled from the manifest when it has one.
 
     With `raw` the sequences are those of candidates_unmasked.fa when it is there, so that what the human genome has too is taken out here, in one place, with
     one rule, and said in the facts of each element; nonhuman_tes.fa has had that done already, and says which elements stay.
+    With `exclude_high_risk`, elements flagged human_homology_risk == 'high' (the 9 relics with human-lineage relatives) are left out and optionally recorded.
     """
-    names, facts = {}, {}
+    names, facts, high_risk = {}, {}, set()
+    excluded = []
     manifest = folder / "manifest.json"
     if manifest.exists():
         loaded = json.loads(manifest.read_text(encoding="utf-8-sig"))
         loaded = loaded.get("elements", loaded) if isinstance(loaded, dict) else loaded
         for each in loaded:
             if isinstance(each, dict):
-                names[each.get("id")] = each.get("name")
-                facts[each.get("id")] = {key.replace("_", " ").capitalize(): str(value) for key, value in each.items()
-                                         if key not in NOISE and isinstance(value, (str, int, float, bool)) and value != ""}
+                eid = each.get("id")
+                names[eid] = each.get("name")
+                if exclude_high_risk and str(each.get("human_homology_risk", "")).lower() == "high":
+                    high_risk.add(eid)
+                    excluded.append({"id": eid, "name": each.get("name"), "class": each.get("class"),
+                                     "superfamily": each.get("superfamily"), "reason": "high human_homology_risk (ancient human relic)"})
+                facts[eid] = {key.replace("_", " ").capitalize(): str(value) for key, value in each.items()
+                              if key not in NOISE and isinstance(value, (str, int, float, bool)) and value != ""}
+    if exclude_high_risk and excluded_out is not None:
+        Path(excluded_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(excluded_out).write_text(json.dumps({"excluded": excluded}, indent=1) + "\n", encoding="utf-8")
     unmasked = folder / "candidates_unmasked.fa"
     originals = {name: sequence for name, _, sequence in records(unmasked)} if raw and unmasked.exists() else {}
     return [(name, names.get(name) or name, "transposon", False, originals.get(name, sequence), [], facts.get(name, {}))
-            for name, _, sequence in records(folder / "nonhuman_tes.fa")]
+            for name, _, sequence in records(folder / "nonhuman_tes.fa") if name not in high_risk]
 
 
 def of_extra(spec):
@@ -104,16 +141,17 @@ def write_fasta(entries, path):
             fasta.writelines(sequence[at:at + 70] + "\n" for at in range(0, len(sequence), 70))
 
 
-def mask(entries, genome, folder, k=25, share=0.02, log=print):
-    """The donors without what the human genome has too. Returns the new entries and {name: its row of the report}.
+def mask(entries, genomes, folder, k=25, share=0.02, log=print):
+    """The donors without what the human genome(s) have too. Returns the new entries and {name: its row of the report}.
 
-    A read from a donor stretch that is also in the human genome is a read from the human genome, and every sample would seem to hold the donor.
+    A read from a donor stretch that is also in any human reference (e.g. hg38, T2T-CHM13, HPRC) is human DNA, not donor DNA.
     """
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    genome_list = [str(g) for g in (genomes if isinstance(genomes, (list, tuple)) else [genomes])]
     unmasked, masked = folder / "donors.unmasked.fa", folder / "donors.masked.fa"
     write_fasta(entries, unmasked)
-    mask_library.main([str(unmasked), str(genome), "-k", str(k), "--max-shared-share", str(share), "--out", str(masked),
+    mask_library.main([str(unmasked), *genome_list, "-k", str(k), "--max-shared-share", str(share), "--out", str(masked),
                        "--report", str(folder / "donors.human.tsv"), "--intervals", str(folder / "donors.human.intervals.tsv"),
                        "--summary", str(folder / "donors.human.json"), "-q"])
     with open(folder / "donors.human.tsv", encoding="utf-8") as handle:
@@ -173,11 +211,12 @@ def mask_alignments(entries, genome, folder, threads=6, rounds=8, log=print):
     raise SystemExit(f"still aligned to the human genome after {rounds} rounds of masking: see {fasta}")
 
 
-def recheck(out, genome, k=25):
-    """Reads the library that was written against the genome once more: not a single k-mer may be shared. Returns the number of shared windows."""
+def recheck(out, genomes, k=25):
+    """Reads the library that was written against the genome(s) once more: not a single k-mer may be shared. Returns the number of shared windows."""
     out = Path(out)
+    genome_list = [str(g) for g in (genomes if isinstance(genomes, (list, tuple)) else [genomes])]
     summary = out / "donors.human.recheck.json"
-    mask_library.main([str(out / "donors.fa"), str(genome), "-k", str(k), "--max-shared-share", "1", "--max-masked-fraction", "1",
+    mask_library.main([str(out / "donors.fa"), *genome_list, "-k", str(k), "--max-shared-share", "1", "--max-masked-fraction", "1",
                        "--out", str(out / "donors.recheck.fa"), "--report", str(out / "donors.recheck.tsv"),
                        "--intervals", str(out / "donors.recheck.intervals.tsv"), "--summary", str(summary), "-q"])
     shared = json.loads(summary.read_text(encoding="utf-8"))["windows_shared"]
@@ -213,8 +252,10 @@ def main(argv=None):
     parser.add_argument("out")
     parser.add_argument("--viruses", default="data/ref_genomes/viruses")
     parser.add_argument("--transposons", default="data/ref_genomes/transposons")
+    parser.add_argument("--vectors", default="", help="Optional folder of lab-vector / plasmid-backbone decoys (kind=vector)")
+    parser.add_argument("--exclude-high-risk", action="store_true", help="Exclude the 9 transposons flagged human_homology_risk=high (ancient human relics)")
     parser.add_argument("--extra", nargs="*", default=["data/ref_genomes/hiv/hiv1.fa:HIV-1:virus:linear"])
-    parser.add_argument("--human", default=HUMAN, help="the human genome to mask against (FASTA, plain or gzipped)")
+    parser.add_argument("--human", nargs="+", default=[HUMAN], help="One or more human reference FASTAs (plain or gzipped) to mask against (e.g. hg38 + T2T-CHM13)")
     parser.add_argument("--no-mask", action="store_true", help="build without taking out what the human genome has (for tests, never for a run)")
     parser.add_argument("-k", type=int, default=25, help="length of the k-mers that count as the same sequence")
     parser.add_argument("--align-check", action=argparse.BooleanOptionalAction, default=True,
@@ -226,22 +267,28 @@ def main(argv=None):
         entries += of_viruses(ROOT / arguments.viruses)
     entries += [of_extra(each) for each in arguments.extra]
     if (ROOT / arguments.transposons / "nonhuman_tes.fa").exists():
-        entries += of_transposons(ROOT / arguments.transposons, raw=not arguments.no_mask)
+        excluded_out = (ROOT / arguments.out / "excluded_human_relics.json") if arguments.exclude_high_risk else None
+        entries += of_transposons(ROOT / arguments.transposons, raw=not arguments.no_mask,
+                                  exclude_high_risk=arguments.exclude_high_risk, excluded_out=excluded_out)
     else:
         print("no transposon library yet; the donors are the viruses only", file=sys.stderr)
-    genome = (ROOT / arguments.human).resolve()
+    if arguments.vectors and (ROOT / arguments.vectors).exists():
+        entries += of_vectors(ROOT / arguments.vectors)
+    genomes = [(ROOT / h).resolve() for h in arguments.human]
     if not arguments.no_mask:
-        if not genome.exists():
-            parser.error(f"the human genome {arguments.human} is needed to take out what it shares with the donors; fetch it, or pass --no-mask")
+        missing = [str(g) for g in genomes if not g.exists()]
+        if missing:
+            parser.error(f"human reference(s) missing: {', '.join(missing)}; fetch them, or pass --no-mask")
         before, originals = len(entries), {each[0]: each[4] for each in entries}
-        entries, _ = mask(entries, genome, ROOT / arguments.out, arguments.k)
-        print(f"{before - len(entries)} of {before} donors left out, the rest masked where the human genome has the same {arguments.k}-mers", file=sys.stderr)
+        entries, _ = mask(entries, genomes, ROOT / arguments.out, arguments.k)
+        print(f"{before - len(entries)} of {before} donors left out, the rest masked where {len(genomes)} human reference(s) have the same {arguments.k}-mers", file=sys.stderr)
         if arguments.align_check:
-            entries = mask_alignments(entries, genome, ROOT / arguments.out, arguments.threads, log=lambda text: print(text, file=sys.stderr, flush=True))
+            for g in genomes:
+                entries = mask_alignments(entries, g, ROOT / arguments.out, arguments.threads, log=lambda text: print(text, file=sys.stderr, flush=True))
         entries = [with_fact(each, originals[each[0]], arguments.k) for each in entries]
     manifest = build(entries, ROOT / arguments.out)
     if not arguments.no_mask:
-        shared = recheck(ROOT / arguments.out, genome, arguments.k)
+        shared = recheck(ROOT / arguments.out, genomes, arguments.k)
         if shared:
             raise SystemExit(f"{shared:,} windows of the library are still in the human genome after masking")
         print("checked again: not a single window of the library is in the human genome", file=sys.stderr)
