@@ -141,6 +141,8 @@ def test_study_aware_recurrence_and_vector_downranking():
     assert ranked[0]["n_studies"] == 2
     assert ranked[1]["n_studies"] == 1 and ranked[1]["n_samples"] == 3
     assert ranked[2]["is_vector"] is True
+    assert ranked[2]["tier"] == 3 and ranked[2]["held"] == 1
+    assert ranked[2]["by_sample"][0]["tier"] == 3
     assert any(f["code"] == "lab_vector" for f in ranked[2]["flags"])
 
 
@@ -631,3 +633,196 @@ def test_the_rows_that_loci_stores_are_the_rows_that_the_ranking_reads_back():
         members, found = pairs_only(rows)
         assert rank_transfers([found], members, CALLING, 1, "kshv")[0]["tier"] == tier, human
     assert all(row[4] == JUNCTION | UNIQUE for row in detail(pairs(40, junctions=[object()]), "chr1", CALLING))
+
+
+def test_vector_split_vote_and_breakpoint_attribution():
+    from wallaby.repeats import Repeats
+    contigs = [
+        {"name": "Tn3", "label": "Tn3", "kind": "bacterial_te", "length": 4957, "genes": [], "info": {}},
+        {"name": "pUC19", "label": "pUC19", "kind": "vector", "length": 2686, "genes": [], "info": {}},
+        {"name": "pT2_SB", "label": "pT2_SB", "kind": "vector", "length": 6800, "genes": [], "info": {}},
+        {"name": "pBluescript", "label": "pBluescript", "kind": "vector", "length": 2961, "genes": [], "info": {}},
+        {"name": "hpv18", "label": "HPV18", "kind": "virus", "length": 7857, "genes": [], "info": {}},
+    ]
+    repeats = Repeats({"chr2": [(141277400, 141277600, "LINE/L1:L1PA16")]})
+    # Case 1 (#425 pattern): Tn3 wins plurality (5) but homologous plasmids hold 11/16 and breakpoint is on pT2_SB
+    bp_vec = {**point(141277476, 6, donor=6455, flank="R", orientation="-"), "donor_chrom": "pT2_SB", "reach": [99, 110]}
+    v_map = {"Tn3": 5, "pUC19": 4, "pT2_SB": 3, "pBluescript": 4}
+    m1 = [locus("s1", 1, [bp_vec], chr="chr2", start=141277476, stop=141278064, fragments=14, unique=14, discordant=8, viruses=v_map)]
+    t1 = transfer(m1, chr="chr2", start=141277476, stop=141278064, virus="Tn3", viruses=dict(v_map), discordant=8)
+    # Case 2: Split-vote without resolved breakpoint -> re-attributed to highest-vote vector (pUC19)
+    v_map2 = {"Tn3": 5, "pUC19": 4, "pT2_SB": 3, "pBluescript": 2}
+    m2 = [locus("s1", 2, [], chr="chr3", start=1000, stop=1300, fragments=14, unique=14, split=0, discordant=6, viruses=v_map2)]
+    t2 = transfer(m2, chr="chr3", start=1000, stop=1300, virus="Tn3", viruses=dict(v_map2), split=0, discordant=6)
+    # Case 3 (condition d): vector_risk internal break (Tn3 at 2500) + 1 vector vote -> re-attributed to pUC19
+    bp_tn3 = {**point(2000, 6, donor=2500), "donor_chrom": "Tn3", "reach": [90, 90]}
+    v_map3 = {"Tn3": 6, "pUC19": 1}
+    m3 = [locus("s1", 3, [bp_tn3], chr="chr4", start=1900, stop=2200, fragments=7, unique=7, discordant=2, viruses=v_map3)]
+    t3 = transfer(m3, chr="chr4", start=1900, stop=2200, virus="Tn3", viruses=dict(v_map3), discordant=2)
+    # Case 4: Genuine virus with 1 stray vector read and viral breakpoint -> NOT flagged as vector
+    bp_hpv = {**point(3000, 6, donor=1200), "donor_chrom": "hpv18", "reach": [90, 90]}
+    v_map4 = {"hpv18": 10, "pUC19": 1}
+    m4 = [locus("s1", 4, [bp_hpv], chr="chr5", start=2900, stop=3200, fragments=11, unique=11, discordant=3, viruses=v_map4)]
+    t4 = transfer(m4, chr="chr5", start=2900, stop=3200, virus="hpv18", viruses=dict(v_map4), discordant=3)
+    # Case 5 (decision #8): Tn3 internal break even with 0 vector votes -> capped with lab_vector, virus kept as Tn3
+    bp_tn3_only = {**point(4000, 6, donor=2500), "donor_chrom": "Tn3", "reach": [90, 90]}
+    v_map5 = {"Tn3": 6}
+    m5 = [locus("s1", 5, [bp_tn3_only], chr="chr6", start=3900, stop=4200, fragments=6, unique=6, discordant=2, viruses=v_map5)]
+    t5 = transfer(m5, chr="chr6", start=3900, stop=4200, virus="Tn3", viruses=dict(v_map5), discordant=2)
+    # Case 6 (#7 item 6): single split read (split==1) on vector contig does not hijack dominant viral locus
+    bp_stray = {**point(5000, 1, donor=40), "donor_chrom": "pUC19", "reach": [90, 90]}
+    v_map6 = {"hpv18": 10, "pUC19": 1}
+    m6 = [locus("s1", 6, [bp_stray], chr="chr7", start=4900, stop=5200, fragments=11, unique=11, split=1, discordant=0, viruses=v_map6)]
+    t6 = transfer(m6, chr="chr7", start=4900, stop=5200, virus="hpv18", viruses=dict(v_map6), split=1, discordant=0)
+
+    ranked = rank_transfers([t1, t2, t3, t4, t5, t6], m1 + m2 + m3 + m4 + m5 + m6, CALLING, 1, "panel", contigs=contigs, repeats=repeats)
+    by_chr = {r["chr"]: r for r in ranked}
+    assert by_chr["chr2"]["virus"] == "pT2_SB" and by_chr["chr2"]["virus"] in by_chr["chr2"]["viruses"]
+    assert by_chr["chr2"]["is_vector"] is True and by_chr["chr2"]["tier"] == 3 and by_chr["chr2"]["held"] == 1
+    assert by_chr["chr2"]["by_sample"][0]["tier"] == 3
+    assert by_chr["chr2"]["te_fingerprint"]["verdict"] == "lab_vector"
+    assert "lab_vector" in {f["code"] for f in by_chr["chr2"]["flags"]}
+    assert "known_human_te_site" not in {f["code"] for f in by_chr["chr2"]["flags"]}
+
+    assert by_chr["chr3"]["virus"] == "pUC19" and by_chr["chr3"]["is_vector"] is True
+    assert by_chr["chr3"]["tier"] == 3 and by_chr["chr3"]["held"] == 2
+
+    assert by_chr["chr4"]["virus"] == "pUC19" and by_chr["chr4"]["is_vector"] is True
+    assert by_chr["chr4"]["tier"] == 3 and by_chr["chr4"]["held"] == 1
+
+    assert by_chr["chr5"]["virus"] == "hpv18" and not by_chr["chr5"].get("is_vector")
+    assert by_chr["chr5"]["tier"] == 1 and "held" not in by_chr["chr5"]
+
+    assert by_chr["chr6"]["virus"] == "Tn3" and by_chr["chr6"]["virus"] in by_chr["chr6"]["viruses"]
+    assert by_chr["chr6"]["is_vector"] is True and by_chr["chr6"]["tier"] == 3 and by_chr["chr6"]["held"] == 1
+    assert any(f["code"] == "lab_vector" and "Internal break" in f["text"] for f in by_chr["chr6"]["flags"])
+
+    assert by_chr["chr7"]["virus"] == "hpv18" and not by_chr["chr7"].get("is_vector")
+
+    # Idempotent when ranked again
+    again = rank_transfers(ranked, m1 + m2 + m3 + m4 + m5 + m6, CALLING, 1, "panel", contigs=contigs, repeats=repeats)
+    assert [(r["chr"], r["virus"], r["tier"], r.get("held")) for r in again] == [(r["chr"], r["virus"], r["tier"], r.get("held")) for r in ranked]
+
+
+def test_artifact_gate_caps_controls_mitochondrial_unplaced_low_uniqueness_and_shared_te():
+    from wallaby.repeats import Repeats
+    contigs = [
+        {"name": "hpv18", "label": "HPV18", "kind": "virus", "length": 7857, "genes": [], "info": {}},
+        {"name": "P_dmel", "label": "P element", "kind": "control", "length": 2907, "genes": [], "info": {}},
+        {"name": "IS630", "label": "IS630", "kind": "shared_te", "length": 1153, "genes": [], "info": {}},
+    ]
+    repeats = Repeats({"chr7": [(1000, 1500, "DNA/TcMar:Tigger1")]})
+    bp = point(1100, 6, donor=50)
+
+    def one(chrom, virus="hpv18", unique=6, fragments=6, idx=1):
+        m = [locus("a", idx, [bp], chr=chrom, unique=unique, fragments=fragments, discordant=2)]
+        return rank_transfers([transfer(m, chr=chrom, virus=virus, discordant=2)], m, CALLING, 1, "panel", contigs=contigs, repeats=repeats)[0]
+
+    # Negative control
+    ctrl = one("chr1", virus="P_dmel")
+    assert ctrl["tier"] == 3 and ctrl["held"] == 1 and ctrl["by_sample"][0]["tier"] == 3
+    assert "negative_control" in {f["code"] for f in ctrl["flags"]}
+    # Mitochondrial
+    for chrom in ("chrM", "MT", "chrm"):
+        mito = one(chrom)
+        assert mito["tier"] == 3 and mito["held"] == 1 and mito["by_sample"][0]["tier"] == 3, chrom
+        assert "mitochondrial" in {f["code"] for f in mito["flags"]}, chrom
+    # Unplaced / random / alt / fix / decoy / EBV / HLA / GL / KI
+    for chrom in ("chrUn_GL000214v1", "chrUn_KI270752v1", "chr14_GL000225v1_random", "chr6_GL000251v2_alt", "chr1_KN196472v1_fix", "chrEBV", "hs37d5", "HLA-A*01:01", "GL000220.1", "KI270752.1", "chr1_decoy"):
+        unp = one(chrom)
+        assert unp["tier"] == 3 and unp["held"] == 1 and unp["by_sample"][0]["tier"] == 3, chrom
+        assert "unplaced_contig" in {f["code"] for f in unp["flags"]}, chrom
+    # Resolved low_uniqueness repeat pile-up (now capped AND held!)
+    low_u = one("chr4", unique=2, fragments=20)
+    assert low_u["resolved"] is True and low_u["tier"] == 3 and low_u["held"] == 1 and low_u["by_sample"][0]["tier"] == 3
+    assert "low_uniqueness" in {f["code"] for f in low_u["flags"]}
+    # shared_te inside known human RepeatMasker TE vs outside
+    ste_in = one("chr7", virus="IS630")
+    assert ste_in["tier"] == 3 and ste_in["held"] == 1 and ste_in["by_sample"][0]["tier"] == 3
+    assert "known_human_te_site" in {f["code"] for f in ste_in["flags"]}
+    ste_out = one("chr8", virus="IS630")
+    assert ste_out["tier"] == 1 and "held" not in ste_out and ste_out.get("outside_known_human_te") is True
+
+
+def test_strand_bias_flag_only_emitted_when_both_flanks_found():
+    biased = {"strand_biased": True, "strand_bias_p": 0.0001}
+    one_side = [locus("a", 1, [point(100, 6, donor=50)], discordant=3, diversity=biased)]
+    two_sides = [locus("a", 2, [point(100, 6, donor=50, flank="L"), point(105, 5, donor=500, flank="R")], discordant=3, diversity=biased)]
+    r1 = rank_transfers([transfer(one_side, discordant=3)], one_side, CALLING, 1, "hpv18")[0]
+    r2 = rank_transfers([transfer(two_sides, discordant=3)], two_sides, CALLING, 1, "hpv18")[0]
+    assert not r1["both_flanks"] and "strand_bias" not in {f["code"] for f in r1["flags"]}
+    assert r2["both_flanks"] and "strand_bias" in {f["code"] for f in r2["flags"]}
+
+
+def test_multi_contig_detail_and_stray_hit_filtering_and_read_part_validation():
+    import pytest
+    from wallaby.loci import read_part
+
+    def seg(chrom, first, last, strand="+", primary=True):
+        return SimpleNamespace(chrom=chrom, start=first, end=last, before=0, after=0, strand=strand, primary=primary)
+
+    # Multi-contig locus: donor parts get 6th element chrom; recipient parts stay 5 elements; stray <30 bp distant non-primary recipient hit filtered
+    multi_pairs = [
+        SimpleNamespace(name=f"p{i}", kind="1Md_1Mr", junctions=[], unique=True,
+                        recipient=((seg("chr2", 1100, 1149), seg("chr2", 240_559_781, 240_559_800, primary=False)), ()),
+                        donor=((), (seg("pT2_SB" if i % 2 == 0 else "pUC19", 10 + i * 11, 109 + i * 11, "-"),)))
+        for i in range(6)
+    ]
+    rows = detail(multi_pairs, "chr2", CALLING, start=1000, stop=1400)
+    assert all(len(row[2]) == 1 and len(row[2][0]) == 5 for row in rows)  # distant 20 bp non-primary recipient hit removed
+    assert all(len(row[3][0]) == 6 for row in rows)
+    assert [row[3][0][5] for row in rows[:2]] == ["pT2_SB", "pUC19"]
+    # real_pairs & rank_transfers read 6-element donor parts cleanly
+    members, found = pairs_only(rows)
+    ranked = rank_transfers([found], members, CALLING, 1, "panel")[0]
+    assert ranked["tier"] == 2 and "counted_pairs" not in ranked
+
+    # Single-contig locus keeps donor parts 5 elements
+    single_pairs = [
+        SimpleNamespace(name="s0", kind="1Md_1Mr", junctions=[], unique=True,
+                        recipient=((seg("chr2", 1100, 1149),), ()), donor=((), (seg("pT2_SB", 10, 109, "-"),)))
+    ]
+    srows = detail(single_pairs, "chr2", CALLING, start=1000, stop=1400)
+    assert len(srows[0][3][0]) == 5
+
+    # read_part accepts 5 or 6, rejects malformed inputs
+    assert read_part([10, 50, 0, 0, "+"]) == (10, 50, "+")
+    assert read_part([10, 50, 0, 0, "-", "pT2_SB"]) == (10, 50, "-")
+    for bad in ([10, 50, 0, 0], [10, 50, 0, 0, "+", "d", "extra"], None, "abcde"):
+        with pytest.raises(ValueError):
+            read_part(bad)
+    with pytest.raises(TypeError):
+        read_part(["a", "b", 0, 0, "+"])
+
+
+def test_masked_patch_sandwich_and_both_flanks_guards_and_pool_breakpoints_by_donor_chrom():
+    from wallaby.loci import pool_breakpoints
+
+    # Masked-patch sandwich (#10088 pattern): L=47446408 > R=47446368, start=47446368, stop=47446408, discordant=0
+    j_l = {**point(47446408, 4, donor=3261, flank="L", orientation="+"), "donor_chrom": "IAP_MIA14", "reach": [41, 87]}
+    j_r = {**point(47446368, 4, donor=3236, flank="R", orientation="+"), "donor_chrom": "IAP_MIA14", "reach": [41, 52]}
+    m_sand = [locus("s1", 1, [j_l, j_r], chr="chr12", start=47446368, stop=47446408, fragments=8, unique=7, split=8, discordant=0)]
+    t_sand = transfer(m_sand, chr="chr12", start=47446368, stop=47446408, virus="IAP_MIA14", discordant=0)
+    r_sand = rank_transfers([t_sand], m_sand, CALLING, 1, "panel")[0]
+    assert not r_sand["both_flanks"] and r_sand["masked_patch"] is True
+    assert r_sand["tier"] == 3 and r_sand["held"] == 1 and r_sand["by_sample"][0]["tier"] == 3
+    assert "masked_patch" in {f["code"] for f in r_sand["flags"]}
+
+    # Genuine two-sided TSD integration (L > R by 5 bp, real flanking host reads -> NOT a sandwich)
+    m_real = [locus("s1", 2, [j_l, j_r], chr="chr12", start=47446000, stop=47446800, fragments=8, unique=8, split=8, discordant=0)]
+    t_real = transfer(m_real, chr="chr12", start=47446000, stop=47446800, virus="IAP_MIA14", discordant=0)
+    r_real = rank_transfers([t_real], m_real, CALLING, 1, "panel")[0]
+    assert r_real["both_flanks"] is True and not r_real.get("masked_patch") and r_real["tier"] == 1
+
+    # Mismatched donor_chrom on L vs R does not count as both_flanks
+    j_diff_l = {**point(1100, 3, donor=50, flank="L"), "donor_chrom": "v1", "reach": [90, 90]}
+    j_diff_r = {**point(1105, 3, donor=50, flank="R"), "donor_chrom": "v2", "reach": [90, 90]}
+    m_diff = [locus("s1", 3, [j_diff_l, j_diff_r], start=900, stop=1400, discordant=0)]
+    r_diff = rank_transfers([transfer(m_diff, start=900, stop=1400, discordant=0)], m_diff, CALLING, 1, "panel")[0]
+    assert not r_diff["both_flanks"] and r_diff["tier"] == 2
+
+    # pool_breakpoints keeps distinct donor_chrom separate even at identical recipient coords
+    p1 = {**point(1000, 4, donor=10, flank="L", orientation="+"), "donor_chrom": "Ty3"}
+    p2 = {**point(1001, 3, donor=20, flank="L", orientation="+"), "donor_chrom": "KSHV"}
+    pooled = pool_breakpoints([{"breakpoints": [p1]}, {"breakpoints": [p2]}], tolerance=3)
+    assert len(pooled) == 2 and {p["donor_chrom"] for p in pooled} == {"Ty3", "KSHV"}

@@ -126,7 +126,7 @@ def summarize(chrom, start, stop, indexes, usable, calling):
         "donor": [donor[int(len(donor) * 0.02)], donor[min(len(donor) - 1, int(len(donor) * 0.98))]] if donor else [0, 0],
         "score": 2 * split + discordant + 0.5 * shared,
         "confidence": confidence(best, discordant, split, calling),
-        "detail": detail(pairs, chrom, calling),
+        "detail": detail(pairs, chrom, calling, start, stop),
     }
     if jqual:
         out["junction_quality"] = jqual
@@ -207,14 +207,23 @@ def breakpoints(pairs, chrom, calling, start, stop):
 JUNCTION, UNIQUE = 1, 2  # the bits of the flags of a stored pair: it has a split read (whose junction may lie in another place); a recipient match of it is uniquely placed
 
 
-def part(segment):
-    """A match as `detail` stores it: [first base, last base, bases of the read cut off before it, bases cut off after it, strand]."""
-    return [segment.start, segment.end, segment.before, segment.after, segment.strand]
+def part(segment, with_chrom=False):
+    """A match as `detail` stores it: [first base, last base, bases of the read cut off before it, bases cut off after it, strand]
+    (with donor contig name appended as a 6th element when a locus touches multiple donor contigs)."""
+    row = [segment.start, segment.end, segment.before, segment.after, segment.strand]
+    if with_chrom:
+        row.append(segment.chrom)
+    return row
 
 
 def read_part(stored):
-    """(first base, last base, strand) of a part as `part` stores it. ValueError when it is not laid out so (the layout is kept here, beside what writes it)."""
-    start, end, _, _, strand = stored
+    """(first base, last base, strand) of a part as `part` stores it (5 elements, or 6 with donor contig name).
+    Raises ValueError or TypeError when it is not laid out so (the layout is kept here, beside what writes it)."""
+    if not isinstance(stored, (list, tuple)) or len(stored) not in (5, 6):
+        raise ValueError("not a stored match part")
+    start, end, _, _, strand = stored[:5]
+    if not isinstance(start, (int, float)) or isinstance(start, bool) or not isinstance(end, (int, float)) or isinstance(end, bool):
+        raise TypeError("match coordinates are not numbers")
     return start, end, strand
 
 
@@ -224,17 +233,28 @@ def read_row(stored):
     return kind, near, far, flags
 
 
-def detail(pairs, chrom, calling):
+def _keep_recipient(segment, chrom, start, stop):
+    if segment.chrom != chrom:
+        return False
+    if start is not None and stop is not None and not getattr(segment, "primary", True):
+        if segment.end - segment.start + 1 < EXACT_MIN_MATE and (segment.end < start - 1000 or segment.start > stop + 1000):
+            return False
+    return True
+
+
+def detail(pairs, chrom, calling, start=None, stop=None):
     """Per pair, for drawing: [kind number, name, parts on the recipient, parts on the donor, flags].
 
     Flags add up JUNCTION for a split read and UNIQUE for a unique recipient match. Pairs that show a junction come first.
+    When the locus touches more than one donor contig, each donor part carries `segment.chrom` as a 6th element.
     The page draws from these rows and `rank.real_pairs` reads them back (`read_row`, `read_part`): change the layout in all of them or in none.
     """
     ranked = sorted(pairs, key=lambda each: (not each.junctions, not each.unique, each.name))
+    multi_donor = len({segment.chrom for each in pairs for mate in each.donor for segment in mate}) > 1
     return [
         [KINDS.index(each.kind) if each.kind else 3, each.name,
-         [part(segment) for mate in each.recipient for segment in mate if segment.chrom == chrom],
-         [part(segment) for mate in each.donor for segment in mate],
+         [part(segment) for mate in each.recipient for segment in mate if _keep_recipient(segment, chrom, start, stop)],
+         [part(segment, with_chrom=multi_donor) for mate in each.donor for segment in mate],
          JUNCTION * bool(each.junctions) + UNIQUE * each.unique]
         for each in ranked[:calling.shown_pairs]
     ]
@@ -250,7 +270,7 @@ def pool_breakpoints(members, tolerance):
     groups = {}
     for locus in members:
         for point in locus["breakpoints"]:
-            groups.setdefault((point["flank"], point["orientation"]), []).append(point)
+            groups.setdefault((point["flank"], point["orientation"], point.get("donor_chrom")), []).append(point)
     pooled = []
     for points in groups.values():
         points.sort(key=lambda point: point["recipient"])

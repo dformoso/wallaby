@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from wallaby.results import keep_reads  # noqa: E402
+from wallaby.results import keep_reads, rerank  # noqa: E402
 
 
 def places(*names):
@@ -113,3 +113,100 @@ def test_no_made_up_run_has_a_call_that_the_checks_lowered():
             continue
         document = generator.build(name)[0]
         assert not [each["id"] for each in document["transfers"] if each.get("held")], name
+
+
+def test_rerank_updates_tables_cohort_screen_and_preserves_metadata():
+    from wallaby import pack
+    document = {
+        "version": 3,
+        "meta": {
+            "title": "panel into hg38", "headline": "old", "summary": "old", "dataset": "test", "library": "dna",
+            "note": "", "warnings": [], "calling": {"gap": 300, "confident_split": 3, "high_fragments": 5, "alpha": 0.05},
+            "annotated": True, "tiers": [], "finished": True, "cohort_target": 300,
+        },
+        "donor": {
+            "name": "panel", "length": 17376, "circular": False, "genes": [],
+            "contigs": [
+                {"name": "K03455.1", "label": "HIV-1", "kind": "virus", "length": 9719, "circular": False},
+                {"name": "Tn3", "label": "Tn3", "kind": "bacterial_te", "length": 4957, "circular": False},
+                {"name": "L09137.2", "label": "pUC19", "kind": "vector", "length": 2700, "circular": True},
+            ],
+        },
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 248956422], ["chr2", 242193529], ["chrM", 16569]]},
+        "samples": [{
+            "name": "S1", "stage": "done", "study": "PRJ1", "donor_age": "45y", "sequenced": 100_000_000, "alone": 10,
+            "donor_depth": {"bin": 100, "mean": [], "contigs": [
+                {"name": "K03455.1", "length": 9719, "reads": 200, "strong": 200, "mean": []},
+                {"name": "Tn3", "length": 4957, "reads": 20, "strong": 20, "mean": []},
+                {"name": "L09137.2", "length": 2700, "reads": 150, "strong": 150, "mean": []},
+            ]},
+            "insertions": [1, 2, 3], "tiers": {"1": 3, "2": 0, "3": 0, "4": 0},
+        }],
+        "loci": [
+            {"key": "S1:1", "id": 1, "sample": "S1", "chr": "chr1", "start": 1000, "stop": 1400, "reads": 20, "pairs": 12, "fragments": 12,
+             "types": ["split", "1Md_1Mr"], "kinds": {"1Md_1Mr": 4}, "split": 8, "discordant": 4, "shared": 0, "unique": 12, "score": 20.0,
+             "confidence": "high", "donor": [1, 635], "viruses": {"K03455.1": 12}, "genes": "RCOR3", "where": "intron",
+             "breakpoints": [
+                 {"recipient": 1200, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "donor": 635, "reads": 6, "microhomology": 0, "reach": [90, 90], "split": 6, "clipped": 0, "fragments": 6},
+                 {"recipient": 1204, "flank": "L", "orientation": "+", "donor_chrom": "K03455.1", "donor": 1, "reads": 5, "microhomology": 0, "reach": [90, 90], "split": 5, "clipped": 0, "fragments": 5},
+             ], "detail": [[0, "S1.1", [[1050, 1150, 0, 0, "+"]], [[10, 110, 0, 0, "-"]], 2]]},
+            {"key": "S1:2", "id": 2, "sample": "S1", "chr": "chr2", "start": 5000, "stop": 5400, "reads": 18, "pairs": 10, "fragments": 10,
+             "types": ["split", "1Md_1Mr"], "kinds": {"1Md_1Mr": 4}, "split": 6, "discordant": 4, "shared": 0, "unique": 10, "score": 16.0,
+             "confidence": "high", "donor": [100, 2600], "viruses": {"Tn3": 4, "L09137.2": 6}, "genes": "LRP1B", "where": "intron",
+             "breakpoints": [
+                 {"recipient": 5100, "flank": "R", "orientation": "-", "donor_chrom": "L09137.2", "donor": 1500, "reads": 6, "microhomology": 0, "reach": [90, 90], "split": 6, "clipped": 0, "fragments": 6},
+             ], "detail": [[0, "S1.2", [[5150, 5250, 0, 0, "-"]], [[1510, 1610, 0, 0, "+"]], 2]]},
+            {"key": "S1:3", "id": 3, "sample": "S1", "chr": "chrM", "start": 3000, "stop": 3400, "reads": 15, "pairs": 8, "fragments": 8,
+             "types": ["split", "1Md_1Mr"], "kinds": {"1Md_1Mr": 3}, "split": 5, "discordant": 3, "shared": 0, "unique": 8, "score": 13.0,
+             "confidence": "high", "donor": [100, 900], "viruses": {"K03455.1": 8}, "genes": "MT-ND1", "where": "exon",
+             "breakpoints": [
+                 {"recipient": 3200, "flank": "L", "orientation": "+", "donor_chrom": "K03455.1", "donor": 500, "reads": 5, "microhomology": 0, "reach": [90, 90], "split": 5, "clipped": 0, "fragments": 5},
+             ], "detail": [[0, "S1.3", [[3050, 3150, 0, 0, "+"]], [[510, 610, 0, 0, "-"]], 2]]},
+        ],
+        "transfers": [
+            {"id": 1, "rank": 1, "tier": 1, "chr": "chr1", "start": 1000, "stop": 1400, "samples": ["S1"], "loci": ["S1:1"],
+             "reads": 20, "split": 8, "discordant": 4, "score": 20.0, "confidence": "high", "donor": [1, 635], "virus": "K03455.1",
+             "viruses": {"K03455.1": 12}, "genes": "RCOR3", "where": "intron", "gene_models": [],
+             "breakpoint": {"recipient": 1200, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "donor": 635, "reads": 6, "microhomology": 0, "reach": [90, 90], "split": 6, "clipped": 0, "fragments": 6},
+             "joins": [
+                 {"recipient": 1200, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "donor": 635, "reads": 6, "microhomology": 0, "reach": [90, 90], "split": 6, "clipped": 0, "fragments": 6},
+                 {"recipient": 1204, "flank": "L", "orientation": "+", "donor_chrom": "K03455.1", "donor": 1, "reads": 5, "microhomology": 0, "reach": [90, 90], "split": 5, "clipped": 0, "fragments": 5},
+             ]},
+            {"id": 2, "rank": 2, "tier": 1, "chr": "chr2", "start": 5000, "stop": 5400, "samples": ["S1"], "loci": ["S1:2"],
+             "reads": 18, "split": 6, "discordant": 4, "score": 16.0, "confidence": "high", "donor": [100, 2600], "virus": "Tn3",
+             "viruses": {"Tn3": 4, "L09137.2": 6}, "genes": "LRP1B", "where": "intron", "gene_models": [],
+             "human_repeat": {"name": "L1PA16", "family": "LINE/L1", "distance": 20, "inside": False},
+             "breakpoint": {"recipient": 5100, "flank": "R", "orientation": "-", "donor_chrom": "L09137.2", "donor": 1500, "reads": 6, "microhomology": 0, "reach": [90, 90], "split": 6, "clipped": 0, "fragments": 6},
+             "joins": [
+                 {"recipient": 5100, "flank": "R", "orientation": "-", "donor_chrom": "L09137.2", "donor": 1500, "reads": 6, "microhomology": 0, "reach": [90, 90], "split": 6, "clipped": 0, "fragments": 6},
+             ]},
+            {"id": 3, "rank": 3, "tier": 1, "chr": "chrM", "start": 3000, "stop": 3400, "samples": ["S1"], "loci": ["S1:3"],
+             "reads": 15, "split": 5, "discordant": 3, "score": 13.0, "confidence": "high", "donor": [100, 900], "virus": "K03455.1",
+             "viruses": {"K03455.1": 8}, "genes": "MT-ND1", "where": "exon", "gene_models": [],
+             "breakpoint": {"recipient": 3200, "flank": "L", "orientation": "+", "donor_chrom": "K03455.1", "donor": 500, "reads": 5, "microhomology": 0, "reach": [90, 90], "split": 5, "clipped": 0, "fragments": 5},
+             "joins": [
+                 {"recipient": 3200, "flank": "L", "orientation": "+", "donor_chrom": "K03455.1", "donor": 500, "reads": 5, "microhomology": 0, "reach": [90, 90], "split": 5, "clipped": 0, "fragments": 5},
+             ]},
+        ],
+        "genes": [], "hotspots": [], "donor_junctions": [],
+        "gene_info": {"RCOR3": {"name": "REST corepressor 3"}},
+        "cohort": {"cohort_target": 300},
+        "screen": {"donors": [], "cells": [], "by_donor": []},
+        "library": [], "failures": {}, "run": {"threads": 8, "jobs": [], "telemetry": [], "usage": {}},
+    }
+    rerank(document)
+    by_chr = {t["chr"]: t for t in document["transfers"]}
+    assert by_chr["chr1"]["tier"] == 1 and by_chr["chr1"]["te_fingerprint"]["verdict"] == "canonical_transposition"
+    assert by_chr["chr2"]["tier"] == 3 and by_chr["chr2"]["held"] == 1 and by_chr["chr2"]["virus"] == "L09137.2"
+    assert by_chr["chr2"]["human_repeat"]["name"] == "L1PA16"  # preserved without RepeatMasker BED
+    assert by_chr["chrM"]["tier"] == 3 and by_chr["chrM"]["held"] == 1
+    assert document["cohort"]["by_tier"] == {"1": 1, "2": 0, "3": 2, "4": 0}
+    assert document["cohort"]["cohort_target"] == 300
+    assert document["samples"][0]["tiers"] == {"1": 1, "2": 0, "3": 2, "4": 0}
+    assert document["samples"][0]["study"] == "PRJ1" and document["samples"][0]["donor_age"] == "45y"
+    assert document["gene_info"] == {"RCOR3": {"name": "REST corepressor 3"}}
+    assert {c["donor"]: c["insertions"] for c in document["screen"]["cells"]} == {"K03455.1": 1, "Tn3": 0, "L09137.2": 0}
+    assert "1 putative HIV-1 gene transfer" in document["meta"]["headline"]
+    assert all(loc["detail"] for loc in document["loci"])  # held calls preserve reads
+    packed = pack.pack(document)
+    assert "pack" in packed and pack.unpack(packed)["transfers"][0]["chr"] == "chr1"

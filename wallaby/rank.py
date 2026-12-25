@@ -9,6 +9,7 @@ from collections import Counter
 from itertools import groupby
 
 import math
+import re
 
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, read_part, read_row
@@ -25,6 +26,8 @@ MIN_MATE = 30  # bases of the human genome that a mate must match, where the pai
 MARGIN = 50  # bases beside a place that still count as at it, as `loci` counts them when it asks whether a junction lies in a place
 DONOR_MARGIN = 2  # a sample may have this many times more fragments of the donor at a place than it has reads that match the donor well
 PAIR_KIND = KINDS.index("1Md_1Mr")  # the kind of a stored read pair (detail row) that has one mate on each genome
+MITOCHONDRIAL = re.compile(r"^(?:chr)?(?:M|MT)$", re.IGNORECASE)
+UNPLACED_CONTIG = re.compile(r"^(?:(?:chr)?Un(?:_|$)|chrEBV$|EBV$|hs37d5$|HLA-|GL\d|KI\d)|_(?:random|alt|fix|decoy)$", re.IGNORECASE)
 
 
 def chromosome_order(name):
@@ -101,6 +104,46 @@ def proven(point):
 def flanks(points):
     """The sides of the insertion on which a join that is read through, and proven, was found."""
     return {point["flank"] for point in points if proven(point)}
+
+
+def is_sandwich(left, right, start, stop):
+    """Whether L and R joins enclose the entire host span of the locus (L > R with all reads inside [R-5, L+5]):
+    hallmark of a short host patch sandwiched between donor matches (masked-repeat patch), not an insertion."""
+    if not (left and right and start is not None and stop is not None):
+        return False
+    l_pos, r_pos = left["recipient"], right["recipient"]
+    return l_pos > r_pos and start >= r_pos - 5 and stop <= l_pos + 5
+
+
+def has_both_flanks(points, start=None, stop=None):
+    """Whether proven L and R joins exist on the same donor contig within 500 bp and are not a masked-patch sandwich."""
+    lefts = [point for point in points if point.get("flank") == "L" and proven(point)]
+    rights = [point for point in points if point.get("flank") == "R" and proven(point)]
+    for left in lefts:
+        for right in rights:
+            if left.get("donor_chrom") and right.get("donor_chrom") and left["donor_chrom"] != right["donor_chrom"]:
+                continue
+            if abs(left["recipient"] - right["recipient"]) > 500:
+                continue
+            if is_sandwich(left, right, start, stop):
+                continue
+            return True
+    return False
+
+
+def is_masked_patch(points, start, stop, discordant):
+    """Whether resolved L and R joins on the same donor contig enclose the entire locus span with no discordant pairs."""
+    if discordant != 0:
+        return False
+    lefts = [point for point in points if point.get("flank") == "L" and resolved(point)]
+    rights = [point for point in points if point.get("flank") == "R" and resolved(point)]
+    for left in lefts:
+        for right in rights:
+            if left.get("donor_chrom") and right.get("donor_chrom") and left["donor_chrom"] != right["donor_chrom"]:
+                continue
+            if is_sandwich(left, right, start, stop):
+                return True
+    return False
 
 
 def short_overhang(point, discordant):
@@ -262,18 +305,20 @@ def donor_control(members, contig, strong, calling):
     return sorted(out, key=lambda each: (each[2] - each[1], each[0]))
 
 
-def per_sample(members, calling, noise=None, absent=()):
+def per_sample(members, calling, noise=None, absent=(), cap_tier=None):
     """One row for each sample that has loci in a transfer, with the tier that its own evidence alone would give.
 
-    A sample in `absent` (see `donor_control`) is at most Possible: it cannot hold an insertion of a donor it does not have.
+    A sample in `absent` (see `donor_control`), or with low uniqueness (<50% unique fragments), or in a transfer
+    capped by `cap_tier` (lab vector, negative control, mitochondrial, unplaced scaffold, known human TE site) is at most Possible.
     """
     rows = {}
     for locus in members:
         row = rows.setdefault(locus["sample"], {
             "sample": locus["sample"], "locus": locus["key"], "reads": 0, "fragments": 0, "split": 0, "discordant": 0,
-            "score": 0.0, "confidence": "low", "points": [], "best": -1.0})
+            "score": 0.0, "confidence": "low", "points": [], "best": -1.0, "unique": 0})
         for key in ("reads", "fragments", "split", "discordant"):
             row[key] += locus[key]
+        row["unique"] += locus.get("unique", locus["fragments"])
         row["score"] += locus["score"]
         row["points"].extend(locus["breakpoints"])
         row["confidence"] = max(row["confidence"], locus["confidence"], key=CONFIDENCE.get)
@@ -283,12 +328,18 @@ def per_sample(members, calling, noise=None, absent=()):
     for row in rows.values():
         points = row.pop("points")
         row.pop("best")
+        unique = row.pop("unique")
         point = best_join(points, calling)
         row["breakpoint"] = {"recipient": point["recipient"], "donor": point.get("donor")} if point else None
-        row["tier"] = tier_of(point, row["discordant"], {"L", "R"} <= flanks(points), calling,
-                              real_pairs([locus for locus in members if locus["sample"] == row["sample"]])["pairs"])
-        if row["sample"] in absent:
+        sample_loci = [locus for locus in members if locus["sample"] == row["sample"]]
+        sample_start = min(locus["start"] for locus in sample_loci)
+        sample_stop = max(locus["stop"] for locus in sample_loci)
+        row["tier"] = tier_of(point, row["discordant"], has_both_flanks(points, sample_start, sample_stop), calling,
+                              real_pairs(sample_loci)["pairs"])
+        if row["sample"] in absent or (row["fragments"] and unique < 0.5 * row["fragments"]):
             row["tier"] = max(row["tier"], 3)
+        if cap_tier is not None:
+            row["tier"] = max(row["tier"], cap_tier)
         if noise:
             row["log10_e"] = round(log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0))], noise["genome"], noise["reach"]), 1)
             if row["log10_e"] >= math.log10(calling.alpha):
@@ -402,9 +453,19 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
     if joins and joins.most_common(1)[0][1] > 1:
         flags.append({"code": "shared_junction", "text": "The same join, to the base, shows in several samples: check for "
                                                          "a shared origin or contamination."})
+    if MITOCHONDRIAL.match(transfer["chr"]):
+        flags.append({"code": "mitochondrial", "text": "Lies on the mitochondrial genome (chrM/MT), not the nuclear genome; mitochondrial DNA cross-maps to many viruses and transposons."})
+    if UNPLACED_CONTIG.search(transfer["chr"]):
+        flags.append({"code": "unplaced_contig", "text": "Lies on an unplaced, alternate, or decoy contig rather than a primary nuclear chromosome."})
     if transfer.get("is_vector"):
-        flags.append({"code": "lab_vector", "text": "Matches a lab vector or plasmid-backbone decoy sequence (engineered construct or plasmid carry-over, not a natural cross-species transfer)."})
-    if any(each.get("diversity", {}).get("strand_biased") for each in members):
+        if contig_kind == "vector":
+            vec_text = "Matches a lab vector or plasmid-backbone decoy sequence (engineered construct or plasmid carry-over, not a natural cross-species transfer)."
+        else:
+            vec_text = "Internal break in a lab-vector/plasmid-backbone element (not at its TIR terminus): characteristic of plasmid carry-over or engineered construct rather than active transposition."
+        flags.append({"code": "lab_vector", "text": vec_text})
+    if transfer.get("masked_patch"):
+        flags.append({"code": "masked_patch", "text": "Reads span only a short host segment enclosed by donor matches with no flanking host pairs: hallmark of a masked repeat patch inside the donor rather than an insertion."})
+    if transfer["both_flanks"] and any(each.get("diversity", {}).get("strand_biased") for each in members):
         flags.append({"code": "strand_bias", "text": "Strong strand imbalance among distinct human-side fragments (binomial p < 0.001): check for alignment or library bias."})
     hr = transfer.get("human_repeat")
     if hr and contig_kind in ("shared_te", "bacterial_te"):
@@ -432,7 +493,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     for transfer in transfers:
-        for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "human_repeat", "outside_known_human_te"):  # markers that are set only for some transfers, and that an earlier ranking may have left
+        for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "human_repeat", "outside_known_human_te", "masked_patch"):  # markers that are set only for some transfers, and that an earlier ranking may have left
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         point_now = transfer["breakpoint"]
@@ -445,14 +506,46 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         transfer["n_studies"] = len({(sample_studies or {}).get(s) or s for s in transfer["samples"]})
         transfer["fragments"] = sum(each["fragments"] for each in members)
         transfer["resolved"] = resolved(point)
-        transfer["both_flanks"] = {"L", "R"} <= flanks(transfer["joins"])
+        transfer["both_flanks"] = has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"])
         transfer["orientation"] = point.get("orientation") if point else None
         contig = by_contig.get(transfer.get("virus") or "")
         contig_kind = (contig or {}).get("kind") or ""
-        if contig_kind == "vector":
-            transfer["is_vector"] = True
-        elif contig_kind == "control":
-            transfer["is_control"] = True
+        fp = fingerprint_transfer(transfer, contig) if contig else None
+        if by_contig:
+            viruses = transfer.get("viruses")
+            if not viruses:
+                agg = Counter()
+                for each in members:
+                    agg.update(each.get("viruses", {}))
+                viruses = dict(agg)
+            bp_chrom = point.get("donor_chrom") if resolved(point) else None
+            bp_kind = (by_contig.get(bp_chrom) or {}).get("kind") or "" if bp_chrom else ""
+            tot_votes = sum(viruses.values())
+            vec_entries = [(name, cnt) for name, cnt in viruses.items() if (by_contig.get(name) or {}).get("kind") == "vector" and cnt > 0]
+            vec_votes = sum(cnt for _, cnt in vec_entries)
+            non_vec_top = max((cnt for name, cnt in viruses.items() if (by_contig.get(name) or {}).get("kind") != "vector"), default=0)
+            is_vector = (
+                contig_kind == "vector"
+                or (bp_kind == "vector" and (point.get("split") or 0) >= 2)
+                or (tot_votes > 0 and vec_votes >= 0.4 * tot_votes and vec_votes > non_vec_top)
+                or (bool((fp or {}).get("vector_risk")) and (fp or {}).get("termini_ok") is False)
+            )
+            if is_vector:
+                transfer["is_vector"] = True
+                if contig_kind != "vector":
+                    if bp_chrom and bp_kind == "vector" and bp_chrom in viruses:
+                        best_vec = bp_chrom
+                    elif vec_entries:
+                        best_vec = max(vec_entries, key=lambda kv: kv[1])[0]
+                    else:
+                        best_vec = None
+                    if best_vec:
+                        transfer["virus"] = best_vec
+                        contig = by_contig.get(best_vec)
+                        contig_kind = (contig or {}).get("kind") or ""
+                        fp = fingerprint_transfer(transfer, contig) if contig else None
+            elif contig_kind == "control":
+                transfer["is_control"] = True
         if repeats is not None:
             r_start = point["recipient"] if resolved(point) else transfer["start"]
             r_stop = point["recipient"] if resolved(point) else transfer["stop"]
@@ -461,11 +554,18 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                 transfer["human_repeat"] = hit
             elif contig_kind in ("shared_te", "bacterial_te"):
                 transfer["outside_known_human_te"] = True
-        fp = fingerprint_transfer(transfer, contig) if contig else None
         if fp:
             transfer["te_fingerprint"] = fp
+        is_mito = bool(MITOCHONDRIAL.match(transfer["chr"]))
+        is_unplaced = bool(UNPLACED_CONTIG.search(transfer["chr"]))
+        masked = is_masked_patch(transfer["joins"], transfer["start"], transfer["stop"], transfer["discordant"])
+        if masked:
+            transfer["masked_patch"] = True
+        low_uniq = bool(transfer["fragments"] and sum(each["unique"] for each in members) < 0.5 * transfer["fragments"])
+        shared_te_inside = bool(contig_kind == "shared_te" and transfer.get("human_repeat") and transfer["human_repeat"].get("inside"))
+        artifact_cap = bool(transfer.get("is_vector") or transfer.get("is_control") or is_mito or is_unplaced or masked or shared_te_inside)
         control = donor_control(members, transfer.get("virus"), strong, calling)
-        transfer["by_sample"] = per_sample(members, calling, noise, {each[0] for each in control})
+        transfer["by_sample"] = per_sample(members, calling, noise, {each[0] for each in control}, cap_tier=3 if artifact_cap else None)
         checked = real_pairs(members)
         if checked["pairs"] is not None and checked["pairs"] < transfer["discordant"]:
             transfer["counted_pairs"] = checked["pairs"]
@@ -479,14 +579,14 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             transfer["significant"] = transfer["log10_e"] < math.log10(calling.alpha)
             if not transfer["significant"]:
                 transfer["tier"] = before = 4
-        if transfer["tier"] < 3 and not transfer["resolved"] and sum(each["unique"] for each in members) < 0.5 * transfer["fragments"]:
-            transfer["tier"] = 3  # most of its reads could belong to other places and no split read says where the join is: it is only a place to look at
-        if before < 3 and not transfer["resolved"] and sum(each["unique"] for each in members) < 0.5 * transfer["fragments"]:
+        if transfer["tier"] < 3 and low_uniq:
+            transfer["tier"] = 3  # most of its reads could belong to other places (including resolved repeat pile-ups): at most Possible
+        if before < 3 and not transfer["resolved"] and low_uniq:
             before = 3
         if control and transfer["tier"] < 3:
             transfer["tier"] = 3  # a sample that shows the place has too few reads of the donor to hold an insertion of it
-        if contig_kind == "shared_te" and transfer.get("human_repeat") and transfer["human_repeat"].get("inside") and transfer["tier"] < 3:
-            transfer["tier"] = 3  # only non-reference insertions outside known human TE sites reach Confirmed/Probable
+        if artifact_cap and transfer["tier"] < 3:
+            transfer["tier"] = 3  # lab vector, negative control, mitochondrial, unplaced/decoy contig, or shared TE inside known human TE
         if before <= 2 < transfer["tier"]:
             transfer["held"] = before  # the rule as it was made it Confirmed or Probable: its reads stay for the page (results.py keep_reads)
         transfer["tier_label"] = LABELS[transfer["tier"]]

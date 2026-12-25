@@ -61,3 +61,80 @@ def test_hiv1_rna_form_ltr_ends_recognized():
     assert fp["tsd_match"] is True
     assert fp["termini_ok"] is True
     assert fp["verdict"] == "canonical_transposition"
+
+
+def test_hiv1_k03455_and_htlv1_ltr_ends_recognized_without_gff_records():
+    # Proviral HIV-1 K03455.1 (9719 bp, no GFF LTR records): joins at 1 and 635, exact 5 bp TSD (#205 pattern)
+    hiv_proviral = {"name": "K03455.1", "label": "HIV-1", "kind": "virus", "length": 9719, "genes": [], "info": {}}
+    tr_hiv = {
+        "virus": "K03455.1",
+        "breakpoint": {"recipient": 211274643, "donor": 635, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "split": 14},
+        "joins": [
+            {"recipient": 211274643, "donor": 635, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "split": 14},
+            {"recipient": 211274647, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "K03455.1", "split": 9},
+        ],
+    }
+    fp_hiv = fingerprint_transfer(tr_hiv, hiv_proviral)
+    assert fp_hiv["left_at_end"] is True and fp_hiv["right_at_end"] is True
+    assert fp_hiv["termini_ok"] is True and fp_hiv["observed_tsd_bp"] == 5 and fp_hiv["tsd_match"] is True
+    assert fp_hiv["verdict"] == "canonical_transposition"
+    assert fp_hiv["notes"] == []
+
+    # RNA-form HIV-1 AF033819.3 without GFF LTR records
+    hiv_rna = {"name": "AF033819.3", "label": "HIV-1", "kind": "virus", "length": 9181, "genes": [], "info": {}}
+    tr_rna = {
+        "virus": "AF033819.3",
+        "breakpoint": {"recipient": 5000, "donor": 8632, "flank": "L", "orientation": "+", "donor_chrom": "AF033819.3", "split": 6},
+        "joins": [
+            {"recipient": 5000, "donor": 8632, "flank": "L", "orientation": "+", "donor_chrom": "AF033819.3", "split": 6},
+            {"recipient": 4996, "donor": 180, "flank": "R", "orientation": "+", "donor_chrom": "AF033819.3", "split": 4},
+        ],
+    }
+    assert fingerprint_transfer(tr_rna, hiv_rna)["verdict"] == "canonical_transposition"
+
+    # RNA-form HTLV-1 NC_001436.1 (8507 bp) without GFF LTR records: joins at 403 and 7927, exact 6 bp TSD
+    htlv = {"name": "NC_001436.1", "label": "HTLV-1", "kind": "virus", "length": 8507, "genes": [], "info": {}}
+    tr_htlv = {
+        "virus": "NC_001436.1",
+        "breakpoint": {"recipient": 59023, "donor": 403, "flank": "L", "orientation": "-", "donor_chrom": "NC_001436.1", "split": 8},
+        "joins": [
+            {"recipient": 59023, "donor": 403, "flank": "L", "orientation": "-", "donor_chrom": "NC_001436.1", "split": 8},
+            {"recipient": 59018, "donor": 7927, "flank": "R", "orientation": "-", "donor_chrom": "NC_001436.1", "split": 7},
+        ],
+    }
+    fp_htlv = fingerprint_transfer(tr_htlv, htlv)
+    assert fp_htlv["termini_ok"] is True and fp_htlv["observed_tsd_bp"] == 6 and fp_htlv["tsd_match"] is True
+    assert fp_htlv["verdict"] == "canonical_transposition"
+
+    # Microhomology-shifted HTLV-1 TSD: raw L-R+1 = 8 bp with 1 bp microhomology on each side overlaps expected 6 bp TSD
+    tr_htlv_mh = {
+        "virus": "NC_001436.1",
+        "breakpoint": {"recipient": 121509473, "donor": 403, "flank": "L", "orientation": "-", "donor_chrom": "NC_001436.1", "split": 8, "microhomology": 1.0},
+        "joins": [
+            {"recipient": 121509473, "donor": 403, "flank": "L", "orientation": "-", "donor_chrom": "NC_001436.1", "split": 8, "microhomology": 1.0},
+            {"recipient": 121509466, "donor": 7927, "flank": "R", "orientation": "-", "donor_chrom": "NC_001436.1", "split": 7, "microhomology": 1.0},
+        ],
+    }
+    fp_mh = fingerprint_transfer(tr_htlv_mh, htlv)
+    assert fp_mh["observed_tsd_bp"] == 8 and fp_mh["tsd_match"] is True and fp_mh["verdict"] == "canonical_transposition"
+
+
+def test_non_terminal_virus_and_element_do_not_emit_tir_ltr_note():
+    hadv5 = {"name": "AC_000008.1", "label": "hadv5", "kind": "virus", "length": 35938, "genes": [], "info": {}}
+    tr_v = {
+        "virus": "AC_000008.1",
+        "breakpoint": {"recipient": 43193152, "donor": 1, "flank": "R", "orientation": "-", "donor_chrom": "AC_000008.1", "split": 9},
+        "joins": [
+            {"recipient": 43193152, "donor": 1, "flank": "R", "orientation": "-", "donor_chrom": "AC_000008.1", "split": 9},
+            {"recipient": 43193132, "donor": 4344, "flank": "L", "orientation": "-", "donor_chrom": "AC_000008.1", "split": 8},
+        ],
+    }
+    fp_v = fingerprint_transfer(tr_v, hadv5)
+    assert fp_v["termini_ok"] is None and fp_v["left_at_end"] is None and fp_v["right_at_end"] is None
+    assert fp_v["verdict"] == "viral_integration"
+    assert fp_v["notes"] == []
+
+    is110 = {"name": "IS110", "label": "IS110", "kind": "bacterial_te", "length": 1550, "genes": [], "info": {}}
+    tr_is = {"virus": "IS110", "breakpoint": {"recipient": 500, "donor": 700, "flank": "L", "orientation": "+", "donor_chrom": "IS110", "split": 5}, "joins": []}
+    fp_is = fingerprint_transfer(tr_is, is110)
+    assert fp_is["termini_ok"] is None and fp_is["verdict"] == "non_terminal" and fp_is["notes"] == []

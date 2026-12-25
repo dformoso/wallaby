@@ -10,7 +10,7 @@ import re
 import gzip
 import time
 from pathlib import Path
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 
 from .annotate import annotate
@@ -19,7 +19,7 @@ import math
 from collections import Counter
 
 from .pack import pack
-from .rank import LABELS, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers
+from .rank import LABELS, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers, resolved
 from .significance import chain_reach, log10_chains
 
 VERSION = 3
@@ -58,6 +58,37 @@ def keep_reads(loci, transfers, most=SHOWN_LOCI):
             by_key[key]["detail"] = []
 
 
+def _build_screen(contigs, sample_depths, transfers):
+    if len(contigs) < 2:
+        return None
+    relevant = [each for each in transfers if each["tier"] <= 2]
+    insertions = Counter((each.get("virus"), name) for each in relevant for name in each["samples"])
+    cells, totals = [], {}
+    for sample_name, depth, sequenced in sample_depths:
+        seq = max(1, sequenced or 0)
+        seen_here = set()
+        for contig in (depth or {}).get("contigs", []):
+            cname = contig["name"]
+            seen_here.add(cname)
+            found_here = insertions.get((cname, sample_name), 0)
+            strong = contig.get("strong", contig["reads"])  # reads that score enough to say the donor is there; a sample made before that was counted has them all
+            if strong or found_here:
+                cells.append({"donor": cname, "sample": sample_name, "reads": strong, "weak": contig["reads"] - strong,
+                              "per_million": round(strong / seq * 1e6, 2), "insertions": found_here})
+                total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
+                total["samples"] += 1 if strong else 0
+                total["reads"] += strong
+                total["insertions"] += found_here
+        for (cname, sname), found_here in insertions.items():
+            if sname == sample_name and cname not in seen_here and found_here:
+                cells.append({"donor": cname, "sample": sample_name, "reads": 0, "weak": 0,
+                              "per_million": 0.0, "insertions": found_here})
+                total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
+                total["insertions"] += found_here
+    by_donor = sorted(totals.values(), key=lambda each: (-each["insertions"], -each["samples"], -each["reads"], each["donor"]))
+    return {"donors": [dict(each) for each in contigs], "cells": cells, "by_donor": by_donor}
+
+
 def screen_table(found, samples, transfers):
     """Every donor sequence against every sample, for a run that looks for many at once: how many reads of each sample matched each
     donor with a score of 30 or more, per million pairs (`weak` counts those that score 20 to 29, which a human genome has by the hundred thousand
@@ -66,27 +97,11 @@ def screen_table(found, samples, transfers):
     Only cells with reads or an insertion are listed, so that a screen of thousands of sequences stays small. `by_donor` ranks the
     donors: most insertions first, then most samples with reads.
     """
-    if len(found.contigs) < 2:
-        return None
-    relevant = [each for each in transfers if each["tier"] <= 2]
-    insertions = Counter((each.get("virus"), name) for each in relevant for name in each["samples"])
-    cells, totals = [], {}
+    sample_depths = []
     for sample in samples:
         done = found.results.get(sample["name"])
-        depth = (done or {}).get("donor_depth") or {}
-        sequenced = max(1, (done or {}).get("quality", {}).get("sequenced", 0))
-        for contig in depth.get("contigs", []):
-            found_here = insertions.get((contig["name"], sample["name"]), 0)
-            strong = contig.get("strong", contig["reads"])  # reads that score enough to say the donor is there; a sample made before that was counted has them all
-            if strong or found_here:
-                cells.append({"donor": contig["name"], "sample": sample["name"], "reads": strong, "weak": contig["reads"] - strong,
-                              "per_million": round(strong / sequenced * 1e6, 2), "insertions": found_here})
-                total = totals.setdefault(contig["name"], {"donor": contig["name"], "samples": 0, "reads": 0, "insertions": 0})
-                total["samples"] += 1 if strong else 0
-                total["reads"] += strong
-                total["insertions"] += found_here
-    by_donor = sorted(totals.values(), key=lambda each: (-each["insertions"], -each["samples"], -each["reads"], each["donor"]))
-    return {"donors": [dict(each) for each in found.contigs], "cells": cells, "by_donor": by_donor}
+        sample_depths.append((sample["name"], (done or {}).get("donor_depth"), (done or {}).get("quality", {}).get("sequenced", 0)))
+    return _build_screen(found.contigs, sample_depths, transfers)
 
 
 def cohort_summary(transfers, samples, tables):
@@ -328,6 +343,122 @@ def assemble(found):
         "failures": found.failures,
         "run": {**found.settings, "jobs": timeline(found.jobs), "telemetry": found.series, "usage": found.usage},
     }
+
+
+class _SavedRepeats:
+    """Preserves existing `human_repeat` annotations on a document when `rerank()` is called without a RepeatMasker table."""
+
+    def __init__(self, transfers):
+        self.by_site = {}
+        for each in transfers:
+            hit = each.get("human_repeat")
+            if not hit:
+                continue
+            point = each.get("breakpoint")
+            r_start = point["recipient"] if resolved(point) else each["start"]
+            r_stop = point["recipient"] if resolved(point) else each["stop"]
+            self.by_site[(each["chr"], r_start, r_stop)] = hit
+
+    def overlap(self, chrom, start, stop, flank=500):
+        return self.by_site.get((chrom, start, stop))
+
+
+def rerank(document, repeats=None):
+    """Re-ranks an existing results.json document in place and updates all derived tables, summaries, and kept reads.
+
+    Preserves `gene_info`, sample metadata (`study`, `donor_age`, ...), `cohort_target`, `library`, `failures`, and `run`.
+    When `repeats` is None, any existing `human_repeat` annotations already on transfers are preserved.
+    Returns the same document.
+    """
+    meta = document.setdefault("meta", {})
+    calling_fields = {each.name for each in fields(Calling)}
+    calling = Calling(**{key: value for key, value in (meta.get("calling") or {}).items() if key in calling_fields})
+    donor = document.get("donor") or {}
+    recipient = document.get("recipient") or {}
+    samples = document.get("samples") or []
+    transfers = document.get("transfers") or []
+    loci = document.get("loci") or []
+    contigs = donor.get("contigs") or []
+    labels = {each["name"]: each["label"] for each in contigs if "name" in each and "label" in each}
+    contig_genes = {}
+    for gene in donor.get("genes") or []:
+        contig_genes.setdefault(gene.get("contig") or "", []).append(gene)
+    lib_info = {each["name"]: each.get("info") for each in (document.get("library") or []) if isinstance(each, dict) and "name" in each}
+    rank_contigs = [{**each,
+                     "genes": contig_genes.get(each["name"], []) if len(contigs) > 1 else (donor.get("genes") or []),
+                     "info": each.get("info") or lib_info.get(each["name"]) or {}}
+                    for each in contigs]
+    sample_studies = {each["name"]: each.get("study") or each["name"] for each in samples}
+
+    alone = {each["name"]: each["alone"] for each in samples if each.get("alone") is not None}
+    strong = {each["name"]: {c["name"]: c.get("strong", c["reads"]) for c in (each.get("donor_depth") or {}).get("contigs") or []}
+              for each in samples if (each.get("donor_depth") or {}).get("contigs")}
+    noise = None
+    if alone or strong:
+        genome = sum(length for _, length in (recipient.get("chromosomes") or [])) or 3.1e9
+        noise = {"alone": alone, "genome": genome, "reach": chain_reach(calling.gap), "strong": strong}
+
+    effective_repeats = repeats
+    if effective_repeats is None and any(each.get("human_repeat") or each.get("outside_known_human_te") for each in transfers):
+        effective_repeats = _SavedRepeats(transfers)
+
+    rank_transfers(transfers, loci, calling, len(samples), donor.get("name", "donor"), noise, labels or None,
+                   contigs=rank_contigs or None, sample_studies=sample_studies, repeats=effective_repeats)
+    keep_reads(loci, transfers)
+
+    tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
+    document["genes"] = tables["genes"]
+    document["hotspots"] = tables["hotspots"]
+    document["donor_junctions"] = tables["donor_junctions"]
+
+    insertions = {each["name"]: [t for t in transfers if each["name"] in t["samples"]] for each in samples}
+    for sample in samples:
+        name = sample["name"]
+        if sample.get("stage") == "done" or "insertions" in sample or "tiers" in sample:
+            mine = insertions[name]
+            own_tiers = [row["tier"] for t in mine for row in t["by_sample"] if row["sample"] == name]
+            sample["insertions"] = [t["id"] for t in mine]
+            sample["tiers"] = {str(tier): own_tiers.count(tier) for tier in LABELS}
+
+    cohort_target = (document.get("cohort") or {}).get("cohort_target") or meta.get("cohort_target") or 0
+    document["cohort"] = {**cohort_summary(transfers, samples, tables),
+                          **({"cohort_target": cohort_target} if cohort_target > 0 else {})}
+
+    if document.get("screen") is not None and len(contigs) >= 2:
+        if any((each.get("donor_depth") or {}).get("contigs") for each in samples):
+            sample_depths = [(each["name"], each.get("donor_depth"), each.get("sequenced", 0)) for each in samples]
+            document["screen"] = _build_screen(contigs, sample_depths, transfers)
+        else:
+            relevant = [each for each in transfers if each["tier"] <= 2]
+            ins_counts = Counter((each.get("virus"), name) for each in relevant for name in each["samples"])
+            old_screen = document["screen"]
+            cells, totals, seen = [], {}, set()
+            for cell in old_screen.get("cells") or []:
+                key = (cell["donor"], cell["sample"])
+                seen.add(key)
+                found_here = ins_counts.get(key, 0)
+                reads_here = cell.get("reads", 0)
+                if reads_here or found_here:
+                    cells.append({**cell, "insertions": found_here})
+                    total = totals.setdefault(cell["donor"], {"donor": cell["donor"], "samples": 0, "reads": 0, "insertions": 0})
+                    total["samples"] += 1 if reads_here else 0
+                    total["reads"] += reads_here
+                    total["insertions"] += found_here
+            for (cname, sname), found_here in ins_counts.items():
+                if (cname, sname) not in seen and found_here:
+                    cells.append({"donor": cname, "sample": sname, "reads": 0, "weak": 0, "per_million": 0.0, "insertions": found_here})
+                    total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
+                    total["insertions"] += found_here
+            by_donor = sorted(totals.values(), key=lambda each: (-each["insertions"], -each["samples"], -each["reads"], each["donor"]))
+            document["screen"] = {**old_screen, "cells": cells, "by_donor": by_donor}
+
+    headline, sentence = describe(transfers, donor.get("name", "donor"), recipient.get("name", "recipient"),
+                                  samples, loci, meta.get("annotated", True), labels or None)
+    meta["headline"] = headline
+    meta["summary"] = sentence
+    meta["tiers"] = legend(calling)
+    meta["generated"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    return document
 
 
 def replace_file(source, target, attempts=6):

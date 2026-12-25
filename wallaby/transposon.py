@@ -75,15 +75,38 @@ def family_of(name, label="", info=None):
     return None
 
 
+# Canonical LTR boundaries for retroviruses whose GFF may omit LTR records
+_KNOWN_LTR_EDGES = {
+    "K03455.1": (1, 634, 9086, 9719),      # HIV-1 HXB2 provirus (5' LTR 1..634, 3' LTR 9086..9719)
+    "AF033819.3": (1, 180, 8632, 9181),    # HIV-1 RefSeq RNA form (R-U5 1..180, U3-R 8632..9181)
+    "NC_001436.1": (1, 404, 7927, 8507),   # HTLV-1 RefSeq RNA form (R-U5 1..404, U3-R 7927..8507)
+}
+
+
 def _ltr_edges(contig):
-    """Outer and inner LTR boundary coordinates for a donor contig (handles both proviral and RNA-form HIV-1)."""
+    """Outer and inner LTR boundary coordinates for a donor contig (handles both proviral and RNA-form retroviruses)."""
     length = (contig or {}).get("length") or 0
     edges = {1, length} if length else set()
+    has_ltr = False
     for gene in (contig or {}).get("genes") or []:
         if gene.get("kind") == "LTR":
+            has_ltr = True
             for coord in (gene.get("start"), gene.get("end")):
                 if isinstance(coord, int) and coord > 0:
                     edges.add(coord)
+    if not has_ltr:
+        name = (contig or {}).get("name") or ""
+        known = _KNOWN_LTR_EDGES.get(name)
+        if known and length and abs(length - known[-1]) > 50:
+            known = None
+        if not known and name:
+            base = name.split(".", 1)[0].upper()
+            for acc, coords in _KNOWN_LTR_EDGES.items():
+                if acc.split(".", 1)[0].upper() == base and (not length or abs(length - coords[-1]) <= 50):
+                    known = coords
+                    break
+        if known:
+            edges.update(c for c in known if not length or c <= length)
     return sorted(edges)
 
 
@@ -105,6 +128,11 @@ def _ends_of(joins, best):
             else:
                 left = None
     return left, right
+
+
+def _pos_mh(join):
+    val = join.get("microhomology")
+    return max(0.0, float(val)) if isinstance(val, (int, float)) and not isinstance(val, bool) else 0.0
 
 
 def _near_edge(pos, edges, tol=END_TOLERANCE):
@@ -143,16 +171,22 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
     if best and best not in joins:
         joins = [best, *joins]
     left, right = _ends_of(joins, best)
-    edges = _ltr_edges(contig)
+    terminal = profile.get("terminal") or "none"
+    has_terminal = terminal != "none"
+    edges = _ltr_edges(contig) if has_terminal else []
     left_res = bool(left and left.get("donor") is not None and (left.get("split") or 0) > 0)
     right_res = bool(right and right.get("donor") is not None and (right.get("split") or 0) > 0)
-    left_at_end = _near_edge(left["donor"], edges, tolerance) if left_res else None
-    right_at_end = _near_edge(right["donor"], edges, tolerance) if right_res else None
-    termini_ok = None
-    if left_res and right_res:
-        termini_ok = bool(left_at_end and right_at_end)
-    elif left_res or right_res:
-        termini_ok = bool(left_at_end if left_res else right_at_end)
+    if has_terminal:
+        left_at_end = _near_edge(left["donor"], edges, tolerance) if left_res else None
+        right_at_end = _near_edge(right["donor"], edges, tolerance) if right_res else None
+        if left_res and right_res:
+            termini_ok = bool(left_at_end and right_at_end)
+        elif left_res or right_res:
+            termini_ok = bool(left_at_end if left_res else right_at_end)
+        else:
+            termini_ok = None
+    else:
+        left_at_end = right_at_end = termini_ok = None
 
     # TSD length: positive = duplicated bases between left end (inclusive) and right start (inclusive)
     observed_tsd_bp = None
@@ -163,7 +197,8 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
         observed_tsd_bp = left["recipient"] - right["recipient"] + 1
         lo, hi = profile.get("tsd") or (0, 0)
         if hi > 0:
-            tsd_match = lo <= observed_tsd_bp <= hi
+            mh_total = _pos_mh(left) + _pos_mh(right)
+            tsd_match = (observed_tsd_bp - mh_total) <= hi and observed_tsd_bp >= lo
         if host_seq and 0 < observed_tsd_bp <= 30:
             seq_start, bases = host_seq
             a = right["recipient"] - seq_start
@@ -183,6 +218,8 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
         verdict = "lab_vector"
     elif not (left_res or right_res):
         verdict = "unresolved"
+    elif not has_terminal:
+        verdict = "viral_integration" if kind == "virus" else "non_terminal"
     elif termini_ok and (tsd_match is True) and (motif_match is not False):
         verdict = "canonical_vector" if vector_risk else "canonical_transposition"
     elif termini_ok:

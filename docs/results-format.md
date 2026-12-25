@@ -115,6 +115,7 @@ Probable) and say why in `why` and `flags`:
   of a sample and a place in that run, the sequence that dominates the sample's fragments is not the call's in 88, and 11 of those would newly fail); judging every sequence in every sample
   would lower both. None changes a known real call, promotes anything or changes the overnight screen. They were not adopted, to keep the answer, and because each widens what one stray
   sample can veto (a few fragments of a donor that it lacks), which grows with the number of samples and sequences; the 300-sample run is the time to measure again.
+- **Artifact gate for Confirmed and Probable.** So that tiers 1 and 2 hold only genuine nuclear-genome integration candidates, a call is also capped at tier 3 (`Possible`, with `held` set when the earlier rule made it Confirmed or Probable, keeping its reads for review) if it matches a lab vector or plasmid decoy (`lab_vector`, including split-vote attribution when homologous plasmids collectively outvote a shared cassette such as `Tn3`/`bla`, when a resolved breakpoint with ≥2 split fragments lies on a vector contig, or on an internal non-TIR break inside a plasmid-backbone element such as `Tn3`/`Tn5`/`Tn7`/`Tn10`), matches a non-human eukaryotic negative control (`negative_control`), lies on the mitochondrial genome (`mitochondrial`, `chrM`/`MT`), lies on an unplaced/alternate/decoy contig (`unplaced_contig`, `chrUn*`/`*_random`/`*_alt`/`*_fix`/`*_decoy`/`chrEBV`/`hs37d5`/`HLA-*`), spans only a short host segment enclosed by donor matches with no flanking discordant pairs (`masked_patch`), has fewer than half uniquely placed fragments (`low_uniqueness`, even when resolved), or is a `shared_te` inside a known human RepeatMasker TE (`known_human_te_site`). Each sample's own tier in `by_sample` is similarly capped at 3.
 
 A call that the rule before 2026-12-25 made Confirmed or Probable and that a check lowered to Possible has `held`, the tier it had; the reads behind it are kept for the page (like those of a Confirmed
 or Probable call, beyond the 300 that other loci share), and it comes after the other calls of its tier. Its `why` has no chance sentence ("unrelated fragments would pile up like this ..."), whichever
@@ -178,7 +179,8 @@ why *(new)*: [str]               short reasons, strongest first, ready to show:
                                  "25 split reads from 9 fragments meet at chr1:150,578,493 and hpv16:7,269"
 flags *(new)*: [{code, text}]    cautions, ready to show. Codes: unresolved, single_fragment, one_sided,
                                  duplicates, low_uniqueness, shared_junction, shared_donor_end, could_be_chance, short_overhang,
-                                 short_mates (the pairs that can be shown to count are too few), donor_absent (a sample has too few reads of the donor)
+                                 short_mates (the pairs that can be shown to count are too few), donor_absent (a sample has too few reads of the donor),
+                                 mitochondrial, unplaced_contig, masked_patch, lab_vector, negative_control, known_human_te_site, strand_bias
 counted_pairs *(new, optional)*  how many of the `discordant` pairs can be shown to count (see the checks); only where that is fewer than all of them
 held *(new, optional)*           1 or 2: the tier that the rule before 2026-12-25 gave (Confirmed or Probable), on a transfer that a check lowered to Possible; its reads are kept
 significant *(new)*: bool        chance does not explain the fragments (see Chance); a transfer that is not significant has tier 4
@@ -204,6 +206,7 @@ breakpoints [...same shape as a join],
 detail: [[kind, name, recipient parts, donor parts, flags], ...]
     kind: 0 = 1Md_1Mr, 1 = 1Md_2Mr, 2 = 2Md_1Mr, 3 = other
     a part is [start, end, soft/hard clipped bases before, after, strand]
+    (donor parts append the donor contig name as a 6th element when a locus touches more than one donor contig)
     flags: 1 = a split read, 2 = uniquely placed (they add up)
 ```
 
@@ -214,8 +217,8 @@ the checks), so a change to the layout must change them together; a test makes `
 The loci of the insertions come first, in the order of their rank, and those of confirmed and probable insertions, and of those that the checks lowered from there (`held`),
 keep theirs even beyond the 300; loci that make no insertion follow, by score (`keep_reads` in `wallaby/results.py`). Documents written before that kept the 300 loci with the highest score.
 
-What `detail` does not say, and a page therefore cannot show: which of the two reads (R1 or R2) a part belongs to, which donor sequence a donor part lies on when the
-fragments of a locus match several, parts on other chromosomes than the locus's own, how sure the aligner is of each part, and the bases, qualities and CIGAR of the reads.
+What `detail` does not say, and a page therefore cannot show: which of the two reads (R1 or R2) a part belongs to, which donor sequence a donor part lies on in older
+documents saved before multi-contig donor parts carried a 6th element, parts on other chromosomes than the locus's own, how sure the aligner is of each part, and the bases, qualities and CIGAR of the reads.
 
 ## Chance and what to show by default *(new)*
 
