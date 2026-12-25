@@ -100,7 +100,7 @@ function mHero(m, host) {
     ["Proof floor", PROVEN_BY_ENGINE ? "2026-12-25 active" : "Legacy engine", `α = ${cVal("alpha")} · E < α`],
     ["Versions", short(ver, 34), "SCHEMA 4 · EVIDENCE 7 · GATE 1"],
   ];
-  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-chance", "Chance"], ["m-tiers", "Tiers"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-chk", "Checklist"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
+  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Tiers"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-chk", "Checklist"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
   return [h("div", { class: "m-ctx", role: "region", "aria-label": "Live run context" }, tiles.map(([k, v, d]) => h("div", { class: "m-tile" }, h("span", { class: "m-tk" }, k), h("b", { class: "m-tv" }, v), h("small", { class: "m-td" }, d)))), h("nav", { class: "m-nav", "aria-label": "Methods sections" }, nav.map(([id, t]) => mJump(id, t)))];
 }
 
@@ -175,6 +175,39 @@ function mReads() {
       mLI("Rules: ", "min_segment=20, max_overlap=30, max_gap=5, min_unique=15, min_mapped=30, unique_mapq=20."))));
 }
 
+function mFlanks() {
+  const cs = cVal("confident_split"), hf = cVal("high_fragments"), nc = activeChecks().length, M = "middle";
+  const t12 = TRANSFERS.filter(t => t.v.tier === 1 || t.v.tier === 2), dual = t12.filter(t => t.both_flanks).length, single = t12.length - dual;
+  const fk = c => ({ style: { fill: V(c) } }), os = () => h("code", { class: "mono" }, "one_sided"), tsd = x => ["bt", x, 74, 32, 22, DK("human"), "ok", { tx: "TSD", tc: "m-pt", "stroke-width": 1.8 }];
+  const hm = (x, w) => [["r", x, 74, w, 22, "human"], ["pl", x + w / 2, 76, 48, 18, "human", "Human"]];
+  const jn = (x, c, lbl) => [["l", x, 50, x, 112, c, mDash], ["t", x, 45, lbl, "m-sm", M, fk(c)]];
+  const svg = mD(820, 178, "Dual-sided versus single-sided insertion junctions", [
+    ["r", 14, 10, 386, 158, "tint", "ok", { rx: 10 }], ["t", 207, 30, "Dual-sided (both ends found)", "m-sb", M, fk("ok")],
+    ...hm(30, 72), tsd(104), ["bt", 138, 71, 138, 28, "donor-ground", "donor", { tx: "Donor" }], tsd(278), ...hm(312, 72),
+    ...jn(137, "ok", "L"), ...jn(277, "ok", "R"), ["l", 137, 114, 277, 114, "ok"],
+    ["t", 207, 130, "L & R ≤500 bp on host (ideally ≤25 bp gap)", "m-ss", M], ["t", 207, 148, "Same donor contig · exact ends + TSD scar", "m-sm", M],
+    ["r", 420, 10, 386, 158, "tint", "warn", { rx: 10 }], ["t", 613, 30, "Single-sided (one end found)", "m-sb", M, fk("warn")],
+    ...hm(436, 96), ["bt", 534, 71, 134, 28, "donor-ground", "donor", { tx: "Donor" }], ["bt", 670, 74, 120, 22, "tint-2", "warn", { ...mDash, tx: "end not found", tc: "m-ss" }],
+    ...jn(533, "ok", "L"), ...jn(669, "warn", "?"),
+    ["t", 613, 130, "Only one join resolved within 500 bp on host", "m-ss", M], ["t", 613, 148, "Deletion/rearrangement >500 bp, repeat, or low cov.", "m-sm", M],
+  ]);
+  const rows = [
+    ["What it means", "L (Human → Donor) and R (Donor → Human) joins resolved on one donor contig ≤500 bp apart (not a masked-patch sandwich).", "Only one join resolved within that 500 bp window."],
+    ["Strength of evidence", "Stronger structural proof — pins down span, host gap, and TSD scar.", "Still real when well supported, but easier for chimeric artifacts to mimic when thin."],
+    ["Bar to reach Confirmed (Tier 1)", `Lower — ≥${number(cs)} proven split frags (even with 0 hybrid pairs).`, ["Stricter — ≥", bold(number(hf)), " proven split frags ", bold("and"), " ≥1 counted spanning pair (else Probable / Tier 2)."]],
+    ["Checklist score & ranking", `Host-gap (≤25 bp) runs (${nc}/${nc} checks); two-sided strand_bias runs (n≥6).`, ["Host-gap ", bold("n/a"), ` (${nc - 1}/${nc - 1} checks — not a fail); `, os(), " badge is transparency only; strand_bias skipped (one flank clusters on one strand)."]],
+    ["TE / retrovirus scars", "Can confirm both outer TIR/LTR ends + TSD length (TSD + TIR/LTR ✓).", "Can confirm one outer end (TIR/LTR end); TSD needs both ends."],
+    ["Common causes", "Clean integration (HEK293 HAdV-5, HIV-1, canonical cut-and-paste TE).", "Host deletion/rearrangement >500 bp (HeLa HPV18 & KSHV), repeat flank, or low/subclonal coverage."],
+  ];
+  const tbl = h("div", { class: "tablewrap" }, h("table", { class: "m-tbl" },
+    h("thead", null, h("tr", null, ["Aspect", "Dual-sided (both ends)", "Single-sided (one end)"].map(t => h("th", { scope: "col" }, t)))),
+    h("tbody", null, rows.map(([a, d, o]) => h("tr", null, h("th", { scope: "row" }, a), h("td", null, d), h("td", null, o))))));
+  return mSec("m-flanks", "4. Single-sided vs. dual-sided insertions", "Both outer ends give stronger structural proof, while strongly supported single-sided joins remain valid Tier 1 calls.", svg, tbl,
+    h("div", { class: "m-card" }, h("h3", null, "Why single-sided doesn't hurt the checklist score"),
+      h("p", { class: "small" }, "Viral and cancer integrations often delete kb of host DNA or sit beside repeats, so failing ", os(), " would bury real controls (HeLa HPV18 & KSHV). Instead, Wallaby raises the ", bold("Tier 1 split-read + hybrid-pair bar"), ` (≥${number(hf)} split + ≥1 pair vs. ≥${number(cs)} split), marks host-gap `, bold("n/a"), " (not a fail), and shows ", os(), " so you see which calls resolve both ends.")),
+    h("div", { class: "m-row" }, h("span", { class: "m-kv" }, `In this run (T1/T2): ${number(dual)} dual-sided · ${number(single)} single-sided`)));
+}
+
 function mChance(m) {
   const G = m.G, r = cVal("gap") + 150, a = cVal("alpha"), px = 62, py = 24, pw = 668, ph = 186;
   const xOf = v => px + (clamp(Math.log10(Math.max(v, 10)), 1, 6) - 1) / 5 * pw;
@@ -197,7 +230,7 @@ function mChance(m) {
     ["t", px + pw / 2, 245, "Sample noise: stray fragments landing alone (log₁₀)", "m-ss", "middle"],
     ["t", 16, py + ph / 2, "Min frags", "m-ss", "middle", { transform: `rotate(-90 16 ${py + ph / 2})` }],
   ]);
-  return mSec("m-chance", "4. Significance & chance math", "Wallaby separates random matches inside one read from random stray fragments colliding at one place.",
+  return mSec("m-chance", "5. Significance & chance math", "Wallaby separates random matches inside one read from random stray fragments colliding at one place.",
     h("div", { class: "m-two" },
       h("div", { class: "m-card" }, h("h3", null, "1. Inside one read"), h("p", { class: "small" }, "Chance rate 2L/4ᵃ. For a 9 kb donor in 300 M reads, 20 bp hits ~10 reads; 24 bp hits ~0.04. Independent fragments must agree at one base.")),
       h("div", { class: "m-card" }, h("h3", null, "2. At one place"), h("p", { class: "small" }, "Noise λ = max(alone, 1) / G. Threshold k rises logarithmically with stray fragments, staying sensitive in infected samples."))),
@@ -226,7 +259,7 @@ function mTiers() {
     ["l", 432, 158, 432, 204, "edge", mDash], ["l", 432, 204, 520, 204, "edge", mArr("ma-t")], ["t", 424, 196, "below T1/T2", "m-sm", "end"],
     ["r", 524, 184, 178, 40, "tint", "t3", { rx: 8, "stroke-width": 1.6 }], ["t", 613, 202, "Tier 3 · Possible (no hold)", "m-sm", M], ["t", 613, 216, "e.g. 2 split · 2 pairs", "m-sm", M],
   ], "", "ma-t");
-  return mSec("m-tiers", "5. Evidence tiers & the 2026-12-25 proof floor", PROVEN_BY_ENGINE ? "Confirmed and Probable calls must clear both the proof floor and the artifact gate." : "Older engine run: page checklist still runs beside engine tiers.", svg,
+  return mSec("m-tiers", "6. Evidence tiers & the 2026-12-25 proof floor", PROVEN_BY_ENGINE ? "Confirmed and Probable calls must clear both the proof floor and the artifact gate." : "Older engine run: page checklist still runs beside engine tiers.", svg,
     h("dl", { class: "levels m-levels" }, TIERS.flatMap(t => [h("dt", null, evidence(t.tier)), h("dd", null, t.rule ? `${upper(t.rule)}.` : "")])),
     h("p", { class: "note" }, "Live rules from META.tiers. A split read is a chimeric read; a spanning pair is a hybrid pair."));
 }
@@ -256,7 +289,7 @@ function mTraps() {
     ["7. Repeat / chrM / unplaced", 6, ["low_uniqueness", "mitochondrial", "unplaced_contig"], "<50% unique (even resolved), chrM/MT, or (chr)Un(_|$), _(random|alt|fix|decoy), chrEBV, EBV, hs37d5, HLA-*, GL*, KI*."],
     ["8. Human TE & control", 7, ["known_human_te_site", "negative_control"], "shared_te inside RepeatMasker TE (0 bp; flanks & bacterial_te warn only) or control TE."],
   ];
-  return mSec("m-traps", "6. Confirmed/Probable artifact gate — 8 traps", "Each trap caps calls at Tier 3 (Possible, reads kept for audit). Confirmed & Probable hold nuclear candidates only.",
+  return mSec("m-traps", "7. Confirmed/Probable artifact gate — 8 traps", "Each trap caps calls at Tier 3 (Possible, reads kept for audit). Confirmed & Probable hold nuclear candidates only.",
     h("div", { class: "m-traps" }, cards.map(([t, k, codes, d]) => h("article", { class: "m-trap" }, h("div", { class: "m-th" }, h("b", null, t), mPill("Tier 3 cap", "warn")), mTrapSvg(k), h("p", { class: "small" }, d), h("div", { class: "m-tf" }, codes.map(c => h("span", { class: "m-kv" }, `${cautionWord(c)}: `, tally({ caution: c, tier: "all" }, number, { none: "0" }))))))));
 }
 
@@ -274,13 +307,13 @@ function mTe() {
     ["t", 614, 132, "Joins lie inside body, not at TIR/LTR end", "m-ss", "middle"], ["t", 614, 150, "No matching TSD duplication", "m-sm", "middle"], ["t", 614, 168, "vector_risk + internal → Tier 3 lab_vector", "m-sm", "middle"],
   ]);
   const ex = [["HIV-1", "5 bp TSD · LTR", "1/634/9086/9719 & 1/180/8632/9181"], ["HTLV-1", "6 bp TSD · LTR", "1/404/7927/8507"], ["Tn5/Tn10/IS1", "9 bp TSD · TIR", "Tn5/Tn10 carry vector_risk"], ["IS26", "8 bp TSD · TIR", "bacterial IS6"], ["piggyBac", "4 bp TTAA · TIR", "vector_risk = true"], ["DNA viruses", "terminal: none", "viral_integration (no warn)"]];
-  return mSec("m-te", "7. Mechanistic TE fingerprinting (TIR/LTR & TSD)", "Active transposition leaves staggered TSDs at exact outer ends; plasmid shearing breaks randomly inside.", svg,
+  return mSec("m-te", "8. Mechanistic TE fingerprinting (TIR/LTR & TSD)", "Active transposition leaves staggered TSDs at exact outer ends; plasmid shearing breaks randomly inside.", svg,
     h("div", { class: "m-ex-g" }, ex.map(([a, b, c]) => h("div", { class: "m-ex" }, h("b", null, a), h("span", { class: "m-ok" }, b), h("small", { class: "muted" }, c)))));
 }
 
 function mGroups(m) {
   const tot = Math.max(1, SAMPLES.length);
-  return mSec("m-groups", "8. Sample groups & WGS sequencing depth", "Five mutually exclusive (MECE) groups; use Cohort only to exclude lab controls.",
+  return mSec("m-groups", "9. Sample groups & WGS sequencing depth", "Five mutually exclusive (MECE) groups; use Cohort only to exclude lab controls.",
     h("div", { class: "m-gg" }, SAMPLE_GROUPS.map(g => { const n = m.gc.get(g.key) ?? 0; return h("div", { class: "m-tile" }, h("span", { class: `dtag ${g.cls}` }, g.label), h("b", { class: "m-tv" }, number(n)), h("small", { class: "muted" }, `${g.role === "cohort" ? "Cohort only" : "Control"} · ${percent(n / tot)}`)); })),
     m.ungrp ? h("p", { class: "note" }, `${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
     h("div", { class: "m-card" }, h("h3", null, "WGS depth formula"), h("p", { class: "small" }, bold("Depth = sequenced × (R1 + R2) / genome. "), "Explicit depth_x or raw gate/fastp read-length curves give exact figures (e.g. ", bold("33×"), "); fallbacks (300 bp or description regex) show a tilde (e.g. ", bold("~42×"), "). Hidden on RNA-seq.")),
@@ -294,14 +327,14 @@ function mGroups(m) {
 function mThresholds() {
   const tbl = rows => h("div", { class: "tablewrap" }, h("table", { class: "m-tbl" }, h("thead", null, h("tr", null, ["Parameter", "Value", "Role"].map((t, i) => h("th", { scope: "col", class: i === 1 ? "r" : "" }, t)))),
     h("tbody", null, rows.map(([k, v, d]) => h("tr", null, h("th", { scope: "row" }, h("code", { class: "mono" }, k)), h("td", { class: "r m-num" }, bold(v)), h("td", null, d))))));
-  return mSec("m-thr", "9. Live calling thresholds", "Populated directly from META.calling (with engine defaults for older runs).",
+  return mSec("m-thr", "10. Live calling thresholds", "Populated directly from META.calling (with engine defaults for older runs).",
     tbl([["gap", `${number(cVal("gap"))} bp`, "Max host gap chaining primary reads."], ["min_reads", number(cVal("min_reads")), "Min host reads per locus."], ["min_fragments", number(cVal("min_fragments")), "Min distinct molecules per locus."], ["confident_split", number(cVal("confident_split")), "Split floor (Confirmed w/ both flanks, Probable, & donor_absent)."], ["high_fragments", number(cVal("high_fragments")), `Confirmed split floor (+≥1 pair). Probable pairs-only = confident_split+2 (${number(cVal("confident_split") + 2)}).`], ["alpha", String(cVal("alpha")), "Chance cutoff (E < α)."], ["tolerance", `±${number(cVal("tolerance"))} bp`, "Breakpoint pooling tolerance."], ["breakpoint_mapq", number(cVal("breakpoint_mapq")), "Min MAPQ for split breakpoint."], ["min_clip", `${number(cVal("min_clip"))} bp`, `Min soft-clip (min_clip_fragments=${cVal("min_clip_fragments")}).`], ["merge_gap", `${number(cVal("merge_gap"))} bp`, "Cross-sample merge distance."]]),
     mFold("Fixed proof, repeat & stats constants", tbl([["MIN_REACH / MIN_CLEAR", "35 / 30 bp", "Reach & unique bases past homology."], ["MIN_MATE / EXACT_MARGIN", "30 / 50 bp", "Counted mate floor & host margin."], ["PRESENCE_SCORE / MARGIN", "AS≥30 / 2×", "donor_absent: frags >2× virus reads."], ["HOTSPOT_GAP / END_TOL", "50 kb / ±15 bp", "Hotspot radius & TE outer-end window."], ["RepeatMasker flank", "500 bp", "shared_te caps at 0 bp (inside)."], ["strand_bias / duplicates", "p<0.001 / >4×", "both_flanks n≥6; reads/frags."]])));
 }
 
 function mChecks() {
   const list = activeChecks();
-  return mSec("m-chk", `10. Page ranking order & live ${list.length}-check checklist`, "Engine tiers never change; default sorting puts the best-evidenced calls first.",
+  return mSec("m-chk", `11. Page ranking order & live ${list.length}-check checklist`, "Engine tiers never change; default sorting puts the best-evidenced calls first.",
     h("div", { class: "m-card" }, h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "tier", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), ". ", h("a", { href: listHref({ order: "engine" }) }, "Switch to engine order"), ".")),
     h("ol", { class: "m-cl" }, list.map((c, i) => h("li", null, h("span", { class: "m-cn" }, String(i + 1)), h("code", { class: "mono" }, c.key), h("span", null, c.label)))),
     h("p", { class: "note" }, PROVEN_BY_ENGINE ? "Bonus: ltr (±5 bp of outer LTR). All 9 checks active." : "Legacy doc: 9th donor check omitted."));
@@ -327,7 +360,7 @@ function viewHelp(route) {
   const host = HOST(), part = route.query.get("part"), m = mStats();
   const root = h("div", { class: "stack m-page" },
     pageHead("Methods & how it works", "Plain-English visual guide to how Wallaby screens reads, blocks artifacts, and scores evidence — live from this run."),
-    ...mHero(m, host), mPipe(m, host), mDonors(m), mReads(), mChance(m), mTiers(), mTraps(), mTe(), mGroups(m), mThresholds(), mChecks(), mCautions(),
+    ...mHero(m, host), mPipe(m, host), mDonors(m), mReads(), mFlanks(), mChance(m), mTiers(), mTraps(), mTe(), mGroups(m), mThresholds(), mChecks(), mCautions(),
     mSec("path", "Navigating the results", null, h("ol", { class: "how" }, mLI("Overview: ", "Genes × Donors, Groups × Donors, Chromosomes, Hotspots, and sortable table."), mLI("Reads: ", `${upper(host)} | Donor | ${upper(host)}, host/donor pile-ups, and matched base counts inside bars.`), mLI("Samples & Donors: ", "QC subtab and All Donors × Samples matrix."))),
     mSec("m-words", "The words", null, h("dl", { class: "words" }, Object.values(GLOSSARY).flatMap(([w, t]) => [h("dt", null, w), h("dd", null, t)]))),
     mSec("keys", "Keyboard shortcuts", null, h("dl", { class: "keylist" }, [["/", "Search gene, place, sample, donor, or ID"], ["j  k", "Next / previous insertion"], ["↑  ↓", "Step read pairs in focused reads graph"], ["←  →", "Step marks in focused chart"], ["Esc", "Close popovers"], ["?", "This list"]].flatMap(([k, t]) => [h("dt", null, k.split("  ").map(x => h("kbd", null, x))), h("dd", null, t)]))));

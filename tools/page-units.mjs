@@ -1570,6 +1570,33 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       const nums = (link.textContent.match(/\d[\d,]*/g) ?? []).map(s => Number(s.replaceAll(",", "")));
       assert.ok(nums.includes(want), `Methods link text "${link.textContent}" missing ${want}`);
     }
+    // #m-flanks: single-sided vs. dual-sided insertions section
+    const flankSec = help.findAll(n => n.attrs.id === "m-flanks")[0];
+    assert.ok(flankSec, "Methods #m-flanks section exists");
+    assert.ok(help.findAll(n => n.tag === "button" && n.textContent === "1 vs 2 ends").length === 1, "1 vs 2 ends nav pill exists");
+    const flankSvg = flankSec.findAll(n => n.tag === "svg" && n.attrs.role === "img")[0];
+    assert.ok(flankSvg && flankSvg.attrs.viewBox && flankSvg.attrs["aria-label"], "#m-flanks SVG has viewBox and aria-label");
+    const flankTbl = flankSec.findAll(n => n.tag === "table" && n.attrs.class === "m-tbl")[0];
+    assert.ok(flankTbl, "#m-flanks comparison table renders");
+    assert.equal(flankTbl.findAll(n => n.tag === "thead")[0].findAll(n => n.tag === "th").length, 3, "#m-flanks table has 3 columns");
+    assert.equal(flankTbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length, 6, "#m-flanks table has 6 aspect rows");
+    for (const tok of ["≥3", "≥5", "n/a", "500 bp", "one_sided", "9/9", "8/8", "In this run (T1/T2): 0 dual-sided · 1 single-sided"]) {
+      assert.ok(flankSec.textContent.includes(tok), `#m-flanks missing "${tok}": ${flankSec.textContent}`);
+    }
+    assert.equal(flankSec.findAll(n => n.attrs["data-count"] != null).length, 0, "#m-flanks live count line has no data-count attribute");
+    // Verify dual-sided live count increments when a T1/T2 transfer has both_flanks=true
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), both_flanks: true, virus: "hv", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 2 }), both_flanks: false, virus: "hv", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(3, { tier: 1 }), both_flanks: true, virus: "hv", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(4, { tier: 3, held: 1 }), both_flanks: true, virus: "hv", samples: ["S1"], n_samples: 1 },
+      ]),
+      meta: { tiers: NEW_LEGEND, calling: { confident_split: 4, high_fragments: 7 }, annotated: true, finished: true },
+    });
+    const flankSec2 = dom.viewHelp({ query: new URLSearchParams() }).node.findAll(n => n.attrs.id === "m-flanks")[0];
+    assert.ok(flankSec2.textContent.includes("In this run (T1/T2): 2 dual-sided · 1 single-sided"), `#m-flanks live dual/single count mismatch: ${flankSec2.textContent}`);
+    assert.ok(flankSec2.textContent.includes("≥4") && flankSec2.textContent.includes("≥7"), "#m-flanks reflects live confident_split/high_fragments overrides");
     // app.js exposes #/methods alias and updated menu label
     const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
     assert.ok(appSrc.includes('methods: () => address("help")') && appSrc.includes('"Methods & how it works"'), "app.js wires #/methods alias and label");
