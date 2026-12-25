@@ -34,8 +34,9 @@ if ($Status) {
     $alive = (Test-Path $pidFile) -and (Alive (Get-Content $pidFile))
     "runner: $(if ($alive) { 'running' } else { 'NOT running' });  engine container: $(if (Engine) { 'running' } else { 'none' })"
     if (Test-Path $halt) { 'HALTED: ' + (Get-Content $halt -Raw).Trim() }
-    $left = @(Get-ChildItem datasets\queue -Filter *.toml -File)
-    "queue: $($left.Count) files waiting ($(($left | Select-Object -First 3 | ForEach-Object { $_.BaseName }) -join ', ')), $(@(Get-ChildItem datasets\queue\done -Filter *.toml).Count) done"
+    $qp = Join-Path $repo $QueueDir
+    $left = @(Get-ChildItem $qp -Filter *.toml -File -ErrorAction SilentlyContinue)
+    "queue ($QueueDir): $($left.Count) files waiting ($(($left | Select-Object -First 3 | ForEach-Object { $_.BaseName }) -join ', ')), $(@(Get-ChildItem (Join-Path $qp 'done') -Filter *.toml -ErrorAction SilentlyContinue).Count) done"
     $sf = Get-ChildItem outputs -Directory | ForEach-Object { Get-Item (Join-Path $_.FullName 'out\status.json') -ErrorAction SilentlyContinue } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($sf) { $s = Get-Content $sf.FullName -Raw | ConvertFrom-Json; $n = @($s.samples.PSObject.Properties); "current batch $($sf.Directory.Parent.Name): $(@($n | Where-Object { $_.Value.stage -eq 'done' }).Count) of $($n.Count) samples done, $(@($n | Where-Object { $_.Value.stage -eq 'failed' }).Count) failed; status.json $([math]::Round(((Get-Date) - $sf.LastWriteTime).TotalMinutes, 1)) min old" }
     $os = Get-CimInstance Win32_OperatingSystem

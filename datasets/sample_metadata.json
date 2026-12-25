@@ -1,4 +1,12 @@
 {
+  "DRR016872": {
+    "accession": "DRR016872",
+    "biosample": "SAMD00011213",
+    "description": "tumor (carcinoma, cell-line): Omics catalogue of lung adenocarcinoma cell lines | 17.7 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJDB2417",
+    "study_title": "Omics catalogue of lung adenocarcinoma cell lines"
+  },
   "DRR248583": {
     "accession": "DRR248583",
     "biosample": "SAMD00247591",
@@ -50,6 +58,270 @@
     "study": "PRJNA33835",
     "study_title": "Whole genome sequencing of (LWK) Luhya in Webuye, Kenya HapMap population"
   },
+  "ERR11435640": {
+    "accession": "ERR11435640",
+    "biosample": "SAMEA113400826",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 3.8 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435641": {
+    "accession": "ERR11435641",
+    "biosample": "SAMEA113400827",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 2.5 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435642": {
+    "accession": "ERR11435642",
+    "biosample": "SAMEA113400828",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 3.9 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435644": {
+    "accession": "ERR11435644",
+    "biosample": "SAMEA113400818",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 5.0 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435647": {
+    "accession": "ERR11435647",
+    "biosample": "SAMEA113400831",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 4.1 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435648": {
+    "accession": "ERR11435648",
+    "biosample": "SAMEA113400832",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 4.3 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435658": {
+    "accession": "ERR11435658",
+    "biosample": "SAMEA113400820",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 3.2 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435659": {
+    "accession": "ERR11435659",
+    "biosample": "SAMEA113400821",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 5.0 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435660": {
+    "accession": "ERR11435660",
+    "biosample": "SAMEA113400822",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 3.9 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435661": {
+    "accession": "ERR11435661",
+    "biosample": "SAMEA113400823",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 3.6 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435662": {
+    "accession": "ERR11435662",
+    "biosample": "SAMEA113400824",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 4.1 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR11435663": {
+    "accession": "ERR11435663",
+    "biosample": "SAMEA113400825",
+    "description": "biopsy (liver, primary): Changes in DNA methylation associated with type of delivery | 4.5 GB",
+    "instrument": "NextSeq 2000",
+    "study": "PRJEB61787",
+    "study_title": "Changes in DNA methylation associated with type of delivery"
+  },
+  "ERR12107881": {
+    "accession": "ERR12107881",
+    "biosample": "SAMEA111310880",
+    "description": "tumor (carcinoma, primary): Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcino | 19.6 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB57227",
+    "study_title": "Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcinoma_reveals_a_novel_mutational_signature_associated_with_bracken_fern_consumption"
+  },
+  "ERR12107883": {
+    "accession": "ERR12107883",
+    "biosample": "SAMEA111310884",
+    "description": "tumor (carcinoma, primary): Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcino | 21.2 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB57227",
+    "study_title": "Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcinoma_reveals_a_novel_mutational_signature_associated_with_bracken_fern_consumption"
+  },
+  "ERR12107891": {
+    "accession": "ERR12107891",
+    "biosample": "SAMEA111310890",
+    "description": "tumor (carcinoma, primary): Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcino | 22.4 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB57227",
+    "study_title": "Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcinoma_reveals_a_novel_mutational_signature_associated_with_bracken_fern_consumption"
+  },
+  "ERR12107894": {
+    "accession": "ERR12107894",
+    "biosample": "SAMEA111310894",
+    "description": "tumor (carcinoma, primary): Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcino | 20.4 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB57227",
+    "study_title": "Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcinoma_reveals_a_novel_mutational_signature_associated_with_bracken_fern_consumption"
+  },
+  "ERR12107895": {
+    "accession": "ERR12107895",
+    "biosample": "SAMEA111310892",
+    "description": "tumor (carcinoma, primary): Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcino | 18.3 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB57227",
+    "study_title": "Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcinoma_reveals_a_novel_mutational_signature_associated_with_bracken_fern_consumption"
+  },
+  "ERR12107897": {
+    "accession": "ERR12107897",
+    "biosample": "SAMEA111310888",
+    "description": "tumor (carcinoma, primary): Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcino | 19.1 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB57227",
+    "study_title": "Cross_species_analysis_of_the_genomic_landscape_of_canine__feline__bovine_and_human_bladder_urothelial_carcinoma_reveals_a_novel_mutational_signature_associated_with_bracken_fern_consumption"
+  },
+  "ERR14057023": {
+    "accession": "ERR14057023",
+    "biosample": "SAMEA117496866",
+    "description": "biopsy (brain, primary): Profiling of L1 retrotransposition in human neurons across brain regions | 37.8 GB",
+    "instrument": "HiSeq X Five",
+    "study": "PRJEB82316",
+    "study_title": "Profiling of L1 retrotransposition in human neurons across brain regions"
+  },
+  "ERR14057024": {
+    "accession": "ERR14057024",
+    "biosample": "SAMEA117496867",
+    "description": "biopsy (brain, primary): Profiling of L1 retrotransposition in human neurons across brain regions | 25.0 GB",
+    "instrument": "HiSeq X Five",
+    "study": "PRJEB82316",
+    "study_title": "Profiling of L1 retrotransposition in human neurons across brain regions"
+  },
+  "ERR14057026": {
+    "accession": "ERR14057026",
+    "biosample": "SAMEA117496869",
+    "description": "biopsy (brain, primary): Profiling of L1 retrotransposition in human neurons across brain regions | 28.1 GB",
+    "instrument": "HiSeq X Five",
+    "study": "PRJEB82316",
+    "study_title": "Profiling of L1 retrotransposition in human neurons across brain regions"
+  },
+  "ERR14057028": {
+    "accession": "ERR14057028",
+    "biosample": "SAMEA117496871",
+    "description": "biopsy (brain, primary): Profiling of L1 retrotransposition in human neurons across brain regions | 24.8 GB",
+    "instrument": "HiSeq X Five",
+    "study": "PRJEB82316",
+    "study_title": "Profiling of L1 retrotransposition in human neurons across brain regions"
+  },
+  "ERR14057029": {
+    "accession": "ERR14057029",
+    "biosample": "SAMEA117496872",
+    "description": "biopsy (brain, primary): Profiling of L1 retrotransposition in human neurons across brain regions | 27.9 GB",
+    "instrument": "HiSeq X Five",
+    "study": "PRJEB82316",
+    "study_title": "Profiling of L1 retrotransposition in human neurons across brain regions"
+  },
+  "ERR14057030": {
+    "accession": "ERR14057030",
+    "biosample": "SAMEA117496873",
+    "description": "biopsy (brain, primary): Profiling of L1 retrotransposition in human neurons across brain regions | 35.9 GB",
+    "instrument": "HiSeq X Five",
+    "study": "PRJEB82316",
+    "study_title": "Profiling of L1 retrotransposition in human neurons across brain regions"
+  },
+  "ERR1450614": {
+    "accession": "ERR1450614",
+    "biosample": "SAMEA4032411",
+    "description": "biopsy (brain, primary): Two classes of L1-associated somatic variants in human brain - WGS | 8.1 GB",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJEB14396",
+    "study_title": "Two classes of L1-associated somatic variants in human brain - WGS"
+  },
+  "ERR15337059": {
+    "accession": "ERR15337059",
+    "biosample": "SAMEA118767826",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 2.7 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
+  "ERR15337060": {
+    "accession": "ERR15337060",
+    "biosample": "SAMEA118767825",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 2.7 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
+  "ERR15337067": {
+    "accession": "ERR15337067",
+    "biosample": "SAMEA118767818",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 2.7 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
+  "ERR15337072": {
+    "accession": "ERR15337072",
+    "biosample": "SAMEA118767813",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 2.9 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
+  "ERR15337081": {
+    "accession": "ERR15337081",
+    "biosample": "SAMEA118767804",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 4.9 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
+  "ERR15337084": {
+    "accession": "ERR15337084",
+    "biosample": "SAMEA118767801",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 4.7 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
+  "ERR15337087": {
+    "accession": "ERR15337087",
+    "biosample": "SAMEA118767798",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 4.5 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
+  "ERR15337105": {
+    "accession": "ERR15337105",
+    "biosample": "SAMEA118767589",
+    "description": "tumor (carcinoma, primary): Chromosomal instability and genomic alterations in Cholangiocarcinoma | 2.6 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB87878",
+    "study_title": "Chromosomal instability and genomic alterations in Cholangiocarcinoma"
+  },
   "ERR15694396": {
     "accession": "ERR15694396",
     "biosample": "SAMEA120313741",
@@ -57,6 +329,30 @@
     "instrument": "Illumina NovaSeq X Plus",
     "study": "PRJEB98914",
     "study_title": "High-Resolution Mapping of DNA Replication and Double-Strand Breaks in Cancer Cells Reveals Predominant MUS81- and Partial GEN1-Dependence of Recurrent DNA Break Clusters"
+  },
+  "ERR18043916": {
+    "accession": "ERR18043916",
+    "biosample": "SAMEA123555733",
+    "description": "biopsy (brain, primary): Genome-wide mapping of common fragile sites in neural precursor cells highlights genes in neuropathologies and | 56.1 GB",
+    "instrument": "Illumina NovaSeq X",
+    "study": "PRJEB127696",
+    "study_title": "Genome-wide mapping of common fragile sites in neural precursor cells highlights genes in neuropathologies and brain tumorigenesis"
+  },
+  "ERR18043924": {
+    "accession": "ERR18043924",
+    "biosample": "SAMEA123555731",
+    "description": "biopsy (brain, primary): Genome-wide mapping of common fragile sites in neural precursor cells highlights genes in neuropathologies and | 57.5 GB",
+    "instrument": "Illumina NovaSeq X",
+    "study": "PRJEB127696",
+    "study_title": "Genome-wide mapping of common fragile sites in neural precursor cells highlights genes in neuropathologies and brain tumorigenesis"
+  },
+  "ERR18043929": {
+    "accession": "ERR18043929",
+    "biosample": "SAMEA123555734",
+    "description": "biopsy (brain, primary): Genome-wide mapping of common fragile sites in neural precursor cells highlights genes in neuropathologies and | 47.3 GB",
+    "instrument": "Illumina NovaSeq X",
+    "study": "PRJEB127696",
+    "study_title": "Genome-wide mapping of common fragile sites in neural precursor cells highlights genes in neuropathologies and brain tumorigenesis"
   },
   "ERR181167": {
     "accession": "ERR181167",
@@ -82,6 +378,122 @@
     "study": "PRJEB2869",
     "study_title": "a whole genome sequencing (WGS) study of 88 matched HCC tumour/normal pairs"
   },
+  "ERR1858151": {
+    "accession": "ERR1858151",
+    "biosample": "SAMEA2627574",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 5.1 GB",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858186": {
+    "accession": "ERR1858186",
+    "biosample": "SAMEA2398425",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 5.0 GB",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858236": {
+    "accession": "ERR1858236",
+    "biosample": "SAMEA2724751",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 5.0 GB",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858239": {
+    "accession": "ERR1858239",
+    "biosample": "SAMEA3443156",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.4 GB",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858465": {
+    "accession": "ERR1858465",
+    "biosample": "SAMEA3355549",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.9 GB",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858513": {
+    "accession": "ERR1858513",
+    "biosample": "SAMEA2399213",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.7 GB",
+    "donor_sex": "male",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858517": {
+    "accession": "ERR1858517",
+    "biosample": "SAMEA2398833",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.7 GB",
+    "donor_sex": "male",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858518": {
+    "accession": "ERR1858518",
+    "biosample": "SAMEA2398002",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.6 GB",
+    "donor_sex": "male",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858646": {
+    "accession": "ERR1858646",
+    "biosample": "SAMEA2398650",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.9 GB",
+    "donor_sex": "male",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1858708": {
+    "accession": "ERR1858708",
+    "biosample": "SAMEA2517312",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.8 GB",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1859163": {
+    "accession": "ERR1859163",
+    "biosample": "SAMEA2517320",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.9 GB",
+    "donor_sex": "male",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR1859272": {
+    "accession": "ERR1859272",
+    "biosample": "SAMEA2398779",
+    "description": "normal (healthy, primary): HipSci___Whole_genome_sequencing___healthy_volunteers | 4.4 GB",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB15299",
+    "study_title": "HipSci___Whole_genome_sequencing___healthy_volunteers"
+  },
+  "ERR2355633": {
+    "accession": "ERR2355633",
+    "biosample": "SAMEA104379878",
+    "description": "biopsy (liver, cell-line): In-depth characterization of the cisplatin mutational signature in human cell lines and in esophageal and live | 44.4 GB",
+    "instrument": "HiSeq X Ten",
+    "study": "PRJEB21971",
+    "study_title": "In-depth characterization of the cisplatin mutational signature in human cell lines and in esophageal and liver tumors"
+  },
   "ERR2437105": {
     "accession": "ERR2437105",
     "biosample": "SAMEA104693082",
@@ -91,6 +503,38 @@
     "study": "PRJEB25535",
     "study_title": "Genomics_of_methotrexate_resistance_in_HeLa"
   },
+  "ERR260122": {
+    "accession": "ERR260122",
+    "biosample": "SAMEA2062688",
+    "description": "biopsy (brain, primary): Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing | 52.8 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB1785",
+    "study_title": "Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing"
+  },
+  "ERR260125": {
+    "accession": "ERR260125",
+    "biosample": "SAMEA2062691",
+    "description": "biopsy (brain, primary): Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing | 52.6 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB1785",
+    "study_title": "Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing"
+  },
+  "ERR260130": {
+    "accession": "ERR260130",
+    "biosample": "SAMEA2062696",
+    "description": "biopsy (brain, primary): Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing | 49.8 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB1785",
+    "study_title": "Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing"
+  },
+  "ERR260131": {
+    "accession": "ERR260131",
+    "biosample": "SAMEA2062697",
+    "description": "biopsy (brain, primary): Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing | 48.0 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB1785",
+    "study_title": "Mapping somatic retrotransposition events in human brain tumours via retrotransposon capture sequencing"
+  },
   "ERR3085892": {
     "accession": "ERR3085892",
     "biosample": "SAMEA104693126",
@@ -99,6 +543,32 @@
     "instrument": "HiSeq X Ten",
     "study": "PRJEB25535",
     "study_title": "Genomics_of_methotrexate_resistance_in_HeLa"
+  },
+  "ERR3619185": {
+    "accession": "ERR3619185",
+    "biosample": "SAMEA6120180",
+    "description": "biopsy (brain, primary): Sequencing of DNA from MSA brain | 11.4 GB",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJEB35076",
+    "study_title": "Sequencing of DNA from MSA brain"
+  },
+  "ERR419278": {
+    "accession": "ERR419278",
+    "biosample": "SAMEA2340865",
+    "description": "biopsy (liver, primary): Accurate Resolution of Gene and Isoform Allele-Specific Expression in Human Liver and Brain | 6.5 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJEB5279",
+    "study_title": "Accurate Resolution of Gene and Isoform Allele-Specific Expression in Human Liver and Brain"
+  },
+  "ERR419280": {
+    "accession": "ERR419280",
+    "biosample": "SAMEA2340864",
+    "description": "biopsy (liver, primary): Accurate Resolution of Gene and Isoform Allele-Specific Expression in Human Liver and Brain | 9.7 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJEB5279",
+    "study_title": "Accurate Resolution of Gene and Isoform Allele-Specific Expression in Human Liver and Brain"
   },
   "ERR4583362": {
     "accession": "ERR4583362",
@@ -135,6 +605,166 @@
     "instrument": "Illumina NovaSeq 6000",
     "study": "PRJEB25535",
     "study_title": "Genomics_of_methotrexate_resistance_in_HeLa"
+  },
+  "ERR519317": {
+    "accession": "ERR519317",
+    "biosample": "SAMEA2554573",
+    "description": "biopsy (liver, primary): Human liver stem cells remain genetically stable during long term in vitro expansion and allow disease modelin | 58.4 GB",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJEB6404",
+    "study_title": "Human liver stem cells remain genetically stable during long term in vitro expansion and allow disease modeling"
+  },
+  "ERR6336607": {
+    "accession": "ERR6336607",
+    "biosample": "SAMEA6613437",
+    "description": "biopsy (liver, primary): Lymphocyte_Liver_WGS_H38 | 8.9 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB37052",
+    "study_title": "Lymphocyte_Liver_WGS_H38"
+  },
+  "ERR6336612": {
+    "accession": "ERR6336612",
+    "biosample": "SAMEA6613443",
+    "description": "biopsy (liver, primary): Lymphocyte_Liver_WGS_H38 | 11.0 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB37052",
+    "study_title": "Lymphocyte_Liver_WGS_H38"
+  },
+  "ERR744024": {
+    "accession": "ERR744024",
+    "biosample": "SAMEA2785458",
+    "description": "tumor (lymphoma, primary): Genome_sequencing_of_virus_associated_B_cell_lymphomas | 4.6 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB7381",
+    "study_title": "Genome_sequencing_of_virus_associated_B_cell_lymphomas"
+  },
+  "ERR744027": {
+    "accession": "ERR744027",
+    "biosample": "SAMEA2785455",
+    "description": "tumor (lymphoma, primary): Genome_sequencing_of_virus_associated_B_cell_lymphomas | 4.9 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB7381",
+    "study_title": "Genome_sequencing_of_virus_associated_B_cell_lymphomas"
+  },
+  "ERR744029": {
+    "accession": "ERR744029",
+    "biosample": "SAMEA2785457",
+    "description": "tumor (lymphoma, primary): Genome_sequencing_of_virus_associated_B_cell_lymphomas | 5.6 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB7381",
+    "study_title": "Genome_sequencing_of_virus_associated_B_cell_lymphomas"
+  },
+  "ERR744033": {
+    "accession": "ERR744033",
+    "biosample": "SAMEA2785461",
+    "description": "tumor (lymphoma, primary): Genome_sequencing_of_virus_associated_B_cell_lymphomas | 4.4 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB7381",
+    "study_title": "Genome_sequencing_of_virus_associated_B_cell_lymphomas"
+  },
+  "ERR744037": {
+    "accession": "ERR744037",
+    "biosample": "SAMEA2785465",
+    "description": "tumor (lymphoma, primary): Genome_sequencing_of_virus_associated_B_cell_lymphomas | 4.6 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB7381",
+    "study_title": "Genome_sequencing_of_virus_associated_B_cell_lymphomas"
+  },
+  "ERR752367": {
+    "accession": "ERR752367",
+    "biosample": "SAMEA2785463",
+    "description": "tumor (lymphoma, primary): Genome_sequencing_of_virus_associated_B_cell_lymphomas | 4.2 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "study": "PRJEB7381",
+    "study_title": "Genome_sequencing_of_virus_associated_B_cell_lymphomas"
+  },
+  "ERR9128954": {
+    "accession": "ERR9128954",
+    "biosample": "SAMEA13292581",
+    "description": "tumor (lymphoma, primary): Primary mediastinal large B-cell lymphoma is hallmarked by large-scale copy-neutral loss of heterozygosity | 45.2 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJEB50976",
+    "study_title": "Primary mediastinal large B-cell lymphoma is hallmarked by large-scale copy-neutral loss of heterozygosity"
+  },
+  "ERR9248334": {
+    "accession": "ERR9248334",
+    "biosample": "SAMEA7699504",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 23.6 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248336": {
+    "accession": "ERR9248336",
+    "biosample": "SAMEA7700677",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 31.2 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248341": {
+    "accession": "ERR9248341",
+    "biosample": "SAMEA7700679",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 24.7 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248345": {
+    "accession": "ERR9248345",
+    "biosample": "SAMEA7700681",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 25.5 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248347": {
+    "accession": "ERR9248347",
+    "biosample": "SAMEA7700682",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 29.5 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248349": {
+    "accession": "ERR9248349",
+    "biosample": "SAMEA7700683",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 23.3 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248350": {
+    "accession": "ERR9248350",
+    "biosample": "SAMEA7700684",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 28.8 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248352": {
+    "accession": "ERR9248352",
+    "biosample": "SAMEA7700685",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 25.3 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248355": {
+    "accession": "ERR9248355",
+    "biosample": "SAMEA7700686",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 27.8 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
+  },
+  "ERR9248356": {
+    "accession": "ERR9248356",
+    "biosample": "SAMEA7700687",
+    "description": "biopsy (liver, primary): Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human live | 26.6 GB",
+    "instrument": "Illumina HiSeq 3000",
+    "study": "PRJEB39863",
+    "study_title": "Mutational signature analysis reveals widespread contribution of pyrrolizidine alkaloid exposure to human liver cancer"
   },
   "SRR10129613": {
     "accession": "SRR10129613",
@@ -235,6 +865,212 @@
     "instrument": "HiSeq X Ten",
     "study": "PRJNA731612",
     "study_title": "No observable guide-RNA-independent off-target mutation induced by prime editor"
+  },
+  "SRR14788341": {
+    "accession": "SRR14788341",
+    "biosample": "SAMN19669241",
+    "biosample_note": "8305-R-T",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 57.1 GB",
+    "donor_age": "61.5",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200426",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR14788350": {
+    "accession": "SRR14788350",
+    "biosample": "SAMN19669238",
+    "biosample_note": "8305-L-PF",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 57.9 GB",
+    "donor_age": "61.5",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200424",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR14829486": {
+    "accession": "SRR14829486",
+    "biosample": "SAMN19669242",
+    "biosample_note": "8305-Cbl",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 36.7 GB",
+    "donor_age": "61.5",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200428",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR14862874": {
+    "accession": "SRR14862874",
+    "biosample": "SAMN19669239",
+    "biosample_note": "8305-R-PF",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 54.8 GB",
+    "donor_age": "61.5",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200425",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR14920246": {
+    "accession": "SRR14920246",
+    "biosample": "SAMN19669249",
+    "biosample_note": "8307-R-PF",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 34.4 GB",
+    "donor_age": "54.4",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200435",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR14925048": {
+    "accession": "SRR14925048",
+    "biosample": "SAMN19669252",
+    "biosample_note": "8307-Cbl",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 55.5 GB",
+    "donor_age": "54.4",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200438",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR14994025": {
+    "accession": "SRR14994025",
+    "biosample": "SAMN19844054",
+    "description": "biopsy (brain, primary): Brain cancers | 3.7 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14994028": {
+    "accession": "SRR14994028",
+    "biosample": "SAMN19844062",
+    "description": "biopsy (brain, primary): Brain cancers | 3.2 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14994029": {
+    "accession": "SRR14994029",
+    "biosample": "SAMN19844061",
+    "description": "biopsy (brain, primary): Brain cancers | 3.6 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14994030": {
+    "accession": "SRR14994030",
+    "biosample": "SAMN19844060",
+    "description": "biopsy (brain, primary): Brain cancers | 3.2 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14994031": {
+    "accession": "SRR14994031",
+    "biosample": "SAMN19844053",
+    "description": "biopsy (brain, primary): Brain cancers | 3.6 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14994033": {
+    "accession": "SRR14994033",
+    "biosample": "SAMN19844057",
+    "description": "biopsy (brain, primary): Brain cancers | 4.1 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14994035": {
+    "accession": "SRR14994035",
+    "biosample": "SAMN19844068",
+    "description": "biopsy (brain, primary): Brain cancers | 4.5 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14994037": {
+    "accession": "SRR14994037",
+    "biosample": "SAMN19844055",
+    "description": "biopsy (brain, primary): Brain cancers | 4.7 GB",
+    "donor_age": "adult",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA740254",
+    "study_title": "Brain cancers",
+    "tissue": "brain cancer"
+  },
+  "SRR14999730": {
+    "accession": "SRR14999730",
+    "biosample": "SAMN19669250",
+    "biosample_note": "8307-L-T",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 33.8 GB",
+    "donor_age": "54.4",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200437",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR14999733": {
+    "accession": "SRR14999733",
+    "biosample": "SAMN19669248",
+    "biosample_note": "8307-L-PF",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 31.1 GB",
+    "donor_age": "54.4",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200434",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
+  },
+  "SRR15129988": {
+    "accession": "SRR15129988",
+    "biosample": "SAMN19669245",
+    "biosample_note": "8306-L-T",
+    "description": "biopsy (brain, primary): Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brai | 28.7 GB",
+    "donor_age": "73.1",
+    "donor_sex": "male",
+    "ethnicity": "CAUC",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "T200432",
+    "study": "PRJNA736951",
+    "study_title": "Deep Whole Genome Sequencing and MPAS Genotyping of Bulk and Sorted Cell Populations from 4 Control Human Brains",
+    "tissue": "brain"
   },
   "SRR15372746": {
     "accession": "SRR15372746",
@@ -372,6 +1208,17 @@
     "study_title": "E203K Mutation in MAP2K1 (MEK1) Causes Resistance to PD-1 Blockade and Responds to Trametinib in Epstein-Barr Virus Associated Gastric Cancer",
     "tissue": "the para-aortic lymph node"
   },
+  "SRR16382377": {
+    "accession": "SRR16382377",
+    "biosample": "SAMN22363903",
+    "description": "tumor (lymphoma, primary): inborn errors of immunity lymphomas sequencing | 37.7 GB",
+    "donor_age": "18",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA772081",
+    "study_title": "inborn errors of immunity lymphomas sequencing",
+    "tissue": "blood"
+  },
   "SRR18286498": {
     "accession": "SRR18286498",
     "biosample": "SAMN26551598",
@@ -380,6 +1227,28 @@
     "study": "PRJNA814425",
     "study_title": "BCBL-1 whole genome sequence",
     "tissue": "PEL"
+  },
+  "SRR19396112": {
+    "accession": "SRR19396112",
+    "biosample": "SAMN28447016",
+    "description": "tumor (lymphoma, primary): diffuse large B cell lymphoma cells Raw sequence reads | 12.8 GB",
+    "donor_age": "25",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA838471",
+    "study_title": "diffuse large B cell lymphoma cells Raw sequence reads",
+    "tissue": "lymph node"
+  },
+  "SRR19666588": {
+    "accession": "SRR19666588",
+    "biosample": "SAMN29127184",
+    "description": "aging (age, primary): Metagenomic raw data of a FMT case report | 3.0 GB",
+    "donor_age": "24",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA849709",
+    "study_title": "Metagenomic raw data of a FMT case report",
+    "tissue": "gut"
   },
   "SRR19865994": {
     "accession": "SRR19865994",
@@ -454,6 +1323,76 @@
     "study_title": "Analysis of Cellular Resistance to Clostridioides difficile TcdB2 Reveals Regulators of Chondroitin Sulfate Proteoglycan 4",
     "tissue": "epithelial cell; cancerous cell"
   },
+  "SRR25278406": {
+    "accession": "SRR25278406",
+    "biosample": "SAMN36451499",
+    "biosample_note": "WT",
+    "cell_line": "HCC68",
+    "description": "biopsy (liver, cell-line): WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p | 2.1 GB",
+    "disease": "hepatocellular carcinoma",
+    "donor_age": "68",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA994866",
+    "study_title": "WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p",
+    "tissue": "Liver"
+  },
+  "SRR25278407": {
+    "accession": "SRR25278407",
+    "biosample": "SAMN36451500",
+    "biosample_note": "LOH_chr8p",
+    "cell_line": "HCC68",
+    "description": "biopsy (liver, cell-line): WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p | 1.9 GB",
+    "disease": "hepatocellular carcinoma",
+    "donor_age": "68",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA994866",
+    "study_title": "WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p",
+    "tissue": "Liver"
+  },
+  "SRR25278408": {
+    "accession": "SRR25278408",
+    "biosample": "SAMN36451498",
+    "biosample_note": "LOH_chr8p",
+    "cell_line": "HLF",
+    "description": "biopsy (liver, cell-line): WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p | 2.2 GB",
+    "disease": "hepatocellular carcinoma",
+    "donor_age": "68",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA994866",
+    "study_title": "WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p",
+    "tissue": "Liver"
+  },
+  "SRR25278409": {
+    "accession": "SRR25278409",
+    "biosample": "SAMN36451497",
+    "biosample_note": "WT",
+    "cell_line": "HLF",
+    "description": "biopsy (liver, cell-line): WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p | 2.2 GB",
+    "disease": "hepatocellular carcinoma",
+    "donor_age": "68",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA994866",
+    "study_title": "WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p",
+    "tissue": "Liver"
+  },
+  "SRR25278414": {
+    "accession": "SRR25278414",
+    "biosample": "SAMN36451502",
+    "biosample_note": "LOH_chr8p",
+    "cell_line": "HLE",
+    "description": "biopsy (liver, cell-line): WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p | 2.2 GB",
+    "disease": "hepatocellular carcinoma",
+    "donor_age": "68",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA994866",
+    "study_title": "WES/WGS of three human epithelial liver cancer cell lines with loss of heterozygosity for chromosome 8p",
+    "tissue": "Liver"
+  },
   "SRR25429627": {
     "accession": "SRR25429627",
     "biosample": "SAMN36715344",
@@ -462,6 +1401,19 @@
     "instrument": "Illumina NovaSeq 6000",
     "study": "PRJNA998843",
     "study_title": "Characterization of Human Herpesvirus 8 Genomic Integration and Amplification Events in a Primary Effusion Lymphoma Cell Line"
+  },
+  "SRR25788316": {
+    "accession": "SRR25788316",
+    "biosample": "SAMN37195125",
+    "cell_line": "WM266-4",
+    "description": "tumor (melanoma, cell-line): Whole genomic sequencing of no-treated human melanocytes and melanoma cell lines_WGS | 17.7 GB",
+    "donor_age": "55",
+    "donor_sex": "female",
+    "instrument": "HiSeq X Ten",
+    "sample_title": "441",
+    "study": "PRJNA1010692",
+    "study_title": "Whole genomic sequencing of no-treated human melanocytes and melanoma cell lines_WGS",
+    "tissue": "skin"
   },
   "SRR25854991": {
     "accession": "SRR25854991",
@@ -472,6 +1424,19 @@
     "instrument": "HiSeq X Ten",
     "study": "PRJNA960629",
     "study_title": "Therapeutic base editing of HBG promoter to reactivate high level of gamma-globin expression with no detectable off-target mutations"
+  },
+  "SRR26952118": {
+    "accession": "SRR26952118",
+    "biosample": "SAMN38441964",
+    "cell_line": "CHiPSC22 (23C8 clone with t(7 12))",
+    "description": "aging (pediatric, cell-line): Altered enhancer-promoter interaction leads to MNX1 expression in pediatric acute myeloid leukemia with t(7 12 | 43.6 GB",
+    "donor_age": "32",
+    "donor_sex": "male",
+    "instrument": "HiSeq X Ten",
+    "sample_title": "23G8_WGS",
+    "study": "PRJNA1021784",
+    "study_title": "Altered enhancer-promoter interaction leads to MNX1 expression in pediatric acute myeloid leukemia with t(7 12)(q36 p13)",
+    "tissue": "iPSC"
   },
   "SRR27132223": {
     "accession": "SRR27132223",
@@ -518,6 +1483,45 @@
     "study_title": "Structure and Transcription of Integrated HPV DNA in Vulvar Carcinomas",
     "tissue": "Vulva"
   },
+  "SRR28985961": {
+    "accession": "SRR28985961",
+    "biosample": "SAMN41315905",
+    "biosample_note": "Cartilage-like cells differentiated from iPSCs",
+    "cell_line": "CMC-hiPSC-011",
+    "description": "biopsy (liver, cell-line): Genomic analysis of iPSC-derived minimal injectable unit chondrospheroids (MIUChon) that can be delivered via  | 51.6 GB",
+    "disease": "Healthy",
+    "donor_sex": "female",
+    "ethnicity": "Korean",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "iPSC-derived minimal injectable unit chondrospheroids (MIUChon)",
+    "study": "PRJNA1110034",
+    "study_title": "Genomic analysis of iPSC-derived minimal injectable unit chondrospheroids (MIUChon) that can be delivered via intra-articular injections for osteoarthritis therapy"
+  },
+  "SRR28985965": {
+    "accession": "SRR28985965",
+    "biosample": "SAMN41315903",
+    "biosample_note": "iPSC",
+    "cell_line": "CMC-hiPSC-011",
+    "description": "biopsy (liver, cell-line): Genomic analysis of iPSC-derived minimal injectable unit chondrospheroids (MIUChon) that can be delivered via  | 44.0 GB",
+    "disease": "Healthy",
+    "donor_sex": "female",
+    "ethnicity": "Korean",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "iPSC generated from human cord blood mononuclear cell (CBMC)",
+    "study": "PRJNA1110034",
+    "study_title": "Genomic analysis of iPSC-derived minimal injectable unit chondrospheroids (MIUChon) that can be delivered via intra-articular injections for osteoarthritis therapy"
+  },
+  "SRR29328836": {
+    "accession": "SRR29328836",
+    "biosample": "SAMN41753489",
+    "description": "tumor (carcinoma, primary): Case Report: Multifocal Primary Undifferentiated Carcinoma of the Small Intestine and Colon | 5.4 GB",
+    "donor_age": "65y",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1121502",
+    "study_title": "Case Report: Multifocal Primary Undifferentiated Carcinoma of the Small Intestine and Colon",
+    "tissue": "small intestinal tumor"
+  },
   "SRR29505987": {
     "accession": "SRR29505987",
     "biosample": "SAMN42000606",
@@ -550,6 +1554,344 @@
     "study_title": "Genome-wide mapping of EBV-induced genomic variations identifies the role of MUC19 in EBV latency",
     "tissue": "PBMC"
   },
+  "SRR32128801": {
+    "accession": "SRR32128801",
+    "biosample": "SAMN46418412",
+    "description": "tumor (carcinoma, primary): Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Peni | 3.3 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA1215548",
+    "study_title": "Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Penile Squamous Cell Carcinoma",
+    "tissue": "tumor"
+  },
+  "SRR32128809": {
+    "accession": "SRR32128809",
+    "biosample": "SAMN46418429",
+    "description": "tumor (carcinoma, primary): Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Peni | 4.6 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA1215548",
+    "study_title": "Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Penile Squamous Cell Carcinoma",
+    "tissue": "tumor"
+  },
+  "SRR32128822": {
+    "accession": "SRR32128822",
+    "biosample": "SAMN46418409",
+    "description": "tumor (carcinoma, primary): Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Peni | 6.0 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA1215548",
+    "study_title": "Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Penile Squamous Cell Carcinoma",
+    "tissue": "tumor"
+  },
+  "SRR32128823": {
+    "accession": "SRR32128823",
+    "biosample": "SAMN46418408",
+    "description": "tumor (carcinoma, primary): Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Peni | 4.1 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA1215548",
+    "study_title": "Neoadjuvant Toripalimab plus Nimotuzumab combined with Taxol-based Chemotherapy (TNT) in Locally Advanced Penile Squamous Cell Carcinoma",
+    "tissue": "tumor"
+  },
+  "SRR33406497": {
+    "accession": "SRR33406497",
+    "biosample": "SAMN47924148",
+    "description": "tumor (carcinoma, primary): Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants  | 42.3 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "PNATM-119",
+    "study": "PRJNA1249951",
+    "study_title": "Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants in ATM",
+    "tissue": "Pancreas"
+  },
+  "SRR33406498": {
+    "accession": "SRR33406498",
+    "biosample": "SAMN47924139",
+    "description": "tumor (carcinoma, primary): Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants  | 47.9 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "PNATM-102",
+    "study": "PRJNA1249951",
+    "study_title": "Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants in ATM",
+    "tissue": "Pancreas"
+  },
+  "SRR33406522": {
+    "accession": "SRR33406522",
+    "biosample": "SAMN47924142",
+    "description": "tumor (carcinoma, primary): Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants  | 41.4 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "PNATM-108",
+    "study": "PRJNA1249951",
+    "study_title": "Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants in ATM",
+    "tissue": "Pancreas"
+  },
+  "SRR33406538": {
+    "accession": "SRR33406538",
+    "biosample": "SAMN47924150",
+    "description": "tumor (carcinoma, primary): Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants  | 50.8 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "PNATM-122",
+    "study": "PRJNA1249951",
+    "study_title": "Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants in ATM",
+    "tissue": "Pancreas"
+  },
+  "SRR33406539": {
+    "accession": "SRR33406539",
+    "biosample": "SAMN47924151",
+    "description": "tumor (carcinoma, primary): Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants  | 42.3 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "PNATM-124",
+    "study": "PRJNA1249951",
+    "study_title": "Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants in ATM",
+    "tissue": "Pancreas"
+  },
+  "SRR33406540": {
+    "accession": "SRR33406540",
+    "biosample": "SAMN47924152",
+    "description": "tumor (carcinoma, primary): Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants  | 43.1 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "PNATM-125",
+    "study": "PRJNA1249951",
+    "study_title": "Genomic and Immune Landscape of Pancreatic Ductal Adenocarcinoma Associated with Germline Pathogenic Variants in ATM",
+    "tissue": "Pancreas"
+  },
+  "SRR34902008": {
+    "accession": "SRR34902008",
+    "biosample": "SAMN50490636",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 13.5 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Normal",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Blood PBMCs"
+  },
+  "SRR34902034": {
+    "accession": "SRR34902034",
+    "biosample": "SAMN50490612",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 24.0 GB",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902042": {
+    "accession": "SRR34902042",
+    "biosample": "SAMN50490605",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 25.4 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902052": {
+    "accession": "SRR34902052",
+    "biosample": "SAMN50490596",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 43.9 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902056": {
+    "accession": "SRR34902056",
+    "biosample": "SAMN50490592",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 25.2 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902065": {
+    "accession": "SRR34902065",
+    "biosample": "SAMN50490584",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 2.9 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902066": {
+    "accession": "SRR34902066",
+    "biosample": "SAMN50490583",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 39.5 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902067": {
+    "accession": "SRR34902067",
+    "biosample": "SAMN50490582",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 41.2 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902074": {
+    "accession": "SRR34902074",
+    "biosample": "SAMN50490576",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 28.6 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902077": {
+    "accession": "SRR34902077",
+    "biosample": "SAMN50490573",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 46.9 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902080": {
+    "accession": "SRR34902080",
+    "biosample": "SAMN50490570",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 32.8 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR34902086": {
+    "accession": "SRR34902086",
+    "biosample": "SAMN50490565",
+    "description": "tumor (lymphoma, primary): GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOM | 20.0 GB",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq X",
+    "sample_title": "Tumor",
+    "study": "PRJNA1302745",
+    "study_title": "GENOMIC CHARACTERIZATION OF REED-STERNBERG CELLS USING WHOLE-GENOME SEQUENCING UNCOVERS DETERMINANTS OF OUTCOME IN CLASSICAL HODGKIN LYMPHOMA",
+    "tissue": "Hodgkin Lymphoma"
+  },
+  "SRR37226936": {
+    "accession": "SRR37226936",
+    "biosample": "SAMN55345153",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 6.8 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR37226937": {
+    "accession": "SRR37226937",
+    "biosample": "SAMN55345152",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 3.0 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR37226938": {
+    "accession": "SRR37226938",
+    "biosample": "SAMN55345151",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 6.6 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR37226939": {
+    "accession": "SRR37226939",
+    "biosample": "SAMN55345150",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 5.5 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR37226941": {
+    "accession": "SRR37226941",
+    "biosample": "SAMN55345148",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 4.9 GB",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR37226943": {
+    "accession": "SRR37226943",
+    "biosample": "SAMN55345146",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 3.4 GB",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR37226948": {
+    "accession": "SRR37226948",
+    "biosample": "SAMN55345142",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 5.0 GB",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR37226951": {
+    "accession": "SRR37226951",
+    "biosample": "SAMN55345139",
+    "cell_line": "CD4 T cells",
+    "description": "tumor (lymphoma, primary): Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype | 5.2 GB",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA1415724",
+    "study_title": "Tet2 deficiency alters CD4+ T-cell function and promotes T-cell lymphoma with a TFH-cell immunophenotype"
+  },
+  "SRR38631600": {
+    "accession": "SRR38631600",
+    "biosample": "SAMN60156148",
+    "description": "tumor (lymphoma, primary): A patient derived xenograft repository capturing clinical and molecular heterogeneity of large B-cell lymphoma | 4.8 GB",
+    "donor_age": "49",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1466885",
+    "study_title": "A patient derived xenograft repository capturing clinical and molecular heterogeneity of large B-cell lymphoma",
+    "tissue": "nodal"
+  },
+  "SRR38631605": {
+    "accession": "SRR38631605",
+    "biosample": "SAMN60156143",
+    "description": "tumor (lymphoma, primary): A patient derived xenograft repository capturing clinical and molecular heterogeneity of large B-cell lymphoma | 2.7 GB",
+    "donor_age": "66",
+    "donor_sex": "male",
+    "instrument": "Illumina NovaSeq 6000",
+    "study": "PRJNA1466885",
+    "study_title": "A patient derived xenograft repository capturing clinical and molecular heterogeneity of large B-cell lymphoma",
+    "tissue": "nodal"
+  },
+  "SRR40755067": {
+    "accession": "SRR40755067",
+    "biosample": "SAMN63267691",
+    "biosample_note": "Genomic DNA extracted from HEK293T cells and cleaved in vitro by SpCas9 ribonucleoprotein, then subjected to whole-genome sequencing for Digenome-seq analysis of genome-wide off-target cleavage.",
+    "cell_line": "HEK293T",
+    "description": "biopsy (liver, cell-line): High-throughput sequencing of lentivirally delivered sgRNA-target paired libraries for OpenCRISPR-1 editing ac | 55.5 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina NovaSeq 6000",
+    "sample_title": "HEK293T genomic DNA digested in vitro with SpCas9 RNP for Digenome-seq",
+    "study": "PRJNA1463663",
+    "study_title": "High-throughput sequencing of lentivirally delivered sgRNA-target paired libraries for OpenCRISPR-1 editing activity characterization and predictive modeling",
+    "tissue": "embryonic kidney"
+  },
   "SRR4340311": {
     "accession": "SRR4340311",
     "biosample": "SAMN05858757",
@@ -572,6 +1914,28 @@
     "study": "PRJNA352450",
     "study_title": "Telomere extension by telomerase and ALT generates variant repeats by mechanistically distinct processes",
     "tissue": "cervix"
+  },
+  "SRR5599522": {
+    "accession": "SRR5599522",
+    "biosample": "SAMN07123394",
+    "description": "tumor (carcinoma, primary): pancreatic ductal adenocarcinoma and panreatic adenosquamous carcinoma sequencing | 2.6 GB",
+    "donor_age": "62",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA386668",
+    "study_title": "pancreatic ductal adenocarcinoma and panreatic adenosquamous carcinoma sequencing",
+    "tissue": "low depth whole genome sequencing of primary tissue from pancreatic ductal adenocarcinoma patient"
+  },
+  "SRR5820915": {
+    "accession": "SRR5820915",
+    "biosample": "SAMN07318723",
+    "description": "tumor (melanoma, primary): Genomic landscape of metastatic melanoma using cell free DNA | 27.5 GB",
+    "donor_age": "84",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "study": "PRJNA393138",
+    "study_title": "Genomic landscape of metastatic melanoma using cell free DNA",
+    "tissue": "Blood"
   },
   "SRR582935": {
     "accession": "SRR582935",
@@ -645,6 +2009,42 @@
     "study": "PRJNA170908",
     "study_title": "Human cells infected with HIV Genome Sequencing"
   },
+  "SRR609084": {
+    "accession": "SRR609084",
+    "biosample": "SAMN01774004",
+    "description": "blood (blood, primary): Homo sapiens (human blood) Genome sequencing | 4.0 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Sample from Homo sapiens",
+    "study": "PRJNA177655",
+    "study_title": "Homo sapiens (human blood) Genome sequencing"
+  },
+  "SRR609097": {
+    "accession": "SRR609097",
+    "biosample": "SAMN01774005",
+    "description": "blood (blood, primary): Homo sapiens (human blood) Genome sequencing | 7.6 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Sample from Homo sapiens",
+    "study": "PRJNA177655",
+    "study_title": "Homo sapiens (human blood) Genome sequencing"
+  },
+  "SRR609111": {
+    "accession": "SRR609111",
+    "biosample": "SAMN01774006",
+    "description": "blood (blood, primary): Homo sapiens (human blood) Genome sequencing | 4.5 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Sample from Homo sapiens",
+    "study": "PRJNA177655",
+    "study_title": "Homo sapiens (human blood) Genome sequencing"
+  },
+  "SRR609119": {
+    "accession": "SRR609119",
+    "biosample": "SAMN01774007",
+    "description": "blood (blood, primary): Homo sapiens (human blood) Genome sequencing | 6.8 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Sample from Homo sapiens",
+    "study": "PRJNA177655",
+    "study_title": "Homo sapiens (human blood) Genome sequencing"
+  },
   "SRR6314010": {
     "accession": "SRR6314010",
     "biosample": "SAMN08051659",
@@ -667,6 +2067,32 @@
     "study_title": "Whole-genome sequencing of sorted human cell lines",
     "tissue": "embryonic kidney"
   },
+  "SRR7665944": {
+    "accession": "SRR7665944",
+    "biosample": "SAMN09789389",
+    "description": "blood (blood, primary): Whole genome sequencing data of CTCs (circulating tumor cells) and the paired WBCs (white blood cells) from HN | 4.8 GB",
+    "disease": "HNSCC",
+    "donor_age": "63",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "sample_title": "CTC 3_6",
+    "study": "PRJNA485408",
+    "study_title": "Whole genome sequencing data of CTCs (circulating tumor cells) and the paired WBCs (white blood cells) from HNSCC (head and neck squamous carcinoma cell) patients",
+    "tissue": "HNSCC"
+  },
+  "SRR7665950": {
+    "accession": "SRR7665950",
+    "biosample": "SAMN09789388",
+    "description": "blood (blood, primary): Whole genome sequencing data of CTCs (circulating tumor cells) and the paired WBCs (white blood cells) from HN | 4.2 GB",
+    "disease": "HNSCC",
+    "donor_age": "49",
+    "donor_sex": "male",
+    "instrument": "Illumina HiSeq 2500",
+    "sample_title": "WBC 2_26",
+    "study": "PRJNA485408",
+    "study_title": "Whole genome sequencing data of CTCs (circulating tumor cells) and the paired WBCs (white blood cells) from HNSCC (head and neck squamous carcinoma cell) patients",
+    "tissue": "HNSCC"
+  },
   "SRR768672": {
     "accession": "SRR768672",
     "biosample": "SAMN01940767",
@@ -675,6 +2101,215 @@
     "sample_title": "Sample from Homo sapiens",
     "study": "PRJNA191915",
     "study_title": "AGS cell line and AGS-EBV cell line Genome sequencing"
+  },
+  "SRR806694": {
+    "accession": "SRR806694",
+    "biosample": "SAMN01985746",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 18.1 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human Patient 1 Lymph node",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Lymph node"
+  },
+  "SRR8205181": {
+    "accession": "SRR8205181",
+    "biosample": "SAMN10439444",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 4.2 GB",
+    "donor_age": "68",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Lymph node biopsy"
+  },
+  "SRR8205183": {
+    "accession": "SRR8205183",
+    "biosample": "SAMN10439457",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 7.3 GB",
+    "donor_age": "61",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Bone marrow"
+  },
+  "SRR8205190": {
+    "accession": "SRR8205190",
+    "biosample": "SAMN10439416",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 4.3 GB",
+    "donor_age": "72",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205192": {
+    "accession": "SRR8205192",
+    "biosample": "SAMN10439436",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 3.5 GB",
+    "donor_age": "66",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205193": {
+    "accession": "SRR8205193",
+    "biosample": "SAMN10439437",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 3.8 GB",
+    "donor_age": "66",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205195": {
+    "accession": "SRR8205195",
+    "biosample": "SAMN10439439",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 6.5 GB",
+    "donor_age": "67",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205198": {
+    "accession": "SRR8205198",
+    "biosample": "SAMN10439424",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 6.6 GB",
+    "donor_age": "79",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205210": {
+    "accession": "SRR8205210",
+    "biosample": "SAMN10439435",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 3.8 GB",
+    "donor_age": "66",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205211": {
+    "accession": "SRR8205211",
+    "biosample": "SAMN10439434",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 3.2 GB",
+    "donor_age": "66",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Tissue biopsy"
+  },
+  "SRR8205214": {
+    "accession": "SRR8205214",
+    "biosample": "SAMN10439431",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 3.6 GB",
+    "donor_age": "69",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205215": {
+    "accession": "SRR8205215",
+    "biosample": "SAMN10439430",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 7.8 GB",
+    "donor_age": "69",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR8205218": {
+    "accession": "SRR8205218",
+    "biosample": "SAMN10439427",
+    "description": "tumor (lymphoma, primary): Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in | 4.8 GB",
+    "donor_age": "69",
+    "donor_sex": "male",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA489753",
+    "study_title": "Dynamic molecular monitoring reveals that SWI/SNF mutations mediate resistance to ibrutinib plus venetoclax in mantle cell lymphoma",
+    "tissue": "Plasma"
+  },
+  "SRR822846": {
+    "accession": "SRR822846",
+    "biosample": "SAMN01985747",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 18.4 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human Patient 1 normal sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR826419": {
+    "accession": "SRR826419",
+    "biosample": "SAMN01985750",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 8.2 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient1 ENA sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR827539": {
+    "accession": "SRR827539",
+    "biosample": "SAMN01985751",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 12.5 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient1 IDC sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR833324": {
+    "accession": "SRR833324",
+    "biosample": "SAMN01985773",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 20.2 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient6 EN cl sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast contralateral side"
+  },
+  "SRR833710": {
+    "accession": "SRR833710",
+    "biosample": "SAMN01985774",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 17.6 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient6 ENA sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR835358": {
+    "accession": "SRR835358",
+    "biosample": "SAMN01985765",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 20.9 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient5 Lymph node sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Lymph node"
   },
   "SRR854536": {
     "accession": "SRR854536",
@@ -703,6 +2338,182 @@
     "study": "PRJNA203353",
     "study_title": "Whole genome sequencing of 4 pairs of HCCs and lung metastases"
   },
+  "SRR8606765": {
+    "accession": "SRR8606765",
+    "biosample": "SAMN10985675",
+    "biosample_note": "clone D1_1C from Tumor part 1",
+    "description": "tumor (carcinoma, primary): Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma | 2.0 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA523663",
+    "study_title": "Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma",
+    "tissue": "gastroesophageal junction"
+  },
+  "SRR8606770": {
+    "accession": "SRR8606770",
+    "biosample": "SAMN10985674",
+    "biosample_note": "clone D1_12C from Tumor part 1",
+    "description": "tumor (carcinoma, primary): Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma | 2.3 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA523663",
+    "study_title": "Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma",
+    "tissue": "gastroesophageal junction"
+  },
+  "SRR8606777": {
+    "accession": "SRR8606777",
+    "biosample": "SAMN10985651",
+    "biosample_note": "clone B1_3 from Barrett's part 1",
+    "description": "tumor (carcinoma, primary): Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma | 2.2 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA523663",
+    "study_title": "Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma",
+    "tissue": "gastroesophageal junction"
+  },
+  "SRR8606779": {
+    "accession": "SRR8606779",
+    "biosample": "SAMN10985649",
+    "biosample_note": "clone B1_12 from Barrett's part 1",
+    "description": "tumor (carcinoma, primary): Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma | 2.0 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA523663",
+    "study_title": "Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma",
+    "tissue": "gastroesophageal junction"
+  },
+  "SRR8606810": {
+    "accession": "SRR8606810",
+    "biosample": "SAMN10985663",
+    "biosample_note": "clone B2_8 from Barrett's part 2",
+    "description": "tumor (carcinoma, primary): Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma | 2.0 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA523663",
+    "study_title": "Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma",
+    "tissue": "gastroesophageal junction"
+  },
+  "SRR8606811": {
+    "accession": "SRR8606811",
+    "biosample": "SAMN10985658",
+    "biosample_note": "clone B2_11 from Barrett's part 2",
+    "description": "tumor (carcinoma, primary): Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma | 2.3 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA523663",
+    "study_title": "Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma",
+    "tissue": "gastroesophageal junction"
+  },
+  "SRR8606813": {
+    "accession": "SRR8606813",
+    "biosample": "SAMN10985646",
+    "biosample_note": "clone B1_1 from Barrett's part 1",
+    "description": "tumor (carcinoma, primary): Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma | 1.9 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 4000",
+    "study": "PRJNA523663",
+    "study_title": "Single cell cloning and sequencing of patient-matched Barrett's, Dysplasia, and Esophageal adenocarcinoma",
+    "tissue": "gastroesophageal junction"
+  },
+  "SRR863096": {
+    "accession": "SRR863096",
+    "biosample": "SAMN01985763",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 20.5 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient4 EN sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR8668321": {
+    "accession": "SRR8668321",
+    "biosample": "SAMN11053542",
+    "description": "tumor (carcinoma, primary): Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma | 4.4 GB",
+    "donor_age": "44",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA522932",
+    "study_title": "Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma",
+    "tissue": "pre-cancerous breast lesions"
+  },
+  "SRR8668336": {
+    "accession": "SRR8668336",
+    "biosample": "SAMN11053562",
+    "description": "tumor (carcinoma, primary): Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma | 3.7 GB",
+    "donor_age": "46",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA522932",
+    "study_title": "Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma",
+    "tissue": "breast tumor"
+  },
+  "SRR8668345": {
+    "accession": "SRR8668345",
+    "biosample": "SAMN11053575",
+    "description": "tumor (carcinoma, primary): Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma | 7.0 GB",
+    "donor_age": "45",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA522932",
+    "study_title": "Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma",
+    "tissue": "breast tumor"
+  },
+  "SRR8668353": {
+    "accession": "SRR8668353",
+    "biosample": "SAMN11053567",
+    "description": "tumor (carcinoma, primary): Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma | 9.3 GB",
+    "donor_age": "75",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA522932",
+    "study_title": "Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma",
+    "tissue": "breast tumor"
+  },
+  "SRR8668355": {
+    "accession": "SRR8668355",
+    "biosample": "SAMN11053547",
+    "description": "tumor (carcinoma, primary): Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma | 3.4 GB",
+    "donor_age": "51",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA522932",
+    "study_title": "Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma",
+    "tissue": "pre-cancerous breast lesions"
+  },
+  "SRR8668356": {
+    "accession": "SRR8668356",
+    "biosample": "SAMN11053548",
+    "description": "tumor (carcinoma, primary): Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma | 3.0 GB",
+    "donor_age": "74",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA522932",
+    "study_title": "Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma",
+    "tissue": "pre-cancerous breast lesions"
+  },
+  "SRR8668357": {
+    "accession": "SRR8668357",
+    "biosample": "SAMN11053549",
+    "description": "tumor (carcinoma, primary): Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma | 3.0 GB",
+    "donor_age": "44",
+    "donor_sex": "female",
+    "instrument": "NextSeq 500",
+    "study": "PRJNA522932",
+    "study_title": "Atypical ductal hyperplasia is a multipotent precursor of breast carcinoma",
+    "tissue": "pre-cancerous breast lesions"
+  },
+  "SRR873415": {
+    "accession": "SRR873415",
+    "biosample": "SAMN01985757",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 22.2 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient3 EN sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
   "SRR8802185": {
     "accession": "SRR8802185",
     "biosample": "SAMN11283217",
@@ -714,5 +2525,56 @@
     "study": "PRJNA529767",
     "study_title": "Hela CCL2 single cell sequencing",
     "tissue": "cervix"
+  },
+  "SRR923697": {
+    "accession": "SRR923697",
+    "biosample": "SAMN01985752",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 18.8 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient2 Normal sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR927442": {
+    "accession": "SRR927442",
+    "biosample": "SAMN01985754",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 18.8 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient2 DCIS sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR934052": {
+    "accession": "SRR934052",
+    "biosample": "SAMN01985755",
+    "description": "tumor (carcinoma, primary): Whole-genome sequencing of early neoplasias and related carcinomas from archival material | 11.2 GB",
+    "donor_sex": "female",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Generic sample from human patient2 IDC sample",
+    "study": "PRJNA193652",
+    "study_title": "Whole-genome sequencing of early neoplasias and related carcinomas from archival material",
+    "tissue": "Breast"
+  },
+  "SRR964185": {
+    "accession": "SRR964185",
+    "biosample": "SAMN02343236",
+    "description": "biopsy (brain, primary): Sequencing of a human brain cancer | 36.6 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Sequencing of brain cancer ODA14p4",
+    "study": "PRJNA217893",
+    "study_title": "Sequencing of a human brain cancer"
+  },
+  "SRR964238": {
+    "accession": "SRR964238",
+    "biosample": "SAMN02343235",
+    "description": "biopsy (brain, primary): Sequencing of a human brain cancer | 37.5 GB",
+    "instrument": "Illumina HiSeq 2000",
+    "sample_title": "Sequencing of brain cancer ODA14p2",
+    "study": "PRJNA217893",
+    "study_title": "Sequencing of a human brain cancer"
   }
 }

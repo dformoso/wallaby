@@ -302,6 +302,32 @@ def scan(text, at, size, k, sieve, mask, place, table, shift, starts, hits, head
 
 
 @njit(nogil=True, cache=True)
+def scan_records(text, at, size, starts, heads, totals, quality):
+    """Same record parsing and stats as `scan`, without k-mer matching (hits come from GpuGate)."""
+    base, reads = text.ctypes.data, 0
+    while at < size:
+        name_end = next_newline(base, at, size)
+        letters_end = next_newline(base, name_end + 1, size)
+        plus_end = next_newline(base, letters_end + 1, size)
+        letters, length = name_end + 1, letters_end - name_end - 1
+        end = plus_end + 1 + length
+        if end >= size:
+            break
+        if text[at] != 64 or text[letters_end + 1] != 43 or text[end] != 10:
+            return reads, at, 1
+        starts[reads] = at
+        heads[reads] = packed(base + letters) & (EMPTY if length >= 32 else (np.uint64(1) << np.uint64(2 * length)) - np.uint64(1))
+        if totals[0] % SAMPLE == 0:
+            measure(text, letters, plus_end + 1, length, totals, quality)
+        totals[0] += 1
+        totals[1] += length
+        reads += 1
+        at = end + 1
+    starts[reads] = at
+    return reads, at, 0
+
+
+@njit(nogil=True, cache=True)
 def join(first, first_starts, first_hits, first_heads, i, second, second_starts, second_hits, second_heads, j, pairs, out, molecules):
     """Copies the pairs with a hit in either mate to `out`, and a number for one molecule in FOLLOWED to `molecules`.
 
@@ -410,7 +436,28 @@ def blocks(path, spare):
             yield text, size
 
 
-def scanned(path, texts, donor, totals, quality):
+GPU_AUTO_TABLE_MIN = 1 << 20  # auto-enable GPU k-mer gate when hash table has >= 1M slots (e.g. screen_v2+)
+
+
+def maybe_gpu_gate(donor):
+    """Returns (GpuGate, Lock) when GPU gating is enabled and available, else (None, None)."""
+    mode = os.environ.get("WALLABY_GPU_GATE", "auto").strip().lower()
+    if mode in ("0", "off", "false", "no"):
+        return None, None
+    force = mode in ("1", "on", "true", "yes")
+    if not force and donor.table.size < GPU_AUTO_TABLE_MIN:
+        return None, None
+    try:
+        from .gpu_gate import GpuGate, gpu_usable
+        if not gpu_usable():
+            return None, None
+        return GpuGate(donor.sieve, donor.table, donor.k), threading.Lock()
+    except Exception as error:
+        print(f"gate: GPU unavailable ({error}), using CPU", file=sys.stderr, flush=True)
+        return None, None
+
+
+def scanned(path, texts, donor, totals, quality, gpu=None, gpu_lock=None):
     """The reads of one file, as (array, where each read starts, which ones hit, how each begins, how many) per block of text."""
     left = np.empty(0, dtype=np.uint8)
     scan_with = (donor.k, donor.sieve, donor.mask, donor.place, donor.table, donor.shift)
@@ -421,7 +468,13 @@ def scanned(path, texts, donor, totals, quality):
             text[size], size = 10, size + 1
         most = (size - at) // 6 + 2  # no record is shorter than six bytes
         starts, hits, heads = np.empty(most, dtype=np.int64), np.empty(most, dtype=np.uint8), np.empty(most, dtype=np.uint64)
-        reads, end, wrong = scan(text, at, size, *scan_with, starts, hits, heads, totals, quality)
+        if gpu is not None:
+            reads, end, wrong = scan_records(text, at, size, starts, heads, totals, quality)
+            if reads:
+                with gpu_lock:
+                    hits[:reads] = gpu.match_chunk(text[at:end], expected_reads=reads)
+        else:
+            reads, end, wrong = scan(text, at, size, *scan_with, starts, hits, heads, totals, quality)
         blank = last and not text[end:size].tobytes().strip()  # empty lines after the last read do no harm
         if not blank and (wrong or last or size - end > HEAD):
             raise GateError(f"{path}: read {totals[0] + 1:,} is not a whole FASTQ record of four lines")
@@ -474,11 +527,12 @@ def gate(mates, donor_fasta, out, k=15, threads=2):
     gzip file has to be unpacked from start to end.
     """
     began, donor = time.monotonic(), Donor(donor_fasta, k)
+    gpu, gpu_lock = maybe_gpu_gate(donor)
     totals, quality = np.zeros((2, 5), dtype=np.int64), np.zeros((2, 2, CYCLES), dtype=np.int64)
     streams, spares = [], [queue.SimpleQueue(), queue.SimpleQueue()]
     for number, path in enumerate(mates):
         texts = blocks(path, spares[number])
-        reads = scanned(path, ahead(texts) if threads >= 4 else texts, donor, totals[number], quality[number])
+        reads = scanned(path, ahead(texts) if threads >= 4 else texts, donor, totals[number], quality[number], gpu, gpu_lock)
         streams.append(ahead(reads) if threads >= 2 else reads)
     result, molecules, noted = np.empty(2 * (HEAD + BLOCK), dtype=np.uint8), np.empty(HEAD + BLOCK, dtype=np.uint64), []
     pairs = passed = 0
@@ -505,10 +559,10 @@ def gate(mates, donor_fasta, out, k=15, threads=2):
         longer, shorter = (mates[0], mates[1]) if held[0] is not None else (mates[1], mates[0])
         raise GateError(f"{longer} has more reads than {shorter}, which has {pairs:,}: they are not two halves of the same pairs")
     out.flush()
-    return summary(pairs, passed, totals, quality, np.concatenate([*noted, molecules[:0]]), donor, time.monotonic() - began)
+    return summary(pairs, passed, totals, quality, np.concatenate([*noted, molecules[:0]]), donor, time.monotonic() - began, gpu is not None)
 
 
-def summary(pairs, passed, totals, quality, molecules, donor, seconds):
+def summary(pairs, passed, totals, quality, molecules, donor, seconds, gpu=False):
     """The stats file's content."""
     reads, bases, sampled, gc, good = totals.sum(axis=0).tolist()
     lengths = [int(mate[1]) / max(1, pairs) for mate in totals]
@@ -521,6 +575,7 @@ def summary(pairs, passed, totals, quality, molecules, donor, seconds):
         "sampled_one_in": SAMPLE, "k": donor.k, "donor_kmers": len(donor.kmers),
         "expected_by_chance": round(donor.by_chance([round(each) for each in lengths]), 6),
         "seconds": round(seconds, 2), "cpu_seconds": round(used.ru_utime + used.ru_stime, 2),
+        "gpu": gpu,
     }
 
 
@@ -542,7 +597,8 @@ def main(argv=None):
         os._exit(1)  # without waiting for threads that are still unpacking
     if options.stats:
         Path(options.stats).write_text(json.dumps(stats))
-    print(f"gate: {stats['passed']:,} of {stats['pairs']:,} pairs may touch the donor, in {stats['seconds']} s", file=sys.stderr)
+    device = "GPU" if stats.get("gpu") else "CPU"
+    print(f"gate: {stats['passed']:,} of {stats['pairs']:,} pairs may touch the donor, in {stats['seconds']} s ({device})", file=sys.stderr)
     return 0
 
 

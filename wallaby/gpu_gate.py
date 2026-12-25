@@ -67,7 +67,7 @@ def gpu_usable():
 class GpuGate:
     """Resident GPU k-mer matcher sharing the exact Bloom sieve + hash table layout of wallaby.gate."""
 
-    def __init__(self, sieve, table, k, vram_limit_gb=12.0):
+    def __init__(self, sieve, table, k, vram_limit_gb=3.0):
         import cupy
         self.cp = cupy
         self.cp.get_default_memory_pool().set_limit(size=int(vram_limit_gb * 1e9))
@@ -81,7 +81,7 @@ class GpuGate:
         self.place = 64 - int(np.log2(len(sieve)))
         self.shift = 64 - int(np.log2(len(table)))
 
-    def match_chunk(self, buf):
+    def match_chunk(self, buf, expected_reads=None):
         """Given a raw FASTQ bytes/uint8 buffer of complete records, returns a uint8 hit array (1 per read)."""
         cp = self.cp
         arr = np.frombuffer(buf, dtype=np.uint8)
@@ -96,6 +96,8 @@ class GpuGate:
         ends = cp.cumsum(counts, dtype=cp.int32)
         total_lines = int(ends[-1])
         reads = total_lines // 4
+        if expected_reads is not None and (total_lines != 4 * expected_reads):
+            raise ValueError(f"GPU line count mismatch: {total_lines} lines for {expected_reads} FASTQ records")
         if reads == 0:
             return np.empty(0, dtype=np.uint8)
         d_lines = cp.empty(total_lines, dtype=cp.uint32)

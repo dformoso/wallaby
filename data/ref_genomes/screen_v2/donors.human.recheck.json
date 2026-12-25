@@ -1,0 +1,27 @@
+{
+ "k": 25,
+ "dust": 2.0,
+ "max_shared_share": 1.0,
+ "max_masked_fraction": 1.0,
+ "library": "/wallaby/data/ref_genomes/screen_v2/donors.fa",
+ "genomes": [
+  {
+   "file": "hg38.analysisSet.noEBV.fa.gz",
+   "bytes": 949633445
+  },
+  {
+   "file": "hs1.fa.gz",
+   "bytes": 974842401
+  }
+ ],
+ "genome_bases_read": 6217042788,
+ "sequences": 2663,
+ "kept": 2663,
+ "masked": 0,
+ "removed": 0,
+ "windows": 1606357,
+ "windows_shared": 0,
+ "windows_shared_in_written": 0,
+ "masked_bases": 0,
+ "seconds": 417.5
+}

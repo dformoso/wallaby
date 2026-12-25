@@ -1,0 +1,102 @@
+{
+ "excluded": [
+  {
+   "id": "FrogPrince",
+   "name": "Frog Prince",
+   "class": "DNA transposon",
+   "superfamily": "Tc1/mariner",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "Mos1",
+   "name": "Mos1",
+   "class": "DNA transposon",
+   "superfamily": "Tc1/mariner (mariner)",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "mariner_Hi6",
+   "name": "mariner Hi6 (horn fly)",
+   "class": "DNA transposon",
+   "superfamily": "Tc1/mariner (mariner)",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "Minos",
+   "name": "Minos",
+   "class": "DNA transposon",
+   "superfamily": "Tc1/mariner",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "Tc1_Ce",
+   "name": "Tc1",
+   "class": "DNA transposon",
+   "superfamily": "Tc1/mariner",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "IAP_MIA14",
+   "name": "IAP (MIA14)",
+   "class": "LTR retrotransposon",
+   "superfamily": "ERVK-like (IAP)",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "MusD",
+   "name": "MusD (Dac2J)",
+   "class": "LTR retrotransposon",
+   "superfamily": "ERVK-like (MusD)",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "L1Md_A2",
+   "name": "L1Md-A2 (mouse L1)",
+   "class": "LINE",
+   "superfamily": "L1",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "L1Md_A101",
+   "name": "L1Md-A101 (mouse L1)",
+   "class": "LINE",
+   "superfamily": "L1",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "ZfL2",
+   "name": "ZfL2 (zebrafish LINE)",
+   "class": "LINE",
+   "superfamily": "L2",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "CR1_Gg",
+   "name": "CR1 (chicken)",
+   "class": "LINE",
+   "superfamily": "CR1",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "B1_Mm",
+   "name": "B1 (mouse)",
+   "class": "SINE",
+   "superfamily": "7SL-derived (Alu-like)",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "ID_B1",
+   "name": "ID (rodent identifier SINE)",
+   "class": "SINE",
+   "superfamily": "ID (rodent)",
+   "reason": "high human_homology_risk (ancient human relic)"
+  },
+  {
+   "id": "RatL1_Dfam",
+   "name": "rat L1 (Dfam RatNor-3.124)",
+   "class": "LINE",
+   "superfamily": "L1",
+   "reason": "high human_homology_risk (ancient human relic)"
+  }
+ ]
+}
