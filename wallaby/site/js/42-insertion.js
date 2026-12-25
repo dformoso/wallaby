@@ -102,7 +102,7 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
     let layout = null;
     const band = { count: faintPairs, rows: faint.length, open, href: href({ weak: open ? "hide" : "show" }) };
     if (view === "table") host.replaceChildren(pairTable(reads, ranked));
-    else if (view) drawPile(host, reads, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(reads.donor)?.genes ?? [], whole: ranked });
+    else if (view) drawPile(host, reads, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(frame.joinDonor ?? reads.donor)?.genes ?? [], whole: ranked });
     else ({ layout } = drawAcross(host, reads, pairs, ranked, { band, onSpread: name => { state.spread.add(name); readState.set(key, state); draw(); } }));
     if (view && view !== "table" && !ranked.length && faintPairs) host.append(h("p", { class: "note" }, "Every read here is weak evidence, and the weak reads are not drawn. The button below draws them."));
     // the pairs that the results keep, and how many of them differ from every other (the engine's "fragments" are counted another way, from where the matches start, and stand in "The numbers")
@@ -127,14 +127,15 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
     if (pairs.length < ranked.length) buttons.push(h("button", { class: "btn", type: "button", onclick: () => { state.more = true; draw(); } }, reads.kept < reads.crossing ? `Draw the ${number(ranked.length)} rows that are kept` : `Draw all ${number(ranked.length)} rows`));
     if (merged > 0 || copies) buttons.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge identical copies" : "Show every copy separately"));
     if (view && view !== "table" && faintPairs) buttons.push(h("a", { class: "btn", href: href({ weak: open ? "hide" : "show" }), "data-key": "weak" }, `${plural(faintPairs, "weak read")} – ${open ? "hide" : "show"}`));
-    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, leftOut.length ? h("p", { class: "note" }, `Not drawn yet: ${listOf(leftOut)} rows.`) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farGuess: Boolean(layout?.farGuess), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
+    const hasPartContigs = reads.pairs.some(pair => pair.donor.some(part => part[5]));
+    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, leftOut.length ? h("p", { class: "note" }, `Not drawn yet: ${listOf(leftOut)} rows.`) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farOther: Boolean(layout?.farOther), farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farGuess: Boolean(layout?.farGuess), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
       reads.kept < reads.crossing ? h("p", { class: "note" }, bold(`${number(reads.kept)} of its ${number(reads.crossing)} read pairs are here. `), "The results file holds no more of one place; those that run through a join come first. The numbers below count them all.") : null,
-      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair; copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases, or have a match that does not fit at the join; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}; the results do not say which. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
+      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair; copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases, or have a match that does not fit at the join; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}${hasPartContigs ? " (each match names its sequence)" : "; the results do not say which"}. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
 }
-function readsLegend(reads, view, { weak = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false } = {}) {
+function readsLegend(reads, view, { weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false } = {}) {
   const human = HOST(), label = donorLabel(reads.donor), item = (mark, text) => h("li", null, mark, h("span", null, text)), sample = name => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }), fill = arrows(svg, 12, 11); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: name, fill: fill(true) }); return svg; };
   return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
     item(sample("human"), `matches ${human}`), item(sample("donor"), `matches ${label}`),
@@ -142,7 +143,7 @@ function readsLegend(reads, view, { weak = false, farAway = false, farPast = fal
     view === "sketch" ? null : item(h("i", { class: "k rest" }), view ? "rest of the read, in the colour of what it matches" : "rest of the read: no match here"),
     item(h("i", { class: "k join" }), "the join: where the two genomes meet"),
     pale ? item(h("i", { class: "k pale" }), "the insertion goes on: not seen by these reads") : null,
-    farAway || farPast ? item(h("i", { class: "k far" }), `a match on ${label} that is not drawn to scale: ${[farAway ? "it does not lie next to the join" : "", farPast ? `it overlaps or lies next to the join but reaches past the ${farGuess ? "estimated " : ""}end of the insertion${farGuess ? " (where an end was not read through, its place on the donor is the nearest of the matches)" : ""}` : ""].filter(Boolean).join(", or ")} (the partner of a hybrid pair, or another match of the pair)`) : null,
+    farAway || farPast || farOther ? item(h("i", { class: "k far" }), `a match on ${farOther && !farAway && !farPast ? "another donor sequence" : label} that is not drawn to scale: ${[farOther ? "it matches another homologous donor sequence" : "", farAway ? "it does not lie next to the join" : "", farPast ? `it overlaps or lies next to the join but reaches past the ${farGuess ? "estimated " : ""}end of the insertion${farGuess ? " (where an end was not read through, its place on the donor is the nearest of the matches)" : ""}` : ""].filter(Boolean).join(", or ")} (the partner of a hybrid pair, or another match of the pair)`) : null,
     farHuman ? item(h("i", { class: "k far" }), `a match of the pair on ${reads.chr} reaches more than ${number(REACH)} bases from the join: a caution, since the pair is not sure to belong here`) : null,
     view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `its partner lies on ${view === "human" ? label : human}`) : null,
     copies ? item(h("i", { class: "k copies" }, "×N"), "identical copies, probably PCR duplicates: click to show each one") : null,
@@ -212,7 +213,7 @@ function genesInside(transfer) {
 function donorInside(transfer) {
   const { left, right, stretch, towards, contig } = joinsOf(transfer), host = h("div"), label = contig?.label ?? DONOR.name;
   if (stretch?.kind === "rough") { // where the reads really match, when they are kept: a single stray match far away does not count for all that lies between
-    const pairs = transfer.v.samples.flatMap(sample => readsOf(transfer, sample).pairs), groups = matchGroups(pairs.some(pair => pair.sure) ? pairs.filter(pair => pair.sure) : pairs);
+    const pairs = transfer.v.samples.flatMap(sample => readsOf(transfer, sample).pairs), groups = matchGroups(pairs.some(pair => pair.sure) ? pairs.filter(pair => pair.sure) : pairs, contig?.name);
     if (groups.length) stretch.boxes = groups.map(group => [group.from, group.to]);
   }
   const pins = [left, right].filter(join => join?.donor != null).map(join => ({ pos: join.donor, flank: join.flank, towards: towards(join), label: number(join.donor) }));
@@ -247,7 +248,7 @@ function stepper(transfer) {
 function teFingerprintDiagram(teFp) {
   const W = 540, H = 96;
   const endColor = ok => (ok === true ? "var(--ok)" : ok === false ? "var(--warn)" : "var(--ink-3)");
-  const endWord = (side, ok) => `${side}: ${ok === true ? "TIR/LTR end" : ok === false ? "internal break" : "unresolved"}`;
+  const endWord = (side, ok) => `${side}: ${ok === true ? "TIR/LTR end" : ok === false ? "internal break" : teFp.terminal === "none" ? "n/a" : "unresolved"}`;
   const svg = s("svg", { class: "chart te-diagram", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `TE termini schematic for ${teFp.family}: ${endWord("Left", teFp.left_at_end)}, ${endWord("Right", teFp.right_at_end)}` });
   // Host flanks
   svg.append(
@@ -325,7 +326,7 @@ function viewInsertion(route) {
     facts([
       { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
       { label: "Verdict", value: String(teFp.verdict || "").replaceAll("_", " ") },
-      { label: "Element termini", value: teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? "at TIR/LTR end" : "internal break", note: `L: ${teFp.left_at_end == null ? "–" : teFp.left_at_end ? "end" : "internal"}, R: ${teFp.right_at_end == null ? "–" : teFp.right_at_end ? "end" : "internal"}` },
+      { label: "Element termini", value: teFp.terminal === "none" ? "not applicable (no TIR/LTR)" : teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? "at TIR/LTR end" : "internal break", note: teFp.terminal === "none" ? "" : `L: ${teFp.left_at_end == null ? "–" : teFp.left_at_end ? "end" : "internal"}, R: ${teFp.right_at_end == null ? "–" : teFp.right_at_end ? "end" : "internal"}` },
       { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
       { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
       teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,

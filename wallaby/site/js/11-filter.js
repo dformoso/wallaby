@@ -164,6 +164,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   short_mates: "few pairs count", donor_absent: "a sample lacks the donor", // the engine's checks of its first two tiers (since 2026-12-25); short_overhang is one too: the join is not read through on its own
   lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "bulk donor organism DNA",
   known_human_te_site: "known human TE site", negative_control: "negative control",
+  mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "masked donor repeat patch",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {

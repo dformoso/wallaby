@@ -38,8 +38,18 @@ const engineProves = doc => (Array.isArray(doc.meta?.tiers) && doc.meta.tiers.so
 // The checks that this document has: all of them, or those that an older engine's results can answer
 const activeChecks = () => (PROVEN_BY_ENGINE ? CHECKS : CHECKS.filter(check => !ENGINE_ONLY.has(check.key)));
 // What the engine's cautions of the new tier rule say when a call is told to be held back: the causes, in the order of the checks
-const HELD_CAUSES = [["short_overhang", "the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains)"],
-  ["short_mates", "too few of its read pairs can be shown to count"], ["donor_absent", "a sample that shows the place has too few reads of the donor"]];
+const HELD_CAUSES = [
+  ["short_overhang", "the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains)"],
+  ["short_mates", "too few of its read pairs can be shown to count"],
+  ["donor_absent", "a sample that shows the place has too few reads of the donor"],
+  ["lab_vector", "it matches a lab vector or plasmid-backbone decoy"],
+  ["negative_control", "it matches a non-human negative-control element"],
+  ["mitochondrial", "it lies on the mitochondrial genome"],
+  ["unplaced_contig", "it lies on an unplaced, alternate, or decoy scaffold"],
+  ["low_uniqueness", "fewer than half of its fragments place uniquely"],
+  ["known_human_te_site", "it lies inside a known human reference transposon"],
+  ["masked_patch", "reads span only a short host segment enclosed by donor matches with no flanking host pairs"],
+];
 const heldText = v => {
   const causes = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([, text]) => text);
   return `Held back: the engine's earlier rule would have called this ${tierWord(v.held)}, and its checks lowered it to ${tierWord(3)}${causes.length ? `, because ${causes.join("; ")}` : ""}. Its reads are kept.`;
@@ -147,7 +157,9 @@ function checklistOf(transfer, v, words = false) {
   put("chance", v.significant ? "pass" : "fail", () => (transfer.chance ? tidyChance(transfer.chance) : v.significant ? "" : "within what chance gives"));
   // 6. places and donors that are known to mislead, and a repeat's way of showing in many samples at the same place
   const why = [];
-  if (MITOCHONDRIAL.test(transfer.chr)) { why.push("on the mitochondrial genome"); caution("mitochondrial"); }
+  if (MITOCHONDRIAL.test(transfer.chr) || v.engineCodes.includes("mitochondrial")) { why.push("on the mitochondrial genome"); if (!v.engineCodes.includes("mitochondrial")) caution("mitochondrial"); }
+  if (v.engineCodes.includes("unplaced_contig")) why.push("on an unplaced, alternate, or decoy scaffold");
+  if (v.engineCodes.includes("masked_patch")) why.push("reads span only a short host segment enclosed by donor matches (masked donor patch)");
   if (contig?.kind === "vector" || v.engineCodes.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
   if (contig?.kind === "control" || v.engineCodes.includes("negative_control")) why.push("matches a negative-control element (non-human eukaryote)");
   if (v.engineCodes.includes("known_human_te_site")) why.push("overlaps or lies near a known human reference transposon");

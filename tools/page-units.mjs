@@ -20,7 +20,7 @@ context.globalThis = context;
 vm.createContext(context);
 vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
-globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
+globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
   adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; },
   parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES };`, context, { filename: "page.js" });
 const api = context.__api;
@@ -518,10 +518,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
-    window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawPile, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1175,6 +1175,148 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(charts && charts.findAll(n => n.tag === "svg").length >= 3);
     dom.setLiveTelemetry([]);
     dom.setLiveStages(new Map());
+  });
+  check("multi-contig part[5], 5-element multi-contig chimeric rescue, tiny distant human hit tolerance, and joinDonor header", () => {
+    const contigs = [
+      { name: "Tn3", label: "Tn3", kind: "bacterial_te", length: 4957, circular: false, genes: [] },
+      { name: "JQ692169.1", label: "pT2_SB", kind: "vector", length: 7000, circular: true, genes: [] },
+      { name: "L09137.2", label: "pUC19", kind: "vector", length: 2686, circular: true, genes: [] },
+    ];
+    const bp = { flank: "L", recipient: 1054, donor: 6455, donor_chrom: "JQ692169.1", orientation: "+", fragments: 8, split: 6, clipped: 0, reach: [70, 80] };
+    // (a) 6-element donor part on homologous contig pUC19 + tooltip + table + footnote + joinDonor bar
+    const locus6 = {
+      key: "S1:1", id: 1, chr: "chr2", start: 900, stop: 1200, sample: "S1", pairs: 3, fragments: 3, split: 2, discordant: 1, shared: 0, significant: true, log10_e: -25,
+      breakpoints: [bp], viruses: { Tn3: 5, "JQ692169.1": 3, "L09137.2": 4 },
+      detail: [
+        // 6-element chimeric read crossing into pUC19 (homologous to pT2_SB)
+        [0, "S1.p6", [[1000, 1054, 0, 95, "+"]], [[1500, 1594, 55, 0, "+", "L09137.2"]], 3],
+        // 6-element hybrid pair on pUC19 with tiny 20 bp distant supplementary human hit 100 Mb away (c)
+        [0, "S1.stray", [[910, 1049, 0, 10, "+"], [100559781, 100559800, 130, 0, "+"]], [[1600, 1749, 0, 0, "+", "L09137.2"]], 2],
+        // 6-element hybrid pair on pUC19 with a real 50 bp distant human hit (must STILL be weak)
+        [0, "S1.realFar", [[910, 1049, 0, 10, "+"], [100559751, 100559800, 100, 0, "+"]], [[1600, 1749, 0, 0, "+", "L09137.2"]], 2],
+      ],
+    };
+    // (b) 5-element legacy multi-contig locus (no part[5])
+    const locus5 = {
+      key: "S1:2", id: 2, chr: "chr2", start: 900, stop: 1200, sample: "S1", pairs: 3, fragments: 3, split: 2, discordant: 1, shared: 0, significant: true, log10_e: -25,
+      breakpoints: [bp], viruses: { Tn3: 5, "JQ692169.1": 3 },
+      detail: [
+        // chimeric read at exact human join (1054) whose 5-element donor coords (1500-1594) are on Tn3, far from pT2_SB:6455
+        [0, "S1.legChim", [[1000, 1054, 0, 95, "+"]], [[1500, 1594, 55, 0, "+"]], 3],
+        // chimeric read with short 24 bp donor overhang -> must still be weak
+        [0, "S1.legShort", [[1000, 1054, 0, 95, "+"]], [[1500, 1523, 55, 71, "+"]], 3],
+        // chimeric read with tiny 20 bp distant human hit 100 Mb away -> ignored
+        [0, "S1.legStray", [[1000, 1054, 0, 95, "+"], [100559781, 100559800, 130, 0, "+"]], [[6455, 6549, 55, 0, "+"]], 3],
+      ],
+    };
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 3, held: 1 }), virus: "Tn3", chr: "chr2", loci: ["S1:1"], breakpoint: bp, joins: [bp] },
+        { ...engineCall(2, { tier: 3, held: 1 }), virus: "Tn3", chr: "chr2", loci: ["S1:2"], breakpoint: bp, joins: [bp] },
+      ]),
+      donor: { name: "screen_v3", length: 14643, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr2", 242193529]] },
+      loci: [locus6, locus5],
+    });
+    // Also mirror contigs in api context to test placePair/weakness/pairLines directly
+    const r6 = dom.readsOf(dom.TRANSFERS.find(t => t.id === 1), "S1"), f6 = dom.frameOf(r6);
+    assert.equal(f6.joinDonor, "JQ692169.1");
+    assert.equal(f6.length, 7000);
+    assert.equal(f6.circular, true);
+    const head = dom.genomeHead(dom.layoutOf(r6.pairs, f6, 800), f6, r6);
+    assert.ok(head.textContent.includes("pT2_SB") && head.textContent.includes("6,455"), "genomeHead displays joinDonor label beside its coordinate");
+    assert.ok(!head.textContent.includes("Tn3"), "genomeHead does not label pT2_SB:6,455 as Tn3");
+
+    dom.clearDraws();
+    const rb6 = dom.readsBlock(r6, { view: "", at: () => "#/x", href: () => "#/x", key: "mc6", title: "Reads", genes: [] });
+    rb6.isConnected = true; dom.redrawAll(); rb6.isConnected = false;
+    assert.doesNotMatch(rb6.textContent, /the results do not say which/, "6-element multi-contig footnote does not say results omit contig");
+    assert.match(rb6.textContent, /each match names its sequence/);
+    // S1.p6 and S1.stray are strong (2), S1.realFar is weak (1)
+    assert.match(rb6.textContent, /1 weak read/);
+    const pt6 = dom.pairTable(r6, r6.pairs);
+    assert.ok(pt6.textContent.includes("pUC19:1,500–1,594"), "pairTable names part[5] donor contig");
+
+    const r5 = dom.readsOf(dom.TRANSFERS.find(t => t.id === 2), "S1");
+    dom.clearDraws();
+    const rb5 = dom.readsBlock(r5, { view: "", at: () => "#/x", href: () => "#/x", key: "mc5", title: "Reads", genes: [] });
+    rb5.isConnected = true; dom.redrawAll(); rb5.isConnected = false;
+    assert.match(rb5.textContent, /the results do not say which/, "5-element legacy multi-contig footnote keeps caveat");
+    // S1.legChim and S1.legStray are strong (2), S1.legShort is weak (1)
+    assert.match(rb5.textContent, /1 weak read/);
+
+    // Direct api checks on placePair, weakness, and pairLines for (a), (b), (c)
+    const apiReads6 = api.readsFrom([locus6], { best: bp, donor: "Tn3" }), apiFrame6 = api.frameOf(apiReads6);
+    const placedP6 = api.placePair(apiReads6.pairs[0], apiFrame6);
+    const dPart = placedP6.find(p => p.genome === "donor");
+    assert.equal(dPart.zone, "far");
+    assert.equal(dPart.otherContig, "L09137.2");
+    assert.equal(api.weakness(apiReads6.pairs[0], apiFrame6), "", "otherContig donor match is not weak when sure and reach >= 35");
+    assert.equal(api.weakness(apiReads6.pairs[1], apiFrame6), "", "tiny 20 bp distant human hit ignored when primary near-join human match exists");
+    assert.equal(api.weakness(apiReads6.pairs[2], apiFrame6), `a match of the pair reaches more than ${api.REACH} bases from the join`, "50 bp distant human hit is still weak");
+    assert.equal(apiReads6.pairs[0].cross.donorChrom, "L09137.2", "crossOf carries donorChrom from part[5]");
+    assert.match(api.pairLines(apiReads6.pairs[0], apiReads6).join("\n"), /L09137\.2/, "pairLines attributes 6-element donor part to part[5]");
+
+    const apiReads5 = api.readsFrom([locus5], { best: bp, donor: "Tn3" }), apiFrame5 = api.frameOf(apiReads5);
+    assert.equal(api.weakness(apiReads5.pairs[0], apiFrame5), "", "5-element multi-contig chimeric read at exact join is not falsely demoted");
+    assert.match(api.weakness(apiReads5.pairs[1], apiFrame5), /only 24 bases/, "short overhang still weak on multi-contig locus");
+    assert.equal(api.weakness(apiReads5.pairs[2], apiFrame5), "", "tiny 20 bp distant human hit ignored on chimeric read");
+  });
+  check("heldText covers artifact-gate causes, mitochondrial caution is not duplicated, unplaced_contig fails clean only via engineCodes, and statusTag matches canonical_transposition", () => {
+    const contigs = [
+      { name: "hiv1", label: "HIV-1", kind: "virus", length: 9719, circular: false, genes: [] },
+      { name: "hadv5", label: "HAdV-5", kind: "virus", length: 35938, circular: false, genes: [] },
+      { name: "is1", label: "IS1", kind: "bacterial_te", length: 768, circular: false, genes: [] },
+      { name: "pUC19", label: "pUC19", kind: "vector", length: 2686, circular: true, genes: [] },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 3, held: 1, flags: [flag("lab_vector", "Vector")] }), virus: "pUC19", is_vector: true, human_repeat: { inside: true } },
+        { ...engineCall(2, { tier: 3, held: 1, flags: [flag("mitochondrial", "On chrM")] }), virus: "hiv1", chr: "chrM" },
+        { ...engineCall(3, { tier: 3, held: 2, flags: [flag("unplaced_contig", "On chrUn")] }), virus: "hiv1", chr: "chrUn_GL000220v1" },
+        { ...engineCall(4, { tier: 3, held: 1, flags: [flag("low_uniqueness", "Low unique")] }), virus: "hiv1", chr: "chr1" },
+        { ...engineCall(5, { tier: 3 }), virus: "hiv1", chr: "chrUn_GL000220v1" }, // old-engine style: no engine unplaced_contig flag
+        { ...engineCall(6, { tier: 1 }), virus: "hiv1", human_repeat: { inside: true }, te_fingerprint: { verdict: "canonical_transposition", terminal: "LTR", termini_ok: true, observed_tsd_bp: 5 } },
+        { ...engineCall(7, { tier: 1 }), virus: "is1", te_fingerprint: { verdict: "canonical_transposition", terminal: "TIR", termini_ok: true, observed_tsd_bp: 9 } },
+        { ...engineCall(8, { tier: 1 }), virus: "hadv5", human_repeat: { inside: true }, te_fingerprint: { verdict: "viral_integration", terminal: "none", termini_ok: null } },
+        { ...engineCall(9, { tier: 3, held: 1, flags: [flag("masked_patch", "Masked patch")] }), virus: "hiv1", chr: "chr1" },
+        { ...engineCall(10, { tier: 1 }), virus: "is1", te_fingerprint: { verdict: "vector_terminus", terminal: "TIR", termini_ok: true, vector_risk: true } },
+      ]),
+      donor: { name: "screen_v3", length: 49111, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chrM", 16569], ["chrUn_GL000220v1", 161802]] },
+    });
+    const byId = id => dom.TRANSFERS.find(t => t.id === id);
+    assert.match(byId(1).v.flags[0].text, /lab vector or plasmid-backbone decoy/);
+    assert.match(byId(2).v.flags[0].text, /mitochondrial genome/);
+    assert.match(byId(3).v.flags[0].text, /unplaced, alternate, or decoy scaffold/);
+    assert.match(byId(4).v.flags[0].text, /fewer than half of its fragments place uniquely/);
+    assert.match(byId(9).v.flags[0].text, /short host segment enclosed by donor matches/);
+    assert.equal(byId(9).v.checks.states[7], "fail", "masked_patch fails clean check when engine emits it");
+    assert.equal(dom.cautionWord("masked_patch"), "masked donor repeat patch");
+
+    // (e) mitochondrial caution NOT duplicated when engine emits it
+    assert.equal(byId(2).v.flagCodes.filter(c => c === "mitochondrial").length, 1, "mitochondrial flagCode emitted once");
+    assert.equal(byId(2).v.flags.filter(f => f.code === "mitochondrial").length, 1, "mitochondrial flag text emitted once");
+    assert.equal(byId(2).v.checks.states[7], "fail", "chrM fails clean check");
+
+    // unplaced_contig fails clean ONLY via engineCodes
+    assert.equal(byId(3).v.checks.states[7], "fail", "unplaced_contig fails clean check when engine emits it");
+    assert.equal(byId(5).v.checks.states[7], "pass", "old-engine chrUn without engine code keeps clean=pass for golden parity");
+    assert.equal(dom.cautionWord("mitochondrial"), "mitochondrial DNA");
+    assert.equal(dom.cautionWord("unplaced_contig"), "unplaced / decoy scaffold");
+
+    // statusTag fixes
+    assert.equal(dom.statusTag(byId(1)).textContent, "Vector", "lab vector shows Vector even inside human repeat");
+    assert.equal(dom.statusTag(byId(6)).textContent, "TSD + LTR ✓", "canonical HIV-1 shows TSD + LTR ✓ even inside human repeat");
+    assert.equal(dom.statusTag(byId(7)).textContent, "TSD + TIR ✓", "canonical bacterial TE shows TSD + TIR ✓");
+    assert.equal(dom.statusTag(byId(8)), null, "non-TE DNA virus inside repeat does not show bogus Known human TE tag");
+    assert.equal(dom.statusTag(byId(10)), null, "vector_risk terminus does not get a green TIR/LTR end badge");
+    const nonTermDiag = dom.teFingerprintDiagram({ family: "HAdV-5", class: "virus", terminal: "none", left_at_end: null, right_at_end: null, termini_ok: null, verdict: "viral_integration" });
+    assert.ok(nonTermDiag.textContent.includes("L: n/a") && nonTermDiag.textContent.includes("R: n/a"), "non-TE DNA virus diagram shows n/a instead of unresolved");
+
+    // Help page documents unplaced_contig, masked_patch, artifact gate, split-vote, and WGS depth
+    const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    assert.ok(help.textContent.includes("Unplaced / decoy scaffold") && help.textContent.includes("Masked donor repeat patch") && help.textContent.includes("Confirmed/Probable artifact gate") && help.textContent.includes("Vector-priority split-vote") && help.textContent.includes("12–18×"));
   });
 }
 

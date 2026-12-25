@@ -5,14 +5,14 @@
 const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such as chr17_KI270729v1_random may go over two lines
 // `fixed`: what the page of the table is about, and so does not need a column of its own
 function statusTag(transfer) {
-  if (transfer.is_control) return h("small", { class: "dtag bad" }, "Control");
-  if (transfer.human_repeat?.inside) return h("small", { class: "dtag warn" }, "Known human TE");
-  const fp = transfer.te_fingerprint;
-  if (fp?.verdict === "canonical_te_insertion") return h("small", { class: "dtag ok" }, "TSD + TIR ✓");
-  if (fp?.verdict === "terminus_matched" || fp?.termini_ok) return h("small", { class: "dtag ok" }, "TIR/LTR end");
   const kind = CONTIG.get(transfer.v.donor)?.kind;
+  if (transfer.is_control || kind === "control") return h("small", { class: "dtag bad" }, "Control");
+  if (transfer.is_vector || kind === "vector") return h("small", { class: "dtag muted" }, "Vector");
+  if (transfer.human_repeat?.inside && (kind === "shared_te" || kind === "bacterial_te")) return h("small", { class: "dtag warn" }, "Known human TE");
+  const fp = transfer.te_fingerprint;
+  if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion") return h("small", { class: "dtag ok" }, fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓");
+  if (fp?.verdict === "terminus_matched" || (fp?.termini_ok && !fp?.vector_risk)) return h("small", { class: "dtag ok" }, fp.terminal === "LTR" ? "LTR end" : fp.terminal === "TIR" ? "TIR end" : "TIR/LTR end");
   if (transfer.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te")) return h("small", { class: "dtag ok" }, "Outside human TE");
-  if (kind === "vector") return h("small", { class: "dtag muted" }, "Vector");
   return null;
 }
 function insertionColumns(fixed = {}) {
