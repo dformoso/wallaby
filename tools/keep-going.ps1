@@ -8,7 +8,7 @@
 # After a halt: deal with the cause (usually restart Windows: the kernel non-paged pool only comes back that way), delete outputs\queue\HALTED.txt, start again.
 # Each batch is run with the settings the 32-genome run was agreed with: 14 threads, an 8 GB budget, 150 GB of reads in flight, SRA files from NCBI's open copy.
 # A batch that did not complete (a crash, a stopped container) is tried again up to 3 times; a sample that fails stays failed in its page and the queue moves on.
-param([switch]$Status, [switch]$Stop, [switch]$Run, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 6, [int]$InFlight = 8)
+param([switch]$Status, [switch]$Stop, [switch]$Run, [switch]$StopWhenEmpty, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 6, [int]$InFlight = 8)
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $repo
@@ -52,7 +52,8 @@ if ($Stop) {
 if (-not $Run) {
     if ((Test-Path $pidFile) -and (Alive (Get-Content $pidFile))) { 'already running, pid ' + (Get-Content $pidFile); return }
     if (Test-Path $halt) { 'HALTED: ' + (Get-Content $halt -Raw).Trim() + "`nDeal with the cause, delete $halt, then start again."; return }
-    $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Run', '-Dataset', $Dataset, '-QueueDir', $QueueDir, '-Threads', $Threads, '-DiskGB', $DiskGB, '-Downloads', $Downloads, '-InFlight', $InFlight
+    $extraArgs = if ($StopWhenEmpty) { @('-StopWhenEmpty') } else { @() }
+    $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Run', '-Dataset', $Dataset, '-QueueDir', $QueueDir, '-Threads', $Threads, '-DiskGB', $DiskGB, '-Downloads', $Downloads, '-InFlight', $InFlight) + $extraArgs)
     Start-Sleep -Seconds 2; 'started in the background, pid ' + $p.Id + "; log: $log"
     return
 }
@@ -79,6 +80,7 @@ while ($true) {
     if ($giveUp -or -not (Pending)) {
         $next = Get-ChildItem $queuePath -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
         if (-not $next) {
+            if ($StopWhenEmpty) { Say 'the queue is empty and -StopWhenEmpty is set: milestone complete'; break }
             Say 'the queue is empty: looking for more runs'
             if (Test-Path tools\find_wgs.py) { & python3.14 tools\find_wgs.py --out $QueueDir --max 100 2>&1 | ForEach-Object { Say "  find_wgs: $_" } }
             $next = Get-ChildItem $queuePath -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
