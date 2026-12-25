@@ -35,12 +35,20 @@ function insertionTip(transfer) {
 
 let genomeMode = store.get("genome-mode", "band");
 // The mark nearest the pointer, or the one that the arrow keys have come to, says what it is
-function attachMarks(svg, marks, { ring = 5 } = {}) {
+function attachMarks(svg, marks, { ring = 5, filter = null } = {}) {
   let chosen = -1;
   const focus = svg.appendChild(s("circle", { class: "focusring", r: ring + 5, hidden: "" }));
+  const chrOf = event => event?.target?.getAttribute?.("data-chr") || "";
   const show = (index, event) => {
     chosen = index;
-    if (index < 0) { focus.setAttribute("hidden", ""); svg.style.cursor = ""; hideTip(); return; }
+    if (index < 0) {
+      focus.setAttribute("hidden", "");
+      const chr = event ? chrOf(event) : "";
+      if (chr) { svg.style.cursor = "pointer"; showTip(event.clientX, event.clientY, [`${chr}`, "Click to filter insertions on this chromosome"]); return; }
+      svg.style.cursor = "";
+      hideTip();
+      return;
+    }
     const mark = marks[index];
     focus.removeAttribute("hidden");
     focus.setAttribute("cx", mark.x);
@@ -61,7 +69,12 @@ function attachMarks(svg, marks, { ring = 5 } = {}) {
   };
   svg.addEventListener("pointermove", event => show(near(event), event));
   svg.addEventListener("pointerleave", () => show(-1));
-  svg.addEventListener("click", event => { const at = near(event); if (at >= 0) goTo(insertionHref(marks[at].transfer)); });
+  svg.addEventListener("click", event => {
+    const at = near(event);
+    if (at >= 0) { goTo(insertionHref(marks[at].transfer)); return; }
+    const chr = chrOf(event);
+    if (chr) goTo(listHref({ ...(filter ?? {}), chr }));
+  });
   const order = marks.map((mark, at) => at).sort((a, b) => marks[a].x - marks[b].x || marks[a].transfer.v.rank - marks[b].transfer.v.rank);
   svg.addEventListener("keydown", event => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -73,10 +86,12 @@ function attachMarks(svg, marks, { ring = 5 } = {}) {
   svg.addEventListener("blur", () => show(-1));
 }
 
-function genomeStrip(host, transfers, mode = "band") {
+function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   host.replaceChildren();
   if (!CHROM.size) { host.append(h("p", { class: "muted" }, "The lengths of the chromosomes are not in this document, so the places cannot be drawn.")); return; }
   const placed = transfers.filter(transfer => CHROM.has(transfer.chr));
+  const placedIds = new Set(placed.map(transfer => transfer.id));
+  const activeSpots = (DOC?.hotspots ?? []).filter(spot => CHROM.has(spot.chr) && (spot.transfers ?? []).filter(id => placedIds.has(id)).length >= 2);
   const off = transfers.length - placed.length;
   const width = widthOf(host), narrow = width < 560;
   const marks = [];
@@ -87,8 +102,14 @@ function genomeStrip(host, transfers, mode = "band") {
     svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     names.forEach((name, at) => {
       const y = 6 + at * row, base = y + 20, chromosome = CHROM.get(name);
-      svg.append(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num" }, chromosomeLabel(name)), s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)" }));
+      svg.append(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)), s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", class: "chr-hit", "data-chr": name }));
     });
+    for (const spot of activeSpots) {
+      const at = names.indexOf(spot.chr);
+      if (at < 0) continue;
+      const base = 6 + at * row + 20, cx = label + (spot.start + spot.stop) / 2 * scale, w = Math.max(4, (spot.stop - spot.start) * scale);
+      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - 10, width: w, height: 16, rx: 3, fill: "var(--warn)", "fill-opacity": 0.18, "pointer-events": "none" }));
+    }
     for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier)) {
       const at = names.indexOf(transfer.chr), x = label + transfer.v.at * scale, base = 6 + at * row + 20, lift = 5 + 2.4 * Math.min(transfer.v.nsamples, 5);
       svg.append(s("line", { x1: x, x2: x, y1: base, y2: base - lift, stroke: tierFill(transfer.v.tier), "stroke-width": 1.5 }));
@@ -100,8 +121,12 @@ function genomeStrip(host, transfers, mode = "band") {
     svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     for (const [name, chromosome] of CHROM) {
       const x = left + chromosome.offset * scale, wide = chromosome.length * scale;
-      svg.append(s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)" }));
-      if (wide >= 13) svg.append(s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num" }, chromosomeLabel(name)));
+      svg.append(s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", class: "chr-hit", "data-chr": name }));
+      if (wide >= 13) svg.append(s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)));
+    }
+    for (const spot of activeSpots) {
+      const offset = CHROM.get(spot.chr).offset, cx = left + (offset + (spot.start + spot.stop) / 2) * scale, w = Math.max(4, (spot.stop - spot.start) * scale);
+      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - room - 8, width: w, height: room + 16, rx: 2, fill: "var(--warn)", "fill-opacity": 0.16, "pointer-events": "none" }));
     }
     for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {
       const x = left + (CHROM.get(transfer.chr).offset + transfer.v.at) * scale, lift = Math.min(room, 20 + 15 * Math.min(transfer.v.nsamples - 1, 4));
@@ -121,16 +146,16 @@ function genomeStrip(host, transfers, mode = "band") {
     }
   }
   host.append(svg);
-  attachMarks(svg, marks);
+  attachMarks(svg, marks, { filter });
   if (off) host.append(h("p", { class: "note" }, `${plural(off, "insertion")} ${off === 1 ? "lies" : "lie"} on pieces of the reference that are not among the chromosomes drawn here; the table has them.`));
 }
-const ariaOf = (placed, off) => `Where ${plural(placed.length, "insertion")} lie on the chromosomes${off ? `, and ${off} elsewhere` : ""}. Each mark is one insertion, coloured by its evidence level and taller for more samples. The table view lists them. Use the arrow keys to step from one to the next and Enter to open one.`;
+const ariaOf = (placed, off) => `Where ${plural(placed.length, "insertion")} lie on the chromosomes${off ? `, and ${off} elsewhere` : ""}. Each mark is one insertion, coloured by its evidence level and taller for more samples. Shaded bands mark 50 kb hotspots. Click a chromosome to filter. The table view lists them. Use the arrow keys to step from one to the next and Enter to open one.`;
 
-function genomeChart(transfers) {
+function genomeChart(transfers, filter = null) {
   const modes = [["band", "In one line"], ["tracks", "One line each"]];
   const holder = chart("genome", "Where they lie", {
-    legend: levelLegend(h("span", null, "taller: in more samples")),
-    draw: host => genomeStrip(host, transfers, genomeMode),
+    legend: levelLegend(h("span", null, "taller: in more samples"), h("span", null, h("i", { class: "sw hotspot-sw" }), "50 kb hotspot")),
+    draw: host => genomeStrip(host, transfers, genomeMode, { filter }),
     table: () => ({
       head: ["Place", "Donor", "Gene", "Evidence", "Samples", "Read pairs"],
       rows: [...transfers].sort((a, b) => a.v.position - b.v.position).map(transfer => [h("a", { href: insertionHref(transfer) }, transfer.v.locusText), donorShortLabel(transfer.v.donor, 28), transfer.v.genes[0] ?? "–", tierInfo(transfer.v.tier).label, transfer.v.nsamples, transfer.v.crossing]),

@@ -78,7 +78,7 @@ function viewGenome(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genome", askOf(ofMap(other))), rows = select(filter), root = h("div", { class: "stack" });
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), false], ["Along the Chromosomes", address("genome", askOf(filter)), true]]),
     pageHead("Along the chromosomes", ["Where ", rows.length ? insertionTally(filter) : "no insertion", " lie in the genome. Point at a mark to see what it is, and click it for its reads."], levelMenu(filter, at)), mapFilters(filter, at));
-  if (rows.length) root.append(genomeChart(rows));
+  if (rows.length) root.append(genomeChart(rows, filter));
   root.append(h("section", { class: "stack-s", "aria-label": "The insertions drawn above" }, listHead(filter, { at }), insertionsTable(filter, { at, limit: 25 })));
   return finish("Along the chromosomes", root, "genome");
 }

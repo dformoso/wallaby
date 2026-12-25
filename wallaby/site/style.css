@@ -466,6 +466,12 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .chip .kdot { margin-right: 0; }
 .insight-card .ic-k { display: inline-flex; align-items: center; }
 .insight-card .kdot { margin-right: 5px; }
+.ic-bar { display: flex; gap: 1px; height: 5px; margin: 3px 0 2px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.ic-bar i { display: block; height: 100%; }
+.ic-bar i.t1 { background: var(--t1); }
+.ic-bar i.t2 { background: var(--t2); }
+.ic-bar i.t3 { background: var(--t3); }
+.ic-bar i.t4 { background: var(--t4); }
 .dtag { display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; }
 .dtag.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .dtag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
@@ -521,6 +527,17 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .hm-muted-n { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: var(--tint); color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hm-rollup th, .hm-rollup td { border-top: 1px dashed var(--line-2); }
 .hm-inter th, .hm-inter td { border-top: 1px solid var(--line); }
+.heatmap tr.hl > th.hm-row, .heatmap thead th.hl, .heatmap td.hl,
+.cohort-matrix tr.hl > th.cm-row, .cohort-matrix thead th.hl, .cohort-matrix td.hl { background: var(--tint-2); }
+.heatmap tr.hl > th.hm-row, .heatmap thead th.hl .hm-rot,
+.cohort-matrix tr.hl > th.cm-row, .cohort-matrix thead th.hl .hm-rot { color: var(--ink); font-weight: 650; }
+.fb-host { display: grid; gap: var(--s-2); }
+.family-bars a:hover rect:first-child { fill: var(--tint-2); }
+.family-bars .fb-label { fill: var(--ink); font-size: 13px; }
+.family-bars .fb-val { fill: var(--ink-2); font-size: 12px; }
+.fb-legend .kdot { margin-right: 0; }
+.hotspot-sw { background: color-mix(in srgb, var(--warn) 38%, transparent); border: 1px solid var(--warn); }
+.chr-hit { cursor: pointer; }
 .cm-cell { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: color-mix(in srgb, var(--donor) calc(var(--level) * 100%), var(--tint)); color: var(--ink); font-size: 12px; text-decoration: none; font-variant-numeric: tabular-nums; }
 .cm-cell.joined { outline: 1.5px solid var(--ink-2); outline-offset: -1px; }
 .cm-cell b { padding: 0 3px; border-radius: 3px; background: var(--bg); line-height: 15px; font-size: 11px; }

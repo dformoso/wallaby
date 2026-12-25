@@ -517,7 +517,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -805,6 +805,38 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 2)).textContent, "Known human TE");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 3)).textContent, "Vector");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 4)).textContent, "Control");
+  });
+  check("Loop 2 adds crosshair data-col, insight tier mini-bars, SVG family bars, and chromosome hotspot shading with data-chr", () => {
+    const contigs = [
+      { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true },
+      { name: "is6110", label: "IS6110", kind: "bacterial_te", length: 1360, circular: false, info: { Family: "IS3" } },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hpv18", genes: "MYC", chr: "chr1", start: 1000, stop: 1300, samples: ["S1"], n_samples: 1, breakpoint: joinFor(1100, { donor_chrom: "hpv18" }), joins: [joinFor(1100, { donor_chrom: "hpv18" })] },
+        { ...engineCall(2, { tier: 3 }), virus: "hpv18", genes: "MYC", chr: "chr1", start: 5000, stop: 5300, samples: ["S2"], n_samples: 1, breakpoint: joinFor(5100, { donor_chrom: "hpv18" }), joins: [joinFor(5100, { donor_chrom: "hpv18" })] },
+        { ...engineCall(3, { tier: 2 }), virus: "is6110", genes: "TP53", chr: "chr2", start: 2000, stop: 2300, samples: ["S1"], n_samples: 1, breakpoint: joinFor(2100, { donor_chrom: "is6110" }), joins: [joinFor(2100, { donor_chrom: "is6110" })] },
+      ]),
+      donor: { name: "screen_v3", length: 9217, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chr2", 242193529]] },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
+      hotspots: [{ chr: "chr1", start: 1000, stop: 5300, transfers: [1, 2] }],
+    });
+    dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({ tier: "all" });
+    assert.ok(ov.findAll(n => (n.attrs.class ?? "").includes("ic-bar")).length === 2, "each insight card has a tier mini-bar");
+    assert.ok(ov.findAll(n => n.tag === "th" && n.attrs["data-col"] === "0").length >= 1, "heatmap column header carries data-col");
+    assert.ok(ov.findAll(n => n.tag === "td" && n.attrs["data-col"] === "0").length >= 1, "heatmap cells carry data-col");
+    const stripHost = domContext.document.createElement("div");
+    dom.genomeStrip(stripHost, dom.TRANSFERS, "band", { filter: { tier: "all" } });
+    assert.equal(stripHost.findAll(n => n.attrs.class === "hotspot-band").length, 1, "band mode shades active hotspot");
+    assert.ok(stripHost.findAll(n => n.attrs["data-chr"] === "chr1").length >= 1, "band mode tags chromosome with data-chr");
+    dom.genomeStrip(stripHost, dom.TRANSFERS, "tracks", { filter: { tier: "all" } });
+    assert.equal(stripHost.findAll(n => n.attrs.class === "hotspot-band").length, 1, "tracks mode shades active hotspot");
+    assert.ok(stripHost.findAll(n => n.attrs["data-chr"] === "chr2").length >= 1, "tracks mode tags chromosome with data-chr");
+    dom.overviewState.tab = "families";
+    const ovFam = dom.overviewBlock({ tier: "all" });
+    assert.equal(ovFam.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("family-bars")).length, 1, "By family tab draws SVG family bars");
   });
 }
 
