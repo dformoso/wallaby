@@ -30,33 +30,55 @@ function withDonorLinks(text, transfer) {
 // ---------- The verdict: is there an insertion here, where, and how do the reads show it ----------
 
 function verdict(transfer) {
-  const v = transfer.v, { point } = v, host = HOST(), label = donorLabel(point?.donor_chrom ?? v.donor), spot = spotText(transfer), where = spot ? `, ${spot}` : "", say_ = [];
+  const v = transfer.v, { point } = v, host = HOST(), label = donorLabel(point?.donor_chrom ?? v.donor), spot = spotText(transfer), where = spot ? ` (${spot})` : "", say_ = [];
+  const countsText = point?.donor != null
+    ? ([v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`)
+    : `${number(v.chimeric)} split, ${number(v.hybrid)} hybrid`;
+  const endsText = point?.donor != null ? (transfer.both_flanks ? " · 2 ends" : " · 1 end") : "";
+  const samplesText = SAMPLES.length > 1 && v.nsamples > 1 ? ` · ${number(v.nsamples)} samples` : "";
   if (point?.donor != null) {
     const part = featureText(point.donor, point.donor_chrom ?? v.donor);
-    say_.push(`${upper(host)} DNA meets ${label} DNA at base `, bold(place(transfer.chr, point.recipient)), `${where}. On the ${label} side the join is at base `, bold(number(point.donor)), part ? ` (${part}).` : ".");
-  } else if (point) say_.push(`Reads stop matching ${host} DNA at base `, bold(place(transfer.chr, point.recipient)), `${where}, and their partners match ${label}. No read runs through this join, so its base on ${label} is not known.`);
-  else say_.push(`Read pairs with one read on ${host} DNA and the other on ${label} gather at `, bold(region(transfer.chr, transfer.start, transfer.stop)), `${where}. No read runs through the join, so its exact base is not known.`);
-  const aside = v.chimeric > 0 && point?.donor == null ? ", though at another base than most" : ""; // a chimeric read shows a join of its own when the main one is not read through
-  const seen = [v.chimeric ? `${plural(v.chimeric, "DNA fragment")} ${v.chimeric === 1 ? "has" : "have"} a read that crosses from one genome into the other${aside}` : "", v.hybrid ? `${v.chimeric ? number(v.hybrid) + " more" : plural(v.hybrid, "DNA fragment")} ${v.hybrid === 1 ? "has" : "have"} one read on each genome` : ""].filter(Boolean);
-  if (seen.length) say_.push(` ${seen.join(", and ")}.`);
-  if (transfer.both_flanks) say_.push(" Both ends of the insertion were found.");
-  if (SAMPLES.length > 1 && v.nsamples > 1) say_.push(` It is seen in ${number(v.nsamples)} of ${plural(SAMPLES.length, "sample")}.`);
+    say_.push(`${upper(host)} meets ${label} at `, bold(place(transfer.chr, point.recipient)), " ↔ ", bold(number(point.donor)), `${part ? ` (${part})` : ""}${where} · ${countsText}${endsText}${samplesText}`);
+  } else if (point) {
+    say_.push(`Reads stop at `, bold(place(transfer.chr, point.recipient)), `${where} · ${countsText} · ${label} base unknown${samplesText}`);
+  } else {
+    say_.push(`Crossing pairs at `, bold(region(transfer.chr, transfer.start, transfer.stop)), `${where} · ${countsText} · join not resolved${samplesText}`);
+  }
+  const bal = evidenceBalance(transfer), tot = Math.max(1, bal.rows.length);
+  const segs = [["ok", bal.forCount], ["neut", bal.neutralCount], ["warn", bal.againstCount]].filter(([, n]) => n > 0);
+  const agRows = bal.rows.filter(r => r.againstText);
+  const neutRow = !agRows.length ? bal.rows.find(r => !r.forText && !r.againstText && r.note) : null;
+  const chips = agRows.length
+    ? [...agRows.slice(0, 3).map(r => tipOn(h("span", { class: "ev-chip warn", tabindex: "0" }, r.label), () => [r.label, r.againstText])), agRows.length > 3 ? h("span", { class: "ev-chip neut" }, `+${number(agRows.length - 3)}`) : null]
+    : neutRow ? [tipOn(h("span", { class: "ev-chip neut", tabindex: "0" }, neutRow.id === "structure" && /Only one end/.test(neutRow.note) ? "1 end only" : neutRow.label), () => [neutRow.label, neutRow.note])] : [];
   return h("div", { class: `verdict t${v.tier}` }, h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")),
-    h("div", null, h("p", { class: "sentence" }, say_), v.flags.length ? cautions(v.flags) : null,
-      h("p", { class: "rankline" }, `Rank #${number(v.place)}/${number(TRANSFERS.length)} · ${number(v.checks.passed)}/${number(v.checks.applicable)} checks · `, h("button", { class: "link", type: "button", onclick: showRank }, "How rank works"))));
+    h("div", null, h("p", { class: "sentence" }, say_),
+      h("div", { class: "ev-brief" },
+        h("span", { class: "ev-meter", "aria-hidden": "true" }, segs.map(([cls, n]) => h("i", { class: cls, style: { width: `${(n / tot * 100).toFixed(1)}%` } }))),
+        h("span", { class: "ev-counts" }, h("span", { class: "ev-ok" }, `✓ ${number(bal.forCount)} for`), " · ", h("span", { class: bal.againstCount ? "ev-warn" : "ev-neut" }, `✕ ${number(bal.againstCount)} against`)),
+        ...chips.filter(Boolean),
+        h("button", { class: "link ev-more", type: "button", onclick: showWhy }, "Full breakdown ↓")),
+      bal.tension ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null,
+      h("p", { class: "rankline" }, `Rank #${number(v.place)}/${number(TRANSFERS.length)} · ${number(v.checks.passed)}/${number(v.checks.applicable)} checks · `, h("button", { class: "link", type: "button", onclick: showWhy }, "Full breakdown"), " · ", h("button", { class: "link", type: "button", onclick: showRank }, "How rank works"))));
 }
-// Open rank-explanation fold and focus its summary
-function showRank() {
-  const box = $("rank");
+// Open rank-explanation or evidence-breakdown fold and focus its summary
+function showFold(id) {
+  const box = $(id);
   if (!box) return;
   box.open = true;
   box.scrollIntoView({ block: "start" });
   box.querySelector("summary")?.focus({ preventScroll: true });
 }
-// First two cautions visible; remainder folded
-function cautions(flags) {
-  const item = flag => h("li", null, icon("warn"), h("span", null, flag.text)), rest = flags.slice(2);
-  return h("div", { class: "cautions" }, h("ul", null, flags.slice(0, 2).map(item)), rest.length ? h("details", null, h("summary", null, `${plural(rest.length, "more caution")}: ${rest.map(flag => cautionWord(flag.code)).join(", ")}`), h("ul", null, rest.map(item))) : null);
+const showRank = () => showFold("rank");
+const showWhy = () => showFold("why");
+function evidenceBalanceTable(transfer, bal = evidenceBalance(transfer)) {
+  const v = transfer.v;
+  const cell = (txt, cls, mk, note) => (txt ? h("td", { class: cls }, h("span", { class: `ev-mk ${mk}`, "aria-hidden": "true" }, mk === "ok" ? "✓" : "✕"), txt) : h("td", { class: cls }, note ? h("span", { class: "ev-neut" }, note) : h("span", { class: "ev-dash" }, "–")));
+  return h("div", { class: "ev-box" },
+    bal.tension ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null,
+    h("div", { class: "tablewrap ev-wrap" }, h("table", { class: "ev-bal", "aria-label": "Evidence for and against this insertion" },
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Factor"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), h("th", { scope: "col" }, `Against (${number(bal.againstCount)})`))),
+      h("tbody", null, bal.rows.map(row => h("tr", null, h("th", { scope: "row" }, row.label), cell(row.forText, "ev-for", "ok", !row.againstText ? row.note : ""), cell(row.againstText, "ev-ag", "warn", "")))))));
 }
 
 // ---------- The reads ----------
@@ -152,15 +174,101 @@ function readsLegend(reads, view, { weak = false, farOther = false, farAway = fa
 
 // ---------- What stands behind the folds ----------
 
+function evidenceVisuals(transfer, bal) {
+  const v = transfer.v, seen = v.detail.pairs, res = v.checks.resolved, X = 178, W = 352, H = 16;
+  const tot = Math.max(1, bal.rows.length), els = [];
+  let y = 16;
+  // Row 1: MECE balance strip
+  els.push(s("text", { x: X - 10, y: y + 12, "text-anchor": "end", class: "strong" }, "MECE balance"));
+  let cx = X;
+  for (const [col, n] of [["var(--ok)", bal.forCount], ["var(--line-2)", bal.neutralCount], ["var(--warn)", bal.againstCount]]) {
+    if (!n) continue;
+    const sw = (n / tot) * W;
+    els.push(s("rect", { x: cx.toFixed(1), y, width: Math.max(2, sw).toFixed(1), height: H, rx: 3, fill: col }));
+    cx += sw;
+  }
+  const bLbl = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neut` : ""}`;
+  els.push(s("text", { x: X + W + 10, y: y + 12, class: "num" }, bLbl));
+  y += 30;
+  const barRow = (label, val, max, thr, thrLbl, ok, valLbl) => {
+    const bw = clamp(max > 0 ? (val / max) * W : 0, 0, W), tx = X + clamp(max > 0 ? (thr / max) * W : 0, 0, W);
+    els.push(
+      s("text", { x: X - 10, y: y + 12, "text-anchor": "end" }, label),
+      s("rect", { x: X, y: y + 2, width: W, height: 12, rx: 3, fill: "var(--tint)" }),
+      s("rect", { x: X, y: y + 2, width: bw.toFixed(1), height: 12, rx: 3, fill: ok ? "var(--ok)" : "var(--warn)" }),
+      s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 2, y2: y + 18, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
+      s("text", { x: tx.toFixed(1), y: y - 4, "text-anchor": "middle", class: "ev-thr" }, thrLbl),
+      s("text", { x: X + W + 10, y: y + 12, class: "num" }, valLbl),
+    );
+    y += 30;
+  };
+  if (res && v.point?.reach) {
+    const [hr, dr] = v.point.reach, mx = Math.max(120, hr, dr);
+    barRow("Host reach", hr, mx, REACH_MIN, "35 bp", hr >= REACH_MIN, `${number(hr)} bp`);
+    barRow("Donor reach", dr, mx, REACH_MIN, "35 bp", dr >= REACH_MIN, `${number(dr)} bp`);
+  } else if (!res && seen?.hParts >= 3) {
+    const pct = seen.dClip / seen.hParts;
+    barRow("Double-clipped mates", pct, 1, 0.5, "50%", pct < 0.5, `${number(seen.dClip)}/${number(seen.hParts)} (${Math.round(pct * 100)}%)`);
+    if (seen.stored > 0) barRow("Pairs ≥35 bp both", seen.longPairs / seen.stored, 1, 0.01, ">0", seen.longPairs > 0, `${number(seen.longPairs)}/${number(seen.stored)}`);
+  }
+  if (v.fragments > 0) {
+    const sh = v.chimeric / v.fragments;
+    barRow("Split-read share", sh, 1, SPLIT_SHARE, "10%", sh >= SPLIT_SHARE, shareText(sh));
+  }
+  if (transfer.log10_e != null) {
+    const sep = Math.max(0, -transfer.log10_e), thr = Math.max(0, -Math.log10(ALPHA)), mx = Math.max(20, thr * 4, Math.min(60, sep));
+    barRow("Noise separation", Math.min(sep, mx), mx, thr, `α=${ALPHA}`, v.significant, transfer.chance ? tidyChance(transfer.chance) : chanceWords(transfer.log10_e));
+  }
+  return s("svg", { class: "chart ev-svg", viewBox: `0 0 680 ${y + 2}`, role: "img", "aria-label": `Evidence summary bars: ${bLbl}` }, els);
+}
+function tierCriteriaList(transfer, bal) {
+  const v = transfer.v, info = tierInfo(v.tier), codes = new Set(v.flagCodes);
+  const items = [];
+  const add = (state, head, body) => items.push(h("li", null, h("span", { class: `ev-mk ${state === "pass" ? "ok" : state === "fail" ? "warn" : "neut"}`, "aria-hidden": "true" }, state === "pass" ? "✓" : state === "fail" ? "✕" : "·"), h("span", null, bold(`${head}: `), body)));
+  if (!PROVEN_BY_ENGINE) {
+    add("neut", info.label, info.rule ? `${upper(info.rule)}.` : "Legacy run rules apply.");
+    return h("ul", { class: "ev-rules" }, items);
+  }
+  const many = META.calling?.high_fragments ?? 5, some = META.calling?.confident_split ?? 3;
+  const p = v.point, r = p?.reach, res = v.checks.resolved, pairs = v.counted ?? v.hybrid, frags = p?.fragments ?? 0;
+  const reachOk = res && !codes.has("short_overhang") && (!r || Math.min(...r) >= REACH_MIN);
+  const donorOk = !codes.has("donor_absent"), cleanIdx = activeChecks().findIndex(c => c.key === "clean"), cleanOk = cleanIdx < 0 || v.checks.states[cleanIdx] !== "fail";
+  if (v.tier === 1) {
+    add(reachOk && frags >= many && pairs >= 1 ? "pass" : "neut", "Path A (single-sided)", `≥${number(many)} proven split fragments + ≥1 counted pair (here: ${number(frags)} split, ${number(pairs)} pairs)`);
+    add(reachOk && frags >= some && transfer.both_flanks ? "pass" : "neut", "Path B (dual-sided)", `≥${number(some)} proven split fragments + both ends found (here: ${number(frags)} split, ${transfer.both_flanks ? "2 ends" : "1 end"})`);
+    add(reachOk ? "pass" : "fail", "Join proof", `≥35 bp reach on each side with ≥30 unique bp (here: ${r ? `${number(r[0])}/${number(r[1])} bp` : "not resolved"})`);
+    add(donorOk && cleanOk ? "pass" : "fail", "Donor & artifact gate", donorOk && cleanOk ? "donor reads present and locus passes artifact gate" : "see failing rows in table above");
+  } else if (v.tier === 2) {
+    add(reachOk && frags >= some ? "pass" : "neut", "Path A (split reads)", `≥${number(some)} proven split fragments with ≥35 bp reach (here: ${number(frags)} split${r ? `, ${number(r[0])}/${number(r[1])} bp` : ""})`);
+    add(pairs >= some + 2 && !bal.doubleClipped ? "pass" : "fail", "Path B (pairs only)", `≥${number(some + 2)} counted spanning pairs with ≥30 bp mates (here: ${number(pairs)} pairs${bal.doubleClipped ? ", double-clipped!" : ""})`);
+    add(donorOk && !bal.blocking ? "pass" : "fail", "Donor & artifact gate", donorOk && !bal.blocking ? "donor reads present and no blocking artifact" : "failed — review table above");
+  } else if (v.tier === 3) {
+    add(v.held ? "fail" : "neut", v.held ? "Held-back call" : "Modest support", v.held ? `lowered from ${tierInfo(v.held).label} by the proof or artifact gate` : "2 split fragments, ≥2 spanning pairs, or 1 split + 1 pair");
+    add(v.significant ? "pass" : "fail", "Random-noise check", `E < α (${ALPHA})`);
+  } else {
+    add("neut", info.label || "Weak", `1 uniquely placed read/pair, or E ≥ α (${ALPHA})`);
+  }
+  return h("ul", { class: "ev-rules" }, items);
+}
 function whyInside(transfer) {
-  const v = transfer.v, words = tidyChance(transfer.chance ?? ""), noise = v.rows.map(row => BY_SAMPLE.get(row.sample)?.alone).filter(value => value != null), info = tierInfo(v.tier);
-  return h("div", { class: "stack-s" },
-    info.rule ? h("p", null, bold(`${info.label} means: `), `${upper(info.rule)}.`) : null,
-    h("ul", { class: "plain" }, v.why.filter(text => !/^unrelated fragments/.test(text)).map(text => h("li", null, withDonorLinks(tidyChance(text), transfer)))),
-    words ? h("p", null, bold("Chance: "), `unrelated fragments would pile up like this ${words}${v.significant ? "." : ", so this many fragments is within what chance gives here."} That rules out chance only. A stretch of ${HOST()} DNA that resembles the donor piles reads up just the same.`,
-      noise.length ? ` ${v.rows.length === 1 ? "This sample has" : "These samples have"} ${noise.length > 1 ? `${number(least(noise))} to ${number(top(noise))}` : number(noise[0])} stray fragments, the background noise that the count is measured against.` : "") : null,
-    transfer.confidence ? h("p", { class: "muted" }, `The best single place was called with ${transfer.confidence} confidence; the evidence level above is the better guide.`) : null,
-    h("p", null, h("a", { href: address("help", { part: "evidence" }) }, "The four evidence levels and their rules")));
+  const v = transfer.v, bal = evidenceBalance(transfer), words = tidyChance(transfer.chance ?? (transfer.log10_e != null ? chanceWords(transfer.log10_e) : "")), noise = v.rows.map(row => BY_SAMPLE.get(row.sample)?.alone).filter(value => value != null), info = tierInfo(v.tier);
+  const notes = v.why.filter(text => !/^unrelated fragments/.test(text));
+  return h("div", { class: "stack-s why-full" },
+    h("h3", null, "Evidence balance & proof thresholds"),
+    evidenceVisuals(transfer, bal),
+    h("h3", null, "Factor-by-factor assessment (7-factor MECE)"),
+    evidenceBalanceTable(transfer, bal),
+    h("h3", null, `What ${info.label} requires`),
+    tierCriteriaList(transfer, bal),
+    h("h3", null, "Engine notes & chance test"),
+    notes.length ? h("ul", { class: "ev-bullets" }, notes.map(text => h("li", null, withDonorLinks(tidyChance(text), transfer)))) : null,
+    words ? facts([
+      { label: "By chance", value: words, note: v.significant ? `below α = ${ALPHA}` : `within chance (α = ${ALPHA})` },
+      noise.length ? { label: "Sample noise", value: noise.length > 1 ? `${number(least(noise))}–${number(top(noise))}` : number(noise[0]), note: "stray donor fragments" } : null,
+      { label: "What it rules out", value: "Random placement only", note: "repeats need the artifact gate" },
+    ]) : null,
+    transfer.confidence ? h("p", { class: "muted" }, `Best single place confidence: ${transfer.confidence}; the evidence tier above is the better guide.`) : null,
+    h("p", null, h("a", { href: address("help", { part: "m-tiers" }) }, "Full methods & tier rules →")));
 }
 // How this insertion's place in the list is made: each check with what it found, the cautions that failures add, and the order
 function rankInside(transfer) {
@@ -331,9 +439,10 @@ function viewInsertion(route) {
       { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
       teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,
     ])), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " "), open: Boolean(teFp.termini_ok || teFp.observed_tsd_bp != null) }) : null;
+  const bal = evidenceBalance(transfer);
   root.append(h("div", { class: "folds" },
     teFold,
-    fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: "the rule, the reasons, chance" }),
+    fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstCount)} against · charts, table & rules`, open: Boolean(bal.tension && v.tier >= 1 && v.tier <= 2) }),
     fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed`, counted: true }),
     fold("The joins, base by base", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
     several || SAMPLES.length > 1 ? fold("The samples that have it", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: several }) : null,

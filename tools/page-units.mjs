@@ -21,7 +21,7 @@ vm.createContext(context);
 vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
 globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
-  adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; },
+  adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, get PROVEN() { return PROVEN_BY_ENGINE; },
   parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES,
   SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag, sampleDepthX, formatDepthX, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel };`, context, { filename: "page.js" });
 const api = context.__api;
@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -1828,6 +1828,120 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(sigHost.findAll(n => (n.attrs.class ?? "").includes("signal-funnel")).length, 0);
     assert.ok(!sigHost.textContent.includes("Evidence tiers"));
     assert.ok(sigHost.textContent.includes("Repeat & biological context") && sigHost.textContent.includes("Top cautions"));
+  });
+  check("MECE 7-factor evidenceBalance, brief top verdict, and comprehensive bottom whyInside", () => {
+    // 1. MECE invariants across EVIDENCE_FACTORS
+    const ids = dom.EVIDENCE_FACTORS.map(f => f.id), labels = dom.EVIDENCE_FACTORS.map(f => f.label);
+    assert.equal(new Set(ids).size, ids.length, "factor ids must be unique");
+    assert.equal(new Set(labels).size, labels.length, "factor labels must be unique");
+    const seenCodes = new Set();
+    for (const f of dom.EVIDENCE_FACTORS) {
+      for (const code of f.codes) {
+        assert.ok(!seenCodes.has(code), `duplicate caution code in EVIDENCE_FACTORS: ${code}`);
+        seenCodes.add(code);
+      }
+    }
+    const allCodes = new Set([
+      ...dom.CAUTION_SPEC.map(([c]) => c).filter(c => c !== "held"),
+      ...Object.keys(dom.CAUTIONS),
+      ...dom.HELD_CAUSES.map(([c]) => c),
+      ...Object.keys(dom.CHECK_CAUTIONS),
+    ]);
+    for (const code of allCodes) {
+      assert.ok(dom.FACTOR_CODES.has(code), `caution code missing from EVIDENCE_FACTORS: ${code}`);
+    }
+
+    const contigs = [
+      { name: "hiv1", label: "HIV-1", kind: "virus", length: 9181, circular: false, genes: [{ name: "5'LTR", kind: "LTR", start: 1, end: 634 }] },
+      { name: "hpv18", label: "HPV18", kind: "virus", length: 7857, circular: true, genes: [] },
+      { name: "isnme4", label: "ISNme4", kind: "bacterial_te", length: 1200, circular: false, genes: [] },
+      { name: "vec1", label: "pT2_SB", kind: "vector", length: 5000, circular: true, genes: [] },
+    ];
+    // Build 39 human parts for ISNme4 #3941-like call: 36 double-clipped (30S30M91S), 3 single-clipped, all len=30
+    const isnDetail = Array.from({ length: 39 }, (_, i) => [
+      0, `S1.r${i}`,
+      [[2976227, 2976256, i < 36 ? 30 : 0, 91, "+"]],
+      [[480 + (i % 5) * 10, 620 + (i % 5) * 10, 0, 0, "+", "isnme4"]],
+      2,
+    ]);
+    const bpL = { flank: "L", recipient: 1000, donor: 1, donor_chrom: "hiv1", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [70, 80], microhomology: 2 };
+    const bpR = { flank: "R", recipient: 1005, donor: 9181, donor_chrom: "hiv1", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [68, 75], microhomology: 0 };
+    const bpOne = { flank: "L", recipient: 2000, donor: 25, donor_chrom: "hpv18", orientation: "+", fragments: 12, split: 10, clipped: 0, reach: [65, 74], microhomology: 1 };
+    const bpCut = { flank: "L", recipient: 2976256, donor: null, donor_chrom: null, orientation: null, fragments: 29, split: 0, clipped: 29, reach: null };
+
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        // 1. Clean dual-sided Confirmed HIV-1 with LTR + TSD
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 990, stop: 1010, samples: ["S1"], n_samples: 1, split: 20, discordant: 8, fragments: 28, reads: 30, both_flanks: true, resolved: true, significant: true, log10_e: -40, chance: "about 1 in 10^40", breakpoint: bpL, joins: [bpL, bpR], loci: ["S1:1"], why: ["20 fragments join chr1:1,000 to HIV-1:1"], te_fingerprint: { family: "HIV-1", class: "virus", terminal: "LTR", termini_ok: true, observed_tsd_bp: 5, tsd_seq: "ACGTA", verdict: "canonical_transposition" } },
+        // 2. Single-sided Confirmed HPV18
+        { ...engineCall(2, { tier: 1 }), virus: "hpv18", chr: "chr8", start: 1990, stop: 2010, samples: ["S1"], n_samples: 1, split: 10, discordant: 6, fragments: 16, reads: 18, both_flanks: false, resolved: true, significant: true, log10_e: -30, chance: "about 1 in 10^30", breakpoint: bpOne, joins: [bpOne], loci: ["S1:2"], flags: [flag("one_sided", "Only one end of the insertion was found.")], why: ["10 fragments join chr8:2,000 to HPV18:25"] },
+        // 3. Stale Batch-1 #3941-like ISNme4 (tier 2, 0 split, 29 discordant, 36/39 double-clipped)
+        { ...engineCall(3941, { tier: 2 }), virus: "isnme4", chr: "chr5", start: 2976225, stop: 2976256, samples: ["S1"], n_samples: 1, split: 0, discordant: 29, fragments: 29, reads: 39, both_flanks: false, resolved: false, significant: true, log10_e: -52.3, chance: "about 1 in 10^52", breakpoint: bpCut, joins: [bpCut], loci: ["S1:3941"], flags: [flag("unresolved", "Not resolved"), flag("known_human_te_site", "Inside L1M5")], human_repeat: { name: "L1M5", family: "LINE/L1", distance: 0, inside: true }, why: ["29 fragments end at chr5:2,976,256"] },
+        // 4. Held-back lab_vector with internal break
+        { ...engineCall(4, { tier: 3, held: 1 }), virus: "vec1", chr: "chr2", start: 500, stop: 600, samples: ["S1"], n_samples: 1, split: 6, discordant: 2, fragments: 8, reads: 10, both_flanks: false, resolved: true, significant: true, log10_e: -18, breakpoint: { ...bpOne, donor_chrom: "vec1", donor: 500 }, joins: [{ ...bpOne, donor_chrom: "vec1", donor: 500 }], loci: ["S1:4"], flags: [flag("lab_vector", "Lab vector")], te_fingerprint: { family: "pT2_SB", class: "vector", terminal: "TIR", termini_ok: false, vector_risk: true, verdict: "internal_break" } },
+        // 5. Future unknown caution code fallback + negative observed_tsd_bp host deletion
+        { ...engineCall(5, { tier: 2 }), virus: "hpv18", chr: "chr3", start: 100, stop: 200, samples: ["S1"], n_samples: 1, split: 5, discordant: 3, fragments: 8, reads: 9, both_flanks: false, resolved: true, significant: true, log10_e: -20, breakpoint: { ...bpOne, recipient: 150 }, joins: [{ ...bpOne, recipient: 150 }], loci: ["S1:5"], flags: [flag("future_custom_check", "Custom warning text")], te_fingerprint: { family: "hpv18", class: "virus", terminal: "none", termini_ok: null, observed_tsd_bp: -19, verdict: "viral_integration" } },
+      ]),
+      donor: { name: "screen_v3", length: 23238, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chr2", 242193529], ["chr3", 198295559], ["chr5", 181538259], ["chr8", 145138636]] },
+      samples: [{ name: "S1", stage: "done", alone: 120 }],
+      loci: [
+        { key: "S1:1", id: 1, chr: "chr1", start: 990, stop: 1010, sample: "S1", pairs: 28, fragments: 28, split: 20, discordant: 8, shared: 0, breakpoints: [bpL, bpR], detail: [[0, "S1.a", [[930, 1000, 0, 80, "+"]], [[1, 80, 70, 0, "+", "hiv1"]], 3]] },
+        { key: "S1:2", id: 2, chr: "chr8", start: 1990, stop: 2010, sample: "S1", pairs: 16, fragments: 16, split: 10, discordant: 6, shared: 0, breakpoints: [bpOne], detail: [[0, "S1.b", [[1935, 2000, 0, 74, "+"]], [[25, 98, 65, 0, "+", "hpv18"]], 3]] },
+        { key: "S1:3941", id: 3941, chr: "chr5", start: 2976225, stop: 2976256, sample: "S1", pairs: 29, fragments: 29, split: 0, discordant: 29, shared: 0, breakpoints: [bpCut], detail: isnDetail },
+        { key: "S1:4", id: 4, chr: "chr2", start: 500, stop: 600, sample: "S1", pairs: 8, fragments: 8, split: 6, discordant: 2, shared: 0, breakpoints: [], detail: [] },
+        { key: "S1:5", id: 5, chr: "chr3", start: 100, stop: 200, sample: "S1", pairs: 8, fragments: 8, split: 5, discordant: 3, shared: 0, breakpoints: [], detail: [] },
+      ],
+    });
+
+    // Clean dual-sided HIV-1
+    const t1 = dom.TRANSFERS.find(t => t.id === 1), b1 = dom.evidenceBalance(t1);
+    assert.equal(b1.forCount, 7); assert.equal(b1.againstCount, 0); assert.equal(b1.tension, "");
+    assert.match(b1.rows.find(r => r.id === "scar").forText, /Canonical transposition/);
+    const v1 = dom.verdict(t1);
+    assert.equal(v1.findAll(n => (n.attrs.class ?? "").includes("ev-brief")).length, 1, "top verdict renders brief strip");
+    assert.equal(v1.findAll(n => n.tag === "table").length, 0, "top verdict omits full MECE table");
+    assert.equal(v1.findAll(n => (n.attrs.class ?? "").includes("cautions")).length, 0, "legacy .cautions removed");
+    const w1 = dom.whyInside(t1);
+    assert.equal(w1.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg")).length, 1, "bottom whyInside renders proof SVG");
+    assert.equal(w1.findAll(n => n.tag === "table" && (n.attrs.class ?? "").includes("ev-bal")).length, 1, "bottom whyInside renders full MECE table");
+    assert.equal(w1.findAll(n => n.tag === "ul" && (n.attrs.class ?? "").includes("ev-rules")).length, 1, "bottom whyInside renders bulleted live tier rules");
+    assert.ok(w1.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("part=m-tiers")).length === 1, "links to m-tiers");
+
+    // Single-sided HPV18 (not penalized)
+    const t2 = dom.TRANSFERS.find(t => t.id === 2), b2 = dom.evidenceBalance(t2);
+    assert.equal(b2.againstCount, 0); assert.equal(b2.neutralCount, 1);
+    assert.match(b2.rows.find(r => r.id === "structure").note, /Only one end found/);
+    assert.equal(b2.rows.find(r => r.id === "structure").againstText, "");
+
+    // Stale Batch-1 #3941 ISNme4
+    const t3 = dom.TRANSFERS.find(t => t.id === 3941), b3 = dom.evidenceBalance(t3);
+    assert.equal(b3.blocking, true); assert.equal(b3.doubleClipped, true);
+    assert.match(b3.tension, /Engine tier is Probable, but \d+ of \d+ checks fail and most human mates are double-clipped/);
+    assert.match(b3.rows.find(r => r.id === "junction").againstText, /No split read crosses the join/);
+    assert.equal(b3.rows.find(r => r.id === "junction").forText, "");
+    assert.match(b3.rows.find(r => r.id === "pairs").againstText, /36 of 39 human matches are clipped on both ends/);
+    assert.match(b3.rows.find(r => r.id === "pairs").againstText, /None of the 39 stored pairs reach 35 bp/);
+    assert.match(b3.rows.find(r => r.id === "host").againstText, /LINE\/L1: L1M5/);
+    const ins3 = dom.viewInsertion({ args: ["3941"], query: new URLSearchParams() }).node;
+    assert.ok(ins3.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length >= 1, "viewInsertion shows tension alert");
+    assert.equal(ins3.findAll(n => (n.attrs.class ?? "").includes("cautions")).length, 0);
+    const whyFold = ins3.findAll(n => n.attrs.id === "why")[0];
+    assert.ok(whyFold && "open" in whyFold.attrs, "#why auto-opens on verdict tension");
+    whyFold.make();
+    assert.ok(whyFold.textContent.includes("Double-clipped mates") && whyFold.textContent.includes("36 of 39") && whyFold.textContent.includes("LINE/L1: L1M5"));
+
+    // Held-back lab_vector
+    const t4 = dom.TRANSFERS.find(t => t.id === 4), b4 = dom.evidenceBalance(t4);
+    assert.match(b4.tension, /^Held back:/);
+    assert.match(b4.rows.find(r => r.id === "donor").againstText, /lab vector/);
+    assert.match(b4.rows.find(r => r.id === "scar").againstText, /plasmid\/vector shearing risk/);
+
+    // Future unknown flag fallback + negative observed_tsd_bp renders neutrally as host deletion
+    const t5 = dom.TRANSFERS.find(t => t.id === 5), b5 = dom.evidenceBalance(t5);
+    assert.equal(b5.rows.find(r => r.id === "other")?.againstText, "Custom warning text");
+    assert.equal(b5.rows.find(r => r.id === "scar")?.forText, "");
+    assert.equal(b5.rows.find(r => r.id === "scar")?.note, "19 bp host deletion at join");
   });
 }
 

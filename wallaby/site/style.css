@@ -380,18 +380,47 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .steps select { max-width: 270px; }
 #view:has(.verdict) .stack { gap: var(--s-5); }
 .verdict { display: grid; grid-template-columns: auto 1fr; gap: var(--s-1) var(--s-4); }
+.verdict > div { min-width: 0; }
 .verdict .level { display: flex; align-items: center; gap: var(--s-3); height: fit-content; font-size: var(--f-3); white-space: nowrap; }
 .verdict .strength { width: 32px; height: 20px; }
-.cautions { display: grid; gap: var(--s-1); margin-top: var(--s-3); }
-.rankline { margin-top: var(--s-3); color: var(--ink-2); }
-.cautions ul { display: grid; gap: var(--s-1); }
-.cautions summary { width: fit-content; padding-left: 23px; color: var(--ink-2); cursor: pointer; }
-.cautions summary::marker { content: ""; }
-.cautions summary:hover, .cautions summary:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
-.cautions summary::after { content: " (show)"; color: var(--link); }
-.cautions [open] summary::after { content: " (hide)"; }
-.cautions li { display: flex; gap: var(--s-2); color: var(--ink-2); max-width: 100ch; }
-.cautions .ico { width: 15px; height: 15px; margin-top: 5px; color: var(--warn); }
+.ev-brief { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: var(--s-2); font-size: var(--f-1); }
+.ev-meter { display: inline-flex; width: 72px; height: 8px; overflow: hidden; border-radius: 4px; background: var(--tint); }
+.ev-meter i { display: block; height: 100%; }
+.ev-meter .ok { background: var(--ok); }
+.ev-meter .neut { background: var(--line-2); }
+.ev-meter .warn { background: var(--warn); }
+.ev-counts { white-space: nowrap; font-weight: 600; }
+.ev-ok { color: var(--ok); }
+.ev-warn { color: var(--warn); }
+.ev-chip { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.ev-chip.warn { background: color-mix(in srgb, var(--warn) 14%, var(--bg)); color: var(--warn); }
+.ev-chip.neut { background: var(--tint); color: var(--ink-2); }
+.ev-more { margin-left: auto; font-size: var(--f-1); }
+.ev-box { display: grid; gap: var(--s-2); }
+.ev-alert { display: flex; gap: var(--s-2); align-items: flex-start; margin: var(--s-2) 0 0; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--tint); color: var(--ink-2); font-size: var(--f-1); line-height: 1.4; }
+.ev-box .ev-alert { margin-top: 0; }
+.ev-alert.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--bg)); color: var(--ink); }
+.ev-alert .ico { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--warn); }
+.ev-wrap { border: 1px solid var(--line); border-radius: 8px; }
+.ev-bal { width: 100%; border-collapse: collapse; font-size: var(--f-1); }
+.ev-bal th, .ev-bal td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+.ev-bal tbody tr:last-child th, .ev-bal tbody tr:last-child td { border-bottom: 0; }
+.ev-bal thead th { background: var(--tint); color: var(--ink-3); font-weight: 600; }
+.ev-bal tbody th { width: 148px; white-space: nowrap; font-weight: 600; color: var(--ink-2); }
+.ev-mk { display: inline-block; width: 15px; font-weight: 700; }
+.ev-mk.ok { color: var(--ok); }
+.ev-mk.warn { color: var(--warn); }
+.ev-mk.neut, .ev-neut { color: var(--ink-2); }
+.ev-dash { color: var(--ink-3); }
+.why-full h3 { margin: var(--s-2) 0 0; font-size: var(--f-1); font-weight: 650; color: var(--ink-2); }
+.why-full h3:first-child { margin-top: 0; }
+.ev-svg { max-width: 680px; }
+.ev-svg .ev-thr { font-size: 10px; fill: var(--ink-3); }
+.ev-rules, .ev-bullets { display: grid; gap: 6px; margin: 0; padding: 0; font-size: var(--f-1); }
+.ev-rules { list-style: none; }
+.ev-rules li { display: flex; gap: 6px; align-items: baseline; }
+.ev-bullets { padding-left: 18px; color: var(--ink-2); }
+.rankline { margin-top: var(--s-2); color: var(--ink-2); font-size: var(--f-1); }
 .goon { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .goon h2 { font-size: var(--f-1); color: var(--ink-3); font-weight: 600; }
 .goon ul { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 0; }

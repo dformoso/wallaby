@@ -103,9 +103,7 @@ def strip_js_comments(text):
 
     def flush():
         nonlocal line_start, indent
-        if indent:
-            out.append(indent)
-            indent = ""
+        indent = ""
         line_start = False
 
     while i < n:
@@ -113,10 +111,9 @@ def strip_js_comments(text):
         nxt = text[i + 1] if i + 1 < n else ""
         if state == "code":
             if ch == "\n":
-                if indent:
-                    out.append(indent)
-                    indent = ""
-                out.append("\n")
+                indent = ""
+                if not (line_start and not brace_stack):
+                    out.append("\n")
                 line_start = True
                 i += 1
             elif ch in " \t\r":

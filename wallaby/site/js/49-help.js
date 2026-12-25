@@ -337,7 +337,7 @@ function mChecks() {
   return mSec("m-chk", `11. Page ranking order & live ${list.length}-check checklist`, "Engine tiers never change; default sorting puts the best-evidenced calls first.",
     h("div", { class: "m-card" }, h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "tier", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), ". ", h("a", { href: listHref({ order: "engine" }) }, "Switch to engine order"), ".")),
     h("ol", { class: "m-cl" }, list.map((c, i) => h("li", null, h("span", { class: "m-cn" }, String(i + 1)), h("code", { class: "mono" }, c.key), h("span", null, c.label)))),
-    h("p", { class: "note" }, PROVEN_BY_ENGINE ? "Bonus: ltr (±5 bp of outer LTR). All 9 checks active." : "Legacy doc: 9th donor check omitted."));
+    h("p", { class: "note" }, PROVEN_BY_ENGINE ? "Bonus: ltr (±5 bp of outer LTR). All 9 checks active. " : "Legacy doc: 9th donor check omitted. ", "Each insertion page summarizes evidence in a 7-factor MECE For vs. Against table (Junction proof, Spanning pairs, Insertion structure, Chance & recurrence, Donor validity, Host locus & repeats, Mechanistic scar)."));
 }
 
 function mCautions() {
