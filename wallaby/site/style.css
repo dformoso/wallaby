@@ -242,6 +242,28 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .age-chart { width: 100%; height: auto; }
 .age-chart .age-n { fill: var(--ink-2); font-size: 11px; }
 .age-chart .age-lbl { fill: var(--ink-3); font-size: 11px; }
+.age-col.go { cursor: pointer; }
+.age-col.go:hover rect:nth-of-type(2), .age-col.active rect:nth-of-type(2) { filter: brightness(0.92); }
+.age-jump { margin-left: auto; color: var(--link); }
+.age-panel { display: grid; gap: var(--s-3); }
+.age-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.age-badge { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line-2); background: var(--tint-2); color: var(--ink); }
+.age-badge.pos { border-color: var(--ok); color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--bg)); }
+.age-badge.neg { border-color: var(--k-virus); color: var(--k-virus); background: color-mix(in srgb, var(--k-virus) 12%, var(--bg)); }
+.age-badge.flat, .age-badge.muted { color: var(--ink-2); }
+.age-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--s-3); }
+.age-kpi { display: grid; gap: 2px; padding: var(--s-3); border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
+.age-kpi .k-lbl { font-size: 12px; color: var(--ink-3); }
+.age-kpi .k-val { font-size: var(--f-3); color: var(--ink); }
+.age-kpi .k-sub { font-size: 12px; color: var(--ink-2); }
+.age-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--s-4); }
+.age-card { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }
+.age-card h3 { font-size: var(--f-2); }
+.age-scatter, .age-decades { width: 100%; height: auto; }
+.age-ax, .age-pct-lbl, .age-n-sub { fill: var(--ink-3); font-size: 11px; }
+.age-pct-lbl { fill: var(--ink-2); }
+.age-pt { cursor: pointer; }
+.age-pt:hover { stroke: var(--ink); stroke-width: 1.6; }
 .src-bar { display: flex; gap: 2px; height: 10px; overflow: hidden; border-radius: 999px; background: var(--line); }
 .src-bar i { display: block; height: 100%; }
 .src-primary { background: var(--k-bact); }

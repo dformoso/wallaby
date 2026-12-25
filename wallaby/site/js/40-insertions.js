@@ -135,6 +135,30 @@ function donorChips(filter, at = listHref, list = "insertions") {
     f.donor.length > 1 ? (() => { const node = chip(f.donor.map(name => donorShortLabel(name, 18)).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, title: "", key: "donor-several", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => f.donor.map(donorCommonName)) : node; })() : null,
     more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorShortLabel(row.name, 28), title: donorCommonName(row.name), group: kindName(CONTIG.get(row.name)?.kind ?? "donor"), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
 }
+function ageChips(filter, at = listHref, list = "insertions") {
+  if (!HAS_AGES) return null;
+  const f = tidy(filter), rest = without(f, "age");
+  const hasUnknown = SAMPLES.some(sample => SAMPLE_AGE.get(sample.name) == null);
+  const standardKeys = [...AGE_GROUPS.map(g => g.key), ...(hasUnknown ? ["unknown"] : [])];
+  const keys = f.age && !standardKeys.includes(f.age) ? [...standardKeys, f.age] : standardKeys;
+  const counts = new Map(keys.map(k => [k, 0]));
+  let total = 0;
+  if (list === "insertions") {
+    const base = select(rest);
+    total = base.length;
+    for (const t of base) {
+      const ages = t.v.samples.map(name => SAMPLE_AGE.get(name) ?? null);
+      for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  } else {
+    total = sizeOf(list, rest);
+    for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k }));
+  }
+  const labelOf = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
+  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Donor age"),
+    chip("All", { href: at(rest), count: total, current: !f.age, key: "age-", list }),
+    keys.map(k => chip(labelOf(k), { href: at({ ...rest, age: k }), count: counts.get(k) ?? 0, current: f.age === k, key: `age-${k}`, list })));
+}
 // A menu of one field of the filter: everything, then each value with the rows it would leave
 function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {
   const f = tidy(filter), rest = without(f, field);
@@ -171,7 +195,7 @@ function watchField() {
 }
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at),
+  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 

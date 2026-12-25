@@ -2,7 +2,7 @@
 // Groups × Donors cohort matrix (with study grouping and <canvas> scaling for large cohorts),
 // Chromosomes density strip + bars, and Recurrence & Hotspots.
 
-const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "study", expanded: new Set() };
+const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "study", ageMetric: "count", ageScope: "all", expanded: new Set() };
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
 const KIND_FILL = { virus: "var(--k-virus)", bacterial_te: "var(--k-bact)", transposon: "var(--k-bact)", shared_te: "var(--k-shared)", vector: "var(--k-vec)", control: "var(--k-ctrl)", donor: "var(--edge)" };
 
@@ -120,6 +120,7 @@ function overviewTabs(rows) {
   const tabs = [];
   if (ANNOTATED || MULTI) tabs.push(["heatmap", ANNOTATED ? (MULTI ? "Genes × Donors" : "Genes") : "Donors"]);
   if (MULTI) tabs.push(["families", "By family"]);
+  if (HAS_AGES) tabs.push(["age", "Age Analysis"]);
   if (SAMPLES.length > 1 || MULTI) tabs.push(["cohort", SAMPLES.length > 1 ? "Groups × Donors" : "Donor depth"]);
   tabs.push(["signal", "Signal & Cautions"]);
   tabs.push(["scatter", "Evidence Map"]);
@@ -154,12 +155,14 @@ function overviewBlock(filter) {
     host.replaceChildren();
     const strip = insightsStrip(f);
     if (strip) host.append(strip);
-    if (!rows.length && overviewState.tab !== "cohort") {
+    if (!rows.length && overviewState.tab !== "cohort" && overviewState.tab !== "age") {
       host.append(h("p", { class: "muted overview-empty" }, "No insertions match the current filters."));
     } else if (overviewState.tab === "heatmap") {
       drawGeneDonorHeatmap(host, f, rows, redraw);
     } else if (overviewState.tab === "families") {
       drawOverviewFamilies(host, f, rows);
+    } else if (overviewState.tab === "age") {
+      drawOverviewAge(host, f, rows, redraw);
     } else if (overviewState.tab === "cohort") {
       drawCohortDonorMatrix(host, f, rows, redraw);
     } else if (overviewState.tab === "signal") {
@@ -174,7 +177,7 @@ function overviewBlock(filter) {
     section.replaceChildren(head, host);
   };
   redraw();
-  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || overviewState.tab === "families" || overviewState.tab === "signal" || overviewState.tab === "scatter" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
+  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || overviewState.tab === "families" || overviewState.tab === "age" || overviewState.tab === "signal" || overviewState.tab === "scatter" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
   return section;
 }
 
@@ -967,4 +970,230 @@ function drawOverviewHotspots(host, filter, rows) {
     h("p", { class: "small" }, h("a", { href: address("genes", askOf(filter)) }, ANNOTATED ? "All genes & hotspots →" : "All hotspots →"))) : null;
 
   host.append(h("div", { class: "two" }, left, right));
+}
+
+// ---------- Tab: Age Analysis ----------
+
+const TUMOR_SAMPLE_RE = /tumor|tumour|cancer|carcinoma|leukemia|leukaemia|lymphoma|melanoma|glioma|glioblastoma|sarcoma|myeloma|metastatic|neoplasm/i;
+const isTumorSample = sample => TUMOR_SAMPLE_RE.test(`${sample.disease ?? ""} ${sample.description ?? ""} ${sample.study_title ?? ""}`);
+const fmtP = p => (p == null ? "–" : p < 0.001 ? "< 0.001" : fixed(p, p < 0.01 ? 3 : 2));
+const fmtSigned = (v, d = 2) => (v == null || !Number.isFinite(v) ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fixed(Math.abs(v), d)}`);
+const metricFmt = (v, metric) => (v == null || !Number.isFinite(v) ? "–" : metric === "count" ? fixed(v, v >= 10 || Number.isInteger(v) ? 0 : 1) : metric === "rate" ? fixed(v, v >= 10 ? 1 : 2) : perMillion(v));
+const ageRangeOf = code => {
+  if (!code || code === "known" || code === "unknown") return null;
+  if (code.endsWith("+")) return [Number(code.slice(0, -1)), Infinity];
+  const m = /^(\d+)-(\d+)$/.exec(code);
+  return m ? [Number(m[1]), Number(m[2]) + 1] : null;
+};
+
+function drawOverviewAge(host, filter, _rows, redraw) {
+  const baseFilter = without(filter, "age");
+  const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
+  const poolSamples = (doneSamples.length ? doneSamples : SAMPLES).filter(sample => SAMPLE_AGE.get(sample.name) != null);
+  if (!poolSamples.length) {
+    host.append(h("p", { class: "muted overview-empty" }, "No finished samples have recorded donor ages yet."));
+    return;
+  }
+  const hasTumor = poolSamples.some(isTumorSample);
+  if (overviewState.ageScope === "tumor" && !hasTumor) overviewState.ageScope = "all";
+  const scopeSamples = poolSamples.filter(sample => {
+    if (overviewState.ageScope === "normal") return !sample.cell_line && !isTumorSample(sample);
+    if (overviewState.ageScope === "tumor") return isTumorSample(sample);
+    return true;
+  });
+
+  const insBySample = new Map();
+  for (const t of select(baseFilter)) {
+    for (const sName of unique(t.v.samples)) insBySample.set(sName, (insBySample.get(sName) ?? 0) + 1);
+  }
+  const donorAllowed = dName => {
+    const k = CONTIG.get(dName)?.kind;
+    if (baseFilter.kind && (baseFilter.kind === "bio" ? !isBioKind(k) : k !== baseFilter.kind)) return false;
+    if (baseFilter.family && donorFamily(dName).toLowerCase() !== baseFilter.family.toLowerCase()) return false;
+    if (baseFilter.donor.length && !baseFilter.donor.includes(dName)) return false;
+    return true;
+  };
+  const metric = overviewState.ageMetric;
+  const metricLabel = metric === "count" ? "Insertions / sample" : metric === "rate" ? "Insertions / 30× depth" : "Donor reads (RPM)";
+
+  const pts = scopeSamples.map(sample => {
+    const x = SAMPLE_AGE.get(sample.name), count_ = insBySample.get(sample.name) ?? 0;
+    let y = count_;
+    if (metric === "rate") y = sample.sequenced > 0 ? count_ / (sample.sequenced / 3e8) : count_;
+    else if (metric === "rpm") {
+      y = 0;
+      const sr = SAMPLE_READS.get(sample.name);
+      if (sr) for (const [dName, info] of sr) if (donorAllowed(dName)) y += info.per_million ?? 0;
+    }
+    const kind = sample.cell_line ? "cell" : isTumorSample(sample) ? "tumor" : "normal";
+    return { sample, x, y, count: count_, kind, inFilter: ageMatches(x, filter.age) };
+  });
+
+  const stats = ageCorrelationStats(pts);
+  const studyCount = unique(scopeSamples.map(sample => sample.study).filter(Boolean)).length;
+  const scopeOpts = [["all", "All aged"], ["normal", "Primary normal"], ...(hasTumor ? [["tumor", "Tumor"]] : [])];
+
+  const controls = h("div", { class: "overview-tools age-tools" },
+    seg("Metric", [["count", "Insertions"], ["rate", "Per 30× depth"], ["rpm", "Donor RPM"]], metric, v => { overviewState.ageMetric = v; redraw(); }),
+    seg("Samples", scopeOpts, overviewState.ageScope, v => { overviewState.ageScope = v; redraw(); }),
+    filter.age ? h("span", { class: "small muted" }, `Highlighting ${ageFilterLabel(filter.age)} · `, h("a", { href: listHref(baseFilter) }, "Clear age")) : null);
+
+  let badgeCls = "muted", badgeTxt = `Need ≥6 aged samples (n=${number(stats.n)})`;
+  if (stats.n >= 6) {
+    if (stats.zeroVar) { badgeCls = "flat"; badgeTxt = "All 0 in selection"; }
+    else if (stats.pSpearman != null && stats.pSpearman < 0.05) {
+      badgeCls = stats.rho >= 0 ? "pos" : "neg";
+      badgeTxt = stats.rho >= 0 ? "Significant positive age trend" : "Significant negative age trend";
+    } else { badgeCls = "flat"; badgeTxt = "No significant age trend"; }
+  }
+
+  const pctPos = g => (g.n ? `${Math.round(g.nonzero / g.n * 100)}% pos` : "no samples");
+  const kpis = h("div", { class: "age-kpis" },
+    h("div", { class: "age-kpi" },
+      h("span", { class: "k-lbl" }, "Spearman ρ (rank trend)"),
+      h("b", { class: "k-val num" }, stats.rho == null ? "–" : fmtSigned(stats.rho, 2)),
+      h("small", { class: "k-sub" }, `p = ${fmtP(stats.pSpearman)}`)),
+    h("div", { class: "age-kpi" },
+      h("span", { class: "k-lbl" }, "Linear trend / +10 yr"),
+      h("b", { class: "k-val num" }, stats.zeroVar ? "0" : fmtSigned(stats.slopeDecade, 2)),
+      h("small", { class: "k-sub" }, `Pearson r = ${stats.r == null ? "–" : fmtSigned(stats.r, 2)} (p = ${fmtP(stats.pPearson)})`)),
+    h("div", { class: "age-kpi" },
+      h("span", { class: "k-lbl" }, "Young (<40y) vs Older (60+y)"),
+      h("b", { class: "k-val num" }, `${metricFmt(stats.young.mean, metric)} vs ${metricFmt(stats.older.mean, metric)}`),
+      h("small", { class: "k-sub" }, `${pctPos(stats.young)} (n=${stats.young.n}) · ${pctPos(stats.older)} (n=${stats.older.n})`)),
+    h("div", { class: "age-kpi" },
+      h("span", { class: "k-lbl" }, "Aged samples"),
+      h("b", { class: "k-val num" }, `${number(stats.n)} (${Math.round(stats.minX)}–${Math.round(stats.maxX)}y)`),
+      h("small", { class: "k-sub" }, studyCount ? `${plural(studyCount, "BioProject")} · full lifespan` : "Full lifespan shown")));
+
+  // Decade aggregation
+  const decades = AGE_DECADES.map(d => {
+    const sub = pts.filter(p => p.x >= d.min && p.x < d.max);
+    const ys = sub.map(p => p.y).sort((a, b) => a - b);
+    const mean = sub.length ? ys.reduce((a, b) => a + b, 0) / sub.length : 0;
+    const med = ys.length ? (ys.length % 2 ? ys[(ys.length - 1) / 2] : (ys[ys.length / 2 - 1] + ys[ys.length / 2]) / 2) : 0;
+    const pos = sub.filter(p => p.y > 0).length;
+    const totIns = sub.reduce((a, p) => a + p.count, 0);
+    return { ...d, n: sub.length, mean, med, pos, pct: sub.length ? pos / sub.length : 0, totIns, midX: d.max === Infinity ? Math.max(85, stats.maxX) : (d.min + d.max) / 2 };
+  });
+
+  // Chart dimensions
+  const totalW = widthOf(host), wide = totalW >= 740;
+  const chartW = wide ? Math.max(330, Math.floor((totalW - 20) / 2)) : Math.max(300, totalW - 8);
+  const maxX = Math.max(90, Math.ceil(stats.maxX / 10) * 10);
+  const maxYRaw = Math.max(1, ...pts.map(p => p.y), ...decades.map(d => d.mean));
+  const maxY = maxYRaw <= 1 ? 1 : maxYRaw <= 5 ? Math.ceil(maxYRaw) : Math.ceil(maxYRaw * 1.15);
+
+  // Graph 1: Scatter plot (per-sample burden vs age)
+  const spH = 228, mL = 42, mR = 16, mT = 18, mB = 34;
+  const pW = chartW - mL - mR, pH = spH - mT - mB;
+  const sx = x => mL + (clamp(x, 0, maxX) / maxX) * pW;
+  const sy = y => mT + pH - (clamp(y, 0, maxY) / maxY) * pH;
+  const scSvg = s("svg", { class: "chart age-scatter", width: chartW, height: spH, viewBox: `0 0 ${chartW} ${spH}`, role: "img", "aria-label": `${metricLabel} plotted against donor age for ${plural(pts.length, "sample")}` });
+  const band = ageRangeOf(filter.age);
+  if (band) {
+    const bx0 = sx(band[0]), bx1 = sx(band[1] === Infinity ? maxX : band[1]);
+    scSvg.append(s("rect", { x: bx0, y: mT, width: Math.max(2, bx1 - bx0), height: pH, fill: "var(--t2)", "fill-opacity": 0.1 }));
+  }
+  for (let i = 0; i <= 4; i++) {
+    const yv = maxY * i / 4, yy = sy(yv);
+    scSvg.append(s("line", { class: "grid", x1: mL, x2: mL + pW, y1: yy, y2: yy }));
+    scSvg.append(s("text", { x: mL - 6, y: yy + 3.5, "text-anchor": "end", class: "num age-ax" }, fixed(yv, maxY < 4 ? 1 : 0)));
+  }
+  for (let xv = 0; xv <= maxX; xv += maxX > 100 ? 25 : 20) {
+    scSvg.append(s("text", { x: sx(xv), y: mT + pH + 16, "text-anchor": "middle", class: "num age-ax" }, String(xv)));
+  }
+  scSvg.append(s("text", { x: mL + pW / 2, y: spH - 4, "text-anchor": "middle", class: "age-ax" }, "Donor age (years)"));
+  scSvg.append(s("line", { class: "axis", x1: mL, x2: mL + pW, y1: mT + pH, y2: mT + pH }));
+  scSvg.append(s("line", { class: "axis", x1: mL, x2: mL, y1: mT, y2: mT + pH }));
+
+  // Decade mean polyline
+  const meanPts = decades.filter(d => d.n > 0).map(d => `${sx(d.midX).toFixed(1)},${sy(d.mean).toFixed(1)}`);
+  if (meanPts.length >= 2) scSvg.append(s("polyline", { points: meanPts.join(" "), fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.6, "stroke-opacity": 0.6 }));
+
+  // OLS linear trend line
+  if (stats.n >= 3 && !stats.zeroVar) {
+    const x0 = stats.minX, x1 = stats.maxX;
+    const y0 = clamp(stats.intercept + stats.slope * x0, 0, maxY), y1 = clamp(stats.intercept + stats.slope * x1, 0, maxY);
+    scSvg.append(s("line", {
+      x1: sx(x0), y1: sy(y0), x2: sx(x1), y2: sy(y1),
+      stroke: "var(--t1)", "stroke-width": 2,
+      "stroke-dasharray": stats.pPearson != null && stats.pPearson < 0.05 ? "none" : "5 4",
+    }));
+  }
+
+  const kindColor = { normal: "var(--k-bact)", tumor: "var(--k-virus)", cell: "var(--ink-2)" };
+  for (const pt of pts) {
+    const dot = s("circle", {
+      class: "age-pt", cx: sx(pt.x), cy: sy(pt.y), r: pt.inFilter ? 4.2 : 3.2,
+      fill: kindColor[pt.kind], "fill-opacity": pt.inFilter ? 0.85 : 0.25,
+      stroke: "var(--bg)", "stroke-width": 1,
+    });
+    dot.addEventListener("click", () => goTo(sampleHref(pt.sample.name)));
+    tipOn(dot, () => [
+      `${pt.sample.name} (${formatAgeShort(pt.x)})`,
+      sampleDonorFacts(pt.sample) || pt.kind,
+      `${metricLabel}: ${metricFmt(pt.y, metric)}`,
+      `${plural(pt.count, "matching insertion")}`,
+      "Click to open sample",
+    ].filter(Boolean));
+    scSvg.append(dot);
+  }
+
+  // Graph 2: Decade comparison bars (mean metric + % positive)
+  const dcH = 228, dL = 42, dR = 10, dT = 22, dB = 46;
+  const dw = chartW - dL - dR, dh = dcH - dT - dB, colW = dw / decades.length, bW = Math.min(28, colW - 8);
+  const dcMax = Math.max(1, ...decades.map(d => d.mean));
+  const dcMaxNice = dcMax <= 1 ? 1 : dcMax <= 5 ? Math.ceil(dcMax) : Math.ceil(dcMax * 1.15);
+  const dcSvg = s("svg", { class: "chart age-decades", width: chartW, height: dcH, viewBox: `0 0 ${chartW} ${dcH}`, role: "img", "aria-label": `Average ${metricLabel} by donor age decade` });
+  dcSvg.append(s("line", { class: "axis", x1: dL, x2: dL + dw, y1: dT + dh, y2: dT + dh }));
+  for (let i = 0; i <= 4; i++) {
+    const yv = dcMaxNice * i / 4, yy = dT + dh - (yv / dcMaxNice) * dh;
+    dcSvg.append(s("line", { class: "grid", x1: dL, x2: dL + dw, y1: yy, y2: yy }));
+    dcSvg.append(s("text", { x: dL - 6, y: yy + 3.5, "text-anchor": "end", class: "num age-ax" }, fixed(yv, dcMaxNice < 4 ? 1 : 0)));
+  }
+  decades.forEach((d, i) => {
+    const cx = dL + i * colW + colW / 2, x = cx - bW / 2, active = filter.age === d.key;
+    const bh = d.n && d.mean > 0 ? Math.max(3, d.mean / dcMaxNice * dh) : 0;
+    const g = s("g", { class: `age-col${d.n ? " go" : ""}${active ? " active" : ""}` });
+    if (d.n) {
+      g.setAttribute("role", "button");
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("aria-label", `Filter insertions to age ${d.label}`);
+      const open = () => goTo(listHref({ ...baseFilter, age: active ? "" : d.key }));
+      g.addEventListener("click", open);
+      g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } });
+    }
+    g.append(s("rect", { x: dL + i * colW, y: dT, width: colW, height: dh, fill: "transparent" }));
+    if (bh) g.append(s("rect", { x, y: dT + dh - bh, width: bW, height: bh, rx: 3, fill: active ? "var(--t1)" : "var(--t2)" }));
+    if (d.n) g.append(s("text", { x: cx, y: dT + dh - bh - 5, "text-anchor": "middle", class: "num age-pct-lbl" }, `${Math.round(d.pct * 100)}%`));
+    g.append(s("text", { x: cx, y: dT + dh + 15, "text-anchor": "middle", class: "age-lbl" }, d.label));
+    g.append(s("text", { x: cx, y: dT + dh + 30, "text-anchor": "middle", class: "num age-n-sub" }, `n=${d.n}`));
+    tipOn(g, () => [
+      `Age ${d.label} (${plural(d.n, "sample")})`,
+      d.n ? `Mean: ${metricFmt(d.mean, metric)} · Median: ${metricFmt(d.med, metric)}` : "No finished samples",
+      d.n ? `${number(d.pos)} of ${number(d.n)} samples > 0 (${Math.round(d.pct * 100)}%)` : "",
+      `${plural(d.totIns, "matching insertion")}`,
+      d.n ? (active ? "Click to clear decade filter" : "Click to filter list to this decade") : "",
+    ].filter(Boolean));
+    dcSvg.append(g);
+  });
+
+  host.append(h("div", { class: "age-panel" },
+    controls,
+    h("div", { class: "age-verdict" }, h("span", { class: `age-badge ${badgeCls}` }, badgeTxt), h("span", { class: "small muted" }, `Metric: ${metricLabel} · ${plural(stats.n, "aged sample")}`)),
+    kpis,
+    h("div", { class: "age-charts" },
+      h("div", { class: "age-card" },
+        h("h3", null, `${metricLabel} by donor age`),
+        scSvg,
+        h("div", { class: "legend small" },
+          h("span", null, h("i", { class: "sw src-primary" }), "Primary normal"),
+          hasTumor ? h("span", null, h("i", { class: "sw", style: { background: "var(--k-virus)" } }), "Tumor") : null,
+          h("span", null, h("i", { class: "sw", style: { background: "var(--t1)" } }), "Linear trend (dashed if p ≥ 0.05)"))),
+      h("div", { class: "age-card" },
+        h("h3", null, "Average by age decade (click to filter)"),
+        dcSvg,
+        h("div", { class: "legend small" },
+          h("span", null, "Bar height: decade mean · label above bar: % of samples > 0"))))));
 }

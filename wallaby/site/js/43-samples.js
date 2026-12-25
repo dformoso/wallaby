@@ -1,51 +1,41 @@
 // 43-samples: what each sample holds, which insertions samples share, and one sample in full.
 
-const ofPage = filter => tidy({ tier: filter.tier, donor: filter.donor }); // what a page of totals can be asked: the evidence level and the donor
+const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, age: filter.age }); // what a page of totals can be asked
 
-const AGE_BRACKETS = [
-  ["<20", age => age < 20],
-  ["20–39", age => age >= 20 && age < 40],
-  ["40–59", age => age >= 40 && age < 60],
-  ["60–79", age => age >= 60 && age < 80],
-  ["80+", age => age >= 80],
-];
-function parseAgeYears(raw) {
-  if (raw == null || raw === "") return null;
-  if (typeof raw === "number") return Number.isFinite(raw) && raw >= 0 && raw <= 130 ? raw : null;
-  const text = String(raw).trim();
-  if (!text) return null;
-  const range = /^(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)/i.exec(text);
-  if (range) {
-    const mid = (Number(range[1]) + Number(range[2])) / 2;
-    return Number.isFinite(mid) && mid >= 0 && mid <= 130 ? mid : null;
-  }
-  const single = /^(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|years?)?\b/i.exec(text);
-  if (!single) return null;
-  const val = Number(single[1]);
-  return Number.isFinite(val) && val >= 0 && val <= 130 ? val : null;
+function sampleAgeChips(filter, at) {
+  if (!HAS_AGES) return null;
+  const f = tidy(filter), rest = without(f, "age");
+  const hasUnknown = SAMPLES.some(sample => SAMPLE_AGE.get(sample.name) == null);
+  const standardKeys = [...AGE_GROUPS.map(g => g.key), ...(hasUnknown ? ["unknown"] : [])];
+  const keys = f.age && !standardKeys.includes(f.age) ? [...standardKeys, f.age] : standardKeys;
+  const labelOf = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
+  const sChip = (text, key, cnt) => h("a", { class: "chip", href: at({ ...rest, age: key }), "aria-current": f.age === key ? "true" : undefined }, text, h("small", null, number(cnt)));
+  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Donor age"),
+    sChip("All", "", SAMPLES.length),
+    keys.map(k => sChip(labelOf(k), k, SAMPLES.filter(sample => ageMatches(SAMPLE_AGE.get(sample.name) ?? null, k)).length)));
 }
 
 function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
   if (SAMPLES.length < 2) return null;
-  const hasMeta = SAMPLES.some(sample => sample.donor_age || sample.cell_line || sample.tissue || sample.study);
+  const hasMeta = SAMPLES.some(sample => sample.donor_age || sample.donor_age_years != null || sample.cell_line || sample.tissue || sample.study);
   if (!hasMeta) return null;
 
-  const brackets = [...AGE_BRACKETS.map(([label]) => ({ label, total: 0, withIns: 0, ins: 0 })), { label: "Unrecorded", total: 0, withIns: 0, ins: 0 }];
+  const brackets = [...AGE_GROUPS.map(g => ({ key: g.key, label: g.label, total: 0, withIns: 0, ins: 0 })), { key: "unknown", label: "Unrecorded", total: 0, withIns: 0, ins: 0 }];
   let primary = 0, cellLine = 0, unknown = 0;
   const studyMap = new Map();
   for (const sample of SAMPLES) {
     const hits = bySampleFiltered.get(sample.name)?.length ?? 0;
-    const age = parseAgeYears(sample.donor_age);
+    const age = SAMPLE_AGE.get(sample.name) ?? null;
     let idx = brackets.length - 1;
     if (age != null) {
-      const found = AGE_BRACKETS.findIndex(([, test]) => test(age));
+      const found = AGE_GROUPS.findIndex(g => age >= g.min && age < g.max);
       if (found >= 0) idx = found;
     }
     brackets[idx].total++;
     if (hits) brackets[idx].withIns++;
     brackets[idx].ins += hits;
     if (sample.cell_line) cellLine++;
-    else if (sample.tissue || sample.donor_age || sample.disease) primary++;
+    else if (sample.tissue || age != null || sample.disease) primary++;
     else unknown++;
     if (sample.study) {
       let st = studyMap.get(sample.study);
@@ -65,9 +55,18 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
     const cx = left + i * colW + colW / 2, x = cx - barW / 2;
     const totalH = b.total ? Math.max(3, b.total / maxB * maxH) : 0;
     const hitH = b.withIns ? Math.max(2, b.withIns / maxB * maxH) : 0;
-    const g = s("g", { class: "age-col" });
+    const active = filter.age === b.key;
+    const g = s("g", { class: `age-col${b.total ? " go" : ""}${active ? " active" : ""}` });
+    if (b.total) {
+      g.setAttribute("role", "button");
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("aria-label", `Filter samples to age ${b.label} (${b.total})`);
+      const open = () => goTo(address("samples", askOf(ofPage({ ...filter, age: active ? "" : b.key }))));
+      g.addEventListener("click", open);
+      g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } });
+    }
     g.append(s("rect", { x: left + i * colW, y: 10, width: colW, height: baseY - 10, fill: "transparent" }));
-    if (totalH) g.append(s("rect", { x, y: baseY - totalH, width: barW, height: totalH, rx: 3, fill: "var(--line-2)" }));
+    if (totalH) g.append(s("rect", { x, y: baseY - totalH, width: barW, height: totalH, rx: 3, fill: "var(--line-2)", stroke: active ? "var(--ink)" : "none", "stroke-width": active ? 1.8 : 0 }));
     if (hitH) g.append(s("rect", { x, y: baseY - hitH, width: barW, height: hitH, rx: 3, fill: "var(--t2)" }));
     if (b.total) g.append(s("text", { x: cx, y: baseY - totalH - 5, "text-anchor": "middle", class: "num age-n" }, number(b.total)));
     g.append(s("text", { x: cx, y: baseY + 16, "text-anchor": "middle", class: "age-lbl" }, b.label));
@@ -76,6 +75,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
       `${plural(b.total, "sample")}`,
       b.total ? `${number(b.withIns)} with ≥1 matching insertion (${percent(b.withIns / b.total)})` : "No samples",
       b.ins ? `${plural(b.ins, "matching insertion")}` : "",
+      b.total ? (active ? "Click to clear age filter" : "Click to filter samples") : "",
     ].filter(Boolean));
     ageSvg.append(g);
   });
@@ -94,7 +94,8 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
       ageSvg,
       h("div", { class: "legend small" },
         h("span", null, h("i", { class: "sw src-total" }), "All samples"),
-        h("span", null, h("i", { class: "sw t2" }), "With ≥1 matching insertion"))),
+        h("span", null, h("i", { class: "sw t2" }), "With ≥1 matching insertion"),
+        HAS_AGES && TRANSFERS.length ? h("a", { class: "age-jump", href: listHref(filter), onclick: () => { overviewState.tab = "age"; overviewState.collapsed = false; } }, "Open Age Analysis chart →") : null)),
     h("div", { class: "cs-card" },
       h("h3", null, "Sample source & studies"),
       h("div", { class: "src-bar", role: "img", "aria-label": sources.map(([lbl, n]) => `${lbl}: ${n}`).join(", ") },
@@ -130,10 +131,14 @@ function viewSamples(route) {
     }
   }
   const donorsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => donorShortLabel(transfer.v.donor, 20)));
+  const shownSamples = filter.age ? SAMPLES.filter(sample => ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) : SAMPLES;
+  const ageBar = sampleAgeChips(filter, at);
+  if (ageBar) root.append(ageBar);
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null, sampleDonorFacts(sample) ? h("small", null, sampleDonorFacts(sample)) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
+    ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: sample => formatAgeShort(SAMPLE_AGE.get(sample.name) ?? null), value: sample => SAMPLE_AGE.get(sample.name) ?? -1 }] : []),
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => sample.study || "–", value: sample => sample.study || "" }] : []),
     { key: "found", label: "Putative insertions", numeric: true, render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
     ...(MULTI ? [{ key: "donors", label: "Donors in them", wrap: true, render: sample => listOf(donorsOf(sample), 3) || "–", value: sample => donorsOf(sample).length }] : []),
@@ -141,7 +146,7 @@ function viewSamples(route) {
     { key: "pairs", label: "Read pairs sequenced", numeric: true, render: sample => number(sample.sequenced), value: sample => sample.sequenced ?? -1 },
     { key: "state", label: "State", render: sample => [stageMark(stageOf(sample)), noteOf(sample) ? h("small", null, noteOf(sample)) : null], value: sample => STAGES.indexOf(stageOf(sample)) },
     { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a", { class: "see", href: qualityHref(sample.name) }, "Quality")) },
-  ], SAMPLES, { id: "samples", list: "samples", limit: 60, rowHref: sample => sampleHref(sample.name), rowClass: sample => (stageOf(sample) === "failed" ? "failed" : ""), label: "All samples" }));
+  ], shownSamples, { id: "samples", list: "samples", limit: 60, rowHref: sample => sampleHref(sample.name), rowClass: sample => (stageOf(sample) === "failed" ? "failed" : ""), label: "All samples" }));
   if (SAMPLES.length > 1 && TRANSFERS.length) root.append(sharedBlock(filter, at), matrixBlock(filter));
   return finish("Samples", root, "samples");
 }

@@ -50,7 +50,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
+const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", age: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
 const FIELDS = Object.keys(NO_FILTER);
 
 // A filter in its one form: every field there, and the same question always written the same way, so that two filters can be compared
@@ -64,6 +64,7 @@ function tidy(filter = {}) {
   f.kind = f.kind === "bio" || KINDS.includes(f.kind) ? f.kind : "";
   f.family = String(f.family ?? "").trim();
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
+  f.age = cleanAgeFilter(f.age);
   f.shared = Boolean(f.shared);
   f.q = (f.q ?? "").trim();
   f.order = f.order === "engine" ? "engine" : "";
@@ -74,7 +75,7 @@ function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
     tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
-    sample: get("sample"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
+    sample: get("sample"), age: get("age"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
   });
 }
 // The filter as the parts of an address, without what is not asked
@@ -97,6 +98,7 @@ const TESTS = {
   family: f => (!f.family ? null : transfer => donorFamily(transfer.v.donor).toLowerCase() === f.family.toLowerCase()),
   donor: f => (f.donor.length ? transfer => f.donor.includes(transfer.v.donor) : null),
   sample: f => (f.sample ? transfer => transfer.v.samples.includes(f.sample) : null),
+  age: f => (!f.age ? null : transfer => transfer.v.samples.some(name => ageMatches(SAMPLE_AGE.get(name) ?? null, f.age))),
   chr: f => (f.chr ? transfer => transfer.chr === f.chr : null),
   where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
   gene: f => { const wanted = f.gene.toUpperCase(); return wanted ? transfer => transfer.v.genes.some(name => name.toUpperCase() === wanted) : null; },
@@ -144,7 +146,7 @@ function selectPlaces(filter) {
     const area = f.region ? parseRegion(f.region) : null, word = wordTest(f.q), wanted = f.where.split(",").filter(Boolean), gene = f.gene.toUpperCase();
     kept.set(key, LOCI.filter(locus => {
       const ld = donorOfLocus(locus), lk = CONTIG.get(ld)?.kind;
-      return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.donor.length || f.donor.includes(ld))
+      return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.age || ageMatches(SAMPLE_AGE.get(locus.sample) ?? null, f.age)) && (!f.donor.length || f.donor.includes(ld))
         && (!f.kind || (f.kind === "bio" ? isBioKind(lk) : lk === f.kind))
         && (!f.family || donorFamily(ld).toLowerCase() === f.family.toLowerCase())
         && (!f.chr || locus.chr === f.chr)
@@ -182,6 +184,7 @@ function conditions(filter) {
   if (f.family) put("family", `family ${f.family}`);
   if (f.donor.length) put("donor", listOf(f.donor.map(name => donorShortLabel(name, 24)), 3));
   if (f.sample) put("sample", f.sample);
+  if (f.age) put("age", ageFilterLabel(f.age));
   if (f.chr) put("chr", f.chr);
   if (f.gene) put("gene", `gene ${f.gene}`);
   if (f.where) put("where", f.where.split(",").map(where => WHERE[where] ?? where).join(" or "));

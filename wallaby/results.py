@@ -279,7 +279,7 @@ def assemble(found):
         done = found.results.get(name)
         entry = {"name": name, **found.status.get(name, {"stage": "done" if done else "waiting"})}
         sample_info = found.sample_meta.get(name) or {}
-        for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument"):
+        for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_age_years", "age_unit", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument"):
             if sample_info.get(meta_key):
                 entry[meta_key] = sample_info[meta_key]
         if done:

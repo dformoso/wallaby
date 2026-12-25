@@ -25,6 +25,7 @@ let BY_GENE = new Map(), GENE_MODELS_BY_NAME = new Map(), BY_LOCUS_KEY = new Map
 let PAIRS = new Map(), READS = new Map(), SAMPLE_READS = new Map(), DEPTH_BY_SAMPLE = new Map(), DONOR_READS_CACHE = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
 const EMPTY_READS = { samples: 0, reads: 0, perMillion: 0, peak: 0 };
 let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
+let SAMPLE_AGE = new Map(), HAS_AGES = false;
 const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
 
 const tierInfo = tier => TIERS.find(each => each.tier === tier) ?? { tier, label: LABELS[tier] ?? "Not graded", rule: "" };
@@ -50,6 +51,13 @@ function adopt(packed) {
   PROVEN_BY_ENGINE = engineProves(doc); // whether the engine's own checks of the first two tiers are in these results (13-checks.js)
   BY_KEY = new Map(LOCI.map(locus => [locus.key, locus]));
   BY_SAMPLE = new Map(SAMPLES.map(sample => [sample.name, sample]));
+  SAMPLE_AGE = new Map();
+  HAS_AGES = false;
+  for (const sample of SAMPLES) {
+    const a = sampleAgeYears(sample);
+    SAMPLE_AGE.set(sample.name, a);
+    if (a != null) HAS_AGES = true;
+  }
   CHROM.clear();
   GENOME = 0;
   RECIP.chromosomes.forEach(([name, length], index) => { CHROM.set(name, { index, length, offset: GENOME }); GENOME += length; });
@@ -83,6 +91,204 @@ function adopt(packed) {
   }
   buildRelations();
   resetLists();
+}
+
+// ---------- Donor age parsing, brackets & correlation statistics ----------
+
+const AGE_GROUPS = [
+  { key: "0-19", label: "0–19", min: 0, max: 20 },
+  { key: "20-39", label: "20–39", min: 20, max: 40 },
+  { key: "40-59", label: "40–59", min: 40, max: 60 },
+  { key: "60-79", label: "60–79", min: 60, max: 80 },
+  { key: "80+", label: "80+", min: 80, max: Infinity },
+];
+const AGE_DECADES = [
+  { key: "0-9", label: "0–9", min: 0, max: 10 },
+  { key: "10-19", label: "10–19", min: 10, max: 20 },
+  { key: "20-29", label: "20–29", min: 20, max: 30 },
+  { key: "30-39", label: "30–39", min: 30, max: 40 },
+  { key: "40-49", label: "40–49", min: 40, max: 50 },
+  { key: "50-59", label: "50–59", min: 50, max: 60 },
+  { key: "60-69", label: "60–69", min: 60, max: 70 },
+  { key: "70-79", label: "70–79", min: 70, max: 80 },
+  { key: "80+", label: "80+", min: 80, max: Infinity },
+];
+const AGE_REJECT_RE = /\b(?:bp|bc|bce|ago|century|passage|div|unclear|unknown|gestat\w*|pcw|embryo\w*|fetal|foetal|na|none|null)\b|in vitro/i;
+const AGE_90_RE = /^(?:>=\s*90|>\s*89|>\s*90|90\s*\+|over\s+89|over\s+90|90\s+or\s+older)\b/i;
+const AGE_YM_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|yo|y)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\b/i;
+const AGE_MD_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:days?|d)\b/i;
+const AGE_ZERO_RE = /^0+(?:\.0+)?\s*(?:years?|yrs?|yo|y)?$/i;
+const AGE_RANGE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)\s*(.*)$/i;
+const AGE_ONE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(.*)$/i;
+
+function parseAgeYears(raw, unit = "") {
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "number") return Number.isFinite(raw) && raw >= 0 && raw <= 120 ? raw : null;
+  const s = String(raw).trim().toLowerCase(), u = String(unit ?? "").trim().toLowerCase();
+  if (!s || s.startsWith("not ") || AGE_REJECT_RE.test(`${s} ${u}`)) return null;
+  if (AGE_90_RE.test(s)) return 90;
+  if (s === "newborn" || s === "neonate" || s === "neonatal") return 0;
+  if (AGE_ZERO_RE.test(s)) return null;
+  if (/^[<>≥≤]/.test(s) || /^(?:over|under|older than|younger than)\s/.test(s)) return null;
+  const convert = (num, sfx) => {
+    const t = sfx.trim();
+    if (/(?:year|yr|yo)/.test(t) || /^y\b/.test(t)) return num;
+    const h = `${t} ${u}`.trim();
+    if (/(?:month|mos|mo)/.test(h) || /^m\b/.test(t)) return num / 12;
+    if (/(?:week|wks|wk)/.test(h) || /^w\b/.test(t)) return num / 52;
+    if (/(?:day|days)/.test(h) || /^d\b/.test(t)) return num / 365;
+    if (/(?:hour|hrs|hr)/.test(h)) return num / 8760;
+    return num;
+  };
+  let y = null;
+  const ym = AGE_YM_RE.exec(s), md = AGE_MD_RE.exec(s);
+  if (ym) y = Number(ym[1]) + Number(ym[2]) / 12;
+  else if (md) y = (Number(md[1]) + Number(md[2]) / 30.4375) / 12;
+  else {
+    const rng = AGE_RANGE_RE.exec(s);
+    if (rng) {
+      const a = Number(rng[1]), b = Number(rng[2]);
+      if (b < a || b - a > 10) return null;
+      y = convert((a + b) / 2, rng[3]);
+    } else {
+      const one = AGE_ONE_RE.exec(s);
+      if (!one) return null;
+      y = convert(Number(one[1]), one[2]);
+    }
+  }
+  return Number.isFinite(y) && y >= 0 && y <= 120 ? y : null;
+}
+
+function sampleAgeYears(sample) {
+  if (!sample) return null;
+  if (typeof sample.donor_age_years === "number" && Number.isFinite(sample.donor_age_years) && sample.donor_age_years >= 0 && sample.donor_age_years <= 120) return sample.donor_age_years;
+  return parseAgeYears(sample.donor_age, sample.age_unit ?? "");
+}
+
+function cleanAgeFilter(raw) {
+  const s = String(raw ?? "").trim().toLowerCase().replace("–", "-");
+  if (!s) return "";
+  if (s === "known" || s === "unknown" || /^\d+-\d+$/.test(s) || /^\d+\+$/.test(s)) return s;
+  return "";
+}
+
+function ageMatches(ageVal, code) {
+  if (!code) return true;
+  if (code === "known") return ageVal != null;
+  if (code === "unknown") return ageVal == null;
+  if (code.endsWith("+")) return ageVal != null && ageVal >= Number(code.slice(0, -1));
+  const m = /^(\d+)-(\d+)$/.exec(code);
+  if (m) return ageVal != null && ageVal >= Number(m[1]) && ageVal < Number(m[2]) + 1;
+  return true;
+}
+
+function ageFilterLabel(code) {
+  if (!code) return "";
+  if (code === "known") return "with age";
+  if (code === "unknown") return "no recorded age";
+  return `age ${code.replace("-", "–")} yr`;
+}
+
+function formatAgeShort(ageVal) {
+  if (ageVal == null || !Number.isFinite(ageVal)) return "–";
+  if (ageVal < 1) return `${Math.max(0, Math.round(ageVal * 12))}m`;
+  if (ageVal < 2) return `${fixed(ageVal, 1)}y`;
+  return `${Math.round(ageVal)}y`;
+}
+
+function logGamma(z) {
+  const c = [676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  let x = 0.99999999999980993;
+  const zm = z - 1;
+  for (let i = 0; i < c.length; i++) x += c[i] / (zm + i + 1);
+  const t = zm + c.length - 0.5;
+  return 0.5 * Math.log(2 * Math.PI) + (zm + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function betacf(a, b, x) {
+  const maxIt = 200, eps = 3e-7, fpMin = 1e-30;
+  const qab = a + b, qap = a + 1, qam = a - 1;
+  let c = 1, d = 1 - qab * x / qap;
+  if (Math.abs(d) < fpMin) d = fpMin;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= maxIt; m++) {
+    const m2 = 2 * m;
+    let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < fpMin) d = fpMin;
+    c = 1 + aa / c; if (Math.abs(c) < fpMin) c = fpMin;
+    d = 1 / d; h *= d * c;
+    aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+    d = 1 + aa * d; if (Math.abs(d) < fpMin) d = fpMin;
+    c = 1 + aa / c; if (Math.abs(c) < fpMin) c = fpMin;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < eps) break;
+  }
+  return h;
+}
+
+function betai(a, b, x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b;
+}
+
+function corrPValue(r, n) {
+  if (n < 3 || !Number.isFinite(r)) return null;
+  if (Math.abs(r) >= 1 - 1e-12) return 0;
+  const df = n - 2, t2 = (r * r * df) / (1 - r * r);
+  return clamp(betai(df / 2, 0.5, df / (df + t2)), 0, 1);
+}
+
+function averageRanks(vals) {
+  const order = vals.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+  const ranks = new Array(vals.length);
+  for (let i = 0; i < order.length;) {
+    let j = i;
+    while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j++;
+    const avg = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k++) ranks[order[k][1]] = avg;
+    i = j + 1;
+  }
+  return ranks;
+}
+
+function pearsonOf(xs, ys) {
+  const n = xs.length;
+  if (n < 2) return { r: 0, zeroVar: true, meanX: 0, meanY: 0, slope: 0, intercept: 0 };
+  let sx = 0, sy = 0;
+  for (let i = 0; i < n; i++) { sx += xs[i]; sy += ys[i]; }
+  const meanX = sx / n, meanY = sy / n;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (let i = 0; i < n; i++) { const dx = xs[i] - meanX, dy = ys[i] - meanY; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  if (sxx <= 1e-15 || syy <= 1e-15) return { r: 0, zeroVar: syy <= 1e-15, meanX, meanY, slope: 0, intercept: meanY };
+  const slope = sxy / sxx;
+  return { r: clamp(sxy / Math.sqrt(sxx * syy), -1, 1), zeroVar: false, meanX, meanY, slope, intercept: meanY - slope * meanX };
+}
+
+function ageCorrelationStats(points) {
+  const n = points.length;
+  const group = pred => {
+    const sub = points.filter(pred);
+    const mean = sub.length ? sub.reduce((a, p) => a + p.y, 0) / sub.length : null;
+    const nonzero = sub.filter(p => p.y > 0).length;
+    return { n: sub.length, mean, nonzero };
+  };
+  const young = group(p => p.x < 40), older = group(p => p.x >= 60);
+  if (!n) return { n: 0, minX: 0, maxX: 0, meanX: 0, meanY: 0, slope: 0, slopeDecade: 0, intercept: 0, r: null, pPearson: null, rho: null, pSpearman: null, young, older, zeroVar: true };
+  const xs = points.map(p => p.x), ys = points.map(p => p.y);
+  const lin = pearsonOf(xs, ys), sp = pearsonOf(averageRanks(xs), averageRanks(ys));
+  return {
+    n, minX: Math.min(...xs), maxX: Math.max(...xs), meanX: lin.meanX, meanY: lin.meanY,
+    slope: lin.slope, slopeDecade: lin.slope * 10, intercept: lin.intercept,
+    r: lin.zeroVar ? null : lin.r, pPearson: lin.zeroVar || n < 3 ? null : corrPValue(lin.r, n),
+    rho: sp.zeroVar ? null : sp.r, pSpearman: sp.zeroVar || n < 3 ? null : corrPValue(sp.r, n),
+    young, older, zeroVar: lin.zeroVar,
+  };
 }
 
 // The library calls some viruses by the name of their file. The page writes them as people do; the other name stays in the results and the CSV, and addresses and searches understand both.

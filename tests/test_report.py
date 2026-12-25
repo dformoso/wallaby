@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from wallaby import pack, report  # noqa: E402
 
-PAGE_CODE_LIMIT = 600_000  # bytes of the page without its data
+PAGE_CODE_LIMIT = 640_000  # bytes of the page without its data
 DATA = re.compile(r'<script id="data" type="text/plain">([^<]*)</script>')
 STAGES = {"waiting", "reading", "scanning", "aligning", "evidence", "done", "failed"}
 JOB_KINDS = {"download", "unpack", "scan", "recipient", "evidence", "index"}

@@ -21,7 +21,8 @@ vm.createContext(context);
 vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
 globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
-  adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; } };`, context, { filename: "page.js" });
+  adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; },
+  parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES };`, context, { filename: "page.js" });
 const api = context.__api;
 
 const failures = [];
@@ -520,7 +521,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1076,6 +1077,72 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     same(dom.findMotifHits("ATGCAATGCCAT", "ATG"), [{ pos: 1, end: 3, strand: "+" }, { pos: 6, end: 8, strand: "+" }, { pos: 10, end: 12, strand: "-" }]);
     same(dom.findMotifHits("GAATTCXXGAATTC", "GAATTC"), [{ pos: 1, end: 6, strand: "+" }, { pos: 9, end: 14, strand: "+" }], "palindromic motif is not double-counted");
     same(dom.findMotifHits("ATGCAT", "AT"), [], "motif shorter than 3 bp returns empty");
+  });
+  check("Age selectors, age filter, correlation stats, and Age Analysis tab render and agree", () => {
+    assert.ok(Math.abs(api.parseAgeYears("4 years 7 months") - (4 + 7 / 12)) < 0.01);
+    assert.ok(Math.abs(api.parseAgeYears("1Y5M") - (1 + 5 / 12)) < 0.01);
+    assert.ok(Math.abs(api.parseAgeYears("5 mos") - (5 / 12)) < 0.01);
+    assert.equal(api.parseAgeYears("90+"), 90);
+    assert.equal(api.parseAgeYears("40-49"), 44.5);
+    assert.equal(api.parseAgeYears("newborn"), 0);
+    assert.equal(api.parseAgeYears("0"), null);
+    assert.equal(api.parseAgeYears("2500 BP"), null);
+    assert.equal(api.ageMatches(65, "60-79"), true);
+    assert.equal(api.ageMatches(80, "60-79"), false);
+    assert.equal(api.ageMatches(80, "80+"), true);
+    assert.equal(api.ageMatches(null, "unknown"), true);
+    assert.equal(api.ageMatches(null, "known"), false);
+
+    const pos = api.ageCorrelationStats([10, 20, 30, 40, 50, 60, 70, 80].map((x, i) => ({ x, y: i })));
+    assert.ok(pos.rho > 0.99 && pos.pSpearman < 0.001 && pos.slopeDecade > 0 && !pos.zeroVar);
+    const neg = api.ageCorrelationStats([10, 20, 30, 40, 50, 60, 70, 80].map((x, i) => ({ x, y: 8 - i })));
+    assert.ok(neg.rho < -0.99 && neg.pSpearman < 0.001);
+    const flat = api.ageCorrelationStats([10, 20, 30, 40, 50, 60].map(x => ({ x, y: 0 })));
+    assert.equal(flat.zeroVar, true);
+    assert.equal(flat.rho, null);
+
+    const samples = [
+      { name: "S1", stage: "done", donor_age: "12", donor_age_years: 12, sequenced: 300_000_000, study: "P1" },
+      { name: "S2", stage: "done", donor_age: "28", donor_age_years: 28, sequenced: 300_000_000, study: "P1" },
+      { name: "S3", stage: "done", donor_age: "45", donor_age_years: 45, sequenced: 300_000_000, study: "P2" },
+      { name: "S4", stage: "done", donor_age: "66", donor_age_years: 66, sequenced: 300_000_000, study: "P2" },
+      { name: "S5", stage: "done", donor_age: "74", donor_age_years: 74, sequenced: 300_000_000, study: "P3" },
+      { name: "S6", stage: "done", donor_age: "84", donor_age_years: 84, sequenced: 300_000_000, study: "P3" },
+      { name: "S7", stage: "done", study: "P4" },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "is6110", samples: ["S4"], n_samples: 1, chr: "chr1" },
+        { ...engineCall(2, { tier: 1 }), virus: "is6110", samples: ["S5"], n_samples: 1, chr: "chr1" },
+        { ...engineCall(3, { tier: 2 }), virus: "is6110", samples: ["S5"], n_samples: 1, chr: "chr2" },
+        { ...engineCall(4, { tier: 1 }), virus: "is6110", samples: ["S6"], n_samples: 1, chr: "chr1" },
+        { ...engineCall(5, { tier: 1 }), virus: "is6110", samples: ["S6"], n_samples: 1, chr: "chr3" },
+        { ...engineCall(6, { tier: 2 }), virus: "is6110", samples: ["S6"], n_samples: 1, chr: "chr4" },
+        { ...engineCall(7, { tier: 1 }), virus: "is6110", samples: ["S7"], n_samples: 1, chr: "chr1" },
+      ]),
+      donor: { name: "screen_v3", length: 5000, genes: [], contigs: [{ name: "is6110", label: "IS6110", kind: "bacterial_te", length: 1360, circular: false, genes: [] }] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 100000], ["chr2", 100000], ["chr3", 100000], ["chr4", 100000]] },
+      samples,
+    });
+    assert.equal(dom.count({ age: "60-79" }), 3);
+    assert.equal(dom.count({ age: "80+" }), 3);
+    assert.equal(dom.count({ age: "unknown" }), 1);
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("age=60-79"))), 3);
+    const chips = dom.ageChips({ age: "60-79" }, dom.listHref);
+    assert.equal(chips.attrs["aria-label"], "Donor age");
+    assert.equal(chips.findAll(n => n.attrs["data-count"] === "3" && n.attrs["aria-current"] === "true").length, 1);
+    const sChips = dom.sampleAgeChips({ age: "80+" }, f => `#/samples?age=${f.age}`);
+    assert.ok(sChips && sChips.textContent.includes("80+1"));
+    const cs = dom.cohortSummaryBlock({ age: "80+" }, new Map([["S6", [1, 2, 3]]]));
+    assert.equal(cs.findAll(n => n.attrs.role === "button").length, 6, "cohortSummaryBlock makes all 6 age bars clickable");
+    assert.ok(cs.textContent.includes("Open Age Analysis chart"));
+
+    dom.overviewState.tab = "age"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({ tier: "all" });
+    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-scatter")).length, 1, "Age Analysis renders scatter SVG");
+    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-decades")).length, 1, "Age Analysis renders decade SVG");
+    assert.ok(ov.textContent.includes("Significant positive age trend"), "Age Analysis flags significant positive trend");
+    assert.equal(ov.findAll(n => n.attrs.class === "age-kpi").length, 4, "Age Analysis renders 4 KPI cards");
   });
 }
 
