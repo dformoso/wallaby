@@ -328,10 +328,23 @@ function arrows(svg, row, bar) {
     defs.append(s("pattern", { id: `${id}${name}`, width: step, height: row, patternUnits: "userSpaceOnUse" }, s("path", { d: path, class: "arrow" })));
   return right => `url(#${id}${right ? "r" : "l"})`;
 }
-function readBar(parent, { x0, x1, y, bar, genome, fill, hollow }) {
+function readBar(parent, { x0, x1, y, bar, genome, fill, hollow, bases = 0 }) {
   const wide = Math.max(3, x1 - x0), box = { x: x0, y: y - bar / 2, width: wide, height: bar, rx: Math.min(2.5, bar / 3) };
   parent.append(s("rect", { ...box, class: `read ${genome}${hollow ? " hollow" : ""}` }));
   if (!hollow && wide > 7) parent.append(s("rect", { ...box, fill }));
+  if (bases > 0 && bar >= 9) {
+    const font = bar >= 14 ? 10.5 : bar >= 12 ? 9.5 : 8;
+    const longTxt = `${bases} bp`, shortTxt = String(bases), tw = str => str.length * font * 0.62 + 6;
+    const label = wide >= tw(longTxt) + 4 ? longTxt : wide >= tw(shortTxt) + 2 ? shortTxt : "";
+    if (label) {
+      const cx = x0 + wide / 2, cy = y + font * 0.35;
+      if (!hollow) {
+        const pw = Math.min(wide - 2, tw(label)), ph = Math.min(bar - 2, font + 2.5);
+        parent.append(s("rect", { x: cx - pw / 2, y: y - ph / 2, width: pw, height: ph, rx: 2, class: `bar-pill ${genome}` }));
+      }
+      parent.append(s("text", { x: cx, y: cy, "text-anchor": "middle", class: hollow ? `bar-num hollow ${genome}` : "bar-num", style: { fontSize: `${font}px` } }, label));
+    }
+  }
 }
 const rowHeight = rows => (rows <= 12 ? { row: 26, bar: 15 } : rows <= 30 ? { row: 21, bar: 13 } : rows <= 90 ? { row: 15, bar: 9 } : { row: 9, bar: 6 });
 
@@ -408,7 +421,7 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
         if (l > 4) line.append(s("line", { x1: Math.max(0, part.x0 - l * layout.k), x2: part.x0, y1: y, y2: y, class: "rest", "stroke-width": Math.max(2, bar / 3.4) }));
         if (r > 4) line.append(s("line", { x1: part.x1, x2: Math.min(width, part.x1 + r * layout.k), y1: y, y2: y, class: "rest", "stroke-width": Math.max(2, bar / 3.4) }));
       }
-      for (const part of each.parts) readBar(line, { ...part, y, bar, fill: fill(part.right), hollow: part.zone === "far" });
+      for (const part of each.parts) readBar(line, { ...part, y, bar, fill: fill(part.right), hollow: part.zone === "far", bases: part.part[1] - part.part[0] + 1 });
       svg.append(line);
       if (each.pair.n > 1) { // identical copies: one row and the number of them, which opens them one by one. The badge stands right of the picture (see `full`), not on the row's reads
         const words = `×${each.pair.n}`, { wide, high, font, down } = badgeShape(row, each.pair.n), edge = full - 4, badge = s("g", { class: "copies", role: "button" }, s("title", null, `${plural(each.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
@@ -601,7 +614,7 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
           // the end of the read that ran on: in the colour of the other genome where it matched that one, grey where it matched neither
           if (before > 4) g.append(s("rect", { x: inside(stretch.x(start - before)), y: y - bar / 4, width: Math.max(0, inside(stretch.x(start)) - inside(stretch.x(start - before))), height: bar / 2, class: `cut ${cutBefore ? other : "rest"}` }));
           if (after > 4) g.append(s("rect", { x: inside(stretch.x(end + 1)), y: y - bar / 4, width: Math.max(0, inside(stretch.x(end + 1 + after)) - inside(stretch.x(end + 1))), height: bar / 2, class: `cut ${cutAfter ? other : "rest"}` }));
-          readBar(g, { x0: inside(stretch.x(start)), x1: inside(stretch.x(end + 1)), y, bar, genome: color, fill: fill(strand !== "-") });
+          readBar(g, { x0: inside(stretch.x(start)), x1: inside(stretch.x(end + 1)), y, bar, genome: color, fill: fill(strand !== "-"), bases: end - start + 1 });
           if (pair.group === "hybrid" && part === mainOf(parts)) { // its mate lies on the other genome, in the direction that this read points
             const px = strand === "-" ? stretch.x(start - (before > 4 ? before : 0)) - 8 : stretch.x(end + 1 + (after > 4 ? after : 0)) + 8;
             if (px > stretch.x0 + 4 && px < stretch.x1 - 4) g.append(s("path", { d: `M${px} ${y - 4}l4 4l-4 4l-4 -4z`, class: `mark ${other}` }));
@@ -700,8 +713,8 @@ function drawSketch(host, reads) {
     const [h0, h1] = right ? [layout.humanR + human[0] * k, layout.humanR + human[1] * k] : [layout.humanL - human[1] * k, layout.humanL - human[0] * k], [d0, d1] = !donor ? [] : right ? [layout.x.donorR - donor[1] * k, layout.x.donorR - donor[0] * k] : [layout.x.donorL + donor[0] * k, layout.x.donorL + donor[1] * k];
     if (pair) svg.append(s("line", { x1: Math.min(h0, d0), x2: Math.max(h1, d1), y1: y, y2: y, class: "mates" }));
     if (!donor) svg.append(s("line", { x1: right ? h0 - 60 * k : h1, x2: right ? h0 : h1 + 60 * k, y1: y, y2: y, class: "rest", "stroke-width": 5 }));
-    readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fill(!right), hollow: pair });
-    if (donor) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fill(!right), hollow: pair });
+    readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fill(!right), hollow: pair, bases: pair ? 0 : human[1] - human[0] });
+    if (donor) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fill(!right), hollow: pair, bases: pair ? 0 : donor[1] - donor[0] });
     graph.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, title), h("span", { class: "n" }, number(n)), h("span", { class: "d" }, words)), svg);
   }
   host.append(graph);

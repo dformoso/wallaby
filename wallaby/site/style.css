@@ -448,6 +448,10 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .cut.human { fill: color-mix(in srgb, var(--human) 60%, var(--bg)); } .cut.donor { fill: color-mix(in srgb, var(--donor) 60%, var(--bg)); } .cut.rest { fill: var(--line-2); }
 .plate { fill: var(--bg); }
 .arrow { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
+.bar-pill.human { fill: color-mix(in srgb, var(--human) 76%, #000); }
+.bar-pill.donor { fill: color-mix(in srgb, var(--donor) 76%, #000); }
+.bar-num { fill: #fff; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.bar-num.hollow.human { fill: var(--human); } .bar-num.hollow.donor { fill: var(--donor); }
 .mates { stroke: var(--ink-3); stroke-width: 1.5; }
 .rest { stroke: var(--edge); }
 .unsure { opacity: 0.38; }

@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawPile, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1413,6 +1413,67 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     dom.adopt({ ...base, meta: { ...base.meta, library: "rna" }, samples: [{ name: "S_RNA", stage: "done", sequenced: 50000000, description: "| ~35x" }] });
     assert.equal(dom.sampleDepthX({ sequenced: 50000000, description: "| ~35x" }), null);
     assert.equal(dom.formatDepthX("S_RNA"), "");
+  });
+  check("readBar displays centered matched base counts in drawAcross, drawPile, and drawSketch while respecting narrow, hollow, sliver, and bar<9 rules", () => {
+    const contigs = [{ name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true, genes: [] }];
+    const bpL = { flank: "L", recipient: 1055, donor: 500, donor_chrom: "hpv18", orientation: "+", fragments: 5, split: 4, clipped: 0, reach: [70, 80] };
+    const bpR = { flank: "R", recipient: 1060, donor: null, orientation: "+", fragments: 3, split: 0, clipped: 3, reach: [90, 0] };
+    const locus = {
+      key: "S1:1", id: 1, chr: "chr8", start: 900, stop: 1200, sample: "S1", pairs: 2, fragments: 2, split: 1, discordant: 1, shared: 0, significant: true, log10_e: -25,
+      breakpoints: [bpL], viruses: { hpv18: 2 },
+      detail: [
+        [0, "S1.c", [[1000, 1055, 0, 94, "+"]], [[500, 593, 56, 0, "+"]], 3],
+        [0, "S1.far", [[900, 1049, 0, 0, "+"]], [[2500, 2649, 0, 0, "+"]], 2],
+      ],
+    };
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "hpv18", chr: "chr8", loci: ["S1:1"], breakpoint: bpL, joins: [bpL] }]),
+      donor: { name: "screen_v3", length: 7857, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr8", 145138636]] },
+      loci: [locus],
+    });
+    const reads = dom.readsOf(dom.TRANSFERS[0], "S1"), frame = dom.frameOf(reads);
+    const items = reads.pairs.map(p => ({ ...p, n: 1, members: [p], weak: "" }));
+    const acrossHost = domContext.document.createElement("div");
+    dom.drawAcross(acrossHost, reads, items, items);
+    const aNums = acrossHost.findAll(n => n.tag === "text" && (n.attrs.class ?? "").startsWith("bar-num"));
+    const aPills = acrossHost.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").startsWith("bar-pill"));
+    same(aNums.map(n => n.textContent).sort(), ["150", "150 bp", "56 bp", "94 bp"]);
+    assert.ok(aNums.every(n => n.attrs["text-anchor"] === "middle"), "bar-num labels are centered");
+    assert.equal(aPills.length, 3, "solid bars get bar-pill backdrops, hollow far bar does not");
+    const farNum = aNums.find(n => n.textContent === "150");
+    assert.equal(farNum.attrs.class, "bar-num hollow donor", "narrow hollow far donor bar uses bare digits and hollow class");
+
+    const pileHost = domContext.document.createElement("div");
+    dom.drawPile(pileHost, reads, items.slice(0, 1), "human", { whole: items.slice(0, 1) });
+    const pNums = pileHost.findAll(n => n.tag === "text" && (n.attrs.class ?? "").startsWith("bar-num"));
+    const pPills = pileHost.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").startsWith("bar-pill"));
+    assert.equal(pNums.length, 1);
+    assert.equal(pPills.length, 1);
+    assert.ok(pNums[0].textContent === "56 bp" || pNums[0].textContent === "56", `drawPile human bar shows 56, got ${pNums[0].textContent}`);
+
+    // Ultra-thin sliver, narrow solid bar, and bar < 9 rules via readBar + dense drawAcross
+    const g = domContext.document.createElement("g");
+    dom.readBar(g, { x0: 0, x1: 30, y: 10, bar: 15, genome: "human", fill: "none", hollow: false, bases: 150 });
+    dom.readBar(g, { x0: 40, x1: 48, y: 10, bar: 15, genome: "donor", fill: "none", hollow: false, bases: 150 });
+    dom.readBar(g, { x0: 60, x1: 200, y: 10, bar: 6, genome: "human", fill: "none", hollow: false, bases: 150 });
+    same(g.findAll(n => n.tag === "text").map(n => n.textContent), ["150"], "narrow solid bar shows bare digits; sliver and bar<9 omit text");
+    assert.equal(g.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").startsWith("bar-pill")).length, 1);
+    const many = Array.from({ length: 95 }, (_, i) => ({ ...items[0], name: `S1.m${i}`, key: `k${i}` }));
+    const denseHost = domContext.document.createElement("div");
+    dom.drawAcross(denseHost, reads, many, many);
+    assert.equal(denseHost.findAll(n => n.tag === "text" && (n.attrs.class ?? "").startsWith("bar-num")).length, 0, "95 rows (bar=6) omit base labels");
+
+    // drawSketch: chimeric + cut-short solid bars get bases; hollow hybrid pair bars stay blank
+    const sketchReads = dom.readsFrom([{ ...locus, detail: [], discordant: 4, breakpoints: [bpL, bpR] }], { best: bpL, donor: "hpv18" });
+    const sketchHost = domContext.document.createElement("div");
+    dom.drawSketch(sketchHost, sketchReads);
+    const sNums = sketchHost.findAll(n => n.tag === "text" && (n.attrs.class ?? "").startsWith("bar-num"));
+    const sPills = sketchHost.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").startsWith("bar-pill"));
+    same(sNums.map(n => n.textContent).sort(), ["70 bp", "80 bp", "90 bp"]);
+    assert.equal(sPills.length, 3, "hollow hybrid sketch bars omit both text and pill");
+    assert.ok(sketchHost.textContent.includes("Hybrid pairs"), "hybrid sketch row was rendered");
+    assert.equal(frame.joinDonor, "hpv18");
   });
 }
 
