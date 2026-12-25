@@ -497,22 +497,27 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
 // ---------- the stand-in DOM checks for the held UI, the rank panel, the Help block, and the compact fingerprint ----------
 {
   class FakeNode {
-    constructor(tag, text = "") { this.tag = tag; this.text = text; this.attrs = {}; this.children = []; }
+    constructor(tag, text = "") { this.tag = tag; this.text = text; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; }
     setAttribute(name, value) { this.attrs[name] = String(value); }
-    addEventListener() {}
+    getAttribute(name) { return this.attrs[name] ?? null; }
+    removeAttribute(name) { delete this.attrs[name]; }
+    addEventListener(name, fn) { (this.listeners[name] ??= []).push(fn); }
+    click() { for (const fn of this.listeners.click ?? []) fn({ target: this, preventDefault() {} }); }
     append(...kids) { for (const kid of kids) if (kid != null && kid !== false) this.children.push(kid instanceof FakeNode ? kid : new FakeNode("#text", String(kid))); }
+    appendChild(kid) { this.append(kid); return kid; }
+    replaceChildren(...kids) { this.children = []; this.append(...kids); }
     get textContent() { return this.tag === "#text" ? this.text : this.children.map(child => child.textContent).join(""); }
     set textContent(value) { this.text = String(value); this.children = []; }
     findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
   }
-  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "13-checks", "20-ui", "35-reads", "40-insertions", "42-insertion", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "13-checks", "20-ui", "30-charts", "32-overview", "35-reads", "40-insertions", "42-insertion", "45-genes", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
-  const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({}), matchMedia: () => ({ matches: false, addEventListener() {} }),
-    document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: new FakeNode("html"), addEventListener() {} },
-    window: {}, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
+  const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_ };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -537,6 +542,82 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     dom.adopt(documentOf(OLD_LEGEND, [engineCall(1)]));
     const fp8 = dom.fingerprint({ states: Array(8).fill("pass"), passed: 8, applicable: 8, bonus: false }).findAll(n => n.tag === "svg")[0];
     assert.equal(Number(fp8.attrs.width), 62, "8-mark fingerprint keeps its original 62 px width");
+  });
+  check("overviewBlock renders Genes×Donors, study-grouped Groups×Donors, Chromosomes, Hotspots, collapse toggle, and canvas fallback with exact counts", () => {
+    const multiDoc = (nSamples = 2) => {
+      const samples = Array.from({ length: nSamples }, (_, i) => ({
+        name: `S${i + 1}`, stage: "done", sequenced: 1_000_000, donor_pairs: 10,
+        study: i < 2 ? "PRJNA1" : "PRJNA2",
+        description: i < 2 ? "HeLa cervical carcinoma WGS | replicate details beyond pipe" : "HepG2 liver line | extra",
+      }));
+      const contigs = [
+        { name: "hpv18", label: "HPV18", kind: "virus", length: 7857, circular: true },
+        { name: "hbv", label: "HBV", kind: "virus", length: 3215, circular: true },
+      ];
+      const mkCall = (id, virus, gene, where, sNames, start = 1000 * id) => ({
+        ...engineCall(id, { tier: 1 }), virus, genes: gene, where, chr: id === 3 ? "chr2" : "chr1",
+        start, stop: start + 300, samples: sNames, n_samples: sNames.length,
+        breakpoint: joinFor(start + 100, { donor_chrom: virus }), joins: [joinFor(start + 100, { donor_chrom: virus })],
+      });
+      const transfers = [
+        mkCall(1, "hpv18", "MYC", "intron", ["S1", "S2"], 1000),
+        mkCall(2, "hpv18", "", "intergenic", ["S1"], 12000),
+        mkCall(3, "hbv", "MYC", "exon", ["S2"], 5000),
+      ];
+      const cells = samples.map(s => ({ donor: "hpv18", sample: s.name, reads: 100, weak: 0, per_million: 100, insertions: 1 }));
+      return {
+        ...documentOf(NEW_LEGEND, transfers),
+        donor: { name: "panel", length: 11072, genes: [], contigs },
+        recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chr2", 242193529]] },
+        samples,
+        screen: { donors: contigs, cells, by_donor: [] },
+        hotspots: [{ chr: "chr1", start: 1000, stop: 12500, transfers: [1, 2] }],
+      };
+    };
+    const assertCountsMatch = node => {
+      for (const link of node.findAll(n => n.attrs["data-count"] != null && n.attrs["data-list"] === "insertions" && n.attrs.href)) {
+        const [, q = ""] = link.attrs.href.split("?");
+        const expected = dom.count(dom.filterFrom(new URLSearchParams(q)));
+        assert.equal(Number(link.attrs["data-count"]), expected, `count mismatch on ${link.attrs.href}`);
+      }
+    };
+    dom.adopt(multiDoc(4));
+    const groups = dom.studyGroups();
+    same(groups.map(g => [g.label, g.sub, g.samples.length]), [["PRJNA1", "HeLa cervical carcinoma WGS", 2], ["PRJNA2", "HepG2 liver line", 2]]);
+    same(dom.studyGroups(Array.from({ length: 30 }, (_, i) => ({ name: `X${i}` }))).map(g => g.label), ["All samples"]);
+
+    dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = "study"; dom.overviewState.expanded.clear();
+    const ov = dom.overviewBlock({});
+    assert.ok(ov && ov.textContent.includes("MYC") && ov.textContent.includes("Between genes"), "default tab is Genes×Donors heatmap");
+    assertCountsMatch(ov);
+
+    // Groups × Donors: study row + expand child row
+    ov.findAll(n => n.tag === "button" && n.textContent === "Groups × Donors")[0].click();
+    assert.ok(ov.textContent.includes("PRJNA1") && !ov.textContent.includes("S1"), "study row collapsed initially");
+    ov.findAll(n => n.tag === "button" && n.attrs.class === "cm-expand")[0].click();
+    assert.ok(ov.textContent.includes("S1") && ov.textContent.includes("S2"), "study row expands inline");
+    assertCountsMatch(ov);
+
+    // Chromosomes tab
+    ov.findAll(n => n.tag === "button" && n.textContent === "Chromosomes")[0].click();
+    assert.ok(ov.findAll(n => n.attrs.class === "chr-bar").length === 2);
+    assertCountsMatch(ov);
+
+    // Hotspots tab
+    ov.findAll(n => n.tag === "button" && n.textContent === "Recurrence & Hotspots")[0].click();
+    assert.ok(ov.textContent.includes("Top recurrent sites") && ov.textContent.includes("Top 50 kb hotspots"));
+    assertCountsMatch(ov);
+
+    // Collapse toggle
+    ov.findAll(n => n.attrs["data-key"] === "overview-toggle")[0].click();
+    assert.ok(ov.textContent.includes("Show overview") && !ov.textContent.includes("Top recurrent sites"));
+    ov.findAll(n => n.attrs["data-key"] === "overview-toggle")[0].click();
+
+    // >48 samples in By sample mode uses <canvas>
+    dom.adopt(multiDoc(50));
+    dom.overviewState.tab = "cohort"; dom.overviewState.groupBy = "sample"; dom.overviewState.collapsed = false;
+    const ovCanvas = dom.overviewBlock({});
+    assert.ok(ovCanvas.findAll(n => n.tag === "canvas" && n.attrs.class === "cohort-canvas").length === 1, "50 samples switches to canvas");
   });
 }
 

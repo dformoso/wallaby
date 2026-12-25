@@ -28,8 +28,9 @@ const QC_COLUMNS = () => [
 function viewQuality(route) {
   if (route.args[0]) return viewQualityOf(route);
   const known = SAMPLES.filter(sample => sample.sequenced !== undefined), odd = known.filter(sample => QC_COLUMNS().some(column => isOdd(sample, column.key))), root = h("div", { class: "stack" });
-  root.append(pageHead("Quality control", known.length ? `How good the reads of each sample are. ${known.length < 6 ? "" : odd.length ? `Figures with a sign are unlike those of most samples: ${listOf(odd.map(sample => sample.name), 4)}. ` : "No sample stands out from the others. "}Choose a sample for its full report.` : "No sample has been read yet."));
-  if (!known.length) return finish("Quality control", root, "quality");
+  root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples"), false], ["Quality Control", qualityHref(), true]]),
+    pageHead("Quality control", known.length ? `How good the reads of each sample are. ${known.length < 6 ? "" : odd.length ? `Figures with a sign are unlike those of most samples: ${listOf(odd.map(sample => sample.name), 4)}. ` : "No sample stands out from the others. "}Choose a sample for its full report.` : "No sample has been read yet."));
+  if (!known.length) return finish("Quality control", root, "samples");
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), value: sample => sample.name },
     ...QC_COLUMNS().map(column => { const show = column.cell ?? column.format; return { key: column.key, label: column.heading ?? column.label, numeric: true, value: sample => sample[column.key] ?? -1,
@@ -37,12 +38,12 @@ function viewQuality(route) {
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
   if (known.length >= 6) root.append(chart("qc", "The samples side by side", { hint: "One bar for each sample; one in colour is unlike most of the others.", draw: host => qcStrip(host, known), table: () => qcTable(known) }));
   root.append(h("div", { class: "folds" }, fold("What these figures mean", () => h("dl", { class: "words" }, ["q30", "duplication", "insert", "viral", "alone"].flatMap(key => [h("dt", null, GLOSSARY[key][0]), h("dd", null, GLOSSARY[key][1])])), { id: "qc-words" })));
-  return finish("Quality control", root, "quality");
+  return finish("Quality control", root, "samples");
 }
 
 function viewQualityOf(route) {
   const sample = BY_SAMPLE.get(route.args[0]);
-  if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0]} in these results.`, h("a", { href: qualityHref() }, "Quality of all samples"), "quality");
+  if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0]} in these results.`, h("a", { href: qualityHref() }, "Quality of all samples"), "samples");
   const name = sample.name, root = h("div", { class: "stack" }), fact = (key, note) => { const column = QC_COLUMNS().find(each => each.key === key); return { label: column.label, term: column.term, value: sample[key] == null ? null : column.format(sample[key]), odd: isOdd(sample, key), note: isOdd(sample, key) ? `unlike most samples (median ${column.format(qcReport()[key].median)})` : note }; };
   fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Quality control of ${name}`), h("p", { class: "sub" }, h("a", { href: sampleHref(name) }, "What this sample holds"))), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "quality");
@@ -59,7 +60,7 @@ function viewQualityOf(route) {
     { label: "Read pairs that cross", term: "crossing", value: number(sample.crossing), note: "one side on each genome" }, { label: "Chimeric reads", term: "chimeric", value: number(sample.split), note: "before places are called" },
     fact("alone", "the background noise"), { label: "Places where they gather", value: number(sample.loci), note: "with enough reads to look at" },
     { label: "Putative insertions", value: tally({ sample: name }), note: tierWords({}) }])));
-  return finish(`Quality of ${name}`, root, "quality");
+  return finish(`Quality of ${name}`, root, "samples");
 }
 
 // How deep this sample's reads lie on each donor, with the joins of its insertions marked: the first few drawn, the rest named

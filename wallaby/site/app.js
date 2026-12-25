@@ -101,17 +101,21 @@ document.addEventListener("click", event => { if (event.target.closest?.('a[href
 // ---------- The top bar ----------
 
 const MORE = () => [
-  ANNOTATED ? ["Genes hit", address("genes"), "genes"] : ["Hotspots", address("genes"), "genes"], ["Along the chromosomes", address("genome"), "genome"], SCREEN && MULTI ? ["Every donor in every sample", address("donors/samples"), ""] : null,
-  ["The run and the machine", address("run"), "run"], ["Words and evidence levels", address("help"), "help"], ["Check the numbers", address("check"), "check"],
-].filter(Boolean);
+  ["Where (genes & chromosomes)", address(ANNOTATED ? "genes" : "genome"), "where"],
+  ["Run & machine", address("run"), "run"],
+  ["Help & evidence levels", address("help"), "help"],
+  ["Check the numbers", address("check"), "check"],
+];
 function drawBar(tab) {
-  const first = BY_ID.get(lastInsertion) ?? select({})[0] ?? TRANSFERS[0], more = MORE().some(each => each[2] === tab);
+  const first = BY_ID.get(lastInsertion) ?? select({})[0] ?? TRANSFERS[0];
+  const barTab = tab === "quality" ? "samples" : ["genes", "genome"].includes(tab) ? "where" : tab;
+  const more = MORE().some(each => each[2] === barTab);
   $("tab-reads").hidden = !first;
   if (first) $("tab-reads").href = insertionHref(first);
   $("tab-donors").textContent = MULTI ? "Donors" : "Donor";
   $("fixture").hidden = !META.fixture;
-  for (const link of $("tabs").children) if (link.dataset.view === (more ? "more" : tab)) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
-  $("more").replaceChildren(h("ul", null, MORE().map(([text, href, name]) => h("li", null, h("a", { href, "aria-current": name === tab ? "page" : undefined, onclick: () => openMore(false) }, text)))),
+  for (const link of $("tabs").children) if (link.dataset.view === (more ? "more" : barTab)) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  $("more").replaceChildren(h("ul", null, MORE().map(([text, href, name]) => h("li", null, h("a", { href, "aria-current": name === barTab ? "page" : undefined, onclick: () => openMore(false) }, text)))),
     h("div", { class: "themes" }, h("span", null, "Colours"), seg("Colours of the page", [["auto", "As the system"], ["light", "Light"], ["dark", "Dark"]], store.get("theme", "auto"), mode => { applyTheme(mode); drawBar(tab); })));
 }
 function openMore(open) {

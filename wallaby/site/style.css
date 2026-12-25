@@ -461,6 +461,57 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .foot { padding-block: var(--s-5); border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--f-1); }
 .foot p { max-width: none; }
 
+/* ---------- Subtabs ---------- */
+.subtabs { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); border-bottom: 1px solid var(--line); }
+.subtabs a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 2px; border-bottom: 2px solid transparent; color: var(--ink-2); font-weight: 520; text-decoration: none; white-space: nowrap; }
+.subtabs a:hover { color: var(--ink); }
+.subtabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 650; }
+
+/* ---------- Overview heatmaps & cohort matrix ---------- */
+.overview { padding: var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.overview-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
+.overview-head h2 { margin-right: var(--s-1); }
+.overview-head .actions { margin-left: auto; }
+.overview-body { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); }
+.overview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
+.overview-tools .legend { margin-left: auto; }
+.overview-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
+.overview-empty { padding: var(--s-4) 0; }
+.heatmap-wrap { max-height: 540px; overflow: auto; }
+.heatmap, .cohort-matrix { width: auto; min-width: min(100%, 420px); border-collapse: separate; border-spacing: 2px; }
+.heatmap th, .heatmap td, .cohort-matrix th, .cohort-matrix td { padding: 2px; border-bottom: 0; vertical-align: middle; }
+.heatmap thead th.hm-col, .cohort-matrix thead th.hm-col { position: sticky; top: 0; z-index: 2; height: 96px; padding: 0 2px 6px; background: var(--bg); vertical-align: bottom; text-align: center; }
+.heatmap thead th.hm-row, .cohort-matrix thead th.cm-row { position: sticky; top: 0; left: 0; z-index: 3; background: var(--bg); vertical-align: bottom; padding: 4px 10px 6px 2px; }
+.heatmap tbody th.hm-row, .cohort-matrix tbody th.cm-row { position: sticky; left: 0; z-index: 1; min-width: 150px; max-width: 240px; padding: 4px 10px 4px 2px; background: var(--bg); text-align: left; }
+.hm-rot { display: inline-block; max-height: 82px; overflow: hidden; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; color: var(--ink-2); white-space: nowrap; text-overflow: ellipsis; }
+.hm-tot { display: block; margin-top: 2px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.hm-col a { color: inherit; text-decoration: none; }
+.hm-col a:hover .hm-rot { color: var(--link); }
+.hm-td { text-align: center; }
+.hm-empty { display: inline-block; width: 28px; height: 24px; border-radius: 4px; background: var(--tint); opacity: 0.55; }
+.hm-cell { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: var(--hm-bg, var(--tint-2)); color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; font-variant-numeric: tabular-nums; }
+.hm-cell.hi { color: light-dark(#fff, #131416); }
+.hm-cell:hover { outline: 2px solid var(--link); outline-offset: -1px; }
+.hm-muted-n { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: var(--tint); color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.hm-rollup th, .hm-rollup td { border-top: 1px dashed var(--line-2); }
+.hm-inter th, .hm-inter td { border-top: 1px solid var(--line); }
+.cm-cell { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: color-mix(in srgb, var(--donor) calc(var(--level) * 100%), var(--tint)); color: var(--ink); font-size: 12px; text-decoration: none; font-variant-numeric: tabular-nums; }
+.cm-cell.joined { outline: 1.5px solid var(--ink-2); outline-offset: -1px; }
+.cm-cell b { padding: 0 3px; border-radius: 3px; background: var(--bg); line-height: 15px; font-size: 11px; }
+.cm-btn { border: 0; cursor: pointer; }
+.cm-expand { padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.cm-expand:hover { color: var(--link); }
+.cm-group th { padding-top: 6px; padding-bottom: 6px; }
+.cm-child th.cm-row { padding-left: 18px; }
+.cohort-canvas { display: block; max-width: none; }
+.chr-bars { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-2) var(--s-4); }
+.chr-bar { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: var(--s-2); padding: 4px 6px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: var(--f-1); font-variant-numeric: tabular-nums; }
+.chr-bar:hover { background: var(--tint); }
+.chr-name { color: var(--ink-2); font-weight: 600; }
+.chr-track { display: block; height: 8px; border-radius: 4px; background: var(--tint-2); overflow: hidden; }
+.chr-track i { display: block; height: 100%; border-radius: 4px; background: var(--human); }
+.chr-n { color: var(--ink-3); min-width: 22px; text-align: right; }
+
 /* ---------- Narrow screens: the table of insertions becomes a list of cards, everything else scrolls inside its own frame ---------- */
 @media (max-width: 860px) {
   .top .wrap { flex-wrap: wrap; gap: 0 var(--s-3); padding-top: var(--s-2); }

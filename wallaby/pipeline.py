@@ -613,7 +613,9 @@ class Run:
             jobs=earlier["jobs"] if earlier else jobs, series=earlier["telemetry"] if earlier else telemetry.series(),
             usage=earlier["usage"] if earlier else telemetry.summary(*span), versions=versions, machine=machine,
             library=self.dataset.library, warnings=list(self.warnings), circular=bool(self.dataset.donor_circular),
-            contigs=[dict(each) for each in self.contigs], donor_library=self.library)
+            contigs=[dict(each) for each in self.contigs], donor_library=self.library,
+            sample_meta={each.name: {k: v for k, v in (("study", each.study), ("description", each.note)) if v}
+                         for each in self.dataset.samples if each.study or each.note})
 
     def keys(self, sample, donor, recipient):
         """What each step of a sample is made from. A step is redone when its key is not the one it was stamped with."""

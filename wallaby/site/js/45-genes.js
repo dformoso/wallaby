@@ -20,7 +20,8 @@ const mapFilters = (filter, at, list) => h("div", { class: "filters" }, donorChi
 
 function viewGenes(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genes", askOf(ofMap(other))), genes = selectGenes(filter), spots = hotspotsOf(filter), all = sizeOf("hotspots", { tier: "all" }), root = h("div", { class: "stack" });
-  root.append(pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `The ${HOST()} genes that the ${levelled(filter)} fall in.` : `Where the insertions of several samples lie close together. No gene file was given to this run, so genes are not named.`, levelMenu(filter, at)));
+  root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), true], ["Along the Chromosomes", address("genome", askOf(filter)), false]]),
+    pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `The ${HOST()} genes that the ${levelled(filter)} fall in.` : `Where the insertions of several samples lie close together. No gene file was given to this run, so genes are not named.`, levelMenu(filter, at)));
   if (ANNOTATED || all) root.append(mapFilters(filter, at, ANNOTATED ? "genes" : "hotspots"));
   if (ANNOTATED) {
     const where = unique(TRANSFERS.map(transfer => transfer.v.where).filter(Boolean)).sort((a, b) => count({ ...filter, where: b }) - count({ ...filter, where: a })).filter(name => count({ ...filter, where: name }));
@@ -69,7 +70,8 @@ function viewGene(route) {
 
 function viewGenome(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genome", askOf(ofMap(other))), rows = select(filter), root = h("div", { class: "stack" });
-  root.append(pageHead("Along the chromosomes", ["Where ", rows.length ? insertionTally(filter) : "no insertion", " lie in the genome. Point at a mark to see what it is, and click it for its reads."], levelMenu(filter, at)), mapFilters(filter, at));
+  root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), false], ["Along the Chromosomes", address("genome", askOf(filter)), true]]),
+    pageHead("Along the chromosomes", ["Where ", rows.length ? insertionTally(filter) : "no insertion", " lie in the genome. Point at a mark to see what it is, and click it for its reads."], levelMenu(filter, at)), mapFilters(filter, at));
   if (rows.length) root.append(genomeChart(rows));
   root.append(h("section", { class: "stack-s", "aria-label": "The insertions drawn above" }, listHead(filter, { at }), insertionsTable(filter, { at, limit: 25 })));
   return finish("Along the chromosomes", root, "genome");

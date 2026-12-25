@@ -5,13 +5,16 @@ const ofPage = filter => tidy({ tier: filter.tier, donor: filter.donor }); // wh
 function viewSamples(route) {
   const filter = ofPage(filterFrom(route.query)), at = other => address("samples", askOf(ofPage(other))), root = h("div", { class: "stack" });
   const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stage}`).join(", ");
-  root.append(pageHead("Samples", SAMPLES.length ? `${plural(SAMPLES.length, "sample")}, ${state}. Counting the ${levelled(filter)}.` : "This run has no samples.", levelMenu(filter, at)));
+  root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", askOf(filter)), true], ["Quality Control", qualityHref(), false]]),
+    pageHead("Samples", SAMPLES.length ? `${plural(SAMPLES.length, "sample")}, ${state}. Counting the ${levelled(filter)}.` : "This run has no samples.", levelMenu(filter, at)));
   const warn = notices();
   if (warn) root.append(warn);
   if (!SAMPLES.length) return finish("Samples", root, "samples");
+  const hasStudy = SAMPLES.some(sample => sample.study);
   const donorsOf = sample => unique(select({ ...filter, sample: sample.name }).map(transfer => donorLabel(transfer.v.donor)));
   root.append(sortableTable([
-    { key: "name", label: "Sample", render: sample => [h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null], value: sample => sample.name },
+    { key: "name", label: "Sample", render: sample => [h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null, shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
+    ...(hasStudy ? [{ key: "study", label: "Study", render: sample => sample.study || "–", value: sample => sample.study || "" }] : []),
     { key: "found", label: "Putative insertions", numeric: true, render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => count({ ...filter, sample: sample.name }) },
     ...(MULTI ? [{ key: "donors", label: "Donors in them", wrap: true, render: sample => listOf(donorsOf(sample), 3) || "–", value: sample => donorsOf(sample).length }] : []),
     { key: "reach", label: "Reads that reach a donor, per million", numeric: true, render: sample => (sample.viral_fraction == null ? "–" : perMillion(sample.viral_fraction * 1e6)), value: sample => sample.viral_fraction ?? -1 },
@@ -91,7 +94,7 @@ function viewSample(route) {
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("samples") }, "All samples"), "samples");
   const name = sample.name, fixed_ = { sample: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`sample/${encodeURIComponent(name)}`, { ...askOf(other), sample: "" }), root = h("div", { class: "stack" });
   fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, name), h("p", { class: "sub" }, [sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : "", sample.sequenced ? `${number(sample.sequenced)} read pairs sequenced` : ""].filter(Boolean).join(" · "), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "Quality control of this sample")] : null)), stageNotice(sample)]);
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, name), h("p", { class: "sub" }, [sample.study ? `Study ${sample.study}` : "", sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : "", sample.sequenced ? `${number(sample.sequenced)} read pairs sequenced` : ""].filter(Boolean).join(" · "), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "Quality control of this sample")] : null), sample.description ? h("p", { class: "sub small" }, sample.description) : null), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, "Its putative insertions"), h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4].filter(tier => own[tier]);

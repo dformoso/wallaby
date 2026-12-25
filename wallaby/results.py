@@ -169,6 +169,7 @@ class Findings:
     circular: bool = False  # the donor's two ends are joined
     contigs: list = field(default_factory=list)  # the donor's sequences: [{name, label, length, circular}], one for each virus
     donor_library: list = field(default_factory=list)  # the same with what is known of each and its bases: [{..., info, sequence}]
+    sample_meta: dict = field(default_factory=dict)  # {name: {study, description}} from the dataset manifest
 
 
 def assemble(found):
@@ -217,6 +218,11 @@ def assemble(found):
     for name in names:
         done = found.results.get(name)
         entry = {"name": name, **found.status.get(name, {"stage": "done" if done else "waiting"})}
+        sample_info = found.sample_meta.get(name) or {}
+        if sample_info.get("study"):
+            entry["study"] = sample_info["study"]
+        if sample_info.get("description"):
+            entry["description"] = sample_info["description"]
         if done:
             quality = done["quality"]
             sequenced = quality.get("sequenced", 0)

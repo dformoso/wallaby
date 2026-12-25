@@ -182,6 +182,8 @@ function viewInsertions(route) {
   root.append(howToRead());
   if (TRANSFERS.length) {
     root.append(filterBar(filter));
+    const overview = overviewBlock(filter);
+    if (overview) root.append(overview);
     if (!select({}).length && sameFilter(filter, {})) root.append(insertionsTable(filter)); // nothing worth listing: the empty table says what there is
     else root.append(h("section", { class: "stack-s", "aria-label": "Putative insertions" }, listHead(filter), insertionsTable(filter)));
   } else root.append(insertionsTable(filter));

@@ -1,0 +1,542 @@
+// 32-overview: visualization-led overview on the first page: Genes × Donors heatmap,
+// Groups × Donors cohort matrix (with study grouping and <canvas> scaling for large cohorts),
+// Chromosomes density strip + bars, and Recurrence & Hotspots.
+
+const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, groupBy: "study", expanded: new Set() };
+const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
+
+function subtabs(label, items) {
+  return h("nav", { class: "subtabs", "aria-label": label },
+    items.map(([text, href, current]) => h("a", { href, "aria-current": current ? "page" : undefined }, text)));
+}
+
+function shortStudyDesc(sample) {
+  const raw = String(sample?.description ?? "").trim();
+  if (!raw) return "";
+  const head = raw.split("|")[0].trim();
+  return short(head, 48);
+}
+
+// Group samples by dataset study metadata when available; fall back to individual samples (<=24) or one cohort row.
+function studyGroups(samples = SAMPLES) {
+  const hasStudy = samples.some(sample => sample.study);
+  if (!hasStudy) {
+    if (samples.length <= 24) return samples.map(sample => ({ key: sample.name, label: sample.name, sub: shortStudyDesc(sample), samples: [sample], single: true }));
+    return [{ key: "__all__", label: "All samples", sub: plural(samples.length, "sample"), samples: [...samples], single: false }];
+  }
+  const groups = new Map();
+  for (const sample of samples) {
+    const key = sample.study || "__none__";
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, label: sample.study || "Other samples", sub: shortStudyDesc(sample), samples: [], single: false };
+      groups.set(key, group);
+    } else if (!group.sub) group.sub = shortStudyDesc(sample);
+    group.samples.push(sample);
+  }
+  return [...groups.values()].map(group => ({ ...group, single: group.samples.length === 1 }));
+}
+
+function activeDonors(rows, { includeReads = false, limit = overviewState.donorLimit } = {}) {
+  const counts = new Map();
+  for (const transfer of rows) counts.set(transfer.v.donor, (counts.get(transfer.v.donor) ?? 0) + 1);
+  const pool = CONTIGS.filter(contig => counts.has(contig.name) || (includeReads && READS.has(contig.name)));
+  const ordered = pool.sort((a, b) => (counts.get(b.name) ?? 0) - (counts.get(a.name) ?? 0)
+    || donorReads(b.name).samples - donorReads(a.name).samples
+    || donorReads(b.name).peak - donorReads(a.name).peak
+    || a.index - b.index);
+  return { shown: limit > 0 ? ordered.slice(0, limit) : ordered, total: ordered.length, counts };
+}
+
+function overviewTabs(rows) {
+  const tabs = [];
+  if (ANNOTATED || MULTI) tabs.push(["heatmap", ANNOTATED ? (MULTI ? "Genes × Donors" : "Genes") : "Donors"]);
+  if (SAMPLES.length > 1 || MULTI) tabs.push(["cohort", SAMPLES.length > 1 ? "Groups × Donors" : "Donor depth"]);
+  tabs.push(["chroms", "Chromosomes"]);
+  tabs.push(["hotspots", SAMPLES.length > 1 ? "Recurrence & Hotspots" : "Top sites"]);
+  return tabs;
+}
+
+function pickOverviewTab(tabs, rows) {
+  if (tabs.some(([key]) => key === overviewState.tab)) return overviewState.tab;
+  if (ANNOTATED && MULTI && rows.length && tabs.some(([key]) => key === "heatmap")) return "heatmap";
+  if (SAMPLES.length > 1 && MULTI && tabs.some(([key]) => key === "cohort")) return "cohort";
+  return tabs[0]?.[0] ?? "chroms";
+}
+
+function overviewBlock(filter) {
+  if (!TRANSFERS.length) return null;
+  const f = tidy(filter), rows = select(f), tabs = overviewTabs(rows);
+  const active = pickOverviewTab(tabs, rows);
+  overviewState.tab = active;
+  const host = h("div", { class: "overview-body" });
+  const section = h("section", { class: "block overview", id: "overview", "aria-label": "Overview charts" });
+
+  const redraw = () => {
+    const toggle = h("button", { class: "btn quiet small", type: "button", "data-key": "overview-toggle", onclick: () => { overviewState.collapsed = !overviewState.collapsed; redraw(); } }, overviewState.collapsed ? "Show overview" : "Hide overview");
+    const switcher = overviewState.collapsed ? null : seg("Overview view", tabs, overviewState.tab, key => { overviewState.tab = key; redraw(); });
+    const head = h("header", { class: "overview-head" }, h("h2", null, "Overview"), switcher, h("div", { class: "actions" }, toggle));
+    if (overviewState.collapsed) {
+      section.replaceChildren(head);
+      return;
+    }
+    host.replaceChildren();
+    if (!rows.length && overviewState.tab !== "cohort") {
+      host.append(h("p", { class: "muted overview-empty" }, "No insertions match the current filters."));
+    } else if (overviewState.tab === "heatmap") {
+      drawGeneDonorHeatmap(host, f, rows, redraw);
+    } else if (overviewState.tab === "cohort") {
+      drawCohortDonorMatrix(host, f, rows, redraw);
+    } else if (overviewState.tab === "chroms") {
+      drawOverviewChromosomes(host, f, rows);
+    } else {
+      drawOverviewHotspots(host, f, rows);
+    }
+    section.replaceChildren(head, host);
+  };
+  redraw();
+  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
+  return section;
+}
+
+// ---------- Tab 1: Genes × Donors heatmap ----------
+
+function geneHeatFill(n, bestTier, maxCount) {
+  const share = clamp(0.24 + 0.76 * Math.log1p(n) / Math.log1p(Math.max(1, maxCount)), 0.24, 1);
+  return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${Math.round(share * 100)}%, var(--tint))`, hi: bestTier <= 2 && share >= 0.62 };
+}
+
+function drawGeneDonorHeatmap(host, filter, rows, redraw) {
+  const { shown: donors, total: donorTotal, counts: donorTotals } = activeDonors(rows, { includeReads: false });
+  if (!donors.length) {
+    host.append(h("p", { class: "muted overview-empty" }, "No donors in the current selection."));
+    return;
+  }
+  const allGenes = ANNOTATED ? selectGenes(filter).sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length || a.best - b.best || a.gene.localeCompare(b.gene)) : [];
+  const limit = overviewState.geneLimit > 0 ? overviewState.geneLimit : allGenes.length;
+  const shownGenes = allGenes.slice(0, limit);
+  const restGenes = allGenes.slice(shownGenes.length);
+  const intergenicCount = ANNOTATED ? count({ ...filter, where: "intergenic" }) : 0;
+
+  // Build lookup: gene -> donor -> { count, bestTier }
+  const matrix = new Map();
+  let maxCell = 1;
+  for (const row of shownGenes) {
+    const cellMap = new Map();
+    for (const transfer of row.rows) {
+      const donor = transfer.v.donor;
+      const cur = cellMap.get(donor) ?? { n: 0, best: 9 };
+      cur.n++;
+      cur.best = Math.min(cur.best, transfer.v.tier || 4);
+      cellMap.set(donor, cur);
+      if (cur.n > maxCell) maxCell = cur.n;
+    }
+    matrix.set(row.gene, cellMap);
+  }
+
+  const controls = h("div", { class: "overview-tools" },
+    allGenes.length > 15 ? choose("Genes shown", [[15, "Top 15"], [25, "Top 25"], [40, "Top 40"], [0, `All ${number(allGenes.length)}`]].map(([v, t]) => [String(v), t]), String(overviewState.geneLimit), value => { overviewState.geneLimit = Number(value); redraw(); }) : null,
+    h("span", { class: "muted small" }, donorTotal > donors.length ? `Top ${number(donors.length)} of ${number(donorTotal)} donors` : plural(donors.length, "donor"), ANNOTATED ? ` · ${plural(allGenes.length, "gene")} hit` : ""),
+    levelLegend());
+
+  const headerCells = donors.map(contig => {
+    const cellFilter = { ...filter, donor: MULTI ? [contig.name] : [] };
+    const n = count(cellFilter);
+    return h("th", { scope: "col", class: "hm-col" },
+      h("a", { href: listHref(cellFilter), "data-count": n, "data-list": "insertions", title: `${contig.label}: ${plural(n, "insertion")}` },
+        h("span", { class: "hm-rot" }, short(contig.label, 14)), h("small", { class: "hm-tot" }, number(n))));
+  });
+
+  const bodyRows = [];
+  for (const row of shownGenes) {
+    const cellMap = matrix.get(row.gene);
+    bodyRows.push(h("tr", null,
+      h("th", { scope: "row", class: "hm-row" },
+        h("a", { class: "main", href: geneHref(row.gene, askOf(filter)), title: row.gene }, short(row.gene, 20)),
+        h("small", null, `${plural(row.samples, "sample")}`)),
+      donors.map(contig => {
+        const cell = cellMap.get(contig.name);
+        if (!cell) return h("td", { class: "hm-td" }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
+        const cellFilter = { ...filter, gene: row.gene, donor: MULTI ? [contig.name] : [] };
+        const n = count(cellFilter);
+        const fill = geneHeatFill(n, cell.best, maxCell);
+        const link = h("a", {
+          class: `hm-cell${fill.hi ? " hi" : ""}`,
+          href: listHref(cellFilter),
+          "data-count": n,
+          "data-list": "insertions",
+          style: { "--hm-bg": fill.bg },
+          "aria-label": `${row.gene} with ${contig.label}: ${plural(n, "insertion")}, best ${tierWord(cell.best)}`,
+        }, number(n));
+        tipOn(link, () => [`${row.gene} × ${contig.label}`, `${plural(n, "insertion")}, best ${tierWord(cell.best)}`]);
+        return h("td", { class: "hm-td" }, link);
+      })));
+  }
+
+  if (restGenes.length) {
+    const restSet = new Set(restGenes.map(each => each.gene));
+    const perDonor = new Map();
+    for (const transfer of rows) {
+      if (transfer.v.genes.some(gene => restSet.has(gene))) perDonor.set(transfer.v.donor, (perDonor.get(transfer.v.donor) ?? 0) + 1);
+    }
+    bodyRows.push(h("tr", { class: "hm-rollup" },
+      h("th", { scope: "row", class: "hm-row" }, h("span", { class: "muted" }, `${number(restGenes.length)} more genes`), h("small", null, "rolled up")),
+      donors.map(contig => {
+        const n = perDonor.get(contig.name) ?? 0;
+        return h("td", { class: "hm-td" }, n ? h("span", { class: "hm-muted-n", title: `${plural(n, "insertion")} in the other ${number(restGenes.length)} genes` }, number(n)) : h("span", { class: "hm-empty", "aria-hidden": "true" }));
+      })));
+  }
+
+  if (intergenicCount) {
+    const interFilter = { ...filter, where: "intergenic" };
+    bodyRows.push(h("tr", { class: "hm-inter" },
+      h("th", { scope: "row", class: "hm-row" },
+        h("a", { class: "main", href: listHref(interFilter), "data-count": intergenicCount, "data-list": "insertions" }, "Between genes"),
+        h("small", null, `${number(intergenicCount)} total`)),
+      donors.map(contig => {
+        const cellFilter = { ...interFilter, donor: MULTI ? [contig.name] : [] };
+        const n = count(cellFilter);
+        if (!n) return h("td", { class: "hm-td" }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
+        const cellBest = least(select(cellFilter).map(transfer => transfer.v.tier || 4));
+        const fill = geneHeatFill(n, cellBest, Math.max(maxCell, n));
+        const link = h("a", {
+          class: `hm-cell${fill.hi ? " hi" : ""}`,
+          href: listHref(cellFilter),
+          "data-count": n,
+          "data-list": "insertions",
+          style: { "--hm-bg": fill.bg },
+          "aria-label": `Between genes with ${contig.label}: ${plural(n, "insertion")}`,
+        }, number(n));
+        tipOn(link, () => [`Between genes × ${contig.label}`, `${plural(n, "insertion")}, best ${tierWord(cellBest)}`]);
+        return h("td", { class: "hm-td" }, link);
+      })));
+  }
+
+  if (!ANNOTATED) {
+    bodyRows.push(h("tr", null,
+      h("th", { scope: "row", class: "hm-row" }, h("span", null, "All insertions")),
+      donors.map(contig => {
+        const cellFilter = { ...filter, donor: MULTI ? [contig.name] : [] };
+        const n = count(cellFilter);
+        const fill = geneHeatFill(n, 2, Math.max(1, ...donorTotals.values()));
+        const link = h("a", { class: `hm-cell${fill.hi ? " hi" : ""}`, href: listHref(cellFilter), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg } }, number(n));
+        return h("td", { class: "hm-td" }, link);
+      })));
+  }
+
+  host.append(controls, h("div", { class: "tablewrap heatmap-wrap" }, h("table", { class: "heatmap", "aria-label": "Genes by donors heatmap" },
+    h("thead", null, h("tr", null, h("th", { scope: "col", class: "hm-row" }, ANNOTATED ? "Gene" : "Scope"), headerCells)),
+    h("tbody", null, bodyRows))));
+}
+
+// ---------- Tab 2: Groups × Donors cohort matrix ----------
+
+function cellStatsForSamples(samples, donorName, filter) {
+  let maxRpm = 0, sumRpm = 0, readSamples = 0, readsTotal = 0;
+  const sampleSet = new Set(samples.map(sample => sample.name));
+  for (const sample of samples) {
+    const info = READS.get(donorName)?.get(sample.name);
+    if (info) {
+      readSamples++;
+      readsTotal += info.reads ?? 0;
+      sumRpm += info.per_million ?? 0;
+      if ((info.per_million ?? 0) > maxRpm) maxRpm = info.per_million;
+    }
+  }
+  const insertions = select({ ...filter, donor: MULTI ? [donorName] : [] }).filter(transfer => transfer.v.samples.some(name => sampleSet.has(name))).length;
+  return { maxRpm, meanRpm: readSamples ? sumRpm / samples.length : 0, readSamples, readsTotal, insertions };
+}
+
+function drawCohortDonorMatrix(host, filter, rows, redraw) {
+  const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: true });
+  if (!donors.length) {
+    host.append(h("p", { class: "muted overview-empty" }, "No donor reads or insertions to show."));
+    return;
+  }
+  const groups = studyGroups(SAMPLES);
+  const canGroup = SAMPLES.some(sample => sample.study) || SAMPLES.length > 24;
+  if (!canGroup && overviewState.groupBy === "study") overviewState.groupBy = "sample";
+
+  const controls = h("div", { class: "overview-tools" },
+    canGroup ? seg("Group cohort rows", [["study", "By study"], ["sample", "By sample"]], overviewState.groupBy, key => { overviewState.groupBy = key; redraw(); }) : null,
+    h("span", { class: "muted small" },
+      overviewState.groupBy === "study" ? `${plural(groups.length, "group")} covering ${plural(SAMPLES.length, "sample")}` : plural(SAMPLES.length, "sample"),
+      donorTotal > donors.length ? ` · top ${number(donors.length)} of ${number(donorTotal)} donors` : ` · ${plural(donors.length, "donor")}`),
+    SCREEN && MULTI ? h("a", { class: "small", href: address("donors/samples") }, "All donors × samples →") : null);
+  host.append(controls);
+
+  if (overviewState.groupBy === "sample" && SAMPLES.length > 48) {
+    drawCohortCanvas(host, filter, donors);
+    return;
+  }
+
+  const head = h("tr", null,
+    h("th", { scope: "col", class: "cm-row" }, overviewState.groupBy === "study" ? "Study / sample" : "Sample"),
+    donors.map(contig => h("th", { scope: "col", class: "hm-col" },
+      h("a", { href: donorHref(contig.name), title: contig.label }, h("span", { class: "hm-rot" }, short(contig.label, 14))))));
+
+  const bodyRows = [];
+  const renderSampleRow = (sample, indented) => {
+    bodyRows.push(h("tr", { class: indented ? "cm-child" : "" },
+      h("th", { scope: "row", class: "cm-row" },
+        h("a", { class: indented ? "" : "main", href: sampleHref(sample.name) }, sample.name),
+        shortStudyDesc(sample) && !indented ? h("small", null, shortStudyDesc(sample)) : null),
+      donors.map(contig => {
+        const info = READS.get(contig.name)?.get(sample.name);
+        const cellFilter = { ...filter, sample: sample.name, donor: MULTI ? [contig.name] : [] };
+        const n = count(cellFilter);
+        if (!info && !n) return h("td", { class: "hm-td" }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
+        const level = info ? rpmShade(info.per_million) : 0;
+        const link = h("a", {
+          class: `cm-cell${n ? " joined" : ""}`,
+          href: n ? listHref(cellFilter) : donorHref(contig.name, { sample: sample.name }),
+          ...(n ? { "data-count": n, "data-list": "insertions" } : {}),
+          style: { "--level": level },
+          "aria-label": `${sample.name} × ${contig.label}: ${info ? `${perMillion(info.per_million, info.reads)} RPM` : "no strong reads"}, ${n ? plural(n, "insertion") : "no insertion"}`,
+        }, n ? h("b", null, number(n)) : "");
+        tipOn(link, () => [
+          `${contig.label} in ${sample.name}`,
+          info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} per million)` : "only short matches",
+          n ? `${plural(n, "insertion")} matching current filter` : "no insertion",
+        ]);
+        return h("td", { class: "hm-td" }, link);
+      })));
+  };
+
+  if (overviewState.groupBy === "study") {
+    for (const group of groups) {
+      if (group.single) {
+        renderSampleRow(group.samples[0], false);
+        continue;
+      }
+      const isOpen = overviewState.expanded.has(group.key);
+      const toggleBtn = h("button", {
+        type: "button",
+        class: "cm-expand",
+        "aria-expanded": String(isOpen),
+        onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
+      }, isOpen ? "▾ " : "▸ ", h("b", null, group.label));
+      bodyRows.push(h("tr", { class: "cm-group" },
+        h("th", { scope: "row", class: "cm-row" }, toggleBtn, h("small", null, `${plural(group.samples.length, "sample")}${group.sub ? ` · ${group.sub}` : ""}`)),
+        donors.map(contig => {
+          const stats = cellStatsForSamples(group.samples, contig.name, filter);
+          if (!stats.readSamples && !stats.insertions) return h("td", { class: "hm-td" }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
+          const cell = h("button", {
+            type: "button",
+            class: `cm-cell cm-btn${stats.insertions ? " joined" : ""}`,
+            style: { "--level": stats.maxRpm ? rpmShade(stats.maxRpm) : 0 },
+            "aria-label": `${group.label} × ${contig.label}: max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM across ${stats.readSamples} samples, ${stats.insertions} insertions`,
+            onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
+          }, stats.insertions ? h("b", null, number(stats.insertions)) : "");
+          tipOn(cell, () => [
+            `${group.label} × ${contig.label}`,
+            stats.readSamples ? `Reads in ${stats.readSamples} of ${group.samples.length} samples (max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM, mean ${perMillion(stats.meanRpm, stats.readsTotal)})` : "no strong reads",
+            stats.insertions ? `${plural(stats.insertions, "insertion")} — click to ${isOpen ? "collapse" : "expand"}` : `no insertion — click to ${isOpen ? "collapse" : "expand"}`,
+          ]);
+          return h("td", { class: "hm-td" }, cell);
+        })));
+      if (isOpen) {
+        const cap = 30;
+        for (const sample of group.samples.slice(0, cap)) renderSampleRow(sample, true);
+        if (group.samples.length > cap) {
+          bodyRows.push(h("tr", { class: "cm-child cm-more" }, h("th", { scope: "row", class: "cm-row", colspan: donors.length + 1 },
+            h("span", { class: "muted small" }, `+ ${number(group.samples.length - cap)} more samples in ${group.label} — switch to “By sample” for the full canvas.`))));
+        }
+      }
+    }
+  } else {
+    for (const sample of SAMPLES) renderSampleRow(sample, false);
+  }
+
+  host.append(
+    h("div", { class: "tablewrap heatmap-wrap" }, h("table", { class: "cohort-matrix", "aria-label": "Cohort groups by donors matrix" }, h("thead", null, head), h("tbody", null, bodyRows))),
+    h("div", { class: "legend" }, h("span", null, "Donor reads per million:"), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "under 1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined + count = insertions")));
+}
+
+function drawCohortCanvas(host, filter, donors) {
+  const wrap = h("div", { class: "matrixwrap" });
+  const canvas = h("canvas", { class: "cohort-canvas", role: "img", "aria-label": `${plural(SAMPLES.length, "sample")} by ${plural(donors.length, "donor")} cohort canvas.` });
+  wrap.append(canvas);
+  host.append(wrap,
+    h("div", { class: "legend" }, h("span", null, "Orange shade = reads per million (log scale); dark dot/frame = putative insertion. Click any tile to drill in.")));
+
+  const left = 132, top = 74, cellW = 28, cellH = 12, gap = 2;
+  const cssW = left + donors.length * (cellW + gap) + 12;
+  const cssH = top + SAMPLES.length * (cellH + gap) + 12;
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) { host.append(h("p", { class: "muted" }, "Canvas drawing is unavailable in this browser.")); return; }
+  ctx.scale(dpr, dpr);
+
+  const styles = getComputedStyle(document.documentElement);
+  const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const colText = styles.getPropertyValue("--ink-2").trim() || (dark ? "#b0b4bc" : "#50555e");
+  const colInk = styles.getPropertyValue("--ink").trim() || (dark ? "#ecedf0" : "#17181c");
+  const colEmpty = dark ? "#1b1c20" : "#f2f3f6";
+  const donorRGB = dark ? [236, 116, 52] : [232, 112, 42];
+  const baseRGB = dark ? [27, 28, 32] : [246, 247, 249];
+
+  // Precompute insertion counts per sample × donor
+  const insCounts = new Map();
+  for (const transfer of select(filter)) {
+    const donor = transfer.v.donor;
+    for (const sName of transfer.v.samples) {
+      const k = `${sName}\0${donor}`;
+      insCounts.set(k, (insCounts.get(k) ?? 0) + 1);
+    }
+  }
+
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.textBaseline = "middle";
+
+  // Donor headers
+  donors.forEach((contig, c) => {
+    const x = left + c * (cellW + gap) + cellW / 2;
+    ctx.save();
+    ctx.translate(x, top - 8);
+    ctx.rotate(-Math.PI / 3);
+    ctx.fillStyle = colText;
+    ctx.textAlign = "left";
+    ctx.fillText(short(contig.label, 14), 0, 0);
+    ctx.restore();
+  });
+
+  // Rows
+  SAMPLES.forEach((sample, r) => {
+    const y = top + r * (cellH + gap);
+    ctx.fillStyle = colText;
+    ctx.textAlign = "right";
+    ctx.fillText(short(sample.name, 16), left - 8, y + cellH / 2);
+    donors.forEach((contig, c) => {
+      const x = left + c * (cellW + gap);
+      const info = READS.get(contig.name)?.get(sample.name);
+      const n = insCounts.get(`${sample.name}\0${contig.name}`) ?? 0;
+      if (!info && !n) {
+        ctx.fillStyle = colEmpty;
+        ctx.fillRect(x, y, cellW, cellH);
+        return;
+      }
+      if (info) {
+        const t = rpmShade(info.per_million);
+        const rC = Math.round(baseRGB[0] + (donorRGB[0] - baseRGB[0]) * t);
+        const gC = Math.round(baseRGB[1] + (donorRGB[1] - baseRGB[1]) * t);
+        const bC = Math.round(baseRGB[2] + (donorRGB[2] - baseRGB[2]) * t);
+        ctx.fillStyle = `rgb(${rC},${gC},${bC})`;
+      } else {
+        ctx.fillStyle = colEmpty;
+      }
+      ctx.fillRect(x, y, cellW, cellH);
+      if (n) {
+        ctx.strokeStyle = colInk;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(x + 0.7, y + 0.7, cellW - 1.4, cellH - 1.4);
+        ctx.fillStyle = colInk;
+        ctx.beginPath();
+        ctx.arc(x + cellW / 2, y + cellH / 2, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  });
+
+  const locate = event => {
+    const box = canvas.getBoundingClientRect();
+    const px = event.clientX - box.left, py = event.clientY - box.top;
+    const c = Math.floor((px - left) / (cellW + gap));
+    const r = Math.floor((py - top) / (cellH + gap));
+    if (r < 0 || r >= SAMPLES.length || c < 0 || c >= donors.length) return null;
+    if (px - left - c * (cellW + gap) > cellW || py - top - r * (cellH + gap) > cellH) return null;
+    return [r, c];
+  };
+  canvas.addEventListener("pointermove", event => {
+    const hit = locate(event);
+    if (!hit) { canvas.style.cursor = ""; hideTip(); return; }
+    const [r, c] = hit, sample = SAMPLES[r], contig = donors[c];
+    const info = READS.get(contig.name)?.get(sample.name);
+    const n = insCounts.get(`${sample.name}\0${contig.name}`) ?? 0;
+    canvas.style.cursor = info || n ? "pointer" : "";
+    showTip(event.clientX, event.clientY, [
+      `${contig.label} in ${sample.name}${sample.study ? ` (${sample.study})` : ""}`,
+      info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} RPM)` : "no strong reads",
+      n ? `${plural(n, "insertion")} — click to open` : "no insertion",
+    ]);
+  });
+  canvas.addEventListener("pointerleave", hideTip);
+  canvas.addEventListener("click", event => {
+    const hit = locate(event);
+    if (!hit) return;
+    const [r, c] = hit, sample = SAMPLES[r], contig = donors[c];
+    const n = insCounts.get(`${sample.name}\0${contig.name}`) ?? 0;
+    if (n) goTo(listHref({ ...filter, sample: sample.name, donor: MULTI ? [contig.name] : [] }));
+    else if (READS.get(contig.name)?.has(sample.name)) goTo(donorHref(contig.name, { sample: sample.name }));
+  });
+}
+
+// ---------- Tab 3: Chromosomes ----------
+
+function drawOverviewChromosomes(host, filter, rows) {
+  const stripHost = h("div");
+  host.append(stripHost);
+  genomeStrip(stripHost, rows, "band");
+  const counts = new Map();
+  for (const transfer of rows) counts.set(transfer.chr, (counts.get(transfer.chr) ?? 0) + 1);
+  const ordered = [...counts.entries()].sort((a, b) => (CHROM.get(a[0])?.index ?? 999) - (CHROM.get(b[0])?.index ?? 999));
+  const peak = Math.max(1, top(ordered.map(([, n]) => n)));
+  if (ordered.length) {
+    host.append(h("div", { class: "chr-bars", "aria-label": "Insertions per chromosome" },
+      ordered.map(([chr, n]) => {
+        const chrFilter = { ...filter, chr };
+        const link = h("a", { class: "chr-bar", href: listHref(chrFilter), "data-count": n, "data-list": "insertions" },
+          h("span", { class: "chr-name" }, chromosomeLabel(chr)),
+          h("span", { class: "chr-track" }, h("i", { style: { width: `${Math.max(4, Math.round(n / peak * 100))}%` } })),
+          h("span", { class: "chr-n" }, number(n)));
+        tipOn(link, () => [`${chr}`, `${plural(n, "insertion")} matching current filter`]);
+        return link;
+      })));
+  }
+  host.append(h("div", { class: "overview-foot" }, levelLegend(h("span", null, "taller: in more samples")), h("a", { class: "small", href: address("genome", askOf(filter)) }, "Full chromosome map →")));
+}
+
+// ---------- Tab 4: Recurrence & Hotspots ----------
+
+function drawOverviewHotspots(host, filter, rows) {
+  const recurrent = rows.filter(transfer => transfer.v.nsamples >= 2).sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank).slice(0, 10);
+  const spots = hotspotsOf(filter).slice(0, 10);
+
+  const left = h("div", { class: "stack-s" },
+    h("h3", null, SAMPLES.length > 1 ? "Top recurrent sites" : "Top sites"),
+    SAMPLES.length > 1
+      ? (recurrent.length
+        ? tableFrom({
+            head: ["Place", ANNOTATED ? "Gene" : "Donor", "Samples", "Evidence"],
+            rows: recurrent.map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] || "between genes") : donorLabel(t.v.donor), t.v.nsamples, evidence(t.v.tier)]),
+          })
+        : h("p", { class: "muted" }, "No insertion in the current selection is shared by 2 or more samples."))
+      : (rows.length
+        ? tableFrom({
+            head: ["Place", ANNOTATED ? "Gene" : "Donor", "Pairs", "Evidence"],
+            rows: rows.slice(0, 10).map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] || "between genes") : donorLabel(t.v.donor), t.v.crossing, evidence(t.v.tier)]),
+          })
+        : h("p", { class: "muted" }, "No matching insertions.")));
+
+  const right = SAMPLES.length > 1 ? h("div", { class: "stack-s" },
+    h("h3", null, "Top 50 kb hotspots"),
+    spots.length
+      ? tableFrom({
+          head: ["Stretch", "Samples", "Insertions", ANNOTATED ? "Genes" : "Length"],
+          rows: spots.map(row => [
+            h("a", { href: listHref({ ...filter, region: row.area }) }, region(row.spot.chr, row.spot.start, row.spot.stop)),
+            row.samples,
+            tally({ ...filter, region: row.area }),
+            ANNOTATED ? (listOf(unique(row.rows.flatMap(t => t.v.genes)), 3) || "none") : distance(row.spot.stop - row.spot.start),
+          ]),
+        })
+      : h("p", { class: "muted" }, "No 50 kb hotspot (2+ samples) in the current selection."),
+    h("p", { class: "small" }, h("a", { href: address("genes", askOf(filter)) }, ANNOTATED ? "All genes & hotspots →" : "All hotspots →"))) : null;
+
+  host.append(h("div", { class: "two" }, left, right));
+}
