@@ -25,7 +25,7 @@ let BY_GENE = new Map(), GENE_MODELS_BY_NAME = new Map(), BY_LOCUS_KEY = new Map
 let PAIRS = new Map(), READS = new Map(), SAMPLE_READS = new Map(), DEPTH_BY_SAMPLE = new Map(), DONOR_READS_CACHE = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
 const EMPTY_READS = { samples: 0, reads: 0, perMillion: 0, peak: 0 };
 let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
-let SAMPLE_AGE = new Map(), HAS_AGES = false, SAMPLE_GROUP = new Map(), HAS_SAMPLE_GROUPS = false;
+let SAMPLE_AGE = new Map(), HAS_AGES = false, SAMPLE_GROUP = new Map(), HAS_SAMPLE_GROUPS = false, SAMPLE_DEPTH = new Map(), HAS_DEPTH = false;
 const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
 
 const tierInfo = tier => TIERS.find(each => each.tier === tier) ?? { tier, label: LABELS[tier] ?? "Not graded", rule: "" };
@@ -51,20 +51,24 @@ function adopt(packed) {
   PROVEN_BY_ENGINE = engineProves(doc); // whether the engine's own checks of the first two tiers are in these results (13-checks.js)
   BY_KEY = new Map(LOCI.map(locus => [locus.key, locus]));
   BY_SAMPLE = new Map(SAMPLES.map(sample => [sample.name, sample]));
+  CHROM.clear();
+  GENOME = 0;
+  RECIP.chromosomes.forEach(([name, length], index) => { CHROM.set(name, { index, length, offset: GENOME }); GENOME += length; });
   SAMPLE_AGE = new Map();
   HAS_AGES = false;
   SAMPLE_GROUP = new Map();
+  SAMPLE_DEPTH = new Map();
+  HAS_DEPTH = false;
   for (const sample of SAMPLES) {
     const a = sampleAgeYears(sample);
     SAMPLE_AGE.set(sample.name, a);
     if (a != null) HAS_AGES = true;
     const g = classifySampleGroup(sample);
     if (g) SAMPLE_GROUP.set(sample.name, g);
+    const dx = sampleDepthX(sample);
+    if (dx) { SAMPLE_DEPTH.set(sample.name, dx); HAS_DEPTH = true; }
   }
   HAS_SAMPLE_GROUPS = SAMPLES.length >= 2 && new Set(SAMPLE_GROUP.values()).size >= 1;
-  CHROM.clear();
-  GENOME = 0;
-  RECIP.chromosomes.forEach(([name, length], index) => { CHROM.set(name, { index, length, offset: GENOME }); GENOME += length; });
   const list = [...(doc.transfers ?? [])];
   list.forEach((transfer, index) => { transfer.v = prepare(transfer, index); });
   if (window.__boot) window.__boot.prepared = Math.round(performance.now());
@@ -236,6 +240,23 @@ const sampleGroupMatches = (c, w) => (!w || (w === "cohort" || w === "control" ?
 function sampleGroupTag(s, { quietNormal = false } = {}) {
   const c = typeof s === "string" ? SAMPLE_GROUP.get(s) ?? "" : SAMPLE_GROUP.get(s?.name) ?? classifySampleGroup(s), g = sampleGroupInfo(c);
   return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : h("small", { class: `dtag ${g.cls}` }, quietNormal ? g.short : g.label);
+}
+function sampleDepthX(s) {
+  if (!s || META?.library === "rna") return null;
+  if (Number.isFinite(s.depth_x) && s.depth_x > 0) return { x: s.depth_x, exact: true };
+  if (s.sequenced > 0) {
+    const bm = new Map(), add = q => q.points?.length && bm.set(q.mate, Math.max(bm.get(q.mate) ?? 0, top(q.points.map(p => p[0]))));
+    for (const q of s.quality ?? []) if (!q.trimmed) add(q);
+    if (!bm.size) for (const q of s.quality ?? []) add(q);
+    const vs = [...bm.values()], bp = vs.length === 1 ? vs[0] * 2 : vs.reduce((a, b) => a + b, 0);
+    return { x: s.sequenced * (bp || 300) / (GENOME >= 2.5e9 ? GENOME : 3.1e9), exact: bp > 0 };
+  }
+  const d = String(s.description ?? ""), m = [...d.matchAll(/\|\s*~?(\d+(?:\.\d+)?)\s*[x×]\b/gi)].at(-1) ?? [...d.matchAll(/(?:^|[\s(|,;])~?(\d+(?:\.\d+)?)\s*[x×](?=$|[\s),;])(?!\s*(?:genomics|chromium))/gi)].at(-1), v = m ? Number(m[1]) : 0;
+  return v >= 0.1 && v <= 1000 ? { x: v, exact: false } : null;
+}
+function formatDepthX(s) {
+  const d = s && typeof s === "object" && "x" in s ? s : typeof s === "string" ? SAMPLE_DEPTH.get(s) ?? sampleDepthX(BY_SAMPLE.get(s)) : SAMPLE_DEPTH.get(s?.name) ?? sampleDepthX(s);
+  return d ? `${d.exact ? "" : "~"}${d.x >= 10 ? Math.round(d.x) : fixed(d.x, 1)}×` : "";
 }
 
 function logGamma(z) {
@@ -515,6 +536,7 @@ function sampleHoverLines(sampleOrName) {
   else if (sample.description) lines.push(short(sample.description.split("|")[0].trim(), 84));
   const stats = [
     sample.biosample || "",
+    formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "",
     sample.sequenced ? `${number(sample.sequenced)} pairs` : "",
     sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} donor RPM` : "",
   ].filter(Boolean).join(" · ");
@@ -522,7 +544,7 @@ function sampleHoverLines(sampleOrName) {
   return lines;
 }
 
-// The donor's sequences, with what the document says of each. With one sequence the donor's own name is its label.
+// Donor contigs with annotations and metadata.
 function buildContigs(doc) {
   const listed = [...(doc.donor?.contigs ?? [])], seen = new Set(listed.map(each => each.name));
   const library = new Map((doc.library ?? []).map(each => [each.name, each])), screened = new Map((doc.screen?.donors ?? []).map(each => [each.name, each]));

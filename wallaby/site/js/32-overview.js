@@ -1,6 +1,4 @@
-// 32-overview: visualization-led overview on the first page: Genes × Donors heatmap,
-// Groups × Donors cohort matrix (with study grouping and <canvas> scaling for large cohorts),
-// Chromosomes density strip + bars, and Recurrence & Hotspots.
+// 32-overview: overview tabs (Genes×Donors, Groups×Donors, Chromosomes, Hotspots).
 
 const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "study", ageMetric: "count", ageScope: "all", expanded: new Set() };
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
@@ -46,7 +44,7 @@ function shortStudyDesc(sample) {
   return short(head, 48);
 }
 
-// Group samples by dataset study metadata when available; fall back to individual samples (<=24) or one cohort row.
+// Group samples by study metadata (or singletons <=24, else one row).
 function studyGroups(samples = SAMPLES) {
   const hasStudy = samples.some(sample => sample.study);
   if (!hasStudy) {
@@ -698,11 +696,12 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   const bodyRows = [];
   const renderSampleRow = (sample, indented) => {
     const sLink = h("a", { class: indented ? "" : "main", href: sampleHref(sample.name) }, sample.name);
+    const sDx = formatDepthX(sample), sSub = [sDx, !indented ? shortStudyDesc(sample) : ""].filter(Boolean).join(" · ");
     tipOn(sLink, () => sampleHoverLines(sample));
     bodyRows.push(h("tr", { class: indented ? "cm-child" : "" },
       h("th", { scope: "row", class: "cm-row" },
         sLink,
-        shortStudyDesc(sample) && !indented ? [" ", h("small", null, shortStudyDesc(sample))] : null),
+        sSub ? [" ", h("small", null, sSub)] : null),
       donors.map((contig, ci) => {
         const info = READS.get(contig.name)?.get(sample.name);
         const cellFilter = { ...filter, sample: sample.name, donor: MULTI ? [contig.name] : [] };
@@ -717,7 +716,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
           "aria-label": `${sample.name} × ${contig.label}: ${info ? `${perMillion(info.per_million, info.reads)} RPM` : "no strong reads"}, ${n ? plural(n, "insertion") : "no insertion"}`,
         }, n ? h("b", null, number(n)) : "");
         tipOn(link, () => [
-          `${donorCommonName(contig.name)} in ${sample.name}`,
+          `${donorCommonName(contig.name)} in ${sample.name}${sDx ? ` (${sDx})` : ""}`,
           sampleDonorFacts(sample) || "",
           info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} per million)` : "only short matches",
           n ? `${plural(n, "insertion")} matching current filter` : "no insertion",
@@ -1021,7 +1020,10 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   const pts = scopeSamples.map(sample => {
     const x = SAMPLE_AGE.get(sample.name), count_ = insBySample.get(sample.name) ?? 0;
     let y = count_;
-    if (metric === "rate") y = sample.sequenced > 0 ? count_ / (sample.sequenced / 3e8) : count_;
+    if (metric === "rate") {
+      const dx = SAMPLE_DEPTH.get(sample.name)?.x;
+      y = dx > 0 ? count_ / (dx / 30) : sample.sequenced > 0 ? count_ / (sample.sequenced / 3e8) : count_;
+    }
     else if (metric === "rpm") {
       y = 0;
       const sr = SAMPLE_READS.get(sample.name);

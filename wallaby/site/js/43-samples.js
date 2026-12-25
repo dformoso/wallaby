@@ -1,4 +1,4 @@
-// 43-samples: what each sample holds, which insertions samples share, and one sample in full.
+// 43-samples: sample holdings, shared insertions, matrix, and sample page.
 
 const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age }); // what a page of totals can be asked
 
@@ -154,6 +154,7 @@ function viewSamples(route) {
     { key: "found", label: "Putative insertions", numeric: true, render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
     ...(MULTI ? [{ key: "donors", label: "Donors in them", wrap: true, render: sample => listOf(donorsOf(sample), 3) || "–", value: sample => donorsOf(sample).length }] : []),
     { key: "reach", label: "Reads that reach a donor, per million", numeric: true, render: sample => (sample.viral_fraction == null ? "–" : perMillion(sample.viral_fraction * 1e6)), value: sample => sample.viral_fraction ?? -1 },
+    ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     { key: "pairs", label: "Read pairs sequenced", numeric: true, render: sample => number(sample.sequenced), value: sample => sample.sequenced ?? -1 },
     { key: "state", label: "State", render: sample => [stageMark(stageOf(sample)), noteOf(sample) ? h("small", null, noteOf(sample)) : null], value: sample => STAGES.indexOf(stageOf(sample)) },
     { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a", { class: "see", href: qualityHref(sample.name) }, "Quality")) },
@@ -162,7 +163,7 @@ function viewSamples(route) {
   return finish("Samples", root, "samples");
 }
 
-// The insertions that more than one sample has: the nearest thing to a place that is hit again and again
+// Insertions present in >=2 samples
 function sharedBlock(filter, at) {
   const shared = { ...filter, shared: true }, rows = select(shared), box = block("Insertions that samples share", { id: "shared" });
   if (!rows.length) {
@@ -181,7 +182,7 @@ function sharedBlock(filter, at) {
   return box;
 }
 
-// Which sample has which insertion: a row for each sample, a column for each of the best places, a square where the sample has it
+// Sample × top-insertions matrix
 const matrixState = { top: 40, columns: "rank", rows: "dataset" };
 function matrixBlock(filter) {
   const shown = select(filter);
@@ -211,7 +212,7 @@ function matrixBlock(filter) {
 
 // ---------- One sample ----------
 
-// The way to the other samples: back to all, the previous and the next, and a menu
+// Sample prev/next stepper and jump select
 function sampleSteps(sample, href, all, text) {
   const at = SAMPLES.indexOf(sample), one = (offset, label) => { const other = SAMPLES[at + offset]; return h("a", { class: "btn", href: other ? href(other.name) : undefined, "aria-disabled": other ? undefined : "true", "aria-label": `${label} sample${other ? `: ${other.name}` : ""}`, "data-key": `sample${offset}` }, offset < 0 ? icon("left") : null, label, offset > 0 ? icon("right") : null); };
   const jump = h("select", { "aria-label": "Jump to another sample", "data-key": "jump", onchange: event => goTo(href(event.target.value)) }, SAMPLES.map(each => h("option", { value: each.name }, each.name)));
@@ -230,7 +231,7 @@ function viewSample(route) {
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("samples") }, "All samples"), "samples");
   const name = sample.name, fixed_ = { sample: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`sample/${encodeURIComponent(name)}`, { ...askOf(other), sample: "" }), root = h("div", { class: "stack" });
   fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, name), h("p", { class: "sub" }, sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, [sample.study ? `Study ${sample.study}` : "", sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : "", sample.sequenced ? `${number(sample.sequenced)} read pairs sequenced` : ""].filter(Boolean).join(" · "), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "Quality control of this sample")] : null), sampleDonorFacts(sample) ? h("p", { class: "sub small" }, sampleDonorFacts(sample)) : null, sample.description ? h("p", { class: "sub small" }, sample.description) : null), stageNotice(sample)]);
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, name), h("p", { class: "sub" }, sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, [sample.study ? `Study ${sample.study}` : "", sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : "", formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "", sample.sequenced ? `${number(sample.sequenced)} read pairs sequenced` : ""].filter(Boolean).join(" · "), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "Quality control of this sample")] : null), sampleDonorFacts(sample) ? h("p", { class: "sub small" }, sampleDonorFacts(sample)) : null, sample.description ? h("p", { class: "sub small" }, sample.description) : null), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, "Its putative insertions"), h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4].filter(tier => own[tier]);
@@ -240,7 +241,7 @@ function viewSample(route) {
   if (jobs.length) root.append(h("div", { class: "folds" }, fold("Its steps in the run", () => { const host = h("div"); registerDraw(() => sampleTimeline(host, jobs), host); return h("div", null, host, tableFrom(jobsTable(jobs))); }, { id: "steps", hint: duration(wallTime(name)) })));
   return finish(name, root, "samples");
 }
-// The reads of a donor in a sample, as a cell: their number, or that there are only matches too short to say that it is there
+// Read count cell (or short-match note)
 const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sample)?.reads; return reads ? number(reads) : onlyShort(donor, sample) ? h("span", { class: "muted" }, "only short matches") : "0"; };
 // The donors that this sample has reads of: joined to human or only there
 function donorsHere(sample, filter) {
@@ -265,7 +266,7 @@ function donorsHere(sample, filter) {
   ], rows, { id: "donors-here", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));
 }
 
-// ---------- The steps of a sample in the run ----------
+// Steps of one sample in the run
 
 const JOBS = {
   download: ["Download", "var(--line-2)"], unpack: ["Unpacking", "var(--quiet)"], scan: ["Search for donor reads", "var(--donor)"],

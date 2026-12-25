@@ -1,6 +1,6 @@
-// 40-insertions: the first page: what was found, in one line, and the one table of putative insertions.
+// 40-insertions: landing page summary and putative insertions table.
 
-// ---------- The table: the columns of the first Wallaby, in its order, then the donor and how sure it is ----------
+// Columns: original Wallaby order, then donor and evidence.
 
 const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such as chr17_KI270729v1_random may go over two lines
 // `fixed`: what the page of the table is about, and so does not need a column of its own
@@ -19,7 +19,7 @@ function insertionColumns(fixed = {}) {
   const small = text => (text ? h("small", null, text) : null);
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer); const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null, studies >= 2 ? h("small", { class: "stag" }, `${number(studies)} studies`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : ""; const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, dx ? small(dx) : null, sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null, studies >= 2 ? h("small", { class: "stag" }, `${number(studies)} studies`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "Locus ID", render: ({ id }) => String(id), value: ({ id }) => id },
     { key: "chr", label: "Chromosome", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
@@ -32,7 +32,7 @@ function insertionColumns(fixed = {}) {
     { key: "reads", label: "", render: transfer => h("span", { class: "row-acts" }, h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads"), h("button", { class: "copy-locus", type: "button", title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
-// The checks of an insertion as a row of small marks: solid passed, a dashed frame failed, a short bar does not apply (13-checks.js)
+// Check marks: filled=pass, dashed=fail, bar=n/a (13-checks.js)
 function fingerprint(checks) {
   const list = [...checks.states.map((state, at) => ({ state, label: CHECKS[at].label })), ...(checks.bonus ? [{ state: "pass", label: BONUS.label }] : [])];
   const compact = list.length > 8, cell = compact ? 5 : 6, gap = compact ? 1.5 : 2, width = list.length * (cell + gap) - gap;
@@ -49,9 +49,9 @@ function geneCell(transfer) {
   return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", null, short(genes[0], 22)), () => geneHoverLines(genes[0])), " ", h("small", null, [WHERE[where] ?? where, genes.length > 1 ? `and ${plural(genes.length - 1, "more gene")}` : ""].filter(Boolean).join(" "))];
 }
 
-// The list the reader last looked at, for "previous", "next" and the way back from an insertion: {filter, href}
+// Last viewed list for previous/next navigation
 let lastList = { filter: {}, href: "" };
-// The insertions that a filter keeps, as the table. `at` makes an address of the page the table is on; `fixed` is what that page itself asks.
+// Filtered insertions table (`fixed`: conditions implied by current page)
 function insertionsTable(filter, { at = listHref, fixed = {}, limit = 100 } = {}) {
   const found = select(filter), rows = watch.names.length ? [...found.filter(watch.has), ...found.filter(transfer => !watch.has(transfer))] : found;
   lastList = { filter: tidy(filter), href: at(filter) };
@@ -79,8 +79,7 @@ function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
 
 // ---------- What the list shows, and the choices ----------
 
-// The calls of a list that the engine's checks held back (it called them confirmed or probable by its earlier rule and they lowered them to possible), as a link to only those.
-// Not where the list is of one caution already (the number would no longer be of these rows), and not on a page that cannot ask for a caution (the map of the chromosomes).
+// Link to engine-held calls in this list (omitted if already filtered by caution or route lacks caution)
 function heldLink(filter, at) {
   const f = tidy(filter), only = { ...f, caution: "held" };
   if (f.caution || !count(only) || !parseHash(at(only)).query.has("caution")) return null;
@@ -212,7 +211,7 @@ function headline() {
   if (!rows.length) return TRANSFERS.length ? "No confirmed, probable or possible insertion" : "No putative insertion found";
   return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
-// The calls that the engine's checks held back, told under the headline when the table that opens does not hold them: how many, and the way to them
+// Engine-held calls summary under headline when omitted from default table
 const HELD_ALL = { caution: "held", tier: "all" };
 function heldNote(filter) {
   if (filter?.caution === "held") return null;

@@ -1,5 +1,4 @@
-// 44-quality: quality control: the samples side by side, and one sample in the three parts that the first Wallaby had a report for: the reads as
-// sequenced, the reads mapped to the donor, the reads mapped to human.
+// 44-quality: cohort and per-sample QC reports.
 
 // ---------- How unlike the others a sample is ----------
 
@@ -28,9 +27,11 @@ const QC_COLUMNS = () => [
 function qcSummaryFacts(known, odd) {
   const rep = qcReport();
   const fragMed = rep.insert_peak.median;
+  const medDepth = median(known.map(s => (SAMPLE_DEPTH.get(s.name) ?? sampleDepthX(s))?.x).filter(finite));
   return facts([
     { label: "Total sequenced", value: `${compact(sum(known, "sequenced"))} pairs`, note: `across ${plural(known.length, "sample")}` },
     { label: "Median pairs / sample", value: compact(rep.sequenced.median) },
+    finite(medDepth) && medDepth > 0 ? { label: "Median depth", value: formatDepthX({ x: medDepth, exact: true }) } : null,
     { label: "Median Q30", value: percent(rep.q30.median) },
     { label: "Median duplication", value: percent(rep.duplication.median) },
     finite(fragMed) && fragMed > 0 ? { label: "Median fragment", value: `${number(Math.round(fragMed))} bases` } : null,
@@ -47,6 +48,7 @@ function viewQuality(route) {
   if (known.length >= 2) root.append(qcSummaryFacts(known, odd));
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
+    ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     ...QC_COLUMNS().map(column => { const show = column.cell ?? column.format; return { key: column.key, label: column.heading ?? column.label, numeric: true, value: sample => sample[column.key] ?? -1,
       render: sample => (isOdd(sample, column.key) ? h("span", { class: "oddone", title: `Unlike most samples, whose median is ${show(qcReport()[column.key].median)}` }, icon("warn"), show(sample[column.key])) : show(sample[column.key])) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
@@ -59,11 +61,12 @@ function viewQualityOf(route) {
   const sample = BY_SAMPLE.get(route.args[0]);
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0]} in these results.`, h("a", { href: qualityHref() }, "Quality of all samples"), "samples");
   const name = sample.name, root = h("div", { class: "stack" }), fact = (key, note) => { const column = QC_COLUMNS().find(each => each.key === key); return { label: column.label, term: column.term, value: sample[key] == null ? null : column.format(sample[key]), odd: isOdd(sample, key), note: isOdd(sample, key) ? `unlike most samples (median ${column.format(qcReport()[key].median)})` : note }; };
-  fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Quality control of ${name}`), h("p", { class: "sub" }, h("a", { href: sampleHref(name) }, "What this sample holds"))), stageNotice(sample)]);
+  fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Quality control of ${name}`), h("p", { class: "sub" }, formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "What this sample holds"))), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "quality");
 
   const kept = sample.trimmed != null && sample.sequenced ? `${number(sample.trimmed)} left after trimming (${percent(sample.trimmed / sample.sequenced)})` : "";
-  root.append(block("The reads as sequenced", { id: "fastq" }, facts([fact("sequenced", kept), fact("q30", "higher is better"), fact("duplication", "copies of the same fragment"), fact("gc", "about 41% in the human genome"), fact("insert_peak", "the most common length"),
+  const dx = SAMPLE_DEPTH.get(name) ?? sampleDepthX(sample);
+  root.append(block("The reads as sequenced", { id: "fastq" }, facts([dx ? { label: "WGS depth", value: formatDepthX(dx), note: dx.exact ? "read length × sequenced pairs / genome" : "estimated from metadata" } : null, fact("sequenced", kept), fact("q30", "higher is better"), fact("duplication", "copies of the same fragment"), fact("gc", "about 41% in the human genome"), fact("insert_peak", "the most common length"),
     { label: "Adapters cut from", value: sample.adapter_trimmed != null ? plural(sample.adapter_trimmed, "pair") : null }, { label: "Downloaded", value: sample.input_gb ? size(sample.input_gb) : null, note: sample.accession }]),
     sample.quality?.length ? qualityCurves(sample) : null));
 
@@ -77,7 +80,7 @@ function viewQualityOf(route) {
   return finish(`Quality of ${name}`, root, "samples");
 }
 
-// How deep this sample's reads lie on each donor, with the joins of its insertions marked: the first few drawn, the rest named
+// Donor read-depth tracks with insertion joins marked
 function depthCharts(sample) {
   const depth = sample.donor_depth;
   if (!depth) return [];

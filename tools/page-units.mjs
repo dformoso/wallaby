@@ -23,7 +23,7 @@ RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 13000
 globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
   adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; },
   parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES,
-  SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag };`, context, { filename: "page.js" });
+  SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag, sampleDepthX, formatDepthX };`, context, { filename: "page.js" });
 const api = context.__api;
 
 const failures = [];
@@ -519,10 +519,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
-    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawPile, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawPile, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1376,6 +1376,43 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.match(clipped.v.flags[0].text, /clipped on both ends/);
     assert.equal(clipped.v.checks.states[7], "fail", "clipped_mates fails clean check");
     assert.equal(dom.cautionWord("clipped_mates"), "double-clipped host mates");
+  });
+  check("WGS sequencing depth computes exact/fallback values, hides on RNA-seq, and appears across sample-facing views", () => {
+    const q302 = [{ mate: 1, trimmed: false, points: [[151, 36]] }, { mate: 2, trimmed: false, points: [[151, 35]] }];
+    const base = documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), samples: ["S_EXACT"], n_samples: 1 }]);
+    dom.adopt({
+      ...base,
+      recipient: { name: "hg38", chromosomes: [["chr1", 3097983757]] },
+      samples: [
+        { name: "S_EXACT", stage: "done", sequenced: 342131395, q30: 0.91, duplication: 0.08, insert_peak: 350, quality: q302, study: "PRJ1" },
+        { name: "S_NOQ", stage: "done", sequenced: 310000000, q30: 0.9, duplication: 0.1, insert_peak: 350, study: "PRJ1" },
+        { name: "S_DESC", stage: "reading", description: "10x, 30x depth study | ~35x (108 Gb)", study: "PRJ2" },
+      ],
+    });
+    const ex = dom.sampleDepthX(dom.TRANSFERS[0] ? { name: "S_EXACT", sequenced: 342131395, quality: q302 } : null);
+    assert.equal(ex.exact, true);
+    assert.equal(dom.formatDepthX("S_EXACT"), "33×");
+    assert.equal(dom.sampleDepthX({ sequenced: 310000000 }).exact, false);
+    assert.equal(dom.formatDepthX("S_NOQ"), "~30×");
+    assert.equal(dom.formatDepthX("S_DESC"), "~35×");
+    assert.match(dom.sampleHoverLines("S_EXACT").join("\n"), /33× WGS/);
+    const sCell = dom.insertionColumns({}).find(c => c.key === "sample").render(dom.TRANSFERS[0]);
+    const wrap = domContext.document.createElement("div"); wrap.append(...sCell);
+    assert.ok(wrap.textContent.includes("33×"), `insertion sample cell missing 33×: ${wrap.textContent}`);
+    const samplesView = dom.viewSamples({ query: new URLSearchParams() }).node;
+    assert.ok(samplesView.textContent.includes("Depth") && samplesView.textContent.includes("33×") && samplesView.textContent.includes("~35×"), "viewSamples shows Depth column and values");
+    const sampleView = dom.viewSample({ args: ["S_DESC"], query: new URLSearchParams() }).node;
+    assert.ok(sampleView.textContent.includes("~35× WGS"), "viewSample shows estimated depth for reading sample");
+    const qcView = dom.viewQuality({ args: [], query: new URLSearchParams() }).node;
+    assert.ok(qcView.textContent.includes("Median depth") && qcView.textContent.includes("Depth") && qcView.textContent.includes("33×"), "viewQuality shows Median depth and Depth column");
+    const qcOne = dom.viewQualityOf({ args: ["S_EXACT"], query: new URLSearchParams() }).node;
+    assert.ok(qcOne.textContent.includes("WGS depth") && qcOne.textContent.includes("33× WGS"), "viewQualityOf shows WGS depth");
+    const insView = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    assert.ok(insView.textContent.includes("The reads in S_EXACT (33×)") && insView.textContent.includes("S_EXACT (33×)"), "viewInsertion shows sample depth");
+    // RNA-seq returns null / empty string
+    dom.adopt({ ...base, meta: { ...base.meta, library: "rna" }, samples: [{ name: "S_RNA", stage: "done", sequenced: 50000000, description: "| ~35x" }] });
+    assert.equal(dom.sampleDepthX({ sequenced: 50000000, description: "| ~35x" }), null);
+    assert.equal(dom.formatDepthX("S_RNA"), "");
   });
 }
 
