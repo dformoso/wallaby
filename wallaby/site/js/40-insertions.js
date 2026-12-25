@@ -23,10 +23,11 @@ function insertionColumns(fixed = {}) {
 }
 // The checks of an insertion as a row of small marks: solid passed, a dashed frame failed, a short bar does not apply (13-checks.js)
 function fingerprint(checks) {
-  const cell = 6, gap = 2, list = [...checks.states.map((state, at) => ({ state, label: CHECKS[at].label })), ...(checks.bonus ? [{ state: "pass", label: BONUS.label }] : [])], width = list.length * (cell + gap) - gap;
+  const list = [...checks.states.map((state, at) => ({ state, label: CHECKS[at].label })), ...(checks.bonus ? [{ state: "pass", label: BONUS.label }] : [])];
+  const compact = list.length > 8, cell = compact ? 5 : 6, gap = compact ? 1.5 : 2, width = list.length * (cell + gap) - gap;
   const svg = s("svg", { class: "fp", width, height: 12, viewBox: `0 0 ${width} 12`, role: "img", "aria-label": `${checks.passed} of ${checks.applicable} checks passed` });
   list.forEach((row, at) => {
-    const na = row.state === "na", box = s("rect", { x: at * (cell + gap), y: na ? 5 : 1, width: cell, height: na ? 2 : 10, rx: 2, class: `fpc ${row.state}` }, s("title", null, `${row.label}: ${{ pass: "yes", fail: "no", na: "does not apply" }[row.state]}`));
+    const na = row.state === "na", box = s("rect", { x: at * (cell + gap), y: na ? 5 : 1, width: cell, height: na ? 2 : 10, rx: compact ? 1.5 : 2, class: `fpc ${row.state}` }, s("title", null, `${row.label}: ${{ pass: "yes", fail: "no", na: "does not apply" }[row.state]}`));
     svg.append(box);
   });
   return h("span", { class: "fingerprint" }, svg, h("small", null, `${checks.passed}/${checks.applicable}`));
@@ -150,7 +151,8 @@ function headline() {
 }
 // The calls that the engine's checks held back, told under the headline when the table that opens does not hold them: how many, and the way to them
 const HELD_ALL = { caution: "held", tier: "all" };
-function heldNote() {
+function heldNote(filter) {
+  if (filter?.caution === "held") return null;
   const found = count(HELD_ALL);
   if (!found || count({ caution: "held" })) return null; // none; or some are in the table that opens, which says so in its own head
   return h("p", { class: "sub", "data-held": found }, tally(HELD_ALL, n => [bold(number(n)), ` more ${n === 1 ? "was" : "were"} held back by the checks: show ${n === 1 ? "it" : "them"}`]),
@@ -174,7 +176,7 @@ function datasetLine() {
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
   root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
-    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null, heldNote()));
+    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null, heldNote(filter)));
   const warn = notices();
   if (warn) root.append(warn);
   root.append(howToRead());

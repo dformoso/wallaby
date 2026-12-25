@@ -34,7 +34,7 @@ const BONUS = { key: "ltr", label: "The join is at the end of an LTR of the dono
 // that carries what only that engine writes (`held`, `counted_pairs`). Results of an older engine have neither; for them the engine's checks are not known, which is not the same as passed.
 const NEW_TIER_RULE = /fragments of the donor here/;
 let PROVEN_BY_ENGINE = false;
-const engineProves = doc => (doc.meta?.tiers ?? []).some(each => NEW_TIER_RULE.test(each.rule ?? "")) || (doc.transfers ?? []).some(transfer => transfer.held != null || transfer.counted_pairs != null);
+const engineProves = doc => (Array.isArray(doc.meta?.tiers) && doc.meta.tiers.some(each => NEW_TIER_RULE.test(each?.rule ?? ""))) || (Array.isArray(doc.transfers) && doc.transfers.some(transfer => transfer?.held != null || transfer?.counted_pairs != null));
 // The checks that this document has: all of them, or those that an older engine's results can answer
 const activeChecks = () => (PROVEN_BY_ENGINE ? CHECKS : CHECKS.filter(check => !ENGINE_ONLY.has(check.key)));
 // What the engine's cautions of the new tier rule say when a call is told to be held back: the causes, in the order of the checks
@@ -156,7 +156,7 @@ function checklistOf(transfer, v, words = false) {
   // nor held back has not been told either way: that is not known, and it is left out of the count. Results made before the engine's new tier rule have no such check at all (ENGINE_ONLY).
   if (PROVEN_BY_ENGINE) {
     const absent = v.engineCodes.includes("donor_absent"), judged = (v.tier >= 1 && v.tier <= 2) || v.held > 0;
-    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "no sample that shows the place has more than twice as many fragments of the donor as reads that match it"
+    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "no sample that shows the place has more than twice as many fragments of the donor as reads that match it (a sample with fewer than 3 such fragments is not judged)"
       : "not known: the engine tells this only of a call that it lowered and of one that passed it"));
   }
   // the bonus: a retrovirus joins at the end of its LTR

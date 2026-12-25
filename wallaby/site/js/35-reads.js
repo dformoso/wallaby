@@ -59,7 +59,7 @@ function weakness(pair, frame) {
   }
   const fars = placePair(pair, frame).filter(part => part.zone === "far"), far = fars[0];
   if (!far) return "";
-  if (far.genome !== "donor") return `a match of the pair lies more than ${number(REACH)} bases from the join`; // that is all that the results say: not that the read belongs to another place
+  if (far.genome !== "donor") return `a match of the pair reaches more than ${number(REACH)} bases from the join`; // that is all that the results say: not that the read belongs to another place
   return `a match of the pair on the donor ${pastWords(fars.find(part => part.genome === "donor" && part.past) ?? far)}`; // the match that lies at the join, if there is one: it says more
 }
 // The order of a long list of rows, in which it is cut and in which the table lists it: the strong rows before the weak ones; among the strong rows the kinds as GROUPS has them, and in each kind the
@@ -67,9 +67,9 @@ function weakness(pair, frame) {
 // The weak rows are one list for all kinds, by how far the weaker side of their matches reaches, so that a cut leaves out only the weakest of them (a weak hybrid pair with matches of 137 bases is not
 // below chimeric reads that reach 20 to 34).
 // A read across the join whose stored matches fit together in more than one way (`cross.unclear`) has no overhang that the page can name: the first way's is one of several, and it is not shown. Such a read
-// stands where the least of its ways puts it (`cross.least`, a length that holds whichever way is right; the page never shows more of it), and where that is a tie, after the clear row.
+// stands where the least donor overhang of its ways puts it (`cross.leastDonor`, a length that holds whichever way is right; the page never shows more of it), and where that is a tie, after the clear row.
 const GROUP_ORDER = Object.keys(GROUPS);
-const overhangOf = pair => (pair.cross ? (pair.cross.unclear ? pair.cross.least : pair.cross.reach[1]) : 0);
+const overhangOf = pair => (pair.cross ? (pair.cross.unclear ? pair.cross.leastDonor : pair.cross.reach[1]) : 0);
 const strengthOf = pair => (pair.cross && !pair.weak ? overhangOf(pair) : reachOf(pair) ?? longest([...pair.human, ...pair.donor]));
 const byStrength = (a, b) => Boolean(a.weak) - Boolean(b.weak) || (a.weak ? 0 : GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)) || strengthOf(b) - strengthOf(a) || Number(Boolean(a.cross?.unclear)) - Number(Boolean(b.cross?.unclear));
 // The rows of one place that are drawn, `items` being the rows (each with its `weak` text, "" for a strong one). `open`: the band of weak rows is open; `more`: the whole list was asked for; `table`: the table lists
@@ -105,7 +105,7 @@ function readsFrom(loci, { best = null, donor } = {}) {
       if (flags & 1) {
         const found = [];
         for (const a of human) for (const b of onDonor) { const one = crossOf(a, b); if (one && one.at >= start - 50 && one.at <= stop + 50) found.push({ ...one, parts: [a, b] }); }
-        if (found.length) cross = { ...found[0], unclear: found.some(one => one.at !== found[0].at || one.donor !== found[0].donor), least: least(found.map(one => Math.min(...one.reach))) };
+        if (found.length) cross = { ...found[0], unclear: found.some(one => one.at !== found[0].at || one.donor !== found[0].donor), least: least(found.map(one => Math.min(...one.reach))), leastDonor: least(found.map(one => one.reach[1])) };
       }
       const pair = { name, human, donor: onDonor, sure: Boolean(flags & 2), cross, group: cross ? "chimeric" : ["hybrid", "human2", "donor2", "other"][kind] ?? "other" };
       pair.key = copyKey(pair);
@@ -365,7 +365,7 @@ function groupHeading(group, reads, whole) {
 // The ×N badge of a row of identical copies: its width, from the number of characters
 const badgeWidth = n => `×${n}`.length * 7.4 + 10;
 // Its shape for rows `row` pixels apart: as high as the pitch allows (16 at most), and one pixel less than the pitch so that the badges of two neighbouring rows never touch (rows 9 px apart,
-// as in a list of more than 90, get badges of 8); the text goes down with it below a pitch of 13 (7 to 12 px), and the badge with the text, never wider than the column that `copiesColumn` leaves for it
+// as in a list of more than 90, get badges of 8); the text goes down with it below a pitch of 14 (7 to 12 px), and the badge with the text, never wider than the column that `copiesColumn` leaves for it
 function badgeShape(row, n) {
   const high = Math.min(16, row - 1), font = Math.min(12, Math.max(7, high - 1));
   return { high, font, wide: badgeWidth(n) * font / 12, down: font * 0.34 }; // down: from the middle of the row to the baseline of the text
@@ -379,7 +379,7 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
   host.replaceChildren();
   const full = Math.max(280, Math.floor(host.clientWidth || 800)), { width } = copiesColumn(pairs, full); // `width`: the picture's; the rows' drawings are `full` wide, with the badges in the column right of it
   const frame = frameOf(reads), layout = layoutOf(pairs, frame, width), { row, bar } = rowHeight(pairs.length);
-  const strong = layout.placed.filter(each => !each.pair.weak), weak = layout.placed.filter(each => each.pair.weak).sort((a, b) => Object.keys(GROUPS).indexOf(a.pair.group) - Object.keys(GROUPS).indexOf(b.pair.group) || a.parts[0].x0 - b.parts[0].x0);
+  const strong = layout.placed.filter(each => !each.pair.weak), weak = layout.placed.filter(each => each.pair.weak).sort((a, b) => byStrength(a.pair, b.pair) || a.parts[0].x0 - b.parts[0].x0);
   const groups = groupedRows({ placed: strong }), strongWhole = whole.filter(pair => !pair.weak);
   const graph = h("div", { class: "rgraph", tabindex: "0", role: "group", "aria-label": `The read pairs of ${reads.sample} at this place, one row each: ${groups.map(group => `${group.rows.length} ${GROUPS[group.name].many}`).join(", ")}${band?.count ? `; ${plural(band.count, "weak pair")} ${band.open ? "below" : "not drawn"}` : ""}. Arrow keys go through them. The table view lists the same.` });
   backdrop(graph, layout, frame);

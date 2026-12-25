@@ -226,6 +226,8 @@ check("a weak hybrid pair with long matches is drawn before weak chimeric reads 
   const hidden = plan.ranked.filter(pair => !plan.pairs.includes(pair));
   assert.equal(hidden.length, 6);
   assert.ok(hidden.every(pair => reachOf(pair) <= Math.min(...plan.pairs.map(reachOf))), "a weak row that is left out reaches no further than any that is drawn");
+  const readsSource = readFileSync(join(root, "wallaby/site/js/35-reads.js"), "utf8");
+  assert.match(readsSource, /weak = layout\.placed\.filter\(each => each\.pair\.weak\)\.sort\(\(a, b\) => byStrength\(a\.pair, b\.pair\) \|\|/, "drawAcross orders the open weak band with byStrength across kinds");
 });
 
 // ---------- a read that fits together in more than one way ----------
@@ -250,6 +252,19 @@ check("a crossing read whose matches fit together in more than one way stands wh
   const overs = group.rows.map(row => api.overhangOf(row.pair));
   same(overs, [...overs].sort((a, b) => b - a), "the picture draws them in the same order");
   assert.equal(group.rows.findIndex(row => row.pair === odd), group.rows.findIndex(row => row.pair.name === "S1.exact40") + 1);
+});
+check("an unclear crossing read where human is the shorter side stands by its sure minimum donor overhang, not its human side", () => {
+  const detail = [
+    crossingAt("S1.clear100", 100, 1),
+    [0, "S1.humanShort", [[1000, 1043, 0, 106, "+"], [1000, 1042, 0, 107, "+"]], [[500, 602, 44, 3, "+"], [500, 602, 43, 4, "+"]], 3],
+  ];
+  const { reads, frame } = sceneOf(detail, [joinOf("L", 1043, 500)]), items = api.mergeCopies(reads.pairs);
+  for (const item of items) item.weak = api.weakness(item, frame);
+  const odd = items.find(item => item.name === "S1.humanShort");
+  assert.equal(odd.cross.unclear, true);
+  same([odd.cross.least, odd.cross.leastDonor, odd.weak], [43, 103, ""]);
+  assert.equal(api.overhangOf(odd), 103);
+  assert.equal(api.planRows(items, { open: false }).ranked[0].name, "S1.humanShort", "donor overhang 103 ranks ahead of clear donor overhang 100");
 });
 
 // ---------- the words about an end that was not read through, and about a human match far from the join ----------
@@ -278,7 +293,7 @@ check("where both ends were read through nothing is called an estimate", () => {
 });
 check("a human match more than 900 bases from the join is said as that, and not as a read that matches another place", () => {
   const { reads, frame } = sceneOf([[0, "S1.far", [[100, 249, 0, 0, "+"]], [[520, 600, 0, 0, "+"]], 2]], [joinOf("L", 1054, 500)]);
-  assert.equal(api.weakness(reads.pairs[0], frame), `a match of the pair lies more than ${api.REACH} bases from the join`);
+  assert.equal(api.weakness(reads.pairs[0], frame), `a match of the pair reaches more than ${api.REACH} bases from the join`);
   assert.equal(api.REACH, 900);
 });
 
@@ -358,6 +373,7 @@ check("the engine's cautions make the checks of the same name fail beside the pa
   assert.match(rowOf(4, "pairs").value, /^6 distinct pairs\. The page's numbers pass, but the engine's check fails: only 2 of the 6 pairs that it found can be shown to count \(/);
   assert.equal(stateOf(5, "donor"), "fail");
   assert.equal(rowOf(5, "donor").value, "1 sample has more than twice as many fragments.");
+  assert.equal(rowOf(1, "donor").value, "no sample that shows the place has more than twice as many fragments of the donor as reads that match it (a sample with fewer than 3 such fragments is not judged)");
   same([stateOf(5, "reach"), stateOf(5, "pairs"), stateOf(4, "reach"), stateOf(4, "donor")], ["pass", "pass", "pass", "pass"], "a caution fails its own check and no other (a held call that has no donor_absent has passed the check of the donor)");
   same([stateOf(6, "donor"), found(6).v.checks.applicable, found(1).v.checks.applicable], ["na", 7, 8], "a call that is neither confirmed nor probable nor held back was not told: not known, and not counted (the gap is not counted either, with one end found)");
   assert.equal(found(6).v.checks.fingerprint.length, 9);
@@ -377,7 +393,7 @@ check("results are told to be of the new tier rule by the words of their legend,
   api.adopt(documentOf(NEW_LEGEND, plain()));
   assert.equal(api.PROVEN, true);
   for (const [legend, calls, wanted, what] of [[OLD_LEGEND, plain(), false, "an older legend and no mark"], [OLD_LEGEND, [engineCall(1, { tier: 3, held: 2 })], true, "a held call"], [OLD_LEGEND, [engineCall(1, { counted: 3 })], true, "counted pairs"],
-    [undefined, plain(), false, "no legend at all"], [[], plain(), false, "an empty legend"]]) {
+    [undefined, plain(), false, "no legend at all"], [[], plain(), false, "an empty legend"], [{}, plain(), false, "a non-array legend"]]) {
     api.adopt(documentOf(legend, calls));
     assert.equal(api.PROVEN, wanted, what);
   }
@@ -402,6 +418,15 @@ check("a held call says so first, is found by the filter in both of its forms an
   assert.equal(api.cautionWord("held"), "held back");
   same(api.cautionWord("short_mates") + "|" + api.cautionWord("donor_absent"), "few pairs count|a sample lacks the donor");
   same(api.TRANSFERS.map(each => each.id), [1, 4, 5, 3, 2], "none failed, the engine's level: #1 then #4; one failed: #5 (not held, Weak) before #3 (held, Possible); two failed: #2");
+});
+check("held is only a tie-break after the failed-check count: a held call with fewer failed checks stands above a non-held call with more", () => {
+  api.adopt(documentOf(NEW_LEGEND, [
+    engineCall(1, { tier: 3, held: 2, flags: [flag("short_overhang", "x")], point: { reach: [90, 90], microhomology: 40 } }), // held, fails reach + homology = 2
+    engineCall(2, { tier: 3, held: 1, flags: [flag("donor_absent", "y")] }), // held, fails donor = 1
+    engineCall(3, { tier: 1, point: { reach: [29, 140] } }), // Confirmed, fails reach = 1
+    engineCall(4, { tier: 1, point: { reach: [29, 140], microhomology: 40 } }), // Confirmed, fails reach + homology = 2
+  ]));
+  same(api.TRANSFERS.map(each => each.id), [3, 2, 4, 1]);
 });
 
 check("the table of the CSV has the columns of the checks that the results have: the check of the donor only for results made with the engine's new rule, and the held caution in its cautions", () => {
@@ -468,6 +493,52 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   same(s.used, []);
   assert.equal(s.timers.at(-1)[1], 5000, "after three failures it asks every 5 s");
 });
+
+// ---------- the stand-in DOM checks for the held UI, the rank panel, the Help block, and the compact fingerprint ----------
+{
+  class FakeNode {
+    constructor(tag, text = "") { this.tag = tag; this.text = text; this.attrs = {}; this.children = []; }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    addEventListener() {}
+    append(...kids) { for (const kid of kids) if (kid != null && kid !== false) this.children.push(kid instanceof FakeNode ? kid : new FakeNode("#text", String(kid))); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(child => child.textContent).join(""); }
+    set textContent(value) { this.text = String(value); this.children = []; }
+    findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
+  }
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "13-checks", "20-ui", "35-reads", "40-insertions", "42-insertion", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
+  const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({}), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: new FakeNode("html"), addEventListener() {} },
+    window: {}, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
+  domContext.globalThis = domContext;
+  vm.createContext(domContext);
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_ };`, domContext, { filename: "page-dom.js" });
+  const dom = domContext.__dom;
+  check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
+    dom.adopt(documentOf(NEW_LEGEND, [
+      engineCall(1),
+      engineCall(2, { tier: 3, held: 1, flags: [flag("donor_absent", "no donor")] }),
+      engineCall(3, { tier: 3, held: 2, flags: [flag("short_mates", "few mates")] }),
+    ]));
+    const note = dom.heldNote({});
+    assert.ok(note && /2 more were held back by the checks/.test(note.textContent));
+    assert.equal(dom.heldNote({ caution: "held", tier: "all" }), null, "heldNote hides itself when already on caution=held");
+    const link = dom.heldLink({ tier: "3" }, dom.listHref);
+    assert.ok(link && link.findAll(n => n.attrs["data-count"] === "2").length === 1);
+    assert.equal(dom.heldLink({ tier: "all", caution: "held" }, dom.listHref), null);
+    assert.equal(dom.heldLink({ tier: "all" }, () => "#/genome"), null);
+    const panel = dom.rankInside(dom.TRANSFERS.find(t => t.id === 2));
+    assert.match(panel.textContent, /Among calls that fail as many checks, one that the engine's checks held back/);
+    const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    assert.match(help.textContent, /The cautions.*Few pairs count.*A sample lacks the donor.*Held back/s);
+    const fp9 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: false }).findAll(n => n.tag === "svg")[0];
+    const fp10 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: true }).findAll(n => n.tag === "svg")[0];
+    assert.ok(Number(fp9.attrs.width) < 65 && Number(fp10.attrs.width) < 65, `compact widths expected, got ${fp9.attrs.width} and ${fp10.attrs.width}`);
+    dom.adopt(documentOf(OLD_LEGEND, [engineCall(1)]));
+    const fp8 = dom.fingerprint({ states: Array(8).fill("pass"), passed: 8, applicable: 8, bonus: false }).findAll(n => n.tag === "svg")[0];
+    assert.equal(Number(fp8.attrs.width), 62, "8-mark fingerprint keeps its original 62 px width");
+  });
+}
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
 console.log("the page's rules hold");

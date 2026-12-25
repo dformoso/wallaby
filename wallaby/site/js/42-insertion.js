@@ -122,7 +122,7 @@ function readsLegend(reads, view, { weak = false, farAway = false, farPast = fal
     item(h("i", { class: "k join" }), "the join: where the two genomes meet"),
     pale ? item(h("i", { class: "k pale" }), "the insertion goes on: not seen by these reads") : null,
     farAway || farPast ? item(h("i", { class: "k far" }), `a match on ${label} that is not drawn to scale: ${[farAway ? "it does not lie next to the join" : "", farPast ? `it overlaps or lies next to the join but reaches past the ${farGuess ? "estimated " : ""}end of the insertion${farGuess ? " (where an end was not read through, its place on the donor is the nearest of the matches)" : ""}` : ""].filter(Boolean).join(", or ")} (the partner of a hybrid pair, or another match of the pair)`) : null,
-    farHuman ? item(h("i", { class: "k far" }), `a match of the pair on ${reads.chr} lies more than ${number(REACH)} bases from the join: a caution, since the pair is not sure to belong here`) : null,
+    farHuman ? item(h("i", { class: "k far" }), `a match of the pair on ${reads.chr} reaches more than ${number(REACH)} bases from the join: a caution, since the pair is not sure to belong here`) : null,
     view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `its partner lies on ${view === "human" ? label : human}`) : null,
     copies ? item(h("i", { class: "k copies" }, "×N"), "identical copies, probably PCR duplicates: click to show each one") : null,
     weak ? item(h("i", { class: "k unsure" }), "faint: weak evidence") : null,
