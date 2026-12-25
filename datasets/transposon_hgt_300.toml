@@ -1,6 +1,6 @@
-# Milestone 1: 300-genome human WGS screen for human viruses/phages, bacterial-only transposons,
-# shared bacterial/human transposons (filtered outside known human TE sites via RepeatMasker),
-# lab-vector decoys, and 3 non-human eukaryotic negative controls.
+# Milestone 1: 300-genome deep-only (>=26x) human WGS screen for human viruses/phages,
+# bacterial-only transposons, shared bacterial/human transposons (filtered outside known
+# human TE sites via RepeatMasker), lab-vector decoys, and 3 non-human eukaryotic controls.
 # Batches are appended from datasets/queue_te/ (12 batches of 25 = 300 runs).
 name = "transposon_hgt_300"
 donor = "data/ref_genomes/screen_v3/donors.fa"
