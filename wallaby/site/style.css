@@ -259,6 +259,29 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .gene-link:hover text { fill: var(--link); }
 .title h1 .kdot { width: 11px; height: 11px; margin-right: 9px; vertical-align: 2px; }
 .title .sub .dtag { margin-top: 0; vertical-align: 1px; }
+.signal-grid { align-items: start; }
+.signal-panel h3 { font-size: var(--f-2); }
+.signal-funnel a:hover rect:first-child, .signal-cautions a:hover rect:first-child { fill: var(--tint-2); }
+.signal-funnel .fb-label, .signal-cautions .fb-label { fill: var(--ink); font-size: 12px; }
+.signal-funnel .fb-val, .signal-cautions .fb-val { fill: var(--ink-2); font-size: 12px; }
+.ctx-bar { display: flex; gap: 2px; height: 10px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.ctx-bar i { display: block; height: 100%; }
+.ctx-out { background: var(--ok); }
+.ctx-in { background: var(--warn); }
+.ctx-bio { background: var(--k-virus); }
+.ctx-vec { background: var(--k-vec); }
+.ctx-ctrl { background: var(--k-ctrl); }
+.te-diagram { width: 100%; max-width: 560px; height: auto; }
+.te-diagram .te-lbl { fill: var(--ink-2); font-size: 12px; font-weight: 600; }
+.te-diagram .te-body-lbl { fill: var(--ink); font-size: 13px; }
+.te-diagram .te-end-lbl { font-size: 11px; font-weight: 600; }
+.te-diagram .te-tsd-lbl { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rs-bar { display: flex; gap: 1px; height: 6px; max-width: 420px; margin: 0 0 var(--s-2); overflow: hidden; border-radius: 999px; background: var(--line); cursor: help; }
+.rs-bar i { display: block; height: 100%; }
+.rs-chim { background: var(--t1); }
+.rs-hyb { background: var(--t2); }
+.rs-dup { background: var(--edge); }
+.rs-weak { background: var(--line-2); }
 .c-start, .c-end, .c-id, .c-reads { white-space: nowrap; }
 .sheet.cards .c-chr { width: 92px; }
 .sheet.cards .c-pairs { min-width: 98px; }

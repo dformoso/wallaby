@@ -504,7 +504,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     addEventListener(name, fn) { (this.listeners[name] ??= []).push(fn); }
     click() { for (const fn of this.listeners.click ?? []) fn({ target: this, preventDefault() {} }); }
     append(...kids) { for (const kid of kids) if (kid != null && kid !== false) this.children.push(kid instanceof FakeNode ? kid : new FakeNode("#text", String(kid))); }
+    prepend(...kids) { const add = []; for (const kid of kids) if (kid != null && kid !== false) add.push(kid instanceof FakeNode ? kid : new FakeNode("#text", String(kid))); this.children.unshift(...add); }
     appendChild(kid) { this.append(kid); return kid; }
+    insertBefore(kid, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, kid); else this.children.unshift(kid); return kid; }
+    get firstChild() { return this.children[0] ?? null; }
     replaceChildren(...kids) { this.children = []; this.append(...kids); }
     get textContent() { return this.tag === "#text" ? this.text : this.children.map(child => child.textContent).join(""); }
     set textContent(value) { this.text = String(value); this.children = []; }
@@ -517,7 +520,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -910,6 +913,52 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const geneHost = domContext.document.createElement("div");
     dom.geneStrip(geneHost, dom.TRANSFERS.find(t => t.id === 1));
     assert.equal(geneHost.findAll(n => n.tag === "a" && n.attrs.class === "gene-link").length, 1, "geneStrip wraps gene model in clickable link");
+  });
+  check("Loop 5 adds Signal & Cautions overview tab, TE termini/TSD diagram, and read-support composition strip", () => {
+    const contigs = [
+      { name: "is6110", label: "IS6110", kind: "bacterial_te", length: 1360, circular: false, info: { Family: "IS3" }, genes: [] },
+      { name: "p_vec", label: "pUC19", kind: "vector", length: 2686, circular: true, genes: [] },
+    ];
+    const locus = {
+      key: "S1:1", id: 1, chr: "chr1", start: 1000, stop: 1300, sample: "S1", pairs: 3, fragments: 2, split: 1, discordant: 2, shared: 0, significant: true, log10_e: -20,
+      breakpoints: [joinFor(1100, { donor_chrom: "is6110" })],
+      detail: [
+        [0, "S1.1", [[1000, 1055, 0, 94, "+"]], [[500, 593, 56, 0, "+"]], 3],
+        [0, "S1.2", [[700, 849, 0, 0, "+"]], [[520, 669, 0, 0, "+"]], 2],
+        [0, "S1.3", [[700, 849, 0, 0, "+"]], [[520, 669, 0, 0, "+"]], 2], // exact duplicate
+      ],
+      viruses: { is6110: 2 },
+    };
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1, flags: [flag("short_overhang", "short")] }), virus: "is6110", loci: ["S1:1"], outside_known_human_te: true,
+          te_fingerprint: { verdict: "canonical_te_insertion", family: "IS3", class: "DNA", left_at_end: true, right_at_end: false, termini_ok: true, observed_tsd_bp: 5, tsd_seq: "ATGCA", expected_tsd: [3, 5] },
+          breakpoint: joinFor(1100, { donor_chrom: "is6110" }), joins: [joinFor(1100, { donor_chrom: "is6110" })] },
+        { ...engineCall(2, { tier: 3, flags: [flag("lab_vector", "vector")] }), virus: "p_vec", loci: [],
+          breakpoint: joinFor(2100, { donor_chrom: "p_vec" }), joins: [joinFor(2100, { donor_chrom: "p_vec" })] },
+      ]),
+      donor: { name: "screen_v3", length: 4046, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr1", 248956422]] },
+      samples: [{ name: "S1", stage: "done" }],
+      loci: [locus],
+    });
+    dom.overviewState.tab = "signal"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({ tier: "all" });
+    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-funnel")).length, 1, "Signal & Cautions renders tier funnel SVG");
+    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-cautions")).length, 1, "Signal & Cautions renders top cautions SVG");
+    assert.equal(ov.findAll(n => n.attrs.class === "ctx-bar").length, 1, "Signal & Cautions renders context stacked bar");
+    assert.ok(ov.textContent.includes("Bio — outside human TE (1)") && ov.textContent.includes("Lab vectors (1)"));
+    assert.ok(ov.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("caution=short_overhang")).length === 1, "caution bar links to caution filter");
+
+    const diag = dom.teFingerprintDiagram(dom.TRANSFERS.find(t => t.id === 1).te_fingerprint);
+    assert.ok(diag.tag === "svg" && diag.textContent.includes("TSD: 5 bp (ATGCA)") && diag.textContent.includes("L: TIR/LTR end") && diag.textContent.includes("R: internal break"));
+
+    const rb = dom.readsBlock(dom.readsOf(dom.TRANSFERS.find(t => t.id === 1), "S1"), {
+      view: "", at: () => "#/x", href: () => "#/x", key: "test-rs", title: "Reads", genes: [],
+    });
+    rb.isConnected = true;
+    dom.redrawAll();
+    assert.equal(rb.findAll(n => n.attrs.class === "rs-bar").length, 1, "readsBlock renders read-support composition strip");
   });
 }
 

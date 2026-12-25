@@ -159,12 +159,14 @@ function wireSearch() {
     if (!found.length) box.append(h("p", null, "Nothing by that name."));
     if (found.length) input.setAttribute("aria-activedescendant", `match-${active}`); else input.removeAttribute("aria-activedescendant");
   };
-  const leave = () => { input.value = ""; close(); input.blur(); };
-  input.addEventListener("input", () => { found = searchAll(input.value); active = 0; draw(); });
-  input.addEventListener("focus", () => { openMore(false); if (input.value.trim()) draw(); });
+  let lastQuery = "";
+  const runSearch = debounce(() => { if (!input.value.trim()) return; found = searchAll(input.value); lastQuery = input.value; active = 0; draw(); }, 70);
+  const leave = () => { input.value = ""; lastQuery = ""; close(); input.blur(); };
+  input.addEventListener("input", () => { if (!input.value.trim()) { lastQuery = ""; found = []; close(); return; } runSearch(); });
+  input.addEventListener("focus", () => { openMore(false); if (input.value.trim()) { if (input.value !== lastQuery) { found = searchAll(input.value); lastQuery = input.value; active = 0; } draw(); } });
   input.addEventListener("keydown", event => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") { active = clamp(active + (event.key === "ArrowDown" ? 1 : -1), 0, Math.max(0, found.length - 1)); draw(); event.preventDefault(); }
-    else if (event.key === "Enter" && input.value.trim()) { const target = found[active]?.href ?? listHref({ q: input.value, tier: "all" }); leave(); goTo(target); event.preventDefault(); }
+    else if (event.key === "Enter" && input.value.trim()) { if (input.value !== lastQuery) { found = searchAll(input.value); lastQuery = input.value; active = 0; } const target = found[active]?.href ?? listHref({ q: input.value, tier: "all" }); leave(); goTo(target); event.preventDefault(); }
     else if (event.key === "Escape") leave();
   });
 }

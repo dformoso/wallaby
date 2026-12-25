@@ -108,9 +108,19 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
     // the pairs that the results keep, and how many of them differ from every other (the engine's "fragments" are counted another way, from where the matches start, and stand in "The numbers")
     const distinct = new Set(reads.pairs.map(pair => pair.key)).size, merged = reads.pairs.length - distinct, still = reads.pairs.length - items.length; // copies, and those that are still one row with another
     const copiesNote = !merged ? "" : still === merged ? "merged into rows marked ×N" : !still ? "drawn one by one" : `${number(still)} merged into rows marked ×N, ${number(merged - still)} drawn one by one`;
-    host.prepend(h("p", { class: "rcount" }, bold(`${plural(reads.pairs.length, "read pair")}${merged > 0 ? `, ${number(distinct)} distinct` : reads.pairs.length > 1 ? ", all distinct" : ""}`),
+    const strongChimeric = strong.filter(i => i.group === "chimeric").length;
+    const strongOther = strong.length - strongChimeric;
+    const compTotal = strongChimeric + strongOther + merged + faintPairs;
+    const compSegs = compTotal ? [
+      ["strong chimeric", strongChimeric, "rs-chim"],
+      ["strong hybrid/other", strongOther, "rs-hyb"],
+      ["PCR copies", merged, "rs-dup"],
+      ["weak pairs", faintPairs, "rs-weak"],
+    ].filter(([, n]) => n > 0) : [];
+    const rsBar = compSegs.length ? tipOn(h("div", { class: "rs-bar", "aria-hidden": "true" }, compSegs.map(([, n, cls]) => h("i", { class: cls, style: { width: `${(n / compTotal * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...compSegs.map(([lbl, n]) => `${lbl}: ${number(n)} (${percent(n / compTotal)})`)]) : null;
+    host.prepend(...[h("p", { class: "rcount" }, bold(`${plural(reads.pairs.length, "read pair")}${merged > 0 ? `, ${number(distinct)} distinct` : reads.pairs.length > 1 ? ", all distinct" : ""}`),
       merged > 0 ? ` (${plural(merged, "identical copy", "identical copies")}${still === merged || !still ? " " : ": "}${copiesNote})` : "",
-      !strong.length ? ". No strong reads: every pair here is weak evidence." : faintPairs ? `. ${plural(faintPairs, "weak read")}, ${table ? "marked in the table" : !open ? "not drawn" : view ? "drawn faint" : "drawn faint below"}.` : ""));
+      !strong.length ? ". No strong reads: every pair here is weak evidence." : faintPairs ? `. ${plural(faintPairs, "weak read")}, ${table ? "marked in the table" : !open ? "not drawn" : view ? "drawn faint" : "drawn faint below"}.` : ""), rsBar].filter(Boolean));
     const buttons = [], drawn = new Set(pairs), left = ranked.filter(item => !drawn.has(item));
     // what the cut leaves out, by kind, so that no kind of row is missing without a word
     const leftOut = [...Object.keys(GROUPS).map(name => [`${number(left.filter(item => !item.weak && item.group === name).length)} ${GROUPS[name].many}`, left.some(item => !item.weak && item.group === name)]), [`${number(left.filter(item => item.weak).length)} weak`, left.some(item => item.weak)]].filter(([, any]) => any).map(([text]) => text);
@@ -234,6 +244,37 @@ function stepper(transfer) {
     h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(order.length)}`), step(-1, "Previous", "k"), jump, step(1, "Next", "j")));
 }
 
+function teFingerprintDiagram(teFp) {
+  const W = 540, H = 96;
+  const endColor = ok => (ok === true ? "var(--ok)" : ok === false ? "var(--warn)" : "var(--ink-3)");
+  const endWord = (side, ok) => `${side}: ${ok === true ? "TIR/LTR end" : ok === false ? "internal break" : "unresolved"}`;
+  const svg = s("svg", { class: "chart te-diagram", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `TE termini schematic for ${teFp.family}: ${endWord("Left", teFp.left_at_end)}, ${endWord("Right", teFp.right_at_end)}` });
+  // Host flanks
+  svg.append(
+    s("rect", { x: 14, y: 34, width: 102, height: 18, rx: 3, fill: "var(--human)" }),
+    s("rect", { x: 424, y: 34, width: 102, height: 18, rx: 3, fill: "var(--human)" }),
+    s("text", { x: 65, y: 26, "text-anchor": "middle", class: "te-lbl" }, upper(HOST())),
+    s("text", { x: 475, y: 26, "text-anchor": "middle", class: "te-lbl" }, upper(HOST())));
+  // Donor TE body + TIR/LTR end caps
+  svg.append(
+    s("rect", { x: 120, y: 31, width: 300, height: 24, rx: 4, fill: "var(--donor)", "fill-opacity": 0.28, stroke: "var(--donor)", "stroke-width": 1.5 }),
+    s("rect", { x: 120, y: 31, width: 22, height: 24, rx: 3, fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1.5 }),
+    s("rect", { x: 398, y: 31, width: 22, height: 24, rx: 3, fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1.5 }),
+    s("text", { x: 270, y: 47, "text-anchor": "middle", class: "strong te-body-lbl" }, `${teFp.family || "Element"} (${teFp.class || "TE"})`));
+  // Left & right join pins
+  for (const [px, ok, side] of [[118, teFp.left_at_end, "L"], [422, teFp.right_at_end, "R"]]) {
+    const col = endColor(ok);
+    svg.append(
+      s("line", { x1: px, x2: px, y1: 16, y2: 64, stroke: col, "stroke-width": 2, "stroke-dasharray": ok == null ? "3 2" : "none" }),
+      s("circle", { cx: px, cy: 16, r: 5, fill: ok == null ? "var(--bg)" : col, stroke: col, "stroke-width": 2 }),
+      s("text", { x: px, y: 76, "text-anchor": "middle", class: "te-end-lbl", style: { fill: col } }, endWord(side, ok)));
+  }
+  const tsd = teFp.observed_tsd_bp != null ? `TSD: ${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}` : "TSD: needs both ends";
+  const exp = teFp.expected_tsd?.[1] ? ` · expected ${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "";
+  svg.append(s("text", { x: 270, y: 90, "text-anchor": "middle", class: "te-tsd-lbl" }, `${tsd}${exp}`));
+  return svg;
+}
+
 function viewInsertion(route) {
   const transfer = BY_ID.get(Number(route.args[0]));
   if (!transfer) return notFound("There is no such insertion", `These results have no insertion with the locus ID ${route.args[0] ?? ""}.`, h("a", { href: listHref({}) }, "All putative insertions"), "insertions");
@@ -279,14 +320,16 @@ function viewInsertion(route) {
   // everything else is here, closed
   const near = (BY_CHR.get(transfer.chr) ?? []).filter(other => other !== transfer && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   const teFp = transfer.te_fingerprint;
-  const teFold = teFp ? fold("Mechanistic fingerprint (TSD & termini)", () => facts([
-    { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
-    { label: "Verdict", value: String(teFp.verdict || "").replaceAll("_", " ") },
-    { label: "Element termini", value: teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? "at TIR/LTR end" : "internal break", note: `L: ${teFp.left_at_end == null ? "–" : teFp.left_at_end ? "end" : "internal"}, R: ${teFp.right_at_end == null ? "–" : teFp.right_at_end ? "end" : "internal"}` },
-    { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
-    { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
-    teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,
-  ]), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " ") }) : null;
+  const teFold = teFp ? fold("Mechanistic fingerprint (TSD & termini)", () => h("div", { class: "stack-s" },
+    teFingerprintDiagram(teFp),
+    facts([
+      { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
+      { label: "Verdict", value: String(teFp.verdict || "").replaceAll("_", " ") },
+      { label: "Element termini", value: teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? "at TIR/LTR end" : "internal break", note: `L: ${teFp.left_at_end == null ? "–" : teFp.left_at_end ? "end" : "internal"}, R: ${teFp.right_at_end == null ? "–" : teFp.right_at_end ? "end" : "internal"}` },
+      { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
+      { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
+      teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,
+    ])), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " "), open: Boolean(teFp.termini_ok || teFp.observed_tsd_bp != null) }) : null;
   root.append(h("div", { class: "folds" },
     teFold,
     fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: "the rule, the reasons, chance" }),

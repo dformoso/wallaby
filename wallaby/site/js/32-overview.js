@@ -121,6 +121,7 @@ function overviewTabs(rows) {
   if (ANNOTATED || MULTI) tabs.push(["heatmap", ANNOTATED ? (MULTI ? "Genes × Donors" : "Genes") : "Donors"]);
   if (MULTI) tabs.push(["families", "By family"]);
   if (SAMPLES.length > 1 || MULTI) tabs.push(["cohort", SAMPLES.length > 1 ? "Groups × Donors" : "Donor depth"]);
+  tabs.push(["signal", "Signal & Cautions"]);
   tabs.push(["chroms", "Chromosomes"]);
   tabs.push(["hotspots", SAMPLES.length > 1 ? "Recurrence & Hotspots" : "Top sites"]);
   return tabs;
@@ -160,6 +161,8 @@ function overviewBlock(filter) {
       drawOverviewFamilies(host, f, rows);
     } else if (overviewState.tab === "cohort") {
       drawCohortDonorMatrix(host, f, rows, redraw);
+    } else if (overviewState.tab === "signal") {
+      drawOverviewSignal(host, f, rows);
     } else if (overviewState.tab === "chroms") {
       drawOverviewChromosomes(host, f, rows);
     } else {
@@ -168,7 +171,7 @@ function overviewBlock(filter) {
     section.replaceChildren(head, host);
   };
   redraw();
-  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || overviewState.tab === "families" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
+  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || overviewState.tab === "families" || overviewState.tab === "signal" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
   return section;
 }
 
@@ -421,13 +424,103 @@ function drawOverviewFamilies(host, filter, rows) {
     }));
 }
 
+function drawOverviewSignal(host, filter, rows) {
+  const total = Math.max(1, rows.length);
+  const width = Math.max(280, Math.floor((widthOf(host) - 24) / 2));
+
+  // Panel 1: Evidence tier funnel + Repeat & biological context
+  const tierCounts = [1, 2, 3, 4].map(tier => {
+    const matched = rows.filter(t => t.v.tier === tier);
+    return { tier, n: matched.length, samples: unique(matched.flatMap(t => t.v.samples)).length };
+  });
+  const maxTier = Math.max(1, top(tierCounts.map(each => each.n)));
+  const fLeft = 92, fRight = 104, fRowH = 26, fBarH = 16, fPlotW = Math.max(60, width - fLeft - fRight);
+  const funnelSvg = s("svg", { class: "chart signal-funnel", width, height: 12 + 4 * fRowH, viewBox: `0 0 ${width} ${12 + 4 * fRowH}`, role: "group", "aria-label": "Putative insertions by evidence tier" });
+  tierCounts.forEach(({ tier, n, samples }, i) => {
+    const y = 6 + i * fRowH;
+    const barW = n ? Math.max(3, n / maxTier * fPlotW) : 0;
+    const info = tierInfo(tier);
+    const link = s("a", { href: listHref({ ...filter, tier: String(tier) }) },
+      s("rect", { x: 0, y: y - 2, width, height: fRowH - 2, rx: 4, fill: "transparent" }),
+      s("text", { x: fLeft - 10, y: y + 12, "text-anchor": "end", class: "fb-label" }, info.label),
+      s("rect", { x: fLeft, y: y + 1, width: fPlotW, height: fBarH, rx: 4, fill: "var(--tint)" }),
+      barW ? s("rect", { x: fLeft, y: y + 1, width: barW, height: fBarH, rx: 4, fill: tierFill(tier) }) : null,
+      s("text", { x: fLeft + fPlotW + 10, y: y + 12, class: "num fb-val" }, `${number(n)} (${percent(n / total)})`));
+    tipOn(link, () => [
+      `${info.label} (Tier ${tier})`,
+      `${plural(n, "insertion")} (${percent(n / total)}) in ${plural(samples, "sample")}`,
+      info.rule ? short(upper(info.rule), 96) : "",
+    ].filter(Boolean));
+    funnelSvg.append(link);
+  });
+
+  const ctx = { out: 0, inTe: 0, bioOther: 0, vec: 0, ctrl: 0 };
+  for (const t of rows) {
+    const kind = CONTIG.get(t.v.donor)?.kind;
+    if (kind === "control") ctx.ctrl++;
+    else if (kind === "vector") ctx.vec++;
+    else if (isBioKind(kind)) {
+      if (t.outside_known_human_te) ctx.out++;
+      else if (t.human_repeat) ctx.inTe++;
+      else ctx.bioOther++;
+    } else ctx.bioOther++;
+  }
+  const ctxItems = [
+    ["Bio — outside human TE", ctx.out, "ctx-out"],
+    ["Bio — inside/near human TE", ctx.inTe, "ctx-in"],
+    ["Bio — virus / other", ctx.bioOther, "ctx-bio"],
+    ["Lab vectors", ctx.vec, "ctx-vec"],
+    ["Negative controls", ctx.ctrl, "ctx-ctrl"],
+  ].filter(([, n]) => n > 0);
+  const leftPanel = h("div", { class: "stack-s signal-panel" },
+    h("h3", null, "Evidence tiers"),
+    funnelSvg,
+    h("h3", null, "Repeat & biological context"),
+    h("div", { class: "ctx-bar", role: "img", "aria-label": ctxItems.map(([lbl, n]) => `${lbl}: ${n}`).join(", ") },
+      ctxItems.map(([, n, cls]) => h("i", { class: cls, style: { width: `${(n / total * 100).toFixed(1)}%` } }))),
+    h("div", { class: "legend small" }, ctxItems.map(([lbl, n, cls]) => h("span", null, h("i", { class: `sw ${cls}` }), `${lbl} (${number(n)})`))));
+
+  // Panel 2: Top cautions clickable SVG bar chart
+  const flagCounts = new Map();
+  for (const t of rows) for (const code of t.v.flagCodes) flagCounts.set(code, (flagCounts.get(code) ?? 0) + 1);
+  const topFlags = [...flagCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
+  const helpMap = typeof CAUTION_HELP !== "undefined" ? new Map(CAUTION_HELP) : new Map();
+  let rightBody;
+  if (!topFlags.length) {
+    rightBody = h("p", { class: "muted small" }, "No cautions on the current selection.");
+  } else {
+    const cLeft = 148, cRight = 104, cRowH = 24, cBarH = 14, cPlotW = Math.max(60, width - cLeft - cRight);
+    const cSvg = s("svg", { class: "chart signal-cautions", width, height: 12 + topFlags.length * cRowH, viewBox: `0 0 ${width} ${12 + topFlags.length * cRowH}`, role: "group", "aria-label": "Top cautions across matching insertions" });
+    topFlags.forEach(([code, cnt], i) => {
+      const y = 6 + i * cRowH;
+      const barW = Math.max(3, cnt / total * cPlotW);
+      const label = upper(cautionWord(code));
+      const link = s("a", { href: listHref({ ...filter, caution: code }) },
+        s("rect", { x: 0, y: y - 2, width, height: cRowH - 2, rx: 4, fill: "transparent" }),
+        s("text", { x: cLeft - 10, y: y + 11, "text-anchor": "end", class: "fb-label" }, short(label, 21)),
+        s("rect", { x: cLeft, y: y + 1, width: cPlotW, height: cBarH, rx: 4, fill: "var(--tint)" }),
+        s("rect", { x: cLeft, y: y + 1, width: barW, height: cBarH, rx: 4, fill: "var(--warn)", "fill-opacity": 0.78 }),
+        s("text", { x: cLeft + cPlotW + 10, y: y + 11, class: "num fb-val" }, `${number(cnt)} (${percent(cnt / total)})`));
+      tipOn(link, () => [label, `${plural(cnt, "insertion")} (${percent(cnt / total)} of selection) — click to filter`, helpMap.get(code) ? short(helpMap.get(code), 110) : ""].filter(Boolean));
+      cSvg.append(link);
+    });
+    rightBody = cSvg;
+  }
+  const rightPanel = h("div", { class: "stack-s signal-panel" },
+    h("h3", null, "Top cautions"),
+    rightBody,
+    h("p", { class: "note small" }, "Click any bar to filter the table below to that tier or caution."));
+  host.append(h("div", { class: "two signal-grid" }, leftPanel, rightPanel));
+}
+
 // ---------- Tab 2: Groups × Donors cohort matrix ----------
 
-function cellStatsForSamples(samples, donorName, filter) {
+function cellStatsForSamples(samples, donorName, donorTransfers) {
   let maxRpm = 0, sumRpm = 0, readSamples = 0, readsTotal = 0;
   const sampleSet = new Set(samples.map(sample => sample.name));
+  const dReads = READS.get(donorName);
   for (const sample of samples) {
-    const info = READS.get(donorName)?.get(sample.name);
+    const info = dReads?.get(sample.name);
     if (info) {
       readSamples++;
       readsTotal += info.reads ?? 0;
@@ -435,7 +528,7 @@ function cellStatsForSamples(samples, donorName, filter) {
       if ((info.per_million ?? 0) > maxRpm) maxRpm = info.per_million;
     }
   }
-  const insertions = select({ ...filter, donor: MULTI ? [donorName] : [] }).filter(transfer => transfer.v.samples.some(name => sampleSet.has(name))).length;
+  const insertions = donorTransfers.filter(transfer => transfer.v.samples.some(name => sampleSet.has(name))).length;
   return { maxRpm, meanRpm: readSamples ? sumRpm / samples.length : 0, readSamples, readsTotal, insertions };
 }
 
@@ -445,6 +538,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
     host.append(h("p", { class: "muted overview-empty" }, "No donor reads or insertions to show."));
     return;
   }
+  const transfersByDonor = groupedBy(rows, transfer => transfer.v.donor);
   const groups = studyGroups(SAMPLES);
   const canGroup = SAMPLES.some(sample => sample.study) || SAMPLES.length > 24;
   if (!canGroup && overviewState.groupBy === "study") overviewState.groupBy = "sample";
@@ -525,7 +619,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
       bodyRows.push(h("tr", { class: "cm-group" },
         h("th", { scope: "row", class: "cm-row" }, toggleBtn, " ", h("small", null, `${plural(group.samples.length, "sample")}${group.sub ? ` · ${group.sub}` : ""}`)),
         donors.map((contig, ci) => {
-          const stats = cellStatsForSamples(group.samples, contig.name, filter);
+          const stats = cellStatsForSamples(group.samples, contig.name, transfersByDonor.get(contig.name) ?? []);
           if (!stats.readSamples && !stats.insertions) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
           const cell = h("button", {
             type: "button",
