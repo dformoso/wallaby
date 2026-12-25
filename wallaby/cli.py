@@ -153,6 +153,9 @@ async def execute(dataset, settings, port=0, quiet=False):
 
     publisher = Publisher(lambda: run.findings(telemetry, versions, where), write)
 
+    last_publish = [time.monotonic()]
+    publish_every = 60.0
+
     async def heartbeat():
         """Writes status.json each second: what each sample is doing and the latest machine readings."""
         complained = host_complained = False
@@ -171,6 +174,9 @@ async def execute(dataset, settings, port=0, quiet=False):
                 if dataset.cohort_target > 0:
                     status["cohort_target"] = dataset.cohort_target
                 await asyncio.to_thread(results_module.write_json, settings.out / "status.json", status)
+                if time.monotonic() - last_publish[0] >= publish_every:
+                    last_publish[0] = time.monotonic()
+                    publisher.ask()
                 complained = False
             except Exception as error:  # a reading that cannot be taken or written must not end the readings
                 if not complained:
@@ -179,6 +185,7 @@ async def execute(dataset, settings, port=0, quiet=False):
             await asyncio.sleep(1)
 
     def changed(name, result):
+        last_publish[0] = time.monotonic()
         if name == "__init__":
             publisher.ask()
             return

@@ -9,16 +9,62 @@ function moments(end, pixels) {
   return found;
 }
 
+function effectiveRunReadings() {
+  const base = RUN.telemetry ?? [];
+  if (!liveTelemetry.length) return base;
+  const lastBase = base.length ? base.at(-1).t : -1;
+  const extra = liveTelemetry.filter(reading => finite(reading?.t) && reading.t > lastBase + 0.5);
+  return extra.length ? [...base, ...extra] : base;
+}
+
+function effectiveRunUsage(readings) {
+  const used = RUN.usage ?? {};
+  if (!readings.length) return used;
+  const lastT = readings.at(-1).t;
+  if (used.seconds != null && used.seconds >= lastT - 5 && used.cpu_mean != null) return used;
+  const cpus = readings.map(r => r.cpu).filter(finite).sort((a, b) => a - b);
+  const gpus = readings.map(r => r.gpu).filter(finite);
+  const gmem = readings.map(r => r.gpu_memory_gb).filter(finite);
+  const computed = {
+    seconds: lastT,
+    cpu_mean: cpus.length ? cpus.reduce((a, b) => a + b, 0) / cpus.length : null,
+    cpu_over_90_share: cpus.length ? cpus.filter(v => v >= 90).length / cpus.length : null,
+    cpu_p95: cpus.length ? cpus[Math.min(cpus.length - 1, Math.floor((cpus.length - 1) * 0.95))] : null,
+    memory_peak_gb: top(readings.map(r => r.memory_gb ?? 0)),
+    read_mb_peak: top(readings.map(r => r.read_mb_s ?? 0)),
+    write_mb_peak: top(readings.map(r => r.write_mb_s ?? 0)),
+    ...(gpus.length ? { gpu_mean: gpus.reduce((a, b) => a + b, 0) / gpus.length, gpu_peak: top(gpus) } : {}),
+    ...(gmem.length ? { gpu_memory_peak_gb: top(gmem) } : {}),
+  };
+  return { ...used, ...computed };
+}
+
+function effectiveRunJobs(readings) {
+  const base = [...(RUN.jobs ?? [])];
+  if (!liveStages.size || !readings.length) return base;
+  const nowT = readings.at(-1).t;
+  const stageKind = { reading: "download", scanning: "scan", aligning: "recipient", evidence: "evidence" };
+  for (const [sampleName, info] of liveStages) {
+    const kind = stageKind[info.stage];
+    if (!kind) continue;
+    if (base.some(job => job.sample === sampleName && jobKind(job) === kind && (job.end ?? 0) >= nowT - 10)) continue;
+    const start = clamp(finite(info.since) ? info.since : 0, 0, nowT);
+    base.push({ job: `${kind} (live)`, sample: sampleName, start, end: Math.max(nowT, start + 1), threads: kind === "download" ? 0 : (RUN.scan_threads || 1), live: true });
+  }
+  return base;
+}
+
 function viewRun() {
-  const root = h("div", { class: "stack" }), readings = RUN.telemetry ?? [];
-  root.append(pageHead("The run and the machine", `${SAMPLES.length ? plural(SAMPLES.length, "sample") : "No samples"}${RUN.usage?.seconds != null ? `, ${duration(RUN.usage.seconds)} on ${RUN.threads ? plural(RUN.threads, "thread") : "this machine"}` : ""}. How the machine was used, and what it ran when. Nothing here says anything about the insertions.`));
+  const root = h("div", { class: "stack" }), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
+  const liveMore = liveTelemetry.length > 0 && readings.length > (RUN.telemetry?.length ?? 0);
+  root.append(pageHead("The run and the machine", `${SAMPLES.length ? plural(SAMPLES.length, "sample") : "No samples"}${used.seconds != null ? `, ${duration(used.seconds)} on ${RUN.threads ? plural(RUN.threads, "thread") : "this machine"}` : ""}. How the machine was used, and what it ran when.${liveMore ? " Updating live from status.json." : ""} Nothing here says anything about the insertions.`));
   const warn = notices();
   if (warn) root.append(warn);
   if (readings.length) {
-    root.append(usageTiles(readings));
-    root.append(runCharts(readings));
+    root.append(usageTiles(readings, used));
+    root.append(runCharts(readings, jobs, used));
   } else root.append(empty("No machine readings", "A run writes them as it goes. The results of an older run have none."));
-  const pace = cohortPaceBlock();
+  const pace = cohortPaceBlock(used, readings);
   if (pace) root.append(pace);
   root.append(runFacts());
   const steps = stepTimes();
@@ -33,9 +79,9 @@ function viewRun() {
       { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory / 1000)} GB` : "–"), value: row => row.memory },
     ], steps, { initial: { key: "total", descending: true }, limit: 30, label: "Time by step", id: "steps-table" })));
   }
-  if (RUN.jobs?.length) {
-    const kinds = unique(RUN.jobs.map(jobKind)).map(kind => { const jobs = RUN.jobs.filter(job => jobKind(job) === kind); return { kind, count: jobs.length, total: sum(jobs, job => job.end - job.start), most: top(jobs.map(job => job.end - job.start)) }; });
-    root.append(block("Jobs by kind", { id: "jobs", hint: `${plural(RUN.jobs.length, "job")} scheduled.` }, sortableTable([
+  if (jobs.length) {
+    const kinds = unique(jobs.map(jobKind)).map(kind => { const list = jobs.filter(job => jobKind(job) === kind); return { kind, count: list.length, total: sum(list, job => job.end - job.start), most: top(list.map(job => job.end - job.start)) }; });
+    root.append(block("Jobs by kind", { id: "jobs", hint: `${plural(jobs.length, "job")} scheduled.` }, sortableTable([
       { key: "kind", label: "Job", render: row => (JOBS[row.kind]?.[0] ?? row.kind), value: row => row.kind },
       { key: "count", label: "How many", numeric: true, render: row => number(row.count), value: row => row.count },
       { key: "total", label: "Time added up", numeric: true, render: row => duration(row.total), value: row => row.total },
@@ -45,8 +91,8 @@ function viewRun() {
   return finish("The run", root, "run");
 }
 
-function usageTiles(readings) {
-  const used = RUN.usage ?? {}, threads = readings[0].cores?.length || RUN.threads, memory = META.machine?.memory_gb ?? RUN.memory_gb;
+function usageTiles(readings, used = RUN.usage ?? {}) {
+  const threads = readings[0].cores?.length || RUN.threads, memory = META.machine?.memory_gb ?? RUN.memory_gb;
   const tiles = [
     ["CPU, average", used.cpu_mean != null && `${fixed(used.cpu_mean)}%`, threads ? `of all ${threads} threads` : ""],
     ["Time above 90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `95% of the time at or below ${fixed(used.cpu_p95)}%` : ""],
@@ -59,7 +105,7 @@ function usageTiles(readings) {
   return facts(tiles.map(([label, value, note]) => ({ label, value: value || null, note })));
 }
 
-function cohortPaceBlock() {
+function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? []) {
   const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
   if (!doneSamples.length) return null;
   const done = doneSamples.length;
@@ -69,7 +115,7 @@ function cohortPaceBlock() {
   const remainingCohort = Math.max(0, target - done);
   const walls = doneSamples.map(sample => wallTime(sample.name)).filter(finite);
   const meanWall = walls.length ? sum(walls, x => x) / walls.length : null;
-  const elapsedSec = RUN.usage?.seconds || (RUN.telemetry?.at(-1)?.t ?? 0);
+  const elapsedSec = used.seconds || (readings.at(-1)?.t ?? 0);
   const ratePerHour = elapsedSec > 60 ? done / (elapsedSec / 3600) : null;
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
   const etaCohort = target > SAMPLES.length && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
@@ -118,7 +164,7 @@ function stepTimes() {
 
 // ---------- The charts of the run, on one scale of time ----------
 
-function runCharts(readings) {
+function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const holder = block("The machine over time", { id: "machine" });
   const readout = h("output", { class: "readout", "aria-live": "polite" }, "Point at the charts, or focus them and press the left and right arrow keys, to read one moment of the run.");
   const stack = h("div", { class: "rungraph", tabindex: "0", role: "group", "aria-label": "Charts of the run over time, aligned: processor, memory, graphics card, schedule of jobs and each processor thread. Left and right arrow keys read a moment in time." });
@@ -126,7 +172,6 @@ function runCharts(readings) {
   const legend = h("ul", { class: "legend", style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Time since the run began" }), cursor = h("div", { class: "cursor", hidden: "" });
   stack.append(lines, gantt, legend, heat, axis, cursor);
   holder.append(readout, stack);
-  const jobs = RUN.jobs ?? [];
   let frame = null, cursorAt = 0;
 
   const grid = (svg, from, to) => { for (const moment of moments(frame.end, frame.width - GUTTER - EDGE)) svg.append(s("line", { class: "grid", x1: frame.x(moment), x2: frame.x(moment), y1: from, y2: to })); };
@@ -157,10 +202,19 @@ function runCharts(readings) {
       for (const tick of [0, panel.max / 2, panel.max]) {
         lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(tick), y2: y(tick), stroke: tick ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": tick ? "2 4" : "none" }), s("text", { x: GUTTER - 8, y: y(tick) + 4, "text-anchor": "end", class: "num" }, number(Number(fixed(tick)))));
       }
-      const points = readings.filter(reading => panel.value(reading) != null).map(reading => `${x(reading.t)} ${y(panel.value(reading))}`);
-      if (points.length) {
-        const line = points.join("L");
-        lines.append(s("path", { d: `M${x(readings[0].t)} ${base}L${line}L${points.at(-1).split(" ")[0]} ${base}Z`, fill: "var(--ink)", "fill-opacity": 0.1 }), s("path", { d: `M${line}`, fill: "none", stroke: "var(--ink)", "stroke-width": 1.75, "stroke-linejoin": "round" }));
+      const valid = readings.filter(reading => panel.value(reading) != null);
+      if (valid.length) {
+        const segs = [];
+        for (const reading of valid) {
+          const prev = segs.at(-1)?.at(-1);
+          if (!prev || reading.t - prev.t > 30) segs.push([reading]);
+          else segs.at(-1).push(reading);
+        }
+        for (const seg of segs) {
+          const pts = seg.map(reading => `${x(reading.t)} ${y(panel.value(reading))}`);
+          const line = pts.join("L");
+          lines.append(s("path", { d: `M${x(seg[0].t)} ${base}L${line}L${x(seg.at(-1).t)} ${base}Z`, fill: "var(--ink)", "fill-opacity": 0.1 }), s("path", { d: `M${line}`, fill: "none", stroke: "var(--ink)", "stroke-width": 1.75, "stroke-linejoin": "round" }));
+        }
       }
       if (panel.line) lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(panel.line), y2: y(panel.line), stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end", class: "halo" }, `${panel.line}%`));
       at += panel.height + 12;
@@ -226,7 +280,7 @@ function runCharts(readings) {
     for (let thread = 0; thread < threads; thread++) if (thread === 0 || (thread + 1) % 8 === 0 || thread === threads - 1) context.fillText(String(thread + 1), GUTTER - 8, top0 + thread * cell + cell / 2 + 4);
     context.fillStyle = ink;
     readings.forEach((reading, index) => {
-      const from = x(reading.t), to = index + 1 < readings.length ? x(readings[index + 1].t) : x(frame.end);
+      const from = x(reading.t), to = index + 1 < readings.length ? Math.min(x(readings[index + 1].t), x(reading.t + 5)) : x(Math.min(frame.end, reading.t + 5));
       reading.cores?.forEach((busy, thread) => {
         if (!busy) return;
         context.globalAlpha = Math.min(1, busy / 100);
@@ -234,7 +288,7 @@ function runCharts(readings) {
       });
     });
     context.globalAlpha = 1;
-    heat.setAttribute("aria-label", `Busy share of each of ${threads} processor threads over the run, one row per thread. The average over all threads was ${fixed(RUN.usage?.cpu_mean ?? 0)} percent.`);
+    heat.setAttribute("aria-label", `Busy share of each of ${threads} processor threads over the run, one row per thread. The average over all threads was ${fixed(used.cpu_mean ?? 0)} percent.`);
   };
   const drawAxis = () => {
     axis.replaceChildren();

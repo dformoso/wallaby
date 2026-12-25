@@ -109,10 +109,15 @@ while ($true) {
             if ($why) { Set-Content $halt "$(Get-Date -Format s) $why"; $c = (docker ps -q --filter 'label=com.docker.compose.service=engine'); if ($c) { docker stop $c | Out-Null }; break }
         }
     }
-    $freeHostGB = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB)
-    $dockerCapGB = 29
+    $osMem = Get-CimInstance Win32_OperatingSystem
+    $totalHostGB = [math]::Floor($osMem.TotalVisibleMemorySize / 1MB)
+    $freeHostGB = [math]::Floor($osMem.FreePhysicalMemory / 1MB)
+    $dockerBytes = [double]((docker info --format '{{.MemTotal}}' 2>$null) -join '')
+    $dockerVMGB = if ($dockerBytes -gt 0) { [math]::Floor($dockerBytes / 1GB) } else { 31 }
+    $hostSafeCap = [math]::Max(8, $totalHostGB - 16)
+    $dockerCapGB = [math]::Max(8, [math]::Min($dockerVMGB - 2, $hostSafeCap))
     $memBudget = [math]::Max(8, [math]::Min($dockerCapGB, $freeHostGB - 1))
-    $env:WALLABY_MEM_LIMIT = "$([math]::Min(30, $memBudget + 2))g"
+    $env:WALLABY_MEM_LIMIT = "$([math]::Min($dockerVMGB - 1, $memBudget + 2))g"
     $gpuTag = (docker images -q dformoso/wallaby-engine:2026.12-gpu 2>$null) -join ''
     if ($gpuTag) { $env:WALLABY_ENGINE_IMAGE = 'dformoso/wallaby-engine:2026.12-gpu' }
     Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT)) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE)"

@@ -237,6 +237,7 @@ function notices() {
 // ---------- The state of a sample: from the results, or from the run in progress ----------
 
 let liveStages = new Map(); // what status.json says each sample is doing, which is newer than results.json
+let liveTelemetry = [], liveStarted = null; // live machine readings merged from status.json so #/run stays fresh during long scans
 let following = false;
 let stalled = false; // the run has been silent for so long that it has probably stopped
 const stageOf = sample => liveStages.get(sample.name)?.stage ?? sample.stage ?? "done";

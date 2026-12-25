@@ -195,7 +195,7 @@ function drawFoot() {
 // ---------- A run in progress: status.json each second, and results.json when it has changed ----------
 
 const served = location.protocol === "http:" || location.protocol === "https:";
-let changed = performance.now(), lastTime = null, moving = false, pendingRender = false; // moving: the time in status.json has changed while this page watched
+let changed = performance.now(), lastTime = null, moving = false, pendingRender = false, lastRunPaint = 0; // moving: the time in status.json has changed while this page watched
 const SKEW = 120; // seconds that the clock of the reader's machine may differ from the engine's, and that a busy run may be silent
 
 // How long the run has been silent, in seconds. A page that has just been opened has only the engine's own time to go by. Once that time has been seen
@@ -304,8 +304,21 @@ function paintStatus(status) {
   paintGauges(status, now, readings);
   // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed
   const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);
-  liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, message: each.message, note: each.note }]));
-  if ((different || was !== stalled) && ["", "insertions", "samples", "sample", "quality"].includes(route.name)) renderSoon();
+  liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, since: each.since, message: each.message, note: each.note }]));
+  if (readings.length) {
+    if (status.started != null && liveStarted != null && Math.abs(status.started - liveStarted) > 5) liveTelemetry = [];
+    if (status.started != null) liveStarted = status.started;
+    for (const r of readings) {
+      if (!finite(r?.t)) continue;
+      const last = liveTelemetry.at(-1);
+      if (!last || r.t > last.t + 0.05) liveTelemetry.push(r);
+      else if (Math.abs(r.t - last.t) <= 0.05) liveTelemetry[liveTelemetry.length - 1] = r;
+    }
+    if (liveTelemetry.length > 3600) liveTelemetry = liveTelemetry.slice(-3600);
+  }
+  const refreshRun = route.name === "run" && readings.length > 0 && (different || was !== stalled || performance.now() - lastRunPaint >= 3000);
+  if (refreshRun) lastRunPaint = performance.now();
+  if (((different || was !== stalled) && ["", "insertions", "samples", "sample", "quality"].includes(route.name)) || refreshRun) renderSoon();
 }
 function paintGauges(status, now, readings) {
   const box = $("gauges"), memory = META.machine?.memory_gb ?? RUN.memory_gb;
@@ -335,7 +348,7 @@ function update(next) {
   lastInsertion = again(last)?.id ?? null;
   const now = again(seen);
   if (now && now.id !== seen.id) { try { history.replaceState(null, "", insertionHref(now, Object.fromEntries(route.query))); } catch { /* the address keeps the old number */ } }
-  if (META.finished !== false) { following = stalled = false; liveStages.clear(); $("live").hidden = true; }
+  if (META.finished !== false) { following = stalled = false; liveStages.clear(); liveTelemetry = []; liveStarted = null; $("live").hidden = true; }
   drawFoot();
   renderSoon();
 }

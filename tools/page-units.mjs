@@ -521,7 +521,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1143,6 +1143,38 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-decades")).length, 1, "Age Analysis renders decade SVG");
     assert.ok(ov.textContent.includes("Significant positive age trend"), "Age Analysis flags significant positive trend");
     assert.equal(ov.findAll(n => n.attrs.class === "age-kpi").length, 4, "Age Analysis renders 4 KPI cards");
+  });
+  check("Live status.json telemetry updates #/run readings, KPI usage, active jobs, and charts across gaps", () => {
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      samples: [{ name: "S1", stage: "scanning" }],
+      run: { threads: 32, memory_gb: 30, scan_threads: 5, jobs: [], usage: {}, telemetry: [{ t: 6.6, cpu: 3.5, memory_gb: 3.0, cores: [10, 0] }] },
+    });
+    dom.setLiveTelemetry([
+      { t: 1800, cpu: 20, memory_gb: 12.0, gpu: 12, gpu_memory_gb: 4.1, read_mb_s: 5, write_mb_s: 2, cores: [80, 20] },
+      { t: 1805, cpu: 24, memory_gb: 12.5, gpu: 12, gpu_memory_gb: 4.1, read_mb_s: 8, write_mb_s: 1, cores: [90, 30] },
+      { t: 1810, cpu: 22, memory_gb: 12.2, gpu: 12, gpu_memory_gb: 4.1, read_mb_s: 4, write_mb_s: 0, cores: [85, 25] },
+    ]);
+    dom.setLiveStages(new Map([["S1", { stage: "scanning", since: 1700 }]]));
+    const merged = dom.effectiveRunReadings();
+    assert.equal(merged.length, 4);
+    assert.equal(merged.at(-1).t, 1810);
+    const used = dom.effectiveRunUsage(merged);
+    assert.equal(used.seconds, 1810);
+    assert.equal(used.gpu_mean, 12);
+    assert.equal(used.gpu_memory_peak_gb, 4.1);
+    assert.ok(used.cpu_mean > 15 && used.memory_peak_gb === 12.5);
+    const jobs = dom.effectiveRunJobs(merged);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].sample, "S1");
+    assert.equal(jobs[0].start, 1700);
+    assert.equal(jobs[0].end, 1810);
+    const tiles = dom.usageTiles(merged, used);
+    assert.ok(tiles.textContent.includes("12%") && tiles.textContent.includes("30:10"));
+    const charts = dom.runCharts(merged, jobs, used);
+    assert.ok(charts && charts.findAll(n => n.tag === "svg").length >= 3);
+    dom.setLiveTelemetry([]);
+    dom.setLiveStages(new Map());
   });
 }
 
