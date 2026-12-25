@@ -1593,9 +1593,18 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const flankSec2 = dom.viewHelp({ query: new URLSearchParams() }).node.findAll(n => n.attrs.id === "m-flanks")[0];
     assert.ok(flankSec2.textContent.includes("In this run (T1/T2): 2 dual-sided · 1 single-sided"), `#m-flanks live dual/single count mismatch: ${flankSec2.textContent}`);
     assert.ok(flankSec2.textContent.includes("≥4") && flankSec2.textContent.includes("≥7"), "#m-flanks reflects live confident_split/high_fragments overrides");
-    // app.js exposes #/methods alias and updated menu label
+    // app.js exposes #/methods alias; top bar shows all 8 tightened labels directly (no More dropdown) with compact theme toggle
     const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
-    assert.ok(appSrc.includes('methods: () => address("help")') && appSrc.includes('"Methods & how it works"'), "app.js wires #/methods alias and label");
+    const htmlSrc = readFileSync(join(root, "wallaby/site/index.html"), "utf8");
+    const cssSrc = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.ok(appSrc.includes('methods: () => address("help")'), "app.js wires #/methods alias");
+    for (const lbl of ["Overview", "Reads", "Samples", "Donors", "Genes", "Run", "Methods", "Check"]) {
+      assert.ok(htmlSrc.includes(`>${lbl}</a>`), `index.html top nav includes ${lbl}`);
+    }
+    assert.ok(htmlSrc.includes('id="theme-btn"'), "index.html includes compact theme toggle");
+    assert.ok(!/id="more|more-btn|openMore/.test(`${htmlSrc}\n${appSrc}`), "More dropdown removed from HTML and app.js");
+    assert.ok(!/\.pop\b|\.themes\b/.test(cssSrc), "unused .pop and .themes CSS removed");
+    assert.ok(appSrc.includes('store.set("theme", mode)') && appSrc.includes('"tab-where"') && appSrc.includes('"Genes"') && appSrc.includes('"Genome"'), "app.js keeps theme persistence and Genes/Genome tab toggle");
     // No external URLs in 49-help.js
     const helpSrc = readFileSync(join(root, "wallaby/site/js/49-help.js"), "utf8");
     assert.equal((helpSrc.match(/https?:\/\/[^\s"'`)>]+/g) ?? []).filter(u => u !== "http://www.w3.org/2000/svg").length, 0, "no external URLs in 49-help.js");

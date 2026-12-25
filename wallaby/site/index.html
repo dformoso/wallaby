@@ -22,14 +22,17 @@
       <a href="#/insertions" data-view="reads" id="tab-reads" hidden>Reads</a>
       <a href="#/samples" data-view="samples">Samples</a>
       <a href="#/donors" data-view="donors" id="tab-donors">Donors</a>
-      <button type="button" id="more-btn" data-view="more" aria-expanded="false" aria-controls="more">More</button>
+      <a href="#/genes" data-view="where" id="tab-where">Genes</a>
+      <a href="#/run" data-view="run">Run</a>
+      <a href="#/help" data-view="help">Methods</a>
+      <a href="#/check" data-view="check">Check</a>
     </nav>
     <div class="search" role="search">
       <span class="lens" id="lens" aria-hidden="true"></span>
       <input id="search" type="search" placeholder="Search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" aria-label="Search for a gene, a place, a sample, a donor or a locus ID. Enter opens the first match.">
       <div class="suggest" id="suggest" role="listbox" aria-label="Matches" hidden></div>
     </div>
-    <div class="pop" id="more" hidden></div>
+    <button type="button" class="theme-btn" id="theme-btn" aria-label="Theme"></button>
   </div>
 </header>
 

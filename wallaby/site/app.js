@@ -102,46 +102,42 @@ document.addEventListener("click", event => { if (event.target.closest?.('a[href
 
 // ---------- The top bar ----------
 
-const MORE = () => [
-  ["Where (genes & chromosomes)", address(ANNOTATED ? "genes" : "genome"), "where"],
-  ["Run & machine", address("run"), "run"],
-  ["Methods & how it works", address("help"), "help"],
-  ["Check the numbers", address("check"), "check"],
-];
+const THEMES = [["auto", "◐", "System"], ["light", "☀", "Light"], ["dark", "☾", "Dark"]];
 function drawBar(tab) {
   const first = BY_ID.get(lastInsertion) ?? select({})[0] ?? TRANSFERS[0];
   const barTab = tab === "quality" ? "samples" : ["genes", "genome"].includes(tab) ? "where" : tab;
-  const more = MORE().some(each => each[2] === barTab);
   $("tab-reads").hidden = !first;
   if (first) $("tab-reads").href = insertionHref(first);
   $("tab-donors").textContent = MULTI ? "Donors" : "Donor";
+  $("tab-where").href = address(ANNOTATED ? "genes" : "genome");
+  $("tab-where").textContent = ANNOTATED ? "Genes" : "Genome";
   $("fixture").hidden = !META.fixture;
-  for (const link of $("tabs").children) if (link.dataset.view === (more ? "more" : barTab)) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
-  $("more").replaceChildren(h("ul", null, MORE().map(([text, href, name]) => h("li", null, h("a", { href, "aria-current": name === barTab ? "page" : undefined, onclick: () => openMore(false) }, text)))),
-    h("div", { class: "themes" }, h("span", null, "Colours"), seg("Colours of the page", [["auto", "As the system"], ["light", "Light"], ["dark", "Dark"]], store.get("theme", "auto"), mode => { applyTheme(mode); drawBar(tab); })));
+  for (const link of $("tabs").children) if (link.dataset.view === barTab) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
 }
-function openMore(open) {
-  $("more").hidden = !open;
-  $("more-btn").setAttribute("aria-expanded", String(open));
-  if (!open) return;
-  const pop = $("more"), button = $("more-btn").getBoundingClientRect(), bar = pop.offsetParent.getBoundingClientRect(); // under its button, and inside the window
-  pop.style.left = `${clamp(button.left - bar.left, 8, Math.max(8, bar.width - pop.offsetWidth - 8))}px`;
-  pop.querySelector("a")?.focus();
+function paintTheme(mode) {
+  const i = Math.max(0, THEMES.findIndex(([k]) => k === mode)), [, glyph, label] = THEMES[i], [, , nextLabel] = THEMES[(i + 1) % THEMES.length];
+  const btn = $("theme-btn");
+  if (!btn) return;
+  btn.textContent = glyph;
+  btn.setAttribute("aria-label", `Theme: ${label} (click for ${nextLabel})`);
+  btn.title = `Theme: ${label} (click for ${nextLabel})`;
 }
 function applyTheme(mode) {
   store.set("theme", mode);
   if (mode === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = mode;
+  paintTheme(mode);
   later(redrawAll);
 }
 function wireBar() {
   $("lens").append(icon("search"));
-  $("more-btn").append(icon("chevron"));
-  $("more-btn").onclick = () => openMore($("more").hidden);
+  $("theme-btn").onclick = () => {
+    const cur = store.get("theme", "auto"), i = Math.max(0, THEMES.findIndex(([k]) => k === cur));
+    applyTheme(THEMES[(i + 1) % THEMES.length][0]);
+  };
   applyTheme(store.get("theme", "auto"));
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redrawAll());
   document.addEventListener("click", event => {
     if (!event.target.closest?.(".search")) $("suggest").hidden = true;
-    if (!event.target.closest?.("#more, #more-btn")) openMore(false);
     if (!event.target.closest?.(".term, #explain")) closeTerms();
   });
   addEventListener("scroll", () => { hideTip(); closeTerms(); }, { passive: true });
@@ -164,7 +160,7 @@ function wireSearch() {
   const runSearch = debounce(() => { if (!input.value.trim()) return; found = searchAll(input.value); lastQuery = input.value; active = 0; draw(); }, 70);
   const leave = () => { input.value = ""; lastQuery = ""; close(); input.blur(); };
   input.addEventListener("input", () => { if (!input.value.trim()) { lastQuery = ""; found = []; close(); return; } runSearch(); });
-  input.addEventListener("focus", () => { openMore(false); if (input.value.trim()) { if (input.value !== lastQuery) { found = searchAll(input.value); lastQuery = input.value; active = 0; } draw(); } });
+  input.addEventListener("focus", () => { if (input.value.trim()) { if (input.value !== lastQuery) { found = searchAll(input.value); lastQuery = input.value; active = 0; } draw(); } });
   input.addEventListener("keydown", event => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") { active = clamp(active + (event.key === "ArrowDown" ? 1 : -1), 0, Math.max(0, found.length - 1)); draw(); event.preventDefault(); }
     else if (event.key === "Enter" && input.value.trim()) { if (input.value !== lastQuery) { found = searchAll(input.value); lastQuery = input.value; active = 0; } const target = found[active]?.href ?? listHref({ q: input.value, tier: "all" }); leave(); goTo(target); event.preventDefault(); }
@@ -173,7 +169,7 @@ function wireSearch() {
 }
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape") { openMore(false); closeTerms(); hideTip(); return; }
+  if (event.key === "Escape") { closeTerms(); hideTip(); return; }
   if (event.target.closest?.("input, textarea, select, [contenteditable]") || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === "/") { $("search").focus(); event.preventDefault(); }
   else if (event.key === "?") goTo(address("help", { part: "keys" }));

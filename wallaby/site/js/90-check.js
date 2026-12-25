@@ -75,7 +75,7 @@ async function wallabyCheck({ most = 1500, progress = () => {} } = {}) {
       // the numbers on it, and where they lead
       for (const node of view.querySelectorAll("[data-count]")) {
         const target = node.getAttribute("href") ?? node.value, value = Number(node.dataset.count), text = node.textContent.trim().replace(/\s+/g, " ");
-        if (node.offsetParent === null && node.tagName === "A" && !node.closest("details, #more")) continue; // not shown at this width
+        if (node.offsetParent === null && node.tagName === "A" && !node.closest("details")) continue; // not shown at this width
         numbers++;
         const said = text.match(/\d[\d,]*/g)?.map(found => Number(found.replaceAll(",", ""))) ?? [];
         if (said.length && !said.includes(value)) wrong(hash, `"${text}" stands for ${value}`);

@@ -78,31 +78,27 @@ main { display: block; padding-block: var(--s-3) var(--s-6); min-height: 70vh; }
 
 /* ---------- The top bar ---------- */
 .top { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
-.top .wrap { position: relative; display: flex; align-items: center; gap: var(--s-5); min-height: var(--bar); }
+.top .wrap { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--bar); }
 .brand { font-size: var(--f-3); font-weight: 720; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
-.tabs { display: flex; gap: var(--s-1); margin-right: auto; overflow-x: auto; scrollbar-width: none; }
+.tabs { display: flex; gap: 2px; margin-right: auto; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
-.tabs a, .tabs button { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: var(--bar); padding: 2px var(--s-3) 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font-weight: 520; text-decoration: none; white-space: nowrap; cursor: pointer; }
-.tabs a:hover, .tabs button:hover { color: var(--ink); }
+.tabs a { display: inline-flex; align-items: center; flex: none; min-height: var(--bar); padding: 2px 9px 0; border-bottom: 2px solid transparent; color: var(--ink-2); font-size: 14px; font-weight: 520; text-decoration: none; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); }
 .tabs [aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 650; }
-.tabs .ico { width: 14px; height: 14px; }
 .tabs :focus-visible { box-shadow: inset 0 0 0 2px var(--link); }
-.search { position: relative; flex: 0 1 230px; }
+.search { position: relative; flex: 0 1 200px; }
 .search input { width: 100%; height: 34px; padding: 0 var(--s-3) 0 32px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); font-size: var(--f-1); }
 .search input::placeholder, .menu input::placeholder { color: var(--ink-3); opacity: 1; }
 .search .lens { position: absolute; left: 9px; top: 9px; height: 16px; color: var(--ink-3); pointer-events: none; }
 .search .lens svg { display: block; }
-.suggest, .pop { position: absolute; right: 0; z-index: 30; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); box-shadow: 0 10px 30px rgb(0 0 0 / 0.16); }
-.suggest { top: 46px; width: min(440px, calc(100vw - 32px)); max-height: 62vh; overflow-y: auto; padding: var(--s-2); }
+.theme-btn { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--ink-2); font-size: 16px; line-height: 1; cursor: pointer; }
+.theme-btn:hover { border-color: var(--edge); background: var(--tint); color: var(--ink); }
+.suggest { position: absolute; right: 0; top: 46px; z-index: 30; width: min(440px, calc(100vw - 32px)); max-height: 62vh; overflow-y: auto; padding: var(--s-2); border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); box-shadow: 0 10px 30px rgb(0 0 0 / 0.16); }
 .suggest a { display: grid; grid-template-columns: 78px 1fr; gap: var(--s-3); padding: var(--s-2); border-radius: 6px; color: var(--ink); text-decoration: none; }
 .suggest a[aria-selected="true"], .suggest a:hover { background: var(--tint-2); }
 .suggest .kind { color: var(--ink-3); font-size: var(--f-1); line-height: 24px; }
 .suggest small { display: block; color: var(--ink-2); }
 .suggest p { padding: var(--s-2); color: var(--ink-2); }
-.pop { top: calc(var(--bar) - 4px); right: auto; width: 290px; padding: var(--s-2); }
-.pop li a { display: block; padding: 9px var(--s-3); border-radius: 6px; color: var(--ink); text-decoration: none; }
-.pop li a:hover, .pop li a[aria-current] { background: var(--tint-2); }
-.themes { display: grid; gap: var(--s-2); margin-top: var(--s-2); padding: var(--s-3); border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--f-1); }
 
 /* ---------- Heads of pages ---------- */
 .answer h1 { font-size: var(--f-4); }
@@ -697,12 +693,11 @@ svg text.num { font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) {
   .top .wrap { flex-wrap: wrap; gap: 0 var(--s-3); padding-top: var(--s-2); }
   .tabs { order: 3; flex: 1 0 100%; margin-inline: calc(-1 * var(--s-3)); }
-  .tabs a, .tabs button { min-height: 44px; }
-  @media (max-width: 480px) { .tabs { gap: 0; justify-content: space-between; } .tabs a, .tabs button { padding-inline: 5px; font-size: var(--f-1); } }
+  .tabs a { min-height: 44px; }
+  @media (max-width: 480px) { .tabs { gap: 0; justify-content: space-between; } .tabs a { padding-inline: 5px; font-size: var(--f-1); } }
   .search { flex: 1 1 140px; margin-left: auto; max-width: 260px; }
   :root { --bar: 96px; }
   .top .wrap { min-height: 0; }
-  .pop { top: 92px; }
   main { padding-top: var(--s-5); }
 }
 /* on a phone only the line of pages stays in view: the name and the search go up with the page */
