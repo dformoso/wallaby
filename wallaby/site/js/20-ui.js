@@ -44,13 +44,13 @@ const insertionTally = (filter, props) => tally(filter, found => [bold(number(fo
 
 function chip(label, { href, count: found, current = false, key, mark, title, list = "insertions" } = {}) {
   const inside = [mark ?? null, h("span", { class: "l" }, label), " ", found != null ? h("span", { class: "n" }, number(found)) : null]; // the space is for those who hear the page
-  if (!found && found != null && !current) return h("span", { class: "chip zero", title: "None under these conditions" }, inside);
-  return h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, title, ...(found != null ? { "data-count": found, "data-list": list } : {}) }, inside);
+  if (!found && found != null && !current) return h("span", { class: "chip zero", title: title === "" ? undefined : (title ?? "None under these conditions") }, inside);
+  return h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, title: title || undefined, ...(found != null ? { "data-count": found, "data-list": list } : {}) }, inside);
 }
-// A menu whose entries are addresses. options: [{text, href, current, count}]
+// A menu whose entries are addresses. options: [{text, href, current, count, title}]
 function menu(label, options, { key, wide, list = "insertions" } = {}) {
   const control = h("select", { "data-key": key, onchange: () => goTo(options[control.selectedIndex].href, { keep: true }) },
-    options.map(option => h("option", { value: option.href, selected: option.current, ...(option.count != null ? { "data-count": option.count, "data-list": list } : {}) }, option.count != null ? `${option.text} (${number(option.count)})` : option.text)));
+    options.map(option => h("option", { value: option.href, selected: option.current, title: option.title || undefined, ...(option.count != null ? { "data-count": option.count, "data-list": list } : {}) }, option.count != null ? `${option.text} (${number(option.count)})` : option.text)));
   control.selectedIndex = Math.max(0, options.findIndex(option => option.current));
   return h("label", { class: `menu${wide ? " wide" : ""}` }, h("span", null, label), control);
 }

@@ -98,6 +98,18 @@ function donorHoverLines(name) {
   else if (c.kind === "transposon" && String(c.info?.["Tool in human cells"] ?? "").toLowerCase() === "true") lines.push("Used in human-cell assays or engineering");
   return lines;
 }
+function donorShortLabel(name, max = 24) {
+  const raw = String(donorLabel(name) ?? "").trim();
+  let s = raw
+    .replace(/\s*\([^)]*copyright[^)]*\)/gi, "")
+    .replace(/^(?:Artificial\s+)?(?:Cloning|Expression|Shuttle|Plasmid|Phagemid|Bacteriophage|Cosmid)\s+(?:vector|vehicle)\s+/i, "")
+    .trim();
+  if (s.length > max) {
+    const head = s.split(/[,;]\s+|\s+(?:DNA sequence|complete sequence|complete cds|insertion sequence|used in)\b/i)[0].trim();
+    if (head.length >= 4) s = head;
+  }
+  return short(s || raw, max);
+}
 function sampleDonorFacts(sample) {
   if (!sample) return "";
   return [

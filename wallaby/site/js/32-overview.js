@@ -143,7 +143,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
     const cellFilter = { ...filter, donor: MULTI ? [contig.name] : [] };
     const n = count(cellFilter);
     const link = h("a", { href: listHref(cellFilter), "data-count": n, "data-list": "insertions" },
-      h("span", { class: "hm-rot" }, short(contig.label, 14)), h("small", { class: "hm-tot" }, number(n)));
+      h("span", { class: "hm-rot" }, donorShortLabel(contig.name, 14)), h("small", { class: "hm-tot" }, number(n)));
     tipOn(link, () => [...donorHoverLines(contig.name), `${plural(n, "insertion")} matching current filter`]);
     return h("th", { scope: "col", class: "hm-col" }, link);
   });
@@ -208,7 +208,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
           style: { "--hm-bg": fill.bg },
           "aria-label": `Between genes with ${contig.label}: ${plural(n, "insertion")}`,
         }, number(n));
-        tipOn(link, () => [`Between genes × ${contig.label}`, `${plural(n, "insertion")}, best ${tierWord(cellBest)}`]);
+        tipOn(link, () => [`Between genes × ${donorCommonName(contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cellBest)}`]);
         return h("td", { class: "hm-td" }, link);
       })));
   }
@@ -274,7 +274,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   const head = h("tr", null,
     h("th", { scope: "col", class: "cm-row" }, overviewState.groupBy === "study" ? "Study / sample" : "Sample"),
     donors.map(contig => {
-      const link = h("a", { href: donorHref(contig.name) }, h("span", { class: "hm-rot" }, short(contig.label, 14)));
+      const link = h("a", { href: donorHref(contig.name) }, h("span", { class: "hm-rot" }, donorShortLabel(contig.name, 14)));
       tipOn(link, () => donorHoverLines(contig.name));
       return h("th", { scope: "col", class: "hm-col" }, link);
     }));
@@ -344,7 +344,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
             onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
           }, stats.insertions ? h("b", null, number(stats.insertions)) : "");
           tipOn(cell, () => [
-            `${group.label} × ${contig.label}`,
+            `${group.label} × ${donorCommonName(contig.name)}`,
             stats.readSamples ? `Reads in ${stats.readSamples} of ${group.samples.length} samples (max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM, mean ${perMillion(stats.meanRpm, stats.readsTotal)})` : "no strong reads",
             stats.insertions ? `${plural(stats.insertions, "insertion")} — click to ${isOpen ? "collapse" : "expand"}` : `no insertion — click to ${isOpen ? "collapse" : "expand"}`,
           ]);
@@ -417,7 +417,7 @@ function drawCohortCanvas(host, filter, donors) {
     ctx.rotate(-Math.PI / 3);
     ctx.fillStyle = colText;
     ctx.textAlign = "left";
-    ctx.fillText(short(contig.label, 14), 0, 0);
+    ctx.fillText(donorShortLabel(contig.name, 14), 0, 0);
     ctx.restore();
   });
 
@@ -529,13 +529,13 @@ function drawOverviewHotspots(host, filter, rows) {
       ? (recurrent.length
         ? tableFrom({
             head: ["Place", ANNOTATED ? "Gene" : "Donor", "Samples", "Evidence"],
-            rows: recurrent.map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] || "between genes") : donorLabel(t.v.donor), t.v.nsamples, evidence(t.v.tier)]),
+            rows: recurrent.map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] || "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.nsamples, evidence(t.v.tier)]),
           })
         : h("p", { class: "muted" }, "No insertion in the current selection is shared by 2 or more samples."))
       : (rows.length
         ? tableFrom({
             head: ["Place", ANNOTATED ? "Gene" : "Donor", "Pairs", "Evidence"],
-            rows: rows.slice(0, 10).map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] || "between genes") : donorLabel(t.v.donor), t.v.crossing, evidence(t.v.tier)]),
+            rows: rows.slice(0, 10).map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] || "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.crossing, evidence(t.v.tier)]),
           })
         : h("p", { class: "muted" }, "No matching insertions.")));
 

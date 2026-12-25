@@ -24,7 +24,7 @@ function viewDonors(route) {
       KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Kind"), donorChip("Any", { kind: "" }, !ask.kind, "kind-"), KINDS.map(kind => donorChip(kindName(kind), { kind }, ask.kind === kind, `kind-${kind}`))) : null,
       h("div", { class: "menus line" }, donorSearch(ask, at))));
   root.append(rows.length ? sortableTable([
-    { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { tier: ask.tier }) }, row.contig.label), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
+    { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { tier: ask.tier }) }, donorShortLabel(row.contig.name, 42)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
     { key: "kind", label: "Kind", render: row => upper(KIND_WORD[row.contig.kind] ?? row.contig.kind), value: row => row.contig.kind },
     { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ tier: ask.tier, donor: [row.contig.name] }), value: row => row.found },
     { key: "samples", label: "Samples with reads", numeric: true, render: row => (row.samples ? number(row.samples) : h("span", { class: "muted" }, SAMPLES.some(sample => onlyShort(row.contig.name, sample.name)) ? "only short matches" : "none")), value: row => row.samples },
@@ -71,12 +71,16 @@ function viewMatrix(route) {
     if (!reads && !found) return null;
     const words = `${contig.label} in ${sample.name}: ${reads ? `${plural(reads.reads, "read")}, ${perMillion(reads.per_million, reads.reads)} per million read pairs` : "only short matches"}, ${found ? `${number(found)} ${insertionWord(found)}` : "no insertion"}`;
     const node = h("a", { class: `cell${found ? " joined" : ""}`, href: found ? listHref({ tier: ask.tier, donor: [contig.name], sample: sample.name }) : donorHref(contig.name, { sample: sample.name }), "aria-label": words, style: { "--level": reads ? shadeOf(reads.per_million) : 0 }, ...(found ? { "data-count": found, "data-list": "insertions" } : {}) }, found ? h("b", null, number(found)) : "");
-    return tipOn(node, () => words.split(/: |, /));
+    return tipOn(node, () => [
+      `${donorCommonName(contig.name)} in ${sample.name}`,
+      reads ? `${plural(reads.reads, "read")}, ${perMillion(reads.per_million, reads.reads)} per million read pairs` : "only short matches",
+      found ? `${number(found)} ${insertionWord(found)}` : "no insertion",
+    ]);
   };
   const limit = matrixAll ? rows.length : 60;
   root.append(rows.length ? h("div", { class: "tablewrap" }, h("table", { class: `squares${SAMPLES.length > 24 ? " many" : ""}`, "aria-label": "Each donor in each sample" },
     h("thead", null, h("tr", null, h("th", { scope: "col" }, "Donor"), SAMPLES.map(sample => h("th", { class: "turned", scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th", { class: "r", scope: "col" }, "Samples"), h("th", { class: "r", scope: "col" }, "Insertions"))),
-    h("tbody", null, rows.slice(0, limit).map(row => h("tr", null, h("th", { scope: "row" }, tipOn(h("a", { class: "main", href: donorHref(row.contig.name) }, row.contig.label), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? h("small", null, unjoinedNote(row.contig)) : null),
+    h("tbody", null, rows.slice(0, limit).map(row => h("tr", null, h("th", { scope: "row" }, tipOn(h("a", { class: "main", href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? h("small", null, unjoinedNote(row.contig)) : null),
       SAMPLES.map(sample => h("td", { class: "sq" }, square(row.contig, sample))), h("td", { class: "r" }, row.samples ? number(row.samples) : "–"), h("td", { class: "r" }, tally({ tier: ask.tier, donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p", { class: "ways" }, h("a", { class: "btn", href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
   if (rows.length > limit) root.append(h("div", { class: "pager" }, h("span", null, `${number(limit)} of ${number(rows.length)} donors drawn`), h("button", { class: "btn", type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
   root.append(h("div", { class: "legend" }, h("span", null, "Reads per million read pairs:"), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": shadeOf(rate) } }), rate < 1 ? "under 1" : number(rate)))));

@@ -7,7 +7,7 @@ function searchAll(text) {
   // what is said of a name: its rows at the level the lists open with, or, when it has none there, at every level
   const rows = filter => { const main = count(filter); return main ? { count: main, text: `${number(main)} ${insertionWord(main)}`, tier: "" } : { count: count({ ...filter, tier: "all" }), text: `${plural(count({ ...filter, tier: "all" }), "place")} with weaker evidence`, tier: "all" }; };
   const said = (filter, none) => { const all = rows(filter); return all.count ? { ...all, sub: all.text } : { count: undefined, sub: none, tier: "" }; };
-  const near = item => `${donorLabel(item.v.donor)}, ${tierWord(item.v.tier)}${item.v.genes.length ? `, in ${item.v.genes[0]}` : ""}`;
+  const near = item => `${donorShortLabel(item.v.donor, 20)}, ${tierWord(item.v.tier)}${item.v.genes.length ? `, in ${item.v.genes[0]}` : ""}`;
 
   const area = parseRegion(query);
   if (area) {
@@ -26,7 +26,7 @@ function searchAll(text) {
     const label = contig.label.toLowerCase();
     if (!label.includes(query) && !contig.id.toLowerCase().includes(query) && !contig.name.toLowerCase().includes(query)) continue;
     const all = said({ donor: MULTI ? [contig.name] : [] }, READS.get(contig.name)?.size ? "reads, but no insertion" : "not found in these samples");
-    add("Donor", contig.label, all.sub, donorHref(contig.name, { tier: all.tier }), label === query ? 0 : label.startsWith(query) ? 1 : 3, all.count);
+    add("Donor", donorShortLabel(contig.name, 44), all.sub, donorHref(contig.name, { tier: all.tier }), label === query ? 0 : label.startsWith(query) ? 1 : 3, all.count);
   }
   const genes = new Set(TRANSFERS.flatMap(transfer => transfer.v.genes));
   for (const gene of genes) {

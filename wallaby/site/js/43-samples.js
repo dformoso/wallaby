@@ -11,7 +11,7 @@ function viewSamples(route) {
   if (warn) root.append(warn);
   if (!SAMPLES.length) return finish("Samples", root, "samples");
   const hasStudy = SAMPLES.some(sample => sample.study);
-  const donorsOf = sample => unique(select({ ...filter, sample: sample.name }).map(transfer => donorLabel(transfer.v.donor)));
+  const donorsOf = sample => unique(select({ ...filter, sample: sample.name }).map(transfer => donorShortLabel(transfer.v.donor, 20)));
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null, sampleDonorFacts(sample) ? h("small", null, sampleDonorFacts(sample)) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => sample.study || "–", value: sample => sample.study || "" }] : []),
@@ -38,7 +38,7 @@ function sharedBlock(filter, at) {
   box.append(h("p", null, tally(shared, found => plural(found, "insertion")), ` ${rows.length === 1 ? "is" : "are"} seen in 2 or more samples. A place that many samples share can be a real site they have in common, or a stretch where reads go wrong in every sample.`),
     sortableTable([
       { key: "place", label: "Place", render: transfer => h("a", { class: "main", href: insertionHref(transfer) }, transfer.v.locusText), value: transfer => transfer.v.position },
-      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: transfer => transfer.v.genes[0] ?? "~" }] : []), ...(MULTI ? [{ key: "donor", label: "Donor", render: transfer => donorLabel(transfer.v.donor), value: transfer => donorLabel(transfer.v.donor) }] : []),
+      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: transfer => transfer.v.genes[0] ?? "~" }] : []), ...(MULTI ? [{ key: "donor", label: "Donor", render: transfer => tipOn(h("span", null, donorShortLabel(transfer.v.donor)), () => donorHoverLines(transfer.v.donor)), value: transfer => donorLabel(transfer.v.donor) }] : []),
       { key: "evidence", label: "Evidence", render: transfer => evidence(transfer.v.tier), value: transfer => transfer.v.rank },
       { key: "samples", label: "Samples", numeric: true, render: transfer => number(transfer.v.nsamples), value: transfer => transfer.v.nsamples },
     ], best, { id: "shared", limit: 10, rowHref: insertionHref, label: "Insertions that samples share, most samples first" }));
@@ -59,13 +59,13 @@ function matrixBlock(filter) {
     return matrixState.rows === "found" ? list.sort((a, b) => has.get(b.name) - has.get(a.name)) : matrixState.rows === "name" ? list.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })) : list;
   };
   const again = (key, value) => { matrixState[key] = value; box.redraw(); };
-  const siteName = transfer => `${donorLabel(transfer.v.donor)} ${transfer.v.genes[0] ?? `${chromosomeLabel(transfer.chr)}:${fixed(transfer.v.at / 1e6, 1)}M`}`;
+  const siteName = transfer => `${donorShortLabel(transfer.v.donor, 16)} ${transfer.v.genes[0] ?? `${chromosomeLabel(transfer.chr)}:${fixed(transfer.v.at / 1e6, 1)}M`}`;
   const box = chart("matrix", "Which sample has which insertion", {
     hint: shown.length > matrixState.top ? `The best ${number(matrixState.top)} of ${number(shown.length)}.` : "",
     legend: levelLegend(h("span", null, "each square in the level of that sample alone")),
     draw: host => matrixChart(host, { rows: lines(), cols: sites(), size: 16, fit: true, rowLabel: sample => sample.name, colLabel: siteName, rowHref: sample => sampleHref(sample.name), colHref: transfer => insertionHref(transfer),
       cellHref: (sample, transfer) => insertionHref(transfer, { sample: sample.name }), cell: (sample, transfer) => { const row = transfer.v.own.get(sample.name); return row ? { tier: row.tier ?? transfer.v.tier } : null; },
-      tip: (sample, transfer, value) => [`${siteName(transfer)} in ${sample.name}`, value ? `${tierInfo(value.tier).label} from this sample alone, ${plural(transfer.v.own.get(sample.name).fragments, "fragment")}` : "not found in this sample", transfer.v.locusText],
+      tip: (sample, transfer, value) => [`${donorCommonName(transfer.v.donor)} in ${sample.name}`, value ? `${tierInfo(value.tier).label} from this sample alone, ${plural(transfer.v.own.get(sample.name).fragments, "fragment")}` : "not found in this sample", transfer.v.locusText],
       ariaLabel: `Which of ${plural(SAMPLES.length, "sample")} has each of ${plural(sites().length, "insertion")}. Arrow keys move over the squares and Enter opens the insertion. The table view lists the same.` }),
     table: () => ({ head: ["Insertion", "Place", "Evidence", "Samples that have it, each with its own level"], rows: sites().map(transfer => [h("a", { href: insertionHref(transfer) }, siteName(transfer)), transfer.v.locusText, tierInfo(transfer.v.tier).label, h("span", { class: "wrapok" }, transfer.v.rows.map(row => `${row.sample} (${tierWord(row.tier)})`).join(", "))]) }),
     actions: h("div", { class: "menus" }, sizes.length ? choose("Show", [...sizes.map(size_ => [String(size_), `The best ${size_}`]), [String(shown.length), `All ${number(shown.length)}`]], String(sizes.includes(matrixState.top) ? matrixState.top : shown.length <= matrixState.top ? shown.length : sizes.at(-1)), value => again("top", Number(value))) : null,
@@ -110,7 +110,7 @@ const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sampl
 function donorsHere(sample, filter) {
   const rows = CONTIGS.map(contig => ({ contig, reads: READS.get(contig.name)?.get(sample.name), found: count({ tier: filter.tier, sample: sample.name, donor: [contig.name] }) })).filter(row => row.reads || row.found).sort((a, b) => b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   return block("Donors found in it", { id: "donors-here", hint: rows.length ? `A donor with reads and no insertion is in the DNA without being joined to ${HOST()} DNA.` : "" }, sortableTable([
-    { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, row.contig.label), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
+    { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, donorShortLabel(row.contig.name, 36)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
     { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
     { key: "reads", label: "Reads", numeric: true, render: row => readsCell(row.contig.name, sample.name), value: row => row.reads?.reads ?? 0 },
     { key: "rate", label: "Per million read pairs", numeric: true, render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },

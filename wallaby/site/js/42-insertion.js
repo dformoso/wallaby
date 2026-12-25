@@ -72,7 +72,7 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
   const box = h("section", { class: "block reads", id: "reads", "aria-labelledby": "reads-title" }), state = readState.get(key) ?? { more: false, spread: new Set() }, host = h("div", { class: "graphhost" }), foot = h("div", { class: "graphfoot" }), label = donorLabel(reads.donor), human = HOST();
   readState.set(key, state);
   box.append(h("header", null, h("h2", { id: "reads-title" }, title), choice ?? null,
-    reads.pairs.length ? viewStrip( READ_VIEWS.map(([name, text]) => h("a", { href: at(name), "aria-current": name === view ? "true" : undefined, "data-key": `view-${name}` }, name === "human" ? `${text}: ${human}` : name === "donor" ? `${text}: ${short(label, 16)}` : text))) : null), host, foot);
+    reads.pairs.length ? viewStrip( READ_VIEWS.map(([name, text]) => h("a", { href: at(name), "aria-current": name === view ? "true" : undefined, "data-key": `view-${name}` }, name === "human" ? `${text}: ${human}` : name === "donor" ? `${text}: ${donorShortLabel(reads.donor, 16)}` : text))) : null), host, foot);
   if (!reads.pairs.length) {
     let drawn = true;
     registerDraw(() => { drawn = drawSketch(host, reads); if (!drawn) host.replaceChildren(h("p", { class: "note" }, "There is no join and no count to draw for this place.")); }, box);
@@ -217,7 +217,7 @@ function stepper(transfer) {
   shownOrder.set("insertions", order);
   const at = order.indexOf(transfer), step = (offset, label, key) => { const other = order[at + offset]; return h("a", { class: "btn", href: other ? insertionHref(other) : undefined, "aria-disabled": other ? undefined : "true", "data-key": `step${offset}`, "aria-label": `${label} insertion (key ${key})`, title: `${label} (${key})` }, offset < 0 ? icon("left") : null, label, offset > 0 ? icon("right") : null); };
   const from = clamp(at - 60, 0, Math.max(0, order.length - 120)), near = order.slice(from, from + 120);
-  const jump = h("select", { "aria-label": "Jump to another insertion of the list", "data-key": "jump", onchange: event => goTo(insertionHref(BY_ID.get(Number(event.target.value)))) }, near.map(each => h("option", { value: each.id, selected: each === transfer }, `${each.id} · ${MULTI ? `${short(donorLabel(each.v.donor), 14)} · ` : ""}${each.v.point ? "join at " : "about "}${each.v.locusText}`)));
+  const jump = h("select", { "aria-label": "Jump to another insertion of the list", "data-key": "jump", onchange: event => goTo(insertionHref(BY_ID.get(Number(event.target.value)))) }, near.map(each => h("option", { value: each.id, selected: each === transfer }, `${each.id} · ${MULTI ? `${donorShortLabel(each.v.donor, 14)} · ` : ""}${each.v.point ? "join at " : "about "}${each.v.locusText}`)));
   jump.value = String(transfer.id);
   return h("div", { class: "stepper" }, h("a", { class: "back", href: lastList.href, "data-count": order.length === count(lastList.filter) ? order.length : undefined, "data-list": "insertions" }, icon("left"), `Back to the list (${number(order.length)})`),
     h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(order.length)}`), step(-1, "Previous", "k"), jump, step(1, "Next", "j")));

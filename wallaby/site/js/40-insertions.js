@@ -15,7 +15,7 @@ function insertionColumns(fixed = {}) {
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
     { key: "pairs", label: "Read pairs that cross", numeric: true, render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
-    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => tipOn(h("span", null, donorLabel(v.donor)), () => donorHoverLines(v.donor)), value: ({ v }) => donorLabel(v.donor) }] : []),
+    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: ({ v }) => tipOn(h("span", null, donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
     { key: "checks", label: "Checks", title: `One mark for each check of the numbers of the insertion${PROVEN_BY_ENGINE ? " and of the engine's own checks" : ""}: filled passed, dashed failed, a short bar does not apply. Open the insertion to see what each one asked.`, render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
     { key: "reads", label: "", render: transfer => h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads") },
@@ -79,7 +79,7 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
   const f = tidy(filter), found = count(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
   return h("div", { class: "listhead" },
     h("p", { role: "status", "data-total": found }, bold(number(found)), ` ${insertionWord(found)}`, GRADED ? `: ${tierWords(f)}` : ""),
-    loose.map(({ field, text }) => h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x"))),
+    loose.map(({ field, text }) => { const pill = h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (f.donor.length === 1 ? donorHoverLines(f.donor[0]) : f.donor.map(donorCommonName))) : pill; }),
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
     heldLink(f, at),
     found ? h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Ordered by the engine's level: order by checks instead" : "Ordered by fewest failed checks: order by the engine's level instead") : null,
@@ -100,9 +100,9 @@ function donorChips(filter, at = listHref, list = "insertions") {
   const more = all.filter(row => row.count && !shown.some(each => each.name === row.name));
   return h("div", { class: "choice", role: "group", "aria-label": "Donor" }, h("span", { class: "label" }, "Donor"),
     chip("All", { href: at(rest), count: sizeOf(list, rest), current: !f.donor.length, key: "donor-", list }),
-    shown.map(row => { const node = chip(donorLabel(row.name), { href: at({ ...f, donor: [row.name] }), count: row.count, current: row.name === chosen, key: `donor-${row.name}`, list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => donorHoverLines(row.name)) : node; }),
-    f.donor.length > 1 ? chip(f.donor.map(donorLabel).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, key: "donor-several", list }) : null,
-    more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorLabel(row.name), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
+    shown.map(row => { const node = chip(donorShortLabel(row.name), { href: at({ ...f, donor: [row.name] }), count: row.count, current: row.name === chosen, title: "", key: `donor-${row.name}`, list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => [...donorHoverLines(row.name), ...(!row.count ? ["None under these conditions"] : [])]) : node; }),
+    f.donor.length > 1 ? (() => { const node = chip(f.donor.map(name => donorShortLabel(name, 18)).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, title: "", key: "donor-several", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => f.donor.map(donorCommonName)) : node; })() : null,
+    more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorShortLabel(row.name, 28), title: donorCommonName(row.name), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
 }
 // A menu of one field of the filter: everything, then each value with the rows it would leave
 function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {
@@ -200,7 +200,7 @@ function viewInsertions(route) {
 function viewPlaces(route) {
   const filter = filterFrom(route.query), rows = selectPlaces(filter), asked = conditions(filter), root = h("div", { class: "stack" });
   root.append(pageHead("Places that do not count as insertions", `Reads of both genomes gather here, but every read fits several places in the ${HOST()} genome, so they cannot say where the donor DNA sits. They are kept so that nothing is hidden.`),
-    h("div", { class: "listhead" }, h("p", { role: "status", "data-total": rows.length }, bold(number(rows.length)), ` ${rows.length === 1 ? "place" : "places"}`), asked.map(({ field, text }) => h("a", { class: "pill", href: placesHref(without(filter, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")))),
+    h("div", { class: "listhead" }, h("p", { role: "status", "data-total": rows.length }, bold(number(rows.length)), ` ${rows.length === 1 ? "place" : "places"}`), asked.map(({ field, text }) => { const pill = h("a", { class: "pill", href: placesHref(without(filter, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (filter.donor.length === 1 ? donorHoverLines(filter.donor[0]) : filter.donor.map(donorCommonName))) : pill; })),
     rows.length ? sortableTable([
       { key: "sample", label: "Sample", render: locus => breakable(locus.sample), value: locus => locus.sample },
       { key: "chr", label: "Chromosome", render: locus => breakable(locus.chr), value: locus => (CHROM.get(locus.chr)?.index ?? 999) * 1e10 + locus.start },
@@ -208,7 +208,7 @@ function viewPlaces(route) {
       { key: "end", label: "End", numeric: true, render: locus => number(locus.stop), value: locus => locus.stop },
       { key: "pairs", label: "Read pairs that cross", numeric: true, render: locus => number(locus.pairs), value: locus => locus.pairs },
       ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: locus => (locus.genes ? short(locus.genes, 40) : h("span", { class: "muted" }, locus.nearest ? `near ${locus.nearest}` : "between genes")), value: locus => locus.genes || `~${locus.nearest ?? ""}` }] : []),
-      ...(MULTI ? [{ key: "donor", label: "Donor", render: locus => donorLabel(donorOfLocus(locus)), value: locus => donorLabel(donorOfLocus(locus)) }] : []),
+      ...(MULTI ? [{ key: "donor", label: "Donor", render: locus => tipOn(h("span", null, donorShortLabel(donorOfLocus(locus))), () => donorHoverLines(donorOfLocus(locus))), value: locus => donorLabel(donorOfLocus(locus)) }] : []),
       { key: "reads", label: "", render: locus => h("a", { class: "see", href: placeHref(locus) }, "See reads") },
     ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Places that do not count as insertions" })
       : h("div", { "data-list": "places", "data-rows": 0 }, empty("No such place", h("p", { class: "ways" }, asked.length ? h("a", { class: "btn", href: placesHref({}) }, "Show all of them") : h("a", { class: "btn", href: listHref({}) }, "The putative insertions")))));

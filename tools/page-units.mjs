@@ -517,7 +517,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, sampleHoverLines, sampleDonorFacts };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorChips, sampleHoverLines, sampleDonorFacts };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -624,6 +624,46 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const metaSample = { name: "SRR9", study: "PRJNA1", study_title: "Test cohort", donor_age: "42", donor_sex: "female", cell_line: "HeLa", tissue: "cervix", disease: "carcinoma", sequenced: 1_000_000 };
     assert.match(dom.sampleDonorFacts(metaSample), /Age 42.*Female.*HeLa.*cervix.*carcinoma/);
     assert.match(dom.sampleHoverLines(metaSample).join("\n"), /SRR9 \(HeLa\).*Age 42.*PRJNA1: Test cohort/s);
+  });
+  check("donorShortLabel keeps selector chips, zero-count chips, and More donors menus compact while hover retains full names", () => {
+    const longPrimer = "Illumina PCR Primer (Oligonucleotide sequence copyright 2007-2012 Illumina, Inc. All rights reserved.)";
+    const longPaired = "Illumina Paired End PCR Primer 2.0 (Oligonucleotide sequence copyright 2007-2012 Illumina, Inc. All rights reserved.)";
+    const longVector = "Cloning vector LAWRIST16 DNA sequence encoding two promoters T7 and T3, a cos site, and neo gene";
+    const fosill = "Cloning vector pFosill-3";
+    const helitron = "Helitron-8 (castor bean)";
+    const contigs = [
+      { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true },
+      { name: "uv_primer", label: longPrimer, kind: "vector", length: 58, circular: false, info: { Vector: longPrimer } },
+      { name: "uv_paired", label: longPaired, kind: "vector", length: 61, circular: false, info: { Vector: longPaired } },
+      { name: "uv_fosill", label: fosill, kind: "vector", length: 106, circular: false, info: { Vector: fosill } },
+      { name: "uv_lawrist", label: longVector, kind: "vector", length: 101, circular: false, info: { Vector: longVector } },
+      { name: "te_helitron", label: helitron, kind: "transposon", length: 900, circular: false },
+    ];
+    const mk = (id, virus, tier = 1, chr = "chr1") => ({
+      ...engineCall(id, { tier }), virus, chr, start: 1000 * id, stop: 1000 * id + 300,
+      breakpoint: joinFor(1000 * id + 100, { donor_chrom: virus }), joins: [joinFor(1000 * id + 100, { donor_chrom: virus })],
+    });
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [mk(1, "hpv18", 1), mk(2, "uv_primer", 2), mk(3, "uv_paired", 2), mk(4, "uv_fosill", 2), mk(5, "uv_lawrist", 2), mk(6, "te_helitron", 2, "chr2")]),
+      donor: { name: "panel", length: 9000, genes: [], contigs },
+    });
+    assert.equal(dom.donorShortLabel("hpv18"), "HPV18");
+    assert.equal(dom.donorShortLabel("te_helitron"), "Helitron-8 (castor bean)");
+    assert.equal(dom.donorShortLabel("uv_primer"), "Illumina PCR Primer");
+    assert.equal(dom.donorShortLabel("uv_fosill"), "pFosill-3");
+    assert.equal(dom.donorShortLabel("uv_lawrist"), "LAWRIST16");
+    assert.ok(dom.donorShortLabel("uv_paired").length <= 24 && dom.donorShortLabel("uv_paired").startsWith("Illumina Paired End PCR"));
+    assert.ok(dom.donorHoverLines("uv_primer")[0].includes("copyright 2007-2012 Illumina"), "hover tooltip keeps full name");
+
+    const chips = dom.donorChips({});
+    assert.doesNotMatch(chips.textContent, /copyright 2007-2012/i, "chip labels strip verbose copyright text");
+    assert.ok(chips.textContent.includes("Illumina PCR Primer") && chips.textContent.includes("pFosill-3"));
+    const moreOpts = chips.findAll(n => n.tag === "option" && n.attrs.title);
+    assert.ok(moreOpts.length >= 1, "More donors dropdown option carries full name in title");
+    assert.ok(moreOpts.every(n => n.textContent.length < 40), "More donors dropdown option displays compact text");
+    const filteredChips = dom.donorChips({ chr: "chr2" });
+    const zeroChips = filteredChips.findAll(n => (n.attrs.class ?? "").includes("chip zero"));
+    assert.ok(zeroChips.length > 0 && zeroChips.every(n => !("title" in n.attrs)), "zero-count donor chips omit native title so #tip is not shadowed");
   });
 }
 

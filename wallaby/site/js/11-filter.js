@@ -137,7 +137,7 @@ function levelled(filter, found = 2) {
 // What a filter asks beyond the evidence level, one entry for each field: {field, text}
 function conditions(filter) {
   const f = tidy(filter), out = [], put = (field, text) => out.push({ field, text });
-  if (f.donor.length) put("donor", listOf(f.donor.map(donorLabel), 3));
+  if (f.donor.length) put("donor", listOf(f.donor.map(name => donorShortLabel(name, 24)), 3));
   if (f.sample) put("sample", f.sample);
   if (f.chr) put("chr", f.chr);
   if (f.gene) put("gene", `gene ${f.gene}`);

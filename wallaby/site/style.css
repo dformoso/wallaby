@@ -123,6 +123,7 @@ main { display: block; padding-block: var(--s-4) var(--s-8); min-height: 70vh; }
 .choice > .label { flex: none; width: 74px; color: var(--ink-3); }
 .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 var(--s-3); border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg); color: var(--ink); text-decoration: none; white-space: nowrap; }
 .chip:hover { border-color: var(--edge); background: var(--tint); }
+.chip .l { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip .n { color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .chip[aria-current="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); font-weight: 600; }
 .chip[aria-current="true"] .n { color: inherit; opacity: 0.8; }

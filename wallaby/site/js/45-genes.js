@@ -4,7 +4,7 @@
 function selectGenes(filter) {
   const table = new Map();
   for (const transfer of select(filter)) for (const gene of transfer.v.genes) { const row = table.get(gene); if (row) row.rows.push(transfer); else table.set(gene, { gene, rows: [transfer] }); }
-  return [...table.values()].map(row => ({ ...row, samples: unique(row.rows.flatMap(transfer => transfer.v.samples)).length, donors: unique(row.rows.map(transfer => donorLabel(transfer.v.donor))), best: least(row.rows.map(transfer => transfer.v.tier || 9)) }))
+  return [...table.values()].map(row => ({ ...row, samples: unique(row.rows.flatMap(transfer => transfer.v.samples)).length, donors: unique(row.rows.map(transfer => donorShortLabel(transfer.v.donor, 20))), best: least(row.rows.map(transfer => transfer.v.tier || 9)) }))
     .sort((a, b) => a.best - b.best || b.samples - a.samples || b.rows.length - a.rows.length || a.gene.localeCompare(b.gene));
 }
 // The document's hotspots as far as the filter's rows still make one: two insertions or more, of two samples or more
