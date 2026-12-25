@@ -10,7 +10,7 @@ services:
     image: dformoso/wallaby-engine:2026.12
     init: true
     shm_size: 24gb  # for --work /dev/shm/wallaby, which keeps scratch files and indexes in memory, and for the slices of an SRA file that is streamed through a scan; below the 31 GB Docker has by default
-    mem_limit: 14g  # the budget of a run (--memory-gb, 8 for a shared machine) and a few gigabytes of slices in memory. A limit also keeps Docker's virtual machine from filling with the page cache of big files
+    mem_limit: 26g  # fits inside Docker's ~31 GB default WSL2 VM cap while allowing --memory-gb 20; raise to 48g after setting memory=52GB in .wslconfig
     environment:
       NUMBA_CACHE_DIR: /work/numba
     volumes:

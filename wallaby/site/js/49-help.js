@@ -23,15 +23,47 @@ const CAUTION_HELP = [
   ["other_species", "The donor is an element of another species that is not a tool for human cells: contamination or a look-alike."],
   ["long_homology", "The two genomes share more than 10 bases at the join (10 or fewer are usual for a join made by the cell)."],
   ["wide_gap", "The two ends lie more than 25 bases apart on the host."],
+  ["lab_vector", "Matches a lab vector or plasmid-backbone decoy (engineered construct or plasmid carry-over, not a natural transfer)."],
+  ["strand_bias", "Strong strand imbalance among distinct human-side fragments (binomial p < 0.001): check for alignment or library bias."],
+  ["organism_background", "Bulk DNA from the donor element's source organism was detected in the sample: likely contamination rather than horizontal transfer."],
 ];
+
+function howItWorksCard(host) {
+  const steps = [
+    ["1. Stream & gate", "Reads stream straight from SRA/FASTQ through a fast k-mer gate that drops the ~99% of pairs with no donor k-mer (CPU or RTX 5080 GPU for large libraries)."],
+    ["2. Donor align", "Surviving pairs are trimmed with fastp and aligned to the masked donor panel with bwa (-T 20) to preserve short 20–29 bp junction overhangs."],
+    ["3. Human align", `Only donor-touching pairs align to ${host} (no chrEBV decoy), making donor-first alignment lossless and ~10× faster.`],
+    ["4. Evidence & rank", "Chimeric (split) reads and hybrid pairs collapse exact PCR copies, test against sample noise, fingerprint TSDs/termini, and rank across studies."],
+  ];
+  const defenses = [
+    ["Shared-sequence masking", "Every donor 25-mer (and ≥35 bp near-match) shared with hg38 (and T2T-CHM13v2 in screen_v2) is masked to N; 0 shared 25-mers remain."],
+    ["Presence floor (≥30)", "A donor only counts as present in a sample from alignments scoring ≥30 (a human genome has ~500k stray hits at score 20, ~150 at 30)."],
+    ["Strict tier checks", "Confirmed/Probable require ≥35 bp read reach (≥30 unique bases), ≥30 bp human+donor mates, PCR dedup (×N), and donor presence in every sample showing the place."],
+    ["Repeats & chance", "Statistical E-value filters stray piles by sample noise; chrM, low-uniqueness, strand-bias, and unresolved multi-sample repeats are flagged or held back."],
+    ["Vectors & contaminants", "Lab vectors (pUC19, pEGFP, lenti, UniVec) and engineered transposons (piggyBac, Tn3) are tagged as vectors; organism sentinel checks bulk mouse/yeast/bacteria reads."],
+    ["TSD & termini proof", "True transposition leaves family-specific TSDs (e.g. 4 bp TTAA piggyBac, 5 bp HIV-1, 6 bp HTLV-1) at exact TIR/LTR ends; internal breaks are flagged."],
+  ];
+  return h("section", { class: "block how-card", id: "how-it-works" },
+    h("header", null, h("h2", null, "How Wallaby works (in 60 seconds)")),
+    h("div", { class: "how-steps" }, steps.map(([title, text]) => h("div", { class: "how-step" }, h("b", null, title), h("p", null, text)))),
+    h("h3", null, "False-positive defenses"),
+    h("dl", { class: "words how-def" }, defenses.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])),
+    h("h3", null, "Ranking order"),
+    h("p", null, "Tiers 1–4 reflect evidence strength (rules below). Default view orders by: ",
+      bold("reads stored"), " → ", bold("join read through"), " → ", bold("fewest failed checks"), " → ", bold("not held back"),
+      " → ", bold("tier"), " → ", bold("independent studies (BioProjects)"), " → ", bold("fragments"),
+      ". Vectors are sorted below non-vector calls within a tier. ",
+      h("a", { href: listHref({ order: "engine" }) }, "Switch to engine order"), "."));
+}
 
 function viewHelp(route) {
   const host = HOST(), part = route.query.get("part"), root = h("div", { class: "stack prose" });
-  root.append(pageHead("How to read these pages"));
+  root.append(pageHead("How it works & evidence guide", "Succinct summary of mapping, false-positive defenses, ranking, and how to read the site."));
+  root.append(howItWorksCard(host));
   root.append(block("The path through the results", { id: "path" }, h("ol", { class: "how" },
-    h("li", null, bold("Insertions "), "is the first page: one table, one row for each putative insertion. The buttons above it choose the evidence level and the donor; each shows how many rows it leads to."),
+    h("li", null, bold("Overview "), "shows Genes × Donors, BioProject-grouped Groups × Donors (with donor/sample hover metadata), Chromosomes, Hotspots, and the sortable insertions table."),
     h("li", null, bold("Reads "), `opens when you click a row. The graph lays the reads out as ${upper(host)} | Donor | ${upper(host)}. Two more views pile the same reads up on the ${host} genome alone (Reads at locus) and on the donor alone (Reads mapped to donor).`),
-    h("li", null, bold("Samples, Quality "), "and ", bold("Donors "), "look at the same insertions from the other side: which sample has what, how good its reads are, and which virus or transposon was found where."))));
+    h("li", null, bold("Samples "), "(with Quality Control subtab) and ", bold("Donors "), "(with All Donors × Samples subtab) inspect each sample and each virus, transposon, or lab vector."))));
   root.append(block("The evidence levels", { id: "evidence" }, h("p", null, "The level says how sure the reads make us, using all the samples together. It is never proof: chance is one way to be wrong, and a stretch of ", host, " DNA that resembles the donor is another. The cautions on the page of an insertion name what speaks against it."),
     h("dl", { class: "levels" }, TIERS.flatMap(info => [h("dt", null, evidence(info.tier)), h("dd", null, info.rule ? `${upper(info.rule)}.` : "")])),
     h("p", { class: "note" }, "These are the engine's own rules. In them, a split read is a chimeric read, and a read pair that spans the join is a hybrid pair.")));

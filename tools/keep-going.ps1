@@ -104,7 +104,7 @@ while ($true) {
             if ($why) { Set-Content $halt "$(Get-Date -Format s) $why"; $c = (docker ps -q --filter 'label=com.docker.compose.service=engine'); if ($c) { docker stop $c | Out-Null }; break }
         }
     }
-    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 150 --threads 14 --memory-gb 8 --out "outputs/$name/out" --serve 8765 2>&1 | Add-Content (Join-Path $state "$name.log")
+    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb 400 --threads 28 --memory-gb 20 --downloads 4 --in-flight 6 --gate auto --out "outputs/$name/out" --serve 8765 2>&1 | Add-Content (Join-Path $state "$name.log")
     Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
     if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
     if (Pending) {

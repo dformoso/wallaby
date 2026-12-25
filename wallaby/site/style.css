@@ -512,6 +512,14 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .chr-track i { display: block; height: 100%; border-radius: 4px; background: var(--human); }
 .chr-n { color: var(--ink-3); min-width: 22px; text-align: right; }
 
+/* ---------- How it works summary card ---------- */
+.how-card { padding: var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }
+.how-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3); }
+.how-step { padding: var(--s-3); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.how-step b { display: block; margin-bottom: 4px; color: var(--ink); }
+.how-step p { font-size: var(--f-1); color: var(--ink-2); }
+.how-def { font-size: var(--f-1); }
+
 /* ---------- Narrow screens: the table of insertions becomes a list of cards, everything else scrolls inside its own frame ---------- */
 @media (max-width: 860px) {
   .top .wrap { flex-wrap: wrap; gap: 0 var(--s-3); padding-top: var(--s-2); }
