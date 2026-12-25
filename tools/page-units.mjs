@@ -1473,6 +1473,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     same(sNums.map(n => n.textContent).sort(), ["70 bp", "80 bp", "90 bp"]);
     assert.equal(sPills.length, 3, "hollow hybrid sketch bars omit both text and pill");
     assert.ok(sketchHost.textContent.includes("Hybrid pairs"), "hybrid sketch row was rendered");
+    // Legacy run without join.reach must NOT display a fabricated "90 bp" placeholder label
+    const legacyBp = { ...bpL, reach: null };
+    const legacySketch = dom.readsFrom([{ ...locus, detail: [], discordant: 0, breakpoints: [legacyBp] }], { best: legacyBp, donor: "hpv18" });
+    const legacyHost = domContext.document.createElement("div");
+    dom.drawSketch(legacyHost, legacySketch);
+    assert.equal(legacyHost.findAll(n => n.tag === "text" && (n.attrs.class ?? "").startsWith("bar-num")).length, 0, "sketch bar without join.reach omits placeholder 90 bp");
     assert.equal(frame.joinDonor, "hpv18");
   });
   check("Methods page (#/help, #/methods) renders live context, exact significance math, 7+ SVGs, 0-done safety, 90-check link parity, and full caution spec", () => {

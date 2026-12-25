@@ -85,7 +85,7 @@ def strip_css_comments(text):
                     i = pos + (1 if pos < n else 0)
                     continue
             prev, nxt = _last_char(out), (text[end] if end < n else "")
-            if prev and nxt and (prev.isalnum() or prev in "%_-") and (nxt.isalnum() or nxt in "%_-"):
+            if prev and nxt and not prev.isspace() and not nxt.isspace() and prev not in "{};:,(" and nxt not in "{};:,)":
                 out.append(" ")
             i = end
         else:

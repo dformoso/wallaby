@@ -333,13 +333,13 @@ function readBar(parent, { x0, x1, y, bar, genome, fill, hollow, bases = 0 }) {
   parent.append(s("rect", { ...box, class: `read ${genome}${hollow ? " hollow" : ""}` }));
   if (!hollow && wide > 7) parent.append(s("rect", { ...box, fill }));
   if (bases > 0 && bar >= 9) {
-    const font = bar >= 14 ? 10.5 : bar >= 12 ? 9.5 : 8;
+    const font = bar >= 14 ? 10.5 : bar >= 12 ? 9.5 : 7;
     const longTxt = `${bases} bp`, shortTxt = String(bases), tw = str => str.length * font * 0.62 + 6;
     const label = wide >= tw(longTxt) + 4 ? longTxt : wide >= tw(shortTxt) + 2 ? shortTxt : "";
     if (label) {
-      const cx = x0 + wide / 2, cy = y + font * 0.35;
+      const cx = x0 + wide / 2, cy = y + font * 0.34;
       if (!hollow) {
-        const pw = Math.min(wide - 2, tw(label)), ph = Math.min(bar - 2, font + 2.5);
+        const pw = Math.min(wide - 2, tw(label)), ph = Math.min(bar - 1, font + 2.5);
         parent.append(s("rect", { x: cx - pw / 2, y: y - ph / 2, width: pw, height: ph, rx: 2, class: `bar-pill ${genome}` }));
       }
       parent.append(s("text", { x: cx, y: cy, "text-anchor": "middle", class: hollow ? `bar-num hollow ${genome}` : "bar-num", style: { fontSize: `${font}px` } }, label));
@@ -698,9 +698,9 @@ function drawSketch(host, reads) {
   host.replaceChildren();
   const frame = frameOf(reads), width = Math.max(280, Math.floor(host.clientWidth || 800)), rows = [], main = frame.right ?? frame.left;
   for (const end of [frame.left, frame.right].filter(each => each?.join)) {
-    const { join } = end, [human, donor] = join.reach ?? [90, 0];
-    if (join.donor != null) rows.push({ end, human: [0, human], donor: [0, donor], title: GROUPS.chimeric.title, n: join.split ?? 0, words: `${join.split === 1 ? "fragment" : "fragments"} with a read across this join; the bar is as long as the longest match on each side` });
-    else rows.push({ end, human: [0, human], title: "Reads cut short", n: join.fragments ?? 0, words: "fragments whose reads stop matching at this base" });
+    const { join } = end, hasReach = Boolean(join.reach), [human, donor] = join.reach ?? [90, 0];
+    if (join.donor != null) rows.push({ end, human: [0, human], donor: [0, donor], hasReach, title: GROUPS.chimeric.title, n: join.split ?? 0, words: `${join.split === 1 ? "fragment" : "fragments"} with a read across this join; the bar is as long as the longest match on each side` });
+    else rows.push({ end, human: [0, human], hasReach, title: "Reads cut short", n: join.fragments ?? 0, words: "fragments whose reads stop matching at this base" });
   }
   if (reads.hybrid) rows.push({ end: main, human: [60, 180], donor: [60, 180], pair: true, title: GROUPS.hybrid.title, n: reads.hybrid, words: `${GROUPS.hybrid.one}; where they lie is not kept` });
   if (!rows.length) return false;
@@ -708,13 +708,13 @@ function drawSketch(host, reads) {
   const layout = layoutOf([], frame, width, { hl: reach("left", "human"), dl: reach("left", "donor"), dr: reach("right", "donor"), hr: reach("right", "human") }), k = layout.k, graph = h("div", { class: "rgraph", role: "group", "aria-label": `${headWords(frame, reads)} ${rows.map(row => `${row.title}: ${row.n} ${row.words}`).join(". ")}.` });
   backdrop(graph, layout, frame);
   graph.append(genomeHead(layout, frame, reads));
-  for (const { end, human, donor, pair, title, n, words } of rows) {
+  for (const { end, human, donor, pair, hasReach, title, n, words } of rows) {
     const right = end.side === "right", y = high / 2, svg = s("svg", { class: "rrows", width, height: high, viewBox: `0 0 ${width} ${high}`, "aria-hidden": "true" }), fill = arrows(svg, high, bar);
     const [h0, h1] = right ? [layout.humanR + human[0] * k, layout.humanR + human[1] * k] : [layout.humanL - human[1] * k, layout.humanL - human[0] * k], [d0, d1] = !donor ? [] : right ? [layout.x.donorR - donor[1] * k, layout.x.donorR - donor[0] * k] : [layout.x.donorL + donor[0] * k, layout.x.donorL + donor[1] * k];
     if (pair) svg.append(s("line", { x1: Math.min(h0, d0), x2: Math.max(h1, d1), y1: y, y2: y, class: "mates" }));
     if (!donor) svg.append(s("line", { x1: right ? h0 - 60 * k : h1, x2: right ? h0 : h1 + 60 * k, y1: y, y2: y, class: "rest", "stroke-width": 5 }));
-    readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fill(!right), hollow: pair, bases: pair ? 0 : human[1] - human[0] });
-    if (donor) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fill(!right), hollow: pair, bases: pair ? 0 : donor[1] - donor[0] });
+    readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fill(!right), hollow: pair, bases: pair || !hasReach ? 0 : human[1] - human[0] });
+    if (donor) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fill(!right), hollow: pair, bases: pair || !hasReach ? 0 : donor[1] - donor[0] });
     graph.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, title), h("span", { class: "n" }, number(n)), h("span", { class: "d" }, words)), svg);
   }
   host.append(graph);

@@ -451,7 +451,7 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .bar-pill.human { fill: color-mix(in srgb, var(--human) 76%, #000); }
 .bar-pill.donor { fill: color-mix(in srgb, var(--donor) 76%, #000); }
 .bar-num { fill: #fff; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
-.bar-num.hollow.human { fill: var(--human); } .bar-num.hollow.donor { fill: var(--donor); }
+.bar-num.hollow.human { fill: light-dark(color-mix(in srgb, var(--human) 80%, #000), var(--human)); } .bar-num.hollow.donor { fill: light-dark(color-mix(in srgb, var(--donor) 68%, #000), var(--donor)); }
 .mates { stroke: var(--ink-3); stroke-width: 1.5; }
 .rest { stroke: var(--edge); }
 .unsure { opacity: 0.38; }

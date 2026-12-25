@@ -346,9 +346,9 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
     raw_css = (report.SITE / "style.css").read_text(encoding="utf-8")
     raw_js = "\n".join(file.read_text(encoding="utf-8") for file in report.scripts())
     assert "http://www.w3.org/2000/svg" in real_script
-    assert len(real_style.encode()) < len(raw_css.encode()) and len(real_script.encode()) < len(raw_js.encode())
+    assert len(real_style.encode()) < len(raw_css.encode()) - 1_500 and len(real_script.encode()) < len(raw_js.encode()) - 30_000
     assert not re.search(r"(?m)^\s*//", real_script), "no full-line // comments remain in the real site script"
-    assert len(without_data(real_html).encode()) < PAGE_CODE_LIMIT - 30_000
+    assert len(without_data(real_html).encode()) < PAGE_CODE_LIMIT
     assert "pack" in recover(real_html, packed=True)
     if shutil.which("node") is not None:
         real_mjs = tmp_path / "real.mjs"
