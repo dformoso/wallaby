@@ -122,6 +122,7 @@ function overviewTabs(rows) {
   if (MULTI) tabs.push(["families", "By family"]);
   if (SAMPLES.length > 1 || MULTI) tabs.push(["cohort", SAMPLES.length > 1 ? "Groups × Donors" : "Donor depth"]);
   tabs.push(["signal", "Signal & Cautions"]);
+  tabs.push(["scatter", "Evidence Map"]);
   tabs.push(["chroms", "Chromosomes"]);
   tabs.push(["hotspots", SAMPLES.length > 1 ? "Recurrence & Hotspots" : "Top sites"]);
   return tabs;
@@ -163,6 +164,8 @@ function overviewBlock(filter) {
       drawCohortDonorMatrix(host, f, rows, redraw);
     } else if (overviewState.tab === "signal") {
       drawOverviewSignal(host, f, rows);
+    } else if (overviewState.tab === "scatter") {
+      drawOverviewScatter(host, f, rows);
     } else if (overviewState.tab === "chroms") {
       drawOverviewChromosomes(host, f, rows);
     } else {
@@ -171,7 +174,7 @@ function overviewBlock(filter) {
     section.replaceChildren(head, host);
   };
   redraw();
-  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || overviewState.tab === "families" || overviewState.tab === "signal" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
+  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || overviewState.tab === "families" || overviewState.tab === "signal" || overviewState.tab === "scatter" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
   return section;
 }
 
@@ -511,6 +514,127 @@ function drawOverviewSignal(host, filter, rows) {
     rightBody,
     h("p", { class: "note small" }, "Click any bar to filter the table below to that tier or caution."));
   host.append(h("div", { class: "two signal-grid" }, leftPanel, rightPanel));
+}
+
+function drawOverviewScatter(host, filter, rows) {
+  const plotted = rows.slice(0, 400);
+  if (!plotted.length) {
+    host.append(h("p", { class: "muted overview-empty" }, "No insertions match the current filters."));
+    return;
+  }
+  const width = widthOf(host), height = 300, left = 56, right = 18, topPad = 18, bottom = 46;
+  const plotW = Math.max(80, width - left - right), plotH = height - topPad - bottom;
+  const xRaw = t => Math.max(1, t.v.fragments || t.v.crossing || 1);
+  const yRaw = t => (finite(t.log10_e) ? clamp(-t.log10_e, 0, 300) : 0);
+  const maxX = Math.max(10, top(plotted.map(xRaw)));
+  const maxY = Math.max(10, top(plotted.map(yRaw)));
+  const xMinL = 0, xMaxL = Math.log10(maxX) * 1.06;
+  const yMaxL = Math.log1p(maxY) * 1.08;
+  const xPos = v => left + (Math.log10(Math.max(1, v)) - xMinL) / Math.max(1e-6, xMaxL - xMinL) * plotW;
+  const yPos = v => topPad + plotH - Math.log1p(Math.max(0, v)) / Math.max(1e-6, yMaxL) * plotH;
+
+  const svg = s("svg", { class: "chart evidence-scatter", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": `Evidence map of ${plural(plotted.length, "putative insertion")}: distinct fragments versus statistical significance. Arrow keys step through points, Enter opens one.` });
+
+  // Grid & ticks
+  const xTicks = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000].filter(v => Math.log10(v) <= xMaxL);
+  for (const tv of xTicks) {
+    const px = xPos(tv);
+    svg.append(s("line", { class: "grid", x1: px, x2: px, y1: topPad, y2: topPad + plotH }),
+      s("text", { x: px, y: topPad + plotH + 16, "text-anchor": "middle", class: "num" }, tv >= 1000 ? `${tv / 1000}k` : String(tv)));
+  }
+  const yTicks = [0, 1, 2, 5, 10, 25, 50, 100, 200, 300].filter(v => Math.log1p(v) <= yMaxL);
+  for (const tv of yTicks) {
+    const py = yPos(tv);
+    svg.append(s("line", { class: "grid", x1: left, x2: left + plotW, y1: py, y2: py }),
+      s("text", { x: left - 8, y: py + 4, "text-anchor": "end", class: "num" }, String(tv)));
+  }
+  svg.append(s("line", { class: "axis", x1: left, x2: left + plotW, y1: topPad + plotH, y2: topPad + plotH }),
+    s("line", { class: "axis", x1: left, x2: left, y1: topPad, y2: topPad + plotH }),
+    s("text", { x: left + plotW / 2, y: height - 8, "text-anchor": "middle", class: "sc-axis-lbl" }, "Distinct DNA fragments (log scale)"),
+    s("text", { x: 14, y: topPad + plotH / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${topPad + plotH / 2})`, class: "sc-axis-lbl" }, "Significance (−log₁₀ E)"));
+
+  // Alpha threshold line
+  const alphaY = -Math.log10(Math.max(1e-12, ALPHA));
+  if (Math.log1p(alphaY) <= yMaxL) {
+    const py = yPos(alphaY);
+    svg.append(s("line", { class: "alpha-line", x1: left, x2: left + plotW, y1: py, y2: py }),
+      s("text", { x: left + plotW - 4, y: py - 5, "text-anchor": "end", class: "halo alpha-lbl" }, `α = ${ALPHA}`));
+  }
+
+  // Draw weak/vector first so high-tier biological points sit on top
+  const ordered = [...plotted].sort((a, b) => {
+    const ba = isBioKind(CONTIG.get(a.v.donor)?.kind) ? 1 : 0;
+    const bb = isBioKind(CONTIG.get(b.v.donor)?.kind) ? 1 : 0;
+    return ba - bb || b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples;
+  });
+  const marks = [];
+  for (const t of ordered) {
+    const kind = CONTIG.get(t.v.donor)?.kind ?? "donor";
+    const px = xPos(xRaw(t)), py = yPos(yRaw(t));
+    const r = clamp(3.8 + Math.log2(Math.max(1, t.v.nsamples)) * 1.8, 3.8, 10.5);
+    const accented = studyCountOf(t) >= 2 || Boolean(t.te_fingerprint?.termini_ok);
+    if (accented) svg.append(s("circle", { class: "ev-ring", cx: px, cy: py, r: r + 2.5, fill: "none", stroke: "var(--ink)", "stroke-width": 1.2, opacity: 0.72 }));
+    svg.append(s("circle", { class: "ev-pt", cx: px, cy: py, r, fill: KIND_FILL[kind] ?? "var(--edge)", "fill-opacity": 0.82, stroke: "var(--bg)", "stroke-width": 1.5 }));
+    marks.push({ transfer: t, x: px, y: py, r });
+  }
+
+  const tipFor = t => {
+    const studies = studyCountOf(t);
+    const status = [
+      t.is_control ? "Negative control" : "",
+      t.human_repeat?.inside ? "Known human TE site" : t.outside_known_human_te ? "Outside known human TE" : "",
+      t.te_fingerprint?.verdict === "canonical_te_insertion" ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok ? "TIR/LTR end matched" : "",
+    ].filter(Boolean).join(" · ");
+    return [
+      `${donorShortLabel(t.v.donor, 28)} at ${t.v.locusText}`,
+      `${tierInfo(t.v.tier).label} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
+      [t.chance ? tidyChance(t.chance) : "", t.v.genes.length ? t.v.genes[0] : ""].filter(Boolean).join(" · "),
+      status,
+    ].filter(Boolean);
+  };
+  let chosen = -1;
+  const focus = svg.appendChild(s("circle", { class: "focusring", r: 9, hidden: "" }));
+  const show = (index, event) => {
+    chosen = index;
+    if (index < 0) { focus.setAttribute("hidden", ""); svg.style.cursor = ""; hideTip(); return; }
+    const mark = marks[index];
+    focus.removeAttribute("hidden");
+    focus.setAttribute("cx", mark.x);
+    focus.setAttribute("cy", mark.y);
+    focus.setAttribute("r", mark.r + 4.5);
+    svg.style.cursor = "pointer";
+    if (event) showTip(event.clientX, event.clientY, tipFor(mark.transfer));
+    else { const box = svg.getBoundingClientRect(); showTip(box.left + mark.x, box.top + mark.y + 12, tipFor(mark.transfer)); }
+  };
+  const near = event => {
+    const box = svg.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
+    let best = -1, away = 18;
+    marks.forEach((mark, at) => {
+      const gap = Math.hypot(mark.x - px, mark.y - py) - mark.r * 0.4;
+      if (gap < away || (gap === away && best >= 0 && mark.transfer.v.rank < marks[best].transfer.v.rank)) { away = gap; best = at; }
+    });
+    return best;
+  };
+  svg.addEventListener("pointermove", event => show(near(event), event));
+  svg.addEventListener("pointerleave", () => show(-1));
+  svg.addEventListener("click", event => { const at = near(event); if (at >= 0) goTo(insertionHref(marks[at].transfer)); });
+  const navOrder = marks.map((_, at) => at).sort((a, b) => marks[a].x - marks[b].x || marks[a].transfer.v.rank - marks[b].transfer.v.rank);
+  svg.addEventListener("keydown", event => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step && navOrder.length) { const now = navOrder.indexOf(chosen); show(navOrder[clamp((now < 0 ? (step > 0 ? -1 : navOrder.length) : now) + step, 0, navOrder.length - 1)]); event.preventDefault(); }
+    else if (event.key === "Enter" && chosen >= 0) goTo(insertionHref(marks[chosen].transfer));
+    else if (event.key === "Escape") show(-1);
+  });
+  svg.addEventListener("focus", () => { if (chosen < 0 && navOrder.length) show(navOrder[0]); });
+  svg.addEventListener("blur", () => show(-1));
+
+  const kindsShown = unique(plotted.map(t => CONTIG.get(t.v.donor)?.kind ?? "donor"));
+  host.append(svg,
+    h("div", { class: "legend fb-legend" },
+      kindsShown.map(kind => h("span", null, kindDot(kind), kindName(kind))),
+      h("span", null, "larger: more samples"),
+      h("span", null, h("i", { class: "sw ev-ring-sw" }), "ring: 2+ studies or TIR/LTR end")),
+    rows.length > plotted.length ? h("p", { class: "note small" }, `Showing the top ${number(plotted.length)} of ${number(rows.length)} matching insertions; filter above to inspect the rest.`) : null);
 }
 
 // ---------- Tab 2: Groups × Donors cohort matrix ----------

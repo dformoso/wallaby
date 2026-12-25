@@ -991,6 +991,15 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     rendered.append(...sCol.render(dom.TRANSFERS.find(t => t.id === 1)));
     assert.equal(rendered.findAll(n => n.attrs.class === "stag").length, 1, "sample cell shows multi-study badge");
   });
+  check("Loop 7 Evidence Map tab renders scatter SVG with points, alpha line, and accented rings", () => {
+    dom.overviewState.tab = "scatter"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({ tier: "all" });
+    const svg = ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("evidence-scatter"))[0];
+    assert.ok(svg, "Evidence Map SVG rendered");
+    assert.equal(svg.findAll(n => n.attrs.class === "ev-pt").length, 3, "plots all 3 transfers");
+    assert.equal(svg.findAll(n => n.attrs.class === "alpha-line").length, 1, "draws alpha threshold line");
+    assert.equal(svg.findAll(n => n.attrs.class === "ev-ring").length, 1, "adds outer ring for 2-study hit");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
