@@ -8,7 +8,7 @@
 # After a halt: deal with the cause (usually restart Windows: the kernel non-paged pool only comes back that way), delete outputs\queue\HALTED.txt, start again.
 # Each batch is run with the settings the 32-genome run was agreed with: 14 threads, an 8 GB budget, 150 GB of reads in flight, SRA files from NCBI's open copy.
 # A batch that did not complete (a crash, a stopped container) is tried again up to 3 times; a sample that fails stays failed in its page and the queue moves on.
-param([switch]$Status, [switch]$Stop, [switch]$Run, [switch]$StopWhenEmpty, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 6, [int]$InFlight = 8)
+param([switch]$Status, [switch]$Stop, [switch]$Run, [switch]$StopWhenEmpty, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 12, [int]$InFlight = 14)
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $repo

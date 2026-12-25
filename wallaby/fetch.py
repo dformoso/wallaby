@@ -14,9 +14,9 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-# NCBI's open copy of the SRA: three names for the same bucket (aria2 allows 16 connections to each name, and one connection gets about 0.5 MB/s from a far continent)
+# NCBI's open copy of the SRA: four names for the same bucket (aria2 allows 16 connections to each name, and one connection gets about 0.5 MB/s from a far continent)
 SRA = ("https://sra-pub-run-odp.s3.amazonaws.com/sra/{0}/{0}", "https://s3.amazonaws.com/sra-pub-run-odp/sra/{0}/{0}",
-       "https://sra-pub-run-odp.s3.us-east-1.amazonaws.com/sra/{0}/{0}")
+       "https://sra-pub-run-odp.s3.us-east-1.amazonaws.com/sra/{0}/{0}", "https://s3.us-east-1.amazonaws.com/sra-pub-run-odp/sra/{0}/{0}")
 SRA_TOOLS = ("aria2c", "vdb-validate", "fasterq-dump", "pigz")
 STREAM_TOOLS = ("aria2c", "fastq-dump", "sra-stat")  # to fetch an SRA file and stream it through a scan: no converted copy is ever on disk
 SRA_PEAK = 12  # the plain FASTQ and the temporary parts of the conversion take up to this many times the size of the SRA file (3 to 7 times each)
@@ -212,7 +212,7 @@ async def download_sra(accession, folder, validate=True):
     expected = await sra_bytes(accession)
     whole = sra.exists() and not Path(f"{sra}.aria2").exists() and expected and sra.stat().st_size == expected
     if not whole:
-        await run(["aria2c", "-x", "16", "-s", "48", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
+        await run(["aria2c", "-x", "16", "-s", "64", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",
                    "--summary-interval=0", *_download_limit_args(), "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
     if validate:
