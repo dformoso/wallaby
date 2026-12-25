@@ -9,6 +9,32 @@ function reverseComplement(text) {
   return out.join("");
 }
 const fastaOf = (name, label, text) => `>${name} ${label}\n${text.replace(/(.{70})/g, "$1\n").replace(/\n$/, "")}\n`;
+function gcPercent(seq) {
+  let gc = 0, total = 0;
+  for (let i = 0; i < seq.length; i++) {
+    const ch = seq[i].toUpperCase();
+    if (ch === "G" || ch === "C") { gc++; total++; }
+    else if (ch === "A" || ch === "T" || ch === "U") total++;
+  }
+  return total ? gc / total * 100 : null;
+}
+function findMotifHits(sequence, motif, maxHits = 500) {
+  const clean = String(motif ?? "").toUpperCase().replace(/[^ACGTU]/g, "").replaceAll("U", "T");
+  if (clean.length < 3) return [];
+  const hay = String(sequence ?? "").toUpperCase().replaceAll("U", "T");
+  const rc = reverseComplement(clean);
+  const hits = [];
+  const scan = (needle, strand) => {
+    let idx = hay.indexOf(needle);
+    while (idx >= 0 && hits.length < maxHits) {
+      hits.push({ pos: idx + 1, end: idx + needle.length, strand });
+      idx = hay.indexOf(needle, idx + 1);
+    }
+  };
+  scan(clean, "+");
+  if (rc !== clean) scan(rc, "-");
+  return hits.sort((a, b) => a.pos - b.pos || (a.strand === "+" ? -1 : 1));
+}
 
 // ---------- The block with the tools and the viewer ----------
 
@@ -20,9 +46,10 @@ function sequenceBlock(contig, o, ready) {
     box.append(h("p", { class: "note" }, `The bases of ${contig.label} are not in these results. The FASTA file that the run was given has them.`));
     return box;
   }
-  const sequence = contig.sequence, length = sequence.length;
+  const sequence = contig.sequence, length = sequence.length, wholeGc = gcPercent(sequence);
   const lanes = assignLanes(contig.genes), laneCount = Math.max(1, ...[...lanes.values()].map(lane => lane + 1)), lineH = TEXT_LINE + (contig.genes.length ? laneCount * GENE_LANE + 4 : 4);
   const state = { per: 80, region: null, mark: o.at ?? null, anchor: null, rc: Boolean(o.rc), colour: true };
+  let motifHits = [], motifIdx = -1;
   const bySite = new Map();
   for (const join of o.junctions) bySite.set(join.pos, [...(bySite.get(join.pos) ?? []), join]);
 
@@ -81,9 +108,10 @@ function sequenceBlock(contig, o, ready) {
     const shownFrom = clamp(Math.floor(Math.max(0, top0) / lineH), 0, total - 1) * per + 1, shownTo = Math.min(length, shownFrom + Math.floor(height / lineH) * per - 1);
     const here = contig.genes.filter(gene => gene.end >= shownFrom && gene.start <= shownTo).map(gene => gene.name);
     const mark = state.mark != null ? ` · base ${number(state.mark)}${bySite.get(state.mark) ? `, where insertion ${bySite.get(state.mark)[0].transfer} joins` : ""}${featureText(state.mark, contig) ? `, ${featureText(state.mark, contig)}` : ""}` : "";
-    const region = state.region ? ` · region ${number(state.region[0])}–${number(state.region[1])} (${plural(state.region[1] - state.region[0] + 1, "base")})` : "";
+    const regGc = state.region ? gcPercent(sequence.slice(state.region[0] - 1, state.region[1])) : null;
+    const region = state.region ? ` · region ${number(state.region[0])}–${number(state.region[1])} (${plural(state.region[1] - state.region[0] + 1, "base")}${regGc != null ? `, ${fixed(regGc, 1)}% GC` : ""})` : "";
     seqMemory.set(contig.name, { scrollTop: view.scrollTop, region: state.region, mark: state.mark });
-    say(status, `Bases ${number(shownFrom)}–${number(shownTo)} of ${number(length)}${here.length ? ` · in view: ${here.slice(0, 8).join(", ")}${here.length > 8 ? ` and ${here.length - 8} more` : ""}` : ""}${mark}${region}`);
+    say(status, `Bases ${number(shownFrom)}–${number(shownTo)} of ${number(length)}${wholeGc != null ? ` · ${fixed(wholeGc, 1)}% GC` : ""}${here.length ? ` · in view: ${here.slice(0, 8).join(", ")}${here.length > 8 ? ` and ${here.length - 8} more` : ""}` : ""}${mark}${region}`);
   }
   const redraw = () => { for (const node of lines.values()) node.remove(); lines.clear(); paint(); };
   function layout() {
@@ -140,9 +168,32 @@ function sequenceBlock(contig, o, ready) {
     joinSelect.value = "";
   }) : null;
   const copy = (text, what) => copyText(text, `Copied ${what}`);
+  const motifStatus = h("span", { class: "small muted" }, "");
+  const goHit = delta => {
+    if (!motifHits.length) return;
+    motifIdx = (motifIdx + delta + motifHits.length) % motifHits.length;
+    const hit = motifHits[motifIdx];
+    setRegion(hit.pos, hit.end);
+    jump(hit.pos);
+    say(motifStatus, `Hit ${number(motifIdx + 1)} of ${number(motifHits.length)} (${hit.strand} strand, base ${number(hit.pos)})`);
+  };
+  const runMotif = () => {
+    motifHits = findMotifHits(sequence, motifInput.value);
+    motifIdx = -1;
+    if (!motifInput.value.trim()) { say(motifStatus, ""); return; }
+    if (motifInput.value.replace(/[^ACGTUacgtu]/g, "").length < 3) { say(motifStatus, "Enter ≥3 bases (A/C/G/T)"); return; }
+    if (!motifHits.length) { say(motifStatus, "0 hits"); return; }
+    const fwd = motifHits.filter(h_ => h_.strand === "+").length, rev = motifHits.length - fwd;
+    say(motifStatus, `${number(motifHits.length)}${motifHits.length >= 500 ? "+" : ""} hits (${fwd} +, ${rev} −)`);
+  };
+  const motifInput = h("input", { class: "small", type: "search", placeholder: "DNA motif (≥3 bp, e.g. ATGC)", "aria-label": "Find a DNA motif on either strand", style: { width: "210px" },
+    oninput: runMotif, onkeydown: event => { if (event.key === "Enter") { runMotif(); if (motifHits.length) goHit(1); event.preventDefault(); } } });
   const dlRegionBtn = h("button", { class: "btn quiet", type: "button", disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region");
   const tools = h("div", { class: "seqtools" },
     h("div", { class: "line" }, h("span", { class: "label" }, "Go to"), goInput, h("button", { class: "btn", type: "button", onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
+    h("div", { class: "line" }, h("span", { class: "label" }, "Find"), motifInput,
+      h("button", { class: "btn quiet", type: "button", onclick: () => goHit(-1) }, "Prev"),
+      h("button", { class: "btn quiet", type: "button", onclick: () => goHit(1) }, "Next"), motifStatus),
     h("div", { class: "line" }, h("span", { class: "label" }, "Region"), from, "–", to,
       h("button", { class: "btn", type: "button", onclick: () => { if (state.region) copy(regionText(), `${plural(state.region[1] - state.region[0] + 1, "base")}${state.rc ? " (reverse complement)" : ""}`); else toast("Choose a region first: shift-click two bases, or fill in From and To."); } }, icon("copy"), "Copy region"),
       h("label", { class: "check" }, h("input", { type: "checkbox", checked: state.rc, onchange: event => { state.rc = event.target.checked; syncInputs(); } }), "reverse complement"),

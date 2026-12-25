@@ -513,14 +513,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     set textContent(value) { this.text = String(value); this.children = []; }
     findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
   }
-  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "47-sequence", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, drawPile, pairTable, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1054,6 +1054,28 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(jb && jb.textContent.includes("Forward (+) (2)") && jb.textContent.includes("Reversed (−) (1)") && jb.textContent.includes("Left end (L) (2)"));
     const qc = dom.qcSummaryFacts(dom.TRANSFERS.length ? [{ name: "S1", sequenced: 10_000_000, q30: 0.92, duplication: 0.08, insert_peak: 350 }, { name: "S2", sequenced: 12_000_000, q30: 0.90, duplication: 0.12, insert_peak: 340 }] : [], []);
     assert.ok(qc.textContent.includes("Total sequenced") && qc.textContent.includes("Median Q30") && qc.textContent.includes("0 of 2"));
+  });
+  check("Loop 10 adds insertionsBed export, gcPercent, and findMotifHits (forward, reverse complement, palindrome)", () => {
+    const contigs = [
+      { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true, genes: [] },
+      { name: "hbv", label: "hbv", kind: "virus", length: 3215, circular: true, genes: [] },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hpv18", genes: "MYC", chr: "chr8", start: 1001, stop: 1200, orientation: "+", breakpoint: joinFor(1100, { donor_chrom: "hpv18" }), joins: [joinFor(1100, { donor_chrom: "hpv18" })] },
+        { ...engineCall(2, { tier: 3 }), virus: "hpv18", genes: "", chr: "chr1", start: 500, stop: 500, orientation: null, breakpoint: null, joins: [] },
+      ]),
+      donor: { name: "screen_v3", length: 7857, genes: [], contigs },
+    });
+    const bed = dom.insertionsBed(dom.TRANSFERS, "TestRun").trim().split("\n");
+    assert.equal(bed[0], 'track name="TestRun" description="Wallaby putative insertions" useScore=1');
+    assert.equal(bed[1], "chr8\t1000\t1200\tL1|HPV18|MYC|T1\t1000\t+");
+    assert.equal(bed[2], "chr1\t499\t500\tL2|HPV18|intergenic|T3\t500\t.");
+    assert.equal(dom.gcPercent("GGCCAAATTTNN"), 40);
+    assert.equal(dom.gcPercent("NNN"), null);
+    same(dom.findMotifHits("ATGCAATGCCAT", "ATG"), [{ pos: 1, end: 3, strand: "+" }, { pos: 6, end: 8, strand: "+" }, { pos: 10, end: 12, strand: "-" }]);
+    same(dom.findMotifHits("GAATTCXXGAATTC", "GAATTC"), [{ pos: 1, end: 6, strand: "+" }, { pos: 9, end: 14, strand: "+" }], "palindromic motif is not double-counted");
+    same(dom.findMotifHits("ATGCAT", "AT"), [], "motif shorter than 3 bp returns empty");
   });
 }
 

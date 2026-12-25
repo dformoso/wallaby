@@ -94,7 +94,9 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
     heldLink(f, at),
     found ? h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Ordered by the engine's level: order by checks instead" : "Ordered by fewest failed checks: order by the engine's level instead") : null,
-    found ? h("button", { class: "btn quiet end", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "Download as CSV") : null);
+    found ? h("div", { class: "row end" },
+      h("button", { class: "btn quiet", type: "button", title: "Download as IGV/UCSC 6-column BED track", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"),
+      h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "Download as CSV")) : null);
 }
 
 const DONOR_CHIPS = 5;

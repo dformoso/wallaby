@@ -574,6 +574,22 @@ function insertionsCsv(list, sample = "") {
   });
   return `${header.join(",")}\n${rows.join("\n")}\n`;
 }
+function insertionsBed(list, name = "Wallaby") {
+  const cleanName = String(name || "Wallaby").replace(/["\r\n]+/g, " ").trim();
+  const header = `track name="${cleanName}" description="Wallaby putative insertions" useScore=1`;
+  const scores = { 1: 1000, 2: 750, 3: 500, 4: 250 };
+  const rows = list.map(transfer => {
+    const v = transfer.v;
+    const dShort = donorShortLabel(v.donor, 24).replace(/[\s|]+/g, "_");
+    const gene = (v.genes[0] || "intergenic").replace(/[\s|]+/g, "_");
+    const start = Math.max(0, (transfer.start ?? 1) - 1);
+    const stop = Math.max(start + 1, transfer.stop ?? start + 1);
+    const score = scores[v.tier] ?? 250;
+    const strand = v.orientation === "+" || v.orientation === "-" ? v.orientation : ".";
+    return [transfer.chr, start, stop, `L${transfer.id}|${dShort}|${gene}|T${v.tier || 0}`, score, strand].join("\t");
+  });
+  return `${header}\n${rows.join("\n")}${rows.length ? "\n" : ""}`;
+}
 function download(name, text, type = "text/csv") {
   const link = h("a", { href: URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), download: name });
   document.body.append(link);
