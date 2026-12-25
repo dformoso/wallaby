@@ -115,9 +115,11 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
 function viewSamples(route) {
   const filter = ofPage(filterFrom(route.query)), at = other => address("samples", askOf(ofPage(other))), root = h("div", { class: "stack" });
   const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stage}`).join(", ");
+  const target = META.cohort_target > SAMPLES.length ? ` (${number(done)}/${number(META.cohort_target)} target)` : "";
+  const sub = !SAMPLES.length ? "No samples." : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all done${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(done)} done${target}`), state)];
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", askOf(filter)), true], ["Quality Control", qualityHref(), false]]),
-    pageHead("Samples", SAMPLES.length ? `${plural(SAMPLES.length, "sample")} (${state}${META.cohort_target > SAMPLES.length ? ` · ${number(done)}/${number(META.cohort_target)} target` : ""}) · ${levelled(filter)}` : "No samples.", levelMenu(filter, at)));
-  const warn = notices();
+    pageHead("Samples", sub, levelMenu(filter, at)));
+  const warn = notices({ overview: true });
   if (warn) root.append(warn);
   if (!SAMPLES.length) return finish("Samples", root, "samples");
   const hasStudy = SAMPLES.some(sample => sample.study);

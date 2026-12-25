@@ -1797,12 +1797,18 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     }
     assert.ok(!fullNotices.textContent.includes("more than the page carries"), "legacy library-size warning filtered out on all pages");
 
-    // viewInsertions suppresses failed-sample banner and omits Views: bottom nav and empty .after when loose === 0
+    // viewInsertions and viewSamples suppress failed-sample banner; viewInsertions also omits Views: bottom nav and empty .after when loose === 0
     const insNoLoose = dom.viewInsertions({ query: new URLSearchParams() }).node;
     assert.ok(insNoLoose.textContent.includes("RNA-seq note kept"));
     assert.ok(!insNoLoose.textContent.includes("S_FAIL") && !insNoLoose.textContent.includes("Real run warning"));
     assert.ok(!insNoLoose.textContent.includes("Views:"), "viewInsertions removes bottom Views: nav");
     assert.equal(insNoLoose.findAll(n => (n.attrs.class ?? "").includes("after")).length, 0, "viewInsertions omits .after when loose === 0");
+    const samplesNoNoise = dom.viewSamples({ query: new URLSearchParams() }).node;
+    assert.ok(samplesNoNoise.textContent.includes("RNA-seq note kept"), "viewSamples keeps META.note");
+    assert.ok(!samplesNoNoise.textContent.includes("1 sample failed") && !samplesNoNoise.textContent.includes("Real run warning"), "viewSamples suppresses failed-sample banner and run warnings");
+    const samplesSub = samplesNoNoise.findAll(n => (n.attrs.class ?? "") === "sub")[0]?.textContent ?? "";
+    assert.ok(!samplesSub.includes("confirmed and probable insertions"), `viewSamples removes redundant Count label from subtitle: ${samplesSub}`);
+    assert.ok(css.includes(".pagehead .actions .menu { display: inline-flex;") && css.includes(".subtabs + .pagehead"), "style.css keeps inline pagehead menu and tight subtabs gap");
 
     // viewInsertions keeps .after with just Excluded: when loose > 0
     dom.adopt({ ...baseDoc, loci: [{ key: "S_BLD:9", id: 9, chr: "chr1", start: 100, stop: 200, sample: "S_BLD", pairs: 4, fragments: 4, split: 0, discordant: 4, shared: 0, viruses: { hpv18: 4 } }] });

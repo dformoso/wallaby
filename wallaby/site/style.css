@@ -106,8 +106,10 @@ main { display: block; padding-block: var(--s-3) var(--s-6); min-height: 70vh; }
 .dataset { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin-top: var(--s-1); color: var(--ink-2); font-size: var(--f-1); }
 .dataset div { display: flex; gap: 6px; }
 .dataset dt { color: var(--ink-3); }
-.pagehead { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-3) var(--s-5); }
+.pagehead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
 .pagehead > div:first-child { flex: 1 1 420px; }
+.pagehead .sub { max-width: none; }
+.pagehead .actions .menu { display: inline-flex; align-items: center; gap: 8px; }
 .sub { margin-top: var(--s-1); color: var(--ink-2); font-size: var(--f-1); }
 .sentence { font-size: var(--f-2); line-height: 1.45; max-width: 72ch; }
 .note { color: var(--ink-2); font-size: var(--f-1); max-width: 96ch; }
@@ -190,8 +192,8 @@ main { display: block; padding-block: var(--s-3) var(--s-6); min-height: 70vh; }
 /* ---------- Notices ---------- */
 .banner { padding: var(--s-2) 0; background: light-dark(#fff3d9, #3a2c10); }
 .notices { display: grid; gap: var(--s-3); }
-.notice { display: flex; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: 10px; background: var(--tint); }
-.notice > .ico { margin-top: 4px; color: var(--ink-3); }
+.notice { display: flex; gap: var(--s-3); padding: 8px 12px; border-radius: 10px; background: var(--tint); font-size: var(--f-1); }
+.notice > .ico { margin-top: 2px; color: var(--ink-3); }
 .notice.warn > .ico { color: var(--warn); } .notice.bad > .ico { color: var(--bad); } .notice.good > .ico { color: var(--ok); }
 .notice p { max-width: 96ch; }
 .notice pre { margin: var(--s-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Consolas, monospace; color: var(--ink-2); }
@@ -618,6 +620,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 
 /* ---------- Subtabs ---------- */
 .subtabs { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); border-bottom: 1px solid var(--line); }
+.subtabs + .pagehead { margin-top: calc(-1 * var(--s-2)); }
 .subtabs a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 2px; border-bottom: 2px solid transparent; color: var(--ink-2); font-size: var(--f-1); font-weight: 520; text-decoration: none; white-space: nowrap; }
 .subtabs a:hover { color: var(--ink); }
 .subtabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 650; }
