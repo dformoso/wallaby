@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -537,19 +537,15 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       domContext.document.getElementById = prevGet; domContext.innerWidth = prevW; domContext.innerHeight = prevH;
     }
   };
-  check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
+  check("viewInsertions omits held-back dual-assessment banners while rankInside, viewHelp and fingerprint render as expected", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
       engineCall(1),
       engineCall(2, { tier: 3, held: 1, flags: [flag("donor_absent", "no donor")] }),
       engineCall(3, { tier: 3, held: 2, flags: [flag("short_mates", "few mates")] }),
     ]));
-    const note = dom.heldNote({});
-    assert.ok(note && /2 more were held back by the checks/.test(note.textContent));
-    assert.equal(dom.heldNote({ caution: "held", tier: "all" }), null, "heldNote hides itself when already on caution=held");
-    const link = dom.heldLink({ tier: "3" }, dom.listHref);
-    assert.ok(link && link.findAll(n => n.attrs["data-count"] === "2").length === 1);
-    assert.equal(dom.heldLink({ tier: "all", caution: "held" }, dom.listHref), null);
-    assert.equal(dom.heldLink({ tier: "all" }, () => "#/genome"), null);
+    const insPage = dom.viewInsertions({ query: new URLSearchParams() }).node;
+    assert.equal(insPage.findAll(n => n.attrs["data-held"] != null || (n.attrs.class ?? "").includes("heldlink")).length, 0, "no [data-held] or .heldlink on Overview");
+    assert.ok(!/held back by the checks/i.test(insPage.textContent), "Overview omits held-back banner");
     const panel = dom.rankInside(dom.TRANSFERS.find(t => t.id === 2));
     assert.match(panel.textContent, /Among calls that fail as many checks, one that the engine's checks held back/);
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
@@ -1734,8 +1730,6 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(ac.findAll(n => n.attrs.class === "label")[0].textContent, "Age");
     const sgBar = dom.sampleGroupBar({}, f => dom.listHref(f));
     assert.ok(sgBar.findAll(n => n.attrs["data-val"] === "cohort").every(hasTip), "sampleGroupBar attaches hover tips");
-    const note = dom.heldNote({});
-    assert.ok(note && note.findAll(n => n.attrs.class === "tipq" && hasTip(n)).length === 1, "heldNote moves explanation into tipq hover");
     const cols = dom.insertionColumns({});
     assert.ok(cols.find(c => c.key === "pairs")?.tip && cols.find(c => c.key === "checks")?.tip, "insertionColumns defines Pairs and Checks hover tips");
   });

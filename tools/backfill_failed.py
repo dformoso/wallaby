@@ -285,8 +285,9 @@ def is_deep_primary_candidate(record):
     if record.get("sample_group") not in PRIMARY_GROUPS:
         return False
     depth = parse_depth_x(record)
-    bc = parse_int(record.get("base_count"))
-    return depth >= MIN_DEPTH_X or bc >= MIN_BASE_COUNT
+    if depth > 0:
+        return depth >= MIN_DEPTH_X
+    return parse_int(record.get("base_count")) >= MIN_BASE_COUNT
 
 
 def depth_distance(depth_x):

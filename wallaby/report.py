@@ -347,19 +347,7 @@ def answer(results):
     where = {name for each in shown for name in each.get("samples") or []}
     kind = "possible" if main == (3,) else "putative"
     title = f"<h1><b data-plain=\"\">{len(shown):,}</b> {kind} insertion{'' if len(shown) == 1 else 's'} in {'1 sample' if len(samples) == 1 else f'{len(where):,} of {plural(len(samples), "sample")}'}</h1>"
-    return title + (levels_line(transfers) if main else "") + held_line(transfers, shown) + donors_line(results, shown) + table(results, shown)
-
-
-def held_line(transfers, shown):
-    """How many calls the engine's checks held back (its earlier rule made them confirmed or probable, and a check lowered them to possible), when the table does not list them.
-
-    The number carries what it counts, as an address of the page says it (caution=held, at every level), so that the page itself can hold it against its lists."""
-    held, listed = [each for each in transfers if each.get("held") in (1, 2)], {id(each) for each in shown}
-    if not held or any(id(each) in listed for each in held):
-        return ""
-    many = len(held) != 1
-    return (f"<p><b data-plain=\"{html.escape('caution=held&tier=all')}\">{len(held):,}</b> more {'were' if many else 'was'} held back by the checks: the engine's earlier rule called "
-            f"{'them' if many else 'it'} confirmed or probable, and its checks lowered {'them' if many else 'it'} to possible. The page itself, with its script, lists {'them' if many else 'it'}.</p>")
+    return title + (levels_line(transfers) if main else "") + donors_line(results, shown) + table(results, shown)
 
 
 def levels_line(transfers):

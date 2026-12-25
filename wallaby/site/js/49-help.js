@@ -192,10 +192,10 @@ function mFlanks() {
     ["t", 613, 130, "Only one join resolved within 500 bp on host", "m-ss", M], ["t", 613, 148, "Deletion/rearrangement >500 bp, repeat, or low cov.", "m-sm", M],
   ]);
   const rows = [
-    ["What it means", "L (Human → Donor) and R (Donor → Human) joins resolved on one donor contig ≤500 bp apart (not a masked-patch sandwich).", "Only one join resolved within that 500 bp window."],
+    ["What it means", "L (Human → Donor) and R (Donor → Human) proven joins (≥35 bp reach, ≥30 bp clear) on one donor contig ≤500 bp apart (not a masked-patch sandwich).", "Only one proven join resolved within that 500 bp window."],
     ["Strength of evidence", "Stronger structural proof — pins down span, host gap, and TSD scar.", "Still real when well supported, but easier for chimeric artifacts to mimic when thin."],
     ["Bar to reach Confirmed (Tier 1)", `Lower — ≥${number(cs)} proven split frags (even with 0 hybrid pairs).`, ["Stricter — ≥", bold(number(hf)), " proven split frags ", bold("and"), " ≥1 counted spanning pair (else Probable / Tier 2)."]],
-    ["Checklist score & ranking", `Host-gap (≤25 bp) runs (${nc}/${nc} checks); two-sided strand_bias runs (n≥6).`, ["Host-gap ", bold("n/a"), ` (${nc - 1}/${nc - 1} checks — not a fail); `, os(), " badge is transparency only; strand_bias skipped (one flank clusters on one strand)."]],
+    ["Checklist score & ranking", `Host-gap (≤25 bp) runs (at most ${nc}/${nc} checks); two-sided strand_bias runs (n≥6).`, ["Host-gap ", bold("n/a"), ` (at most ${nc - 1}/${nc - 1} checks — not a fail); `, os(), " badge is transparency only; strand_bias skipped (one flank clusters on one strand)."]],
     ["TE / retrovirus scars", "Can confirm both outer TIR/LTR ends + TSD length (TSD + TIR/LTR ✓).", "Can confirm one outer end (TIR/LTR end); TSD needs both ends."],
     ["Common causes", "Clean integration (HEK293 HAdV-5, HIV-1, canonical cut-and-paste TE).", "Host deletion/rearrangement >500 bp (HeLa HPV18 & KSHV), repeat flank, or low/subclonal coverage."],
   ];

@@ -209,19 +209,16 @@ def held_document():
 
 
 def test_the_plain_answer_says_how_many_calls_the_checks_held_back_when_the_table_does_not_list_them():
-    """The engine lowers a call that its earlier rule made confirmed or probable and marks it `held`. The table opens with confirmed and probable calls, so the answer says
-    how many were held back and carries the number as what it counts (every level, with that caution), which the page holds against its lists."""
+    """Single-assessment UI: the plain-HTML prelude omits the dual-assessment 'held back' summary even when held calls exist."""
     document = held_document()
     text = report.prelude(document)
-    assert plain_numbers(text) == {"": 1, "tier=1": 1, "tier=2": 0, "tier=3": 3, "tier=4": 0, "caution=held&tier=all": 2}
-    assert "</b> more were held back by the checks" in text and check_plain_numbers(document, text)["caution=held&tier=all"] == 2
-    document["transfers"][1].pop("held")
-    assert "</b> more was held back by the checks" in report.prelude(document), "one call is one"
-    assert "held back" not in report.prelude(tiny()) and "caution=held" not in report.prelude(tiny()), "nothing is said where nothing was held back"
+    assert plain_numbers(text) == {"": 1, "tier=1": 1, "tier=2": 0, "tier=3": 3, "tier=4": 0}
+    assert "held back" not in text and "caution=held" not in text
+    assert "held back" not in report.prelude(tiny()) and "caution=held" not in report.prelude(tiny())
 
 
 def test_where_the_held_calls_are_in_the_table_the_answer_does_not_say_that_more_were_held():
-    """Nothing is confirmed or probable, so the table opens with the possible ones, which are the held calls: they are listed, so they are not "more"."""
+    """Single-assessment UI: held calls never add a 'more were held back' line even when listed directly."""
     document = held_document()
     del document["transfers"][0]
     text = report.prelude(document)

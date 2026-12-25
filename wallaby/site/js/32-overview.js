@@ -946,7 +946,7 @@ function drawOverviewAge(host, filter, _rows, redraw) {
     host.append(h("p", { class: "muted overview-empty" }, filter.group ? "No finished samples in the selected group have recorded donor ages yet." : "No finished samples have recorded donor ages yet."));
     return;
   }
-  const hasControls = !filter.group && SAMPLES.some(s => sampleGroupInfo(SAMPLE_GROUP.get(s.name))?.role === "control");
+  const hasControls = (!filter.group || filter.group === "cohort") && SAMPLES.some(s => sampleGroupInfo(SAMPLE_GROUP.get(s.name))?.role === "control");
   const grpOf = s => SAMPLE_GROUP.get(s.name) || "primary_solid";
   const scopeGroups = SAMPLE_GROUPS.map(g => g.key).filter(k => poolSamples.some(s => grpOf(s) === k));
 

@@ -79,19 +79,12 @@ function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
 
 // ---------- What the list shows, and the choices ----------
 
-// Link to engine-held calls in this list (omitted if already filtered by caution or route lacks caution)
-function heldLink(filter, at) {
-  const f = tidy(filter), only = { ...f, caution: "held" };
-  if (f.caution || !count(only) || !parseHash(at(only)).query.has("caution")) return null;
-  return h("span", { class: "small heldlink" }, tipOn(tally(only, found => [bold(number(found)), " held back"], { at }), ["Held back by engine checks", "Lowered from Confirmed/Probable to Possible — click to filter"]));
-}
 function listHead(filter, { at = listHref, fixed = {} } = {}) {
   const f = tidy(filter), found = count(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
   return h("div", { class: "listhead" },
     h("p", { role: "status", "data-total": found }, bold(number(found)), ` ${insertionWord(found)}`, GRADED ? `: ${tierWords(f)}` : ""),
     loose.map(({ field, text }) => { const pill = h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (f.donor.length === 1 ? donorHoverLines(f.donor[0]) : f.donor.map(donorCommonName))) : pill; }),
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
-    heldLink(f, at),
     found ? tipOn(h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Sort: engine · switch to checks" : "Sort: checks · switch to engine"), f.order ? "Currently sorted by engine tier/rank — click to sort by checks" : "Currently sorted by fewest failed checks — click to sort by engine tier") : null,
     found ? h("div", { class: "row end" },
       tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track"),
@@ -132,7 +125,8 @@ function kindChips(filter, at = listHref, list = "insertions") {
     else if (k === "vector") detail = `decoy sink (${plural(donorsHit.length, "vector")})`;
     else if (k === "control") detail = n === 0 ? "0 hits (clean)" : `${plural(n, "hit")} — check artifact`;
     else detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;
-    return KIND_TIPS[k] ? [KIND_TIPS[k], detail] : detail;
+    const pre = list === "insertions" ? "" : `${plural(n, "call")} · `;
+    return KIND_TIPS[k] ? [KIND_TIPS[k], `${pre}${detail}`] : `${pre}${detail}`;
   };
   const chips = [chip("All", { href: at(b), count: sizeOf(list, b), current: !f.kind, key: "kind-", val: "", list })];
   if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); if (nb || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list, tip: KIND_TIPS.bio })); }
@@ -216,22 +210,14 @@ function headline() {
   if (!rows.length) return TRANSFERS.length ? "No confirmed, probable or possible insertion" : "No putative insertion found";
   return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
-// Engine-held calls summary under headline when omitted from default table
 const HELD_ALL = { caution: "held", tier: "all" };
-function heldNote(filter) {
-  if (filter?.caution === "held") return null;
-  const found = count(HELD_ALL);
-  if (!found || count({ caution: "held" })) return null;
-  return h("p", { class: "sub", "data-held": found }, tally(HELD_ALL, n => [bold(number(n)), ` more ${n === 1 ? "was" : "were"} held back by the checks`]), " · ", tipQ("why?", ["Held back by engine checks", "Earlier rule called these Confirmed/Probable; checks lowered them to Possible and kept their reads."]));
-}
 function howToRead() {
-  const host = HOST(), donors = MULTI ? "a donor" : DONOR.name, held = count(HELD_ALL);
+  const host = HOST(), donors = MULTI ? "a donor" : DONOR.name;
   return fold("Quick guide", () => h("ol", { class: "how" },
     h("li", null, bold("Rows: "), `candidate ${donors} insertions in ${host} DNA.`),
     h("li", null, bold("Evidence: "), "opens with ", levelled({}), "; pills multi-select."),
     h("li", null, bold("Checks: "), `filled = pass, dashed = fail, bar = n/a${PROVEN_BY_ENGINE ? " (engine + page)" : ""}.`),
-    h("li", null, bold("Reads: "), `click any row for ${upper(host)} | Donor | ${upper(host)} alignments. `, h("a", { href: address("help") }, "Full methods →")),
-    held ? h("li", null, bold("Held back: "), "lowered by checks from Confirmed/Probable to Possible. ", tally(HELD_ALL, n => `Show ${plural(n, "call")}`)) : null), { id: "how", remember: "how", hint: "evidence, checks & reads", counted: true });
+    h("li", null, bold("Reads: "), `click any row for ${upper(host)} | Donor | ${upper(host)} alignments. `, h("a", { href: address("help") }, "Full methods →"))), { id: "how", remember: "how", hint: "evidence, checks & reads" });
 }
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
@@ -243,7 +229,7 @@ function datasetLine() {
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
   root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
-    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null, heldNote(filter)));
+    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null));
   const warn = notices({ overview: true });
   if (warn) root.append(warn);
   root.append(howToRead());
