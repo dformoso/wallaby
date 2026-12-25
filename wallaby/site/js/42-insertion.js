@@ -286,7 +286,7 @@ function viewInsertion(route) {
   lastInsertion = transfer.id;
   const tag = statusTag(transfer);
   root.append(stepper(transfer),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, `${shortLabel} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? donorCommonName(v.donor) : "", `Putative insertion ${transfer.id}`].filter(Boolean).join(" · "), tag ? [" ", tag] : null)),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, `${shortLabel} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? donorCommonName(v.donor) : "", `Putative insertion ${transfer.id}`].filter(Boolean).join(" · "), HAS_SAMPLE_GROUPS && sample ? [" ", sampleGroupTag(BY_SAMPLE.get(sample))] : null, tag ? [" ", tag] : null)),
     verdict(transfer));
   if (META.note) root.append(notice("warn", h("p", null, META.note)));
 

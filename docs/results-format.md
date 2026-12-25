@@ -180,7 +180,7 @@ why *(new)*: [str]               short reasons, strongest first, ready to show:
 flags *(new)*: [{code, text}]    cautions, ready to show. Codes: unresolved, single_fragment, one_sided,
                                  duplicates, low_uniqueness, shared_junction, shared_donor_end, could_be_chance, short_overhang,
                                  short_mates (the pairs that can be shown to count are too few), donor_absent (a sample has too few reads of the donor),
-                                 mitochondrial, unplaced_contig, masked_patch, lab_vector, negative_control, known_human_te_site, strand_bias
+                                 mitochondrial, unplaced_contig, masked_patch, clipped_mates, lab_vector, negative_control, known_human_te_site, strand_bias
 counted_pairs *(new, optional)*  how many of the `discordant` pairs can be shown to count (see the checks); only where that is fewer than all of them
 held *(new, optional)*           1 or 2: the tier that the rule before 2026-12-25 gave (Confirmed or Probable), on a transfer that a check lowered to Possible; its reads are kept
 significant *(new)*: bool        chance does not explain the fragments (see Chance); a transfer that is not significant has tier 4

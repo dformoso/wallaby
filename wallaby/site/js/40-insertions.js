@@ -19,7 +19,7 @@ function insertionColumns(fixed = {}) {
   const small = text => (text ? h("small", null, text) : null);
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer); const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null, studies >= 2 ? h("small", { class: "stag" }, `${number(studies)} studies`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer); const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null, studies >= 2 ? h("small", { class: "stag" }, `${number(studies)} studies`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "Locus ID", render: ({ id }) => String(id), value: ({ id }) => id },
     { key: "chr", label: "Chromosome", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
@@ -135,6 +135,11 @@ function donorChips(filter, at = listHref, list = "insertions") {
     f.donor.length > 1 ? (() => { const node = chip(f.donor.map(name => donorShortLabel(name, 18)).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, title: "", key: "donor-several", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => f.donor.map(donorCommonName)) : node; })() : null,
     more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorShortLabel(row.name, 28), title: donorCommonName(row.name), group: kindName(CONTIG.get(row.name)?.kind ?? "donor"), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
 }
+function sampleGroupChips(f, at = listHref, list = "insertions") {
+  if (!HAS_SAMPLE_GROUPS) return null;
+  f = tidy(f); const rest = without(f, "group"), p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || f.group === g.key), base = list === "insertions" ? select(rest) : null, nOf = c => (base ? base.filter(t => t.v.samples.some(n => sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", c))).length : sizeOf(list, { ...rest, group: c }));
+  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Sample group"), chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f.group, key: "group-", list }), p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", list }) : null, p.map(g => chip(g.label, { href: at({ ...rest, group: g.key }), count: nOf(g.key), current: f.group === g.key, key: `group-${g.key}`, mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), list })));
+}
 function ageChips(filter, at = listHref, list = "insertions") {
   if (!HAS_AGES) return null;
   const f = tidy(filter), rest = without(f, "age");
@@ -195,7 +200,7 @@ function watchField() {
 }
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at),
+  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 

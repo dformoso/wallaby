@@ -1,21 +1,10 @@
-// 13-checks: how far each insertion can be trusted, as a short checklist that anyone can follow with the numbers of the insertion, and the order that follows from it.
-//
-// The engine's evidence level (confirmed, probable, possible, weak) stays as it is and is shown everywhere. It counts the fragments at the best join, whether a pair
-// spans it and whether both ends were found; it does not look at how far each read reaches into the donor, whether the pairs are one stretch of a repeat, or which
-// place it is. These checks do, each on numbers that the insertion page shows. A check that cannot apply to an insertion (the gap between two ends, when only one was
-// found; or one that the results do not hold the data for) is left out of its count; the page opens with the insertions whose reads are kept, a join read through
-// before pairs alone, and the fewest failed checks, and the engine's level, then the fragments, decide between equals.
-// Nothing here changes a finding or a level: a failed check is a caution beside the evidence (a chip, a filter, a column), never a different level.
-//
-// Since 2026-12-25 the engine's first two tiers prove themselves (wallaby/rank.py): a join must be read through on its own (short_overhang), the pairs must be shown to count
-// (short_mates) and a sample that shows the place must hold the donor (donor_absent); a call that a check lowered to Possible says what it was (held). The page does not
-// undo that: the engine's cautions make the checks of the same thing fail beside the page's own numbers (the worse verdict wins, and the panel says which of the two failed),
-// the donor check is a check of its own, a held call is told by a caution of its own and comes after the calls that fail as many checks and are not held.
+// 13-checks: trust checklist per insertion and default sort order. Engine tiers stay unchanged; failed checks appear as cautions.
+// Since 2026-12-25 the engine proves tiers 1-2 (wallaby/rank.py); engine cautions fail matching checks and mark lowered calls held.
 
 const REACH_MIN = 35, SPLIT_MIN = 2, SPLIT_SHARE = 0.1, PAIRS_MIN = 2, PAIRS_ONLY_MIN = 3, PAIRS_ONLY_BASES = 35, HOMOLOGY_MAX = 10, GAP_MAX = 25, REPEAT_SAMPLES = 5;
 const MITOCHONDRIAL = /^(chr)?(m|mt)$/i;
 
-// The checks in the order they are shown; each says what it asks in a plain sentence. The last is the engine's own and exists only for results that were made with its new tier rule.
+// The checks in display order; the last exists only for engines with the 2026-12-25 tier rule.
 const CHECKS = [
   { key: "joined", label: "The two genomes meet at one exact base, read through by 2 or more split fragments" },
   { key: "reach", label: "Reads reach 35 or more bases into both genomes at the join" },
@@ -30,14 +19,13 @@ const CHECKS = [
 const ENGINE_ONLY = new Set(["donor"]); // checks that results made before the engine's new tier rule cannot answer: they are not among the checks of such a document (never taken as passed)
 const BONUS = { key: "ltr", label: "The join is at the end of an LTR of the donor, where a retrovirus joins" };
 
-// Whether the engine that made the results made its first two tiers prove themselves. Its legend of the tiers says so (the rule asks about the donor in every sample), and so does any call
-// that carries what only that engine writes (`held`, `counted_pairs`). Results of an older engine have neither; for them the engine's checks are not known, which is not the same as passed.
+// True if the engine proves tiers 1-2 (legend mentions donor reads, or any call has held/counted_pairs).
 const NEW_TIER_RULE = /fragments of the donor here/;
 let PROVEN_BY_ENGINE = false;
 const engineProves = doc => (Array.isArray(doc.meta?.tiers) && doc.meta.tiers.some(each => NEW_TIER_RULE.test(each?.rule ?? ""))) || (Array.isArray(doc.transfers) && doc.transfers.some(transfer => transfer?.held != null || transfer?.counted_pairs != null));
-// The checks that this document has: all of them, or those that an older engine's results can answer
+// Checks applicable to this document
 const activeChecks = () => (PROVEN_BY_ENGINE ? CHECKS : CHECKS.filter(check => !ENGINE_ONLY.has(check.key)));
-// What the engine's cautions of the new tier rule say when a call is told to be held back: the causes, in the order of the checks
+// Causes for engine-held calls, in check order
 const HELD_CAUSES = [
   ["short_overhang", "the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains)"],
   ["short_mates", "too few of its read pairs can be shown to count"],
@@ -49,6 +37,7 @@ const HELD_CAUSES = [
   ["low_uniqueness", "fewer than half of its fragments place uniquely"],
   ["known_human_te_site", "it lies inside a known human reference transposon"],
   ["masked_patch", "reads span only a short host segment enclosed by donor matches with no flanking host pairs"],
+  ["clipped_mates", "most human-side matches of its unresolved pairs are clipped on both ends (embedded short match, not a full human mate)"],
 ];
 const heldText = v => {
   const causes = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([, text]) => text);
@@ -69,10 +58,10 @@ const CHECK_CAUTIONS = {
 const CHECK_WORDS = { short_donor_overhang: "short overhang on the donor", short_host_overhang: "short overhang on the host", few_split_reads: "few split reads", pairs_one_stretch: "pairs on one short stretch", recurs_like_repeat: "recurs like a repeat", mitochondrial: "mitochondrial DNA", other_species: "another species' element", long_homology: "long shared bases at the join", wide_gap: "ends far apart",
   held: "held back" }; // held: the engine's checks lowered a call that its earlier rule made confirmed or probable (heldText)
 
-// Where on the donor the host meets an LTR: the outer end of each LTR of the donor's own annotation
+// Outer end of each LTR of the donor annotation
 const ltrEnds = contig => (contig?.genes ?? []).filter(gene => gene.kind === "LTR").map(gene => (gene.start <= 1 ? gene.end : gene.end >= (contig.length || Infinity) ? gene.start : null)).filter(end => end != null);
 
-// What the stored reads of an insertion say of its pairs: how many are distinct, where on the donor their donor-side mates lie, and in how many places on the host
+// Distinct spanning pairs, host places, and donor bases covered from stored reads
 function pairEvidence(loci) {
   const seen = new Set(), places = new Set(), bases = [];
   let stored = 0;
@@ -93,10 +82,9 @@ function pairEvidence(loci) {
   return { distinct: seen.size, places: places.size, covered, stored };
 }
 
-// The checklist of one insertion. `v` is what prepare() has worked out so far. Without `words` it is the light form that every insertion has at once (the state of
-// each check, the codes of the cautions, the counts); with them (`v.detail`, made when an insertion is looked at) it also has each check's sentence and numbers in words.
+// Checklist for one insertion (light form without words; full rows/cautions when words=true).
 const NONE = Object.freeze([]);
-// A share of the fragments in per cent with a decimal, and a second one where the rounding would put a failed share on the line (9.96% must not read 10% beside a no)
+// Percentage with extra decimal if rounding would cross SPLIT_SHARE
 function shareText(fraction) {
   let text = fixed(100 * fraction, 1);
   if ((Number(text) >= 100 * SPLIT_SHARE) !== (fraction >= SPLIT_SHARE)) text = fixed(100 * fraction, 2);
@@ -114,8 +102,7 @@ function checklistOf(transfer, v, words = false) {
   const ends = resolved && both ? endsOf(v.joins, point) : { left: point, right: null };
   const resolvedEnds = [ends.left, ends.right].filter(end => end && end.donor != null && (end.split ?? 0) > 0);
   put("joined", resolvedEnds.length && resolvedEnds.every(end => end.split >= SPLIT_MIN) ? "pass" : "fail", () => (resolved ? plural(point.split, "split fragment") : "no split read at the best join"));
-  // 2. how far the reads reach into each genome: by the page's numbers, and by the engine's own check (short_overhang: no read runs 35 or more bases into each genome, with 30 or more
-  // of them bases that only that genome explains). The worse verdict wins, and the words say which of the two failed.
+  // 2. read reach on both genomes (worse of page numbers vs engine short_overhang)
   const reach = resolved ? point.reach : null, shortest = reach ? Math.min(...reach) : null, shortByNumbers = Boolean(reach) && shortest < REACH_MIN, shortByEngine = resolved && v.engineCodes.includes("short_overhang");
   put("reach", shortByNumbers || shortByEngine ? "fail" : !resolved || !reach ? "na" : "pass", () => {
     const numbers = reach ? `${number(reach[0])} and ${number(reach[1])} bases` : resolved ? "not known: these results do not keep it" : "";
@@ -160,6 +147,7 @@ function checklistOf(transfer, v, words = false) {
   if (MITOCHONDRIAL.test(transfer.chr) || v.engineCodes.includes("mitochondrial")) { why.push("on the mitochondrial genome"); if (!v.engineCodes.includes("mitochondrial")) caution("mitochondrial"); }
   if (v.engineCodes.includes("unplaced_contig")) why.push("on an unplaced, alternate, or decoy scaffold");
   if (v.engineCodes.includes("masked_patch")) why.push("reads span only a short host segment enclosed by donor matches (masked donor patch)");
+  if (v.engineCodes.includes("clipped_mates")) why.push("human-side matches of unresolved pairs are clipped on both ends");
   if (contig?.kind === "vector" || v.engineCodes.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
   if (contig?.kind === "control" || v.engineCodes.includes("negative_control")) why.push("matches a negative-control element (non-human eukaryote)");
   if (v.engineCodes.includes("known_human_te_site")) why.push("overlaps or lies near a known human reference transposon");
@@ -168,8 +156,7 @@ function checklistOf(transfer, v, words = false) {
   if (v.engineCodes.includes("low_uniqueness")) why.push("most reads fit other places too");
   put("clean", why.length ? "fail" : "pass", () => why.join("; "));
   if (!resolved && v.nsamples >= REPEAT_SAMPLES) caution("recurs_like_repeat", { n: v.nsamples });
-  // 7. the engine's check that the donor is in every sample that shows the place (donor_absent). The engine says it only of a call that it lowered, so a call that is neither confirmed, probable
-  // nor held back has not been told either way: that is not known, and it is left out of the count. Results made before the engine's new tier rule have no such check at all (ENGINE_ONLY).
+  // 7. engine donor presence check (only judged on tiers 1-2 or held calls; ENGINE_ONLY)
   if (PROVEN_BY_ENGINE) {
     const absent = v.engineCodes.includes("donor_absent"), judged = (v.tier >= 1 && v.tier <= 2) || v.held > 0;
     put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "no sample that shows the place has more than twice as many fragments of the donor as reads that match it (a sample with fewer than 3 such fragments is not judged)"
@@ -183,10 +170,7 @@ function checklistOf(transfer, v, words = false) {
   return words ? { ...light, rows, cautions, pairs: seen, bonusRow: bonus ? { ...BONUS, state: "pass", value: `base ${number(point.donor)}` } : null } : light;
 }
 
-// The default order: reads kept first (an insertion whose reads are not in the file is never above one whose are), a join read through before pairs alone (a call
-// with no join is not above one with a join, whatever it fails, since it has fewer checks that can fail), the fewest failed checks, then a call that the engine's checks
-// lowered (held back) after one that they did not (among calls that fail as many checks, whatever their level), then the engine's own level, then a retrovirus that joins
-// at the end of its LTR, then the fragments, then the engine's rank. Results with no held call are ordered as they were before the engine could say it.
+// Default order: reads kept, resolved before pairs-only, fewest failed checks, not held, tier, LTR bonus, fragments, engine rank.
 const byChecks = (a, b) => (Number(b.v.checks.reads) - Number(a.v.checks.reads)) || (Number(b.v.checks.resolved) - Number(a.v.checks.resolved)) || (a.v.checks.failed - b.v.checks.failed) || (Number(a.v.held > 0) - Number(b.v.held > 0))
   || (a.v.tier - b.v.tier) || (Number(b.v.checks.bonus) - Number(a.v.checks.bonus)) || (b.v.fragments - a.v.fragments) || (a.v.rank - b.v.rank);
 const byEngine = (a, b) => a.v.rank - b.v.rank || a.v.index - b.v.index;

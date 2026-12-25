@@ -22,6 +22,7 @@ const CAUTION_HELP = [
   ["mitochondrial", "On the mitochondrial genome (chrM/MT), whose DNA cross-maps to many viruses and transposons: not a nuclear insertion; held back at Possible."],
   ["unplaced_contig", "On an unplaced, alternate, or decoy scaffold (chrUn, *_random, *_alt, *_fix, chrEBV): held back at Possible so Confirmed and Probable hold nuclear-chromosome candidates only."],
   ["masked_patch", "Reads span only a short host segment enclosed by donor matches with no flanking host pairs: hallmark of a masked repeat patch inside the donor rather than an insertion; held back at Possible."],
+  ["clipped_mates", "Most human-side matches of these unresolved pairs are clipped on both ends (e.g. 30S30M91S): hallmark of a short embedded cross-match inside foreign/bacterial reads rather than a full human mate; held back at Possible."],
   ["other_species", "The donor is an element of another species that is not a tool for human cells: contamination or a look-alike."],
   ["long_homology", "The two genomes share more than 10 bases at the join (10 or fewer are usual for a join made by the cell)."],
   ["wide_gap", "The two ends lie more than 25 bases apart on the host."],
@@ -41,7 +42,7 @@ function howItWorksCard(host) {
   ];
   const defenses = [
     ["Shared-sequence masking", "Every donor 25-mer shared with hg38 + T2T-CHM13v2 is masked to N on viruses, bacterial-only TEs, vectors, and controls (0 shared 25-mers remain)."],
-    ["Confirmed/Probable artifact gate", "Lab vectors/adapters (lab_vector, including internal breaks in vector-risk elements), negative controls (negative_control), mitochondrial hits (chrM/MT), unplaced/alt/decoy scaffolds (chrUn/*_random/*_alt), repeat pile-ups (<50% unique fragments, even when resolved), masked donor repeat patches (masked_patch), and shared_te inside known human RepeatMasker sites are held back at Tier 3 (Possible, reads kept for audit) so Confirmed & Probable hold only genuine nuclear-genome candidates."],
+    ["Confirmed/Probable artifact gate", "Lab vectors/adapters (lab_vector, including internal breaks in vector-risk elements), negative controls (negative_control), mitochondrial hits (chrM/MT), unplaced/alt/decoy scaffolds (chrUn/*_random/*_alt), repeat pile-ups (<50% unique fragments, even when resolved), masked donor repeat patches (masked_patch), double-clipped unresolved host mates (clipped_mates), and shared_te inside known human RepeatMasker sites are held back at Tier 3 (Possible, reads kept for audit) so Confirmed & Probable hold only genuine nuclear-genome candidates."],
     ["Vector-priority split-vote", "Homologous plasmids/adapters sharing a cassette (such as Tn3/bla AmpR across pUC19, pT2_SB, and pBluescript) are pooled and attributed to the lab-vector decoy sink rather than a bacterial transposon."],
     ["Strict tier & presence checks", "Confirmed/Probable require ≥35 bp read reach (≥30 unique bases), ≥30 bp human+donor mates, PCR dedup (×N), E-value significance, and donor presence (score ≥30) in every sample showing the place."],
     ["TSD & termini proof", "True transposition leaves family-specific TSDs (e.g. 5 bp HIV-1/phage Mu, 9 bp Tn5/Tn10/IS1, 8 bp IS26) at exact TIR/LTR ends; internal breaks are flagged."],

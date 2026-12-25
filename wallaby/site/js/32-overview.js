@@ -659,6 +659,8 @@ function cellStatsForSamples(samples, donorName, donorTransfers) {
   return { maxRpm, meanRpm: readSamples ? sumRpm / samples.length : 0, readSamples, readsTotal, insertions };
 }
 
+const sampleGroupBuckets = (samples = SAMPLES) => SAMPLE_GROUPS.map(g => ({ key: `sg:${g.key}`, label: g.label, sub: g.role === "control" ? "positive control" : "cohort", samples: samples.filter(s => SAMPLE_GROUP.get(s.name) === g.key) })).filter(g => g.samples.length).map(g => ({ ...g, single: g.samples.length === 1 }));
+
 function drawCohortDonorMatrix(host, filter, rows, redraw) {
   const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: true, filter });
   if (!donors.length) {
@@ -666,25 +668,27 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
     return;
   }
   const transfersByDonor = groupedBy(rows, transfer => transfer.v.donor);
-  const groups = studyGroups(SAMPLES);
-  const canGroup = SAMPLES.some(sample => sample.study) || SAMPLES.length > 24;
-  if (!canGroup && overviewState.groupBy === "study") overviewState.groupBy = "sample";
+  const canStudy = SAMPLES.some(sample => sample.study) || SAMPLES.length > 24;
+  const grpOpts = [...(HAS_SAMPLE_GROUPS ? [["group", "By group"]] : []), ...(canStudy ? [["study", "By study"]] : []), ["sample", "By sample"]];
+  if (!grpOpts.some(([k]) => k === overviewState.groupBy)) overviewState.groupBy = grpOpts[0][0];
+  const groups = overviewState.groupBy === "group" ? sampleGroupBuckets(SAMPLES) : studyGroups(SAMPLES);
+  const grouped = overviewState.groupBy !== "sample";
 
   const controls = h("div", { class: "overview-tools" },
-    canGroup ? seg("Group cohort rows", [["study", "By study"], ["sample", "By sample"]], overviewState.groupBy, key => { overviewState.groupBy = key; redraw(); }) : null,
+    grpOpts.length > 1 ? seg("Group cohort rows", grpOpts, overviewState.groupBy, key => { overviewState.groupBy = key; redraw(); }) : null,
     h("span", { class: "muted small" },
-      overviewState.groupBy === "study" ? `${plural(groups.length, "group")} covering ${plural(SAMPLES.length, "sample")}` : plural(SAMPLES.length, "sample"),
+      grouped ? `${plural(groups.length, "group")} covering ${plural(SAMPLES.length, "sample")}` : plural(SAMPLES.length, "sample"),
       donorTotal > donors.length ? ` · top ${number(donors.length)} of ${number(donorTotal)} donors` : ` · ${plural(donors.length, "donor")}`),
     SCREEN && MULTI ? h("a", { class: "small", href: address("donors/samples") }, "All donors × samples →") : null);
   host.append(controls);
 
-  if (overviewState.groupBy === "sample" && SAMPLES.length > 48) {
+  if (!grouped && SAMPLES.length > 48) {
     drawCohortCanvas(host, filter, donors);
     return;
   }
 
   const head = h("tr", null,
-    h("th", { scope: "col", class: "cm-row" }, overviewState.groupBy === "study" ? "Study / sample" : "Sample"),
+    h("th", { scope: "col", class: "cm-row" }, overviewState.groupBy === "group" ? "Group / sample" : overviewState.groupBy === "study" ? "Study / sample" : "Sample"),
     donors.map((contig, ci) => {
       const link = h("a", { href: donorHref(contig.name) }, h("span", { class: "hm-rot" }, donorShortLabel(contig.name, 14)));
       tipOn(link, () => donorHoverLines(contig.name));
@@ -722,7 +726,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
       })));
   };
 
-  if (overviewState.groupBy === "study") {
+  if (grouped) {
     for (const group of groups) {
       if (group.single) {
         renderSampleRow(group.samples[0], false);
@@ -989,18 +993,16 @@ const ageRangeOf = code => {
 function drawOverviewAge(host, filter, _rows, redraw) {
   const baseFilter = without(filter, "age");
   const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
-  const poolSamples = (doneSamples.length ? doneSamples : SAMPLES).filter(sample => SAMPLE_AGE.get(sample.name) != null);
+  const poolSamples = (doneSamples.length ? doneSamples : SAMPLES).filter(sample => SAMPLE_AGE.get(sample.name) != null && sampleGroupInfo(SAMPLE_GROUP.get(sample.name))?.role !== "control");
   if (!poolSamples.length) {
     host.append(h("p", { class: "muted overview-empty" }, "No finished samples have recorded donor ages yet."));
     return;
   }
-  const hasTumor = poolSamples.some(isTumorSample);
-  if (overviewState.ageScope === "tumor" && !hasTumor) overviewState.ageScope = "all";
-  const scopeSamples = poolSamples.filter(sample => {
-    if (overviewState.ageScope === "normal") return !sample.cell_line && !isTumorSample(sample);
-    if (overviewState.ageScope === "tumor") return isTumorSample(sample);
-    return true;
-  });
+  const hasControls = SAMPLES.some(s => sampleGroupInfo(SAMPLE_GROUP.get(s.name))?.role === "control");
+  const grpOf = s => SAMPLE_GROUP.get(s.name) || "primary_solid";
+  const scopeGroups = ["primary_blood", "primary_solid", "primary_tumor"].filter(k => poolSamples.some(s => grpOf(s) === k));
+  if (overviewState.ageScope !== "all" && !scopeGroups.includes(overviewState.ageScope)) overviewState.ageScope = "all";
+  const scopeSamples = poolSamples.filter(s => overviewState.ageScope === "all" || grpOf(s) === overviewState.ageScope);
 
   const insBySample = new Map();
   for (const t of select(baseFilter)) {
@@ -1025,13 +1027,13 @@ function drawOverviewAge(host, filter, _rows, redraw) {
       const sr = SAMPLE_READS.get(sample.name);
       if (sr) for (const [dName, info] of sr) if (donorAllowed(dName)) y += info.per_million ?? 0;
     }
-    const kind = sample.cell_line ? "cell" : isTumorSample(sample) ? "tumor" : "normal";
+    const kind = grpOf(sample);
     return { sample, x, y, count: count_, kind, inFilter: ageMatches(x, filter.age) };
   });
 
   const stats = ageCorrelationStats(pts);
   const studyCount = unique(scopeSamples.map(sample => sample.study).filter(Boolean)).length;
-  const scopeOpts = [["all", "All aged"], ["normal", "Primary normal"], ...(hasTumor ? [["tumor", "Tumor"]] : [])];
+  const scopeOpts = [["all", "All cohort"], ...scopeGroups.map(k => [k, sampleGroupInfo(k).label])];
 
   const controls = h("div", { class: "overview-tools age-tools" },
     seg("Metric", [["count", "Insertions"], ["rate", "Per 30× depth"], ["rpm", "Donor RPM"]], metric, v => { overviewState.ageMetric = v; redraw(); }),
@@ -1122,7 +1124,7 @@ function drawOverviewAge(host, filter, _rows, redraw) {
     }));
   }
 
-  const kindColor = { normal: "var(--k-bact)", tumor: "var(--k-virus)", cell: "var(--ink-2)" };
+  const kindColor = { primary_blood: "var(--sg-blood)", primary_solid: "var(--sg-solid)", primary_tumor: "var(--sg-tumor)" };
   for (const pt of pts) {
     const dot = s("circle", {
       class: "age-pt", cx: sx(pt.x), cy: sy(pt.y), r: pt.inFilter ? 4.2 : 3.2,
@@ -1181,15 +1183,14 @@ function drawOverviewAge(host, filter, _rows, redraw) {
 
   host.append(h("div", { class: "age-panel" },
     controls,
-    h("div", { class: "age-verdict" }, h("span", { class: `age-badge ${badgeCls}` }, badgeTxt), h("span", { class: "small muted" }, `Metric: ${metricLabel} · ${plural(stats.n, "aged sample")}`)),
+    h("div", { class: "age-verdict" }, h("span", { class: `age-badge ${badgeCls}` }, badgeTxt), h("span", { class: "small muted" }, `Metric: ${metricLabel} · ${plural(stats.n, "aged sample")}${hasControls ? " · primary cohort only (controls excluded)" : ""}`)),
     kpis,
     h("div", { class: "age-charts" },
       h("div", { class: "age-card" },
         h("h3", null, `${metricLabel} by donor age`),
         scSvg,
         h("div", { class: "legend small" },
-          h("span", null, h("i", { class: "sw src-primary" }), "Primary normal"),
-          hasTumor ? h("span", null, h("i", { class: "sw", style: { background: "var(--k-virus)" } }), "Tumor") : null,
+          scopeGroups.map(k => h("span", null, h("i", { class: `sw ${sampleGroupInfo(k).cls}` }), sampleGroupInfo(k).label)),
           h("span", null, h("i", { class: "sw", style: { background: "var(--t1)" } }), "Linear trend (dashed if p ≥ 0.05)"))),
       h("div", { class: "age-card" },
         h("h3", null, "Average by age decade (click to filter)"),

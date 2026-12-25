@@ -1,9 +1,4 @@
-// 11-filter: which rows a list holds.
-//
-// There is one filter, and it is kept in the address and nowhere else. One function, select(), applies it. Every number on the page that counts
-// insertions is made by count(): the length of what select() returns for the filter of the list that the number leads to. A choice (a chip, an
-// entry of a menu) is a link to the address with that choice made. So a number, the list it opens and what is marked as chosen cannot disagree:
-// they are the same filter, put to the same function. 90-check.js follows every number of the page and proves it for the results at hand.
+// 11-filter: single URL-backed filter applied by select(); every list count is count() (verified by 90-check.js).
 
 let MAIN = [1, 2]; // the evidence levels that a list shows when none is asked for
 const kept = new Map(); // what select() has worked out, until the document changes
@@ -50,10 +45,10 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", age: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
+const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
 const FIELDS = Object.keys(NO_FILTER);
 
-// A filter in its one form: every field there, and the same question always written the same way, so that two filters can be compared
+// Canonical filter shape for equality comparison
 function tidy(filter = {}) {
   const f = { ...NO_FILTER, ...filter };
   const asked = String(f.tier ?? "");
@@ -64,18 +59,19 @@ function tidy(filter = {}) {
   f.kind = f.kind === "bio" || KINDS.includes(f.kind) ? f.kind : "";
   f.family = String(f.family ?? "").trim();
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
+  f.group = cleanGroupFilter(f.group);
   f.age = cleanAgeFilter(f.age);
   f.shared = Boolean(f.shared);
   f.q = (f.q ?? "").trim();
   f.order = f.order === "engine" ? "engine" : "";
   return f;
 }
-// The filter that an address asks for. A name that the results do not have is kept, so that the list is empty and says why, and never shows more than was asked.
+// Filter parsed from URL query (unknown names preserved so list stays empty)
 function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
     tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
-    sample: get("sample"), age: get("age"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
+    sample: get("sample"), group: get("group"), age: get("age"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
   });
 }
 // The filter as the parts of an address, without what is not asked
@@ -98,6 +94,7 @@ const TESTS = {
   family: f => (!f.family ? null : transfer => donorFamily(transfer.v.donor).toLowerCase() === f.family.toLowerCase()),
   donor: f => (f.donor.length ? transfer => f.donor.includes(transfer.v.donor) : null),
   sample: f => (f.sample ? transfer => transfer.v.samples.includes(f.sample) : null),
+  group: f => (!f.group ? null : transfer => transfer.v.samples.some(name => sampleGroupMatches(SAMPLE_GROUP.get(name) ?? "", f.group))),
   age: f => (!f.age ? null : transfer => transfer.v.samples.some(name => ageMatches(SAMPLE_AGE.get(name) ?? null, f.age))),
   chr: f => (f.chr ? transfer => transfer.chr === f.chr : null),
   where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
@@ -108,14 +105,14 @@ const TESTS = {
   q: f => wordTest(f.q),
   order: () => null,
 };
-// Every word has to be found: in a gene, a donor, a sample, a place or an ID; "chr5:161,246,409" finds what lies there
+// All words must match gene, donor, sample, locus, or ID
 function wordTest(text) {
   const words = text.toLowerCase().replaceAll(",", "").split(/\s+/).filter(Boolean);
   if (!words.length) return null;
   const tests = words.map(word => { const area = parseRegion(word); return area ? item => overlaps(item, area, 600) : item => searchText(item).includes(word); });
   return item => tests.every(test => test(item));
 }
-// What the search looks in, made when it is first asked for: with tens of thousands of insertions, most are never searched
+// Lazy searchable text cache per item
 function searchText(item) {
   if (item.searched) return item.searched;
   const v = item.v, samples = v?.samples ?? [item.sample], donor = v?.donor ?? donorOfLocus(item);
@@ -124,7 +121,7 @@ function searchText(item) {
   return text;
 }
 
-// The insertions that a filter keeps, most relevant first. This is the only place where that is decided.
+// Single filter predicate returning matching insertions
 function select(filter) {
   const f = tidy(filter), key = address("", askOf(f));
   if (!kept.has(key)) {
@@ -137,8 +134,7 @@ function select(filter) {
 }
 const count = filter => select(filter).length;
 
-// Places where reads of both genomes pile up but nothing counts as an insertion, because the reads fit several places. They have no evidence
-// level; the other fields of the filter hold for them as for insertions.
+// Loci that do not form an insertion (no tier; other filters still apply)
 const donorOfLocus = locus => Object.entries(locus.viruses ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? CONTIGS[0]?.name ?? "";
 function selectPlaces(filter) {
   const f = tidy({ ...filter, tier: "", caution: "", shared: false }), key = `places ${address("", askOf(f))}`;
@@ -146,7 +142,7 @@ function selectPlaces(filter) {
     const area = f.region ? parseRegion(f.region) : null, word = wordTest(f.q), wanted = f.where.split(",").filter(Boolean), gene = f.gene.toUpperCase();
     kept.set(key, LOCI.filter(locus => {
       const ld = donorOfLocus(locus), lk = CONTIG.get(ld)?.kind;
-      return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.age || ageMatches(SAMPLE_AGE.get(locus.sample) ?? null, f.age)) && (!f.donor.length || f.donor.includes(ld))
+      return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.group || sampleGroupMatches(SAMPLE_GROUP.get(locus.sample) ?? "", f.group)) && (!f.age || ageMatches(SAMPLE_AGE.get(locus.sample) ?? null, f.age)) && (!f.donor.length || f.donor.includes(ld))
         && (!f.kind || (f.kind === "bio" ? isBioKind(lk) : lk === f.kind))
         && (!f.family || donorFamily(ld).toLowerCase() === f.family.toLowerCase())
         && (!f.chr || locus.chr === f.chr)
@@ -165,6 +161,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "bulk donor organism DNA",
   known_human_te_site: "known human TE site", negative_control: "negative control",
   mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "masked donor repeat patch",
+  clipped_mates: "double-clipped host mates",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {
@@ -173,7 +170,7 @@ function tierWords(filter) {
   const words = tiers.map(tierWord);
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
 }
-// The same with its noun: "confirmed and probable insertions", "insertions of every evidence level"; for one, "confirmed or probable insertion"
+// Label with noun, e.g. "confirmed and probable insertions"
 function levelled(filter, found = 2) {
   const words = tierWords(filter), noun = found === 1 ? "insertion" : "insertions";
   return !GRADED ? `putative ${noun}` : !tiersOf(filter) ? `${noun} of ${found === 1 ? "any" : "every"} evidence level` : `${found === 1 ? words.replace(" and ", " or ") : words} ${noun}`;
@@ -185,6 +182,7 @@ function conditions(filter) {
   if (f.family) put("family", `family ${f.family}`);
   if (f.donor.length) put("donor", listOf(f.donor.map(name => donorShortLabel(name, 24)), 3));
   if (f.sample) put("sample", f.sample);
+  if (f.group) put("group", sampleGroupLabel(f.group));
   if (f.age) put("age", ageFilterLabel(f.age));
   if (f.chr) put("chr", f.chr);
   if (f.gene) put("gene", `gene ${f.gene}`);
@@ -261,8 +259,7 @@ function donorChoices(filter, list = "insertions") {
 
 // ---------- When a list is empty: what there is instead ----------
 
-// Filters close to this one that do have rows, each {filter, count, text}: never a dead end while there is anything to show. `fixed` is what the
-// page itself asks (the sample of a sample's page), which is not up for change.
+// Nearby non-empty filters for empty-state suggestions
 function waysOut(filter, fixed = {}) {
   const f = tidy(filter), ways = [], put = (other, text) => { const found = count(other); if (found && !ways.some(way => sameFilter(way.filter, other))) ways.push({ filter: tidy(other), count: found, text: text(found) }); };
   const tiers = tiersOf(f), loose = conditions(f).filter(({ field }) => !(field in fixed));

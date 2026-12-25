@@ -210,3 +210,40 @@ def test_rerank_updates_tables_cohort_screen_and_preserves_metadata():
     assert all(loc["detail"] for loc in document["loci"])  # held calls preserve reads
     packed = pack.pack(document)
     assert "pack" in packed and pack.unpack(packed)["transfers"][0]["chr"] == "chr1"
+
+
+def test_classify_sample_group_and_assemble_propagation(tmp_path):
+    from types import SimpleNamespace
+    from wallaby.loci import Calling
+    from wallaby.results import assemble, classify_sample_group
+
+    assert classify_sample_group({}) == ""
+    assert classify_sample_group({"sample_group": "primary_tumor", "tissue": "blood"}) == "primary_tumor"
+    assert classify_sample_group({"cell_line": "HeLa", "donor_age_years": 31}) == "control_cell_line"
+    assert classify_sample_group({"disease": "HIV-1 infection", "description": "positive control"}) == "control_primary"
+    assert classify_sample_group({"tissue": "whole blood", "disease": "prostate cancer", "donor_age_years": 65}) == "primary_blood"
+    assert classify_sample_group({"tissue": "PBMC", "disease": "AML", "donor_age_years": 52}) == "primary_tumor"
+    assert classify_sample_group({"tissue": "Adjacent normal tissue", "disease": "Wilms tumor", "donor_age_years": 7}) == "primary_solid"
+    assert classify_sample_group({"tissue": "Brain", "disease": "Neuroepithelioma", "donor_age_years": 14}) == "primary_tumor"
+    assert classify_sample_group({"tissue": "Mullerian adenosarcoma", "donor_age_years": 60}) == "primary_tumor"
+    assert classify_sample_group({"tissue": "formalin-fixed biopsy (tumoral mass)", "disease": "NSCLC", "donor_age_years": 63}) == "primary_tumor"
+    assert classify_sample_group({"tissue": "Colon", "donor_age_years": 55}) == "primary_solid"
+
+    found = SimpleNamespace(
+        dataset="t", library="dna", donor_name="panel", donor_length=1000, circular=False,
+        contigs=[{"name": "hpv18", "label": "HPV18", "kind": "virus", "length": 1000, "circular": True}],
+        donor_genes=[], donor_library=[], recipient_name="hg38", chromosomes=[("chr1", 10000)],
+        genes=None, repeats=None, calling=Calling(), machine={}, versions={}, cohort_target=0,
+        samples=["S1", "S2", "S3"],
+        status={"S1": {"stage": "waiting"}, "S2": {"stage": "waiting"}, "S3": {"stage": "waiting"}},
+        results={},
+        sample_meta={
+            "S1": {"cell_line": "HeLa"},
+            "S2": {"tissue": "whole blood", "disease": "prostate cancer", "donor_age_years": 65},
+            "S3": {"tissue": "Brain", "disease": "Neuroepithelioma", "donor_age_years": 14},
+        },
+        warnings=[], failures={}, settings={}, jobs=[], series=[], usage={},
+    )
+    doc = assemble(found)
+    groups = {s["name"]: s["sample_group"] for s in doc["samples"]}
+    assert groups == {"S1": "control_cell_line", "S2": "primary_blood", "S3": "primary_tumor"}

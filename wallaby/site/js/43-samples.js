@@ -1,6 +1,16 @@
 // 43-samples: what each sample holds, which insertions samples share, and one sample in full.
 
-const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, age: filter.age }); // what a page of totals can be asked
+const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age }); // what a page of totals can be asked
+
+function sampleGroupBar(filter, at) {
+  if (!HAS_SAMPLE_GROUPS) return null;
+  const f = tidy(filter), rest = without(f, "group"), present = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || f.group === g.key);
+  const gChip = (t, k, n, m = null) => h("a", { class: "chip", href: at({ ...rest, group: k }), "aria-current": f.group === k ? "true" : undefined }, m, t, h("small", null, number(n)));
+  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Sample group"),
+    gChip("All", "", SAMPLES.length),
+    present.some(g => g.role === "control") && present.some(g => g.role === "cohort") ? gChip("Cohort only", "cohort", SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "cohort")).length) : null,
+    present.map(g => gChip(g.label, g.key, SAMPLES.filter(s => SAMPLE_GROUP.get(s.name) === g.key).length, h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }))));
+}
 
 function sampleAgeChips(filter, at) {
   if (!HAS_AGES) return null;
@@ -21,7 +31,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
   if (!hasMeta) return null;
 
   const brackets = [...AGE_GROUPS.map(g => ({ key: g.key, label: g.label, total: 0, withIns: 0, ins: 0 })), { key: "unknown", label: "Unrecorded", total: 0, withIns: 0, ins: 0 }];
-  let primary = 0, cellLine = 0, unknown = 0;
+  const gCounts = new Map();
   const studyMap = new Map();
   for (const sample of SAMPLES) {
     const hits = bySampleFiltered.get(sample.name)?.length ?? 0;
@@ -34,9 +44,8 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
     brackets[idx].total++;
     if (hits) brackets[idx].withIns++;
     brackets[idx].ins += hits;
-    if (sample.cell_line) cellLine++;
-    else if (sample.tissue || age != null || sample.disease) primary++;
-    else unknown++;
+    const gCode = SAMPLE_GROUP.get(sample.name) ?? "";
+    gCounts.set(gCode, (gCounts.get(gCode) ?? 0) + 1);
     if (sample.study) {
       let st = studyMap.get(sample.study);
       if (!st) { st = { study: sample.study, title: sample.study_title || "", count: 0, tissues: new Set(), ages: [] }; studyMap.set(sample.study, st); }
@@ -82,10 +91,9 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
 
   const tot = SAMPLES.length;
   const sources = [
-    ["Primary tissue / donor", primary, "src-primary"],
-    ["Cell line", cellLine, "src-cell"],
-    ["Metadata unrecorded", unknown, "src-unknown"],
-  ].filter(([, n]) => n > 0);
+    ...SAMPLE_GROUPS.map(g => ({ key: g.key, lbl: g.label, n: gCounts.get(g.key) ?? 0, cls: g.cls })),
+    { key: "", lbl: "Unclassified", n: gCounts.get("") ?? 0, cls: "src-unknown" },
+  ].filter(s => s.n > 0);
   const topStudies = [...studyMap.values()].sort((a, b) => b.count - a.count || a.study.localeCompare(b.study)).slice(0, 5);
 
   return h("section", { class: "cohort-summary", "aria-label": "Cohort composition and donor age" },
@@ -97,11 +105,11 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
         h("span", null, h("i", { class: "sw t2" }), "With ≥1 matching insertion"),
         HAS_AGES && TRANSFERS.length ? h("a", { class: "age-jump", href: listHref(filter), onclick: () => { overviewState.tab = "age"; overviewState.collapsed = false; } }, "Open Age Analysis chart →") : null)),
     h("div", { class: "cs-card" },
-      h("h3", null, "Sample source & studies"),
-      h("div", { class: "src-bar", role: "img", "aria-label": sources.map(([lbl, n]) => `${lbl}: ${n}`).join(", ") },
-        sources.map(([, n, cls]) => h("i", { class: cls, style: { width: `${(n / tot * 100).toFixed(1)}%` } }))),
+      h("h3", null, "Sample groups & studies"),
+      h("div", { class: "src-bar", role: "img", "aria-label": sources.map(s => `${s.lbl}: ${s.n}`).join(", ") },
+        sources.map(s => h(s.key ? "a" : "i", { class: s.cls, style: { width: `${(s.n / tot * 100).toFixed(1)}%` }, ...(s.key ? { href: address("samples", askOf(ofPage({ ...filter, group: filter.group === s.key ? "" : s.key }))), title: `${s.lbl} (${number(s.n)})` } : {}) }))),
       h("div", { class: "legend small" },
-        sources.map(([lbl, n, cls]) => h("span", null, h("i", { class: `sw ${cls}` }), `${lbl} (${number(n)})`))),
+        sources.map(s => h(s.key ? "a" : "span", s.key ? { class: "sg-leg", href: address("samples", askOf(ofPage({ ...filter, group: filter.group === s.key ? "" : s.key }))) } : null, h("i", { class: `sw ${s.cls}` }), `${s.lbl} (${number(s.n)})`))),
       studyMap.size ? h("div", { class: "cs-studies" },
         h("span", { class: "muted small" }, `${plural(studyMap.size, "BioProject")}: `),
         topStudies.map(st => {
@@ -131,13 +139,16 @@ function viewSamples(route) {
     }
   }
   const donorsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => donorShortLabel(transfer.v.donor, 20)));
-  const shownSamples = filter.age ? SAMPLES.filter(sample => ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) : SAMPLES;
+  const shownSamples = SAMPLES.filter(sample => (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)));
+  const groupBar = sampleGroupBar(filter, at);
+  if (groupBar) root.append(groupBar);
   const ageBar = sampleAgeChips(filter, at);
   if (ageBar) root.append(ageBar);
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null, sampleDonorFacts(sample) ? h("small", null, sampleDonorFacts(sample)) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
+    ...(HAS_SAMPLE_GROUPS ? [{ key: "group", label: "Group", render: sample => sampleGroupTag(sample) ?? "–", value: sample => SAMPLE_GROUPS.findIndex(g => g.key === SAMPLE_GROUP.get(sample.name)) }] : []),
     ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: sample => formatAgeShort(SAMPLE_AGE.get(sample.name) ?? null), value: sample => SAMPLE_AGE.get(sample.name) ?? -1 }] : []),
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => sample.study || "–", value: sample => sample.study || "" }] : []),
     { key: "found", label: "Putative insertions", numeric: true, render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
@@ -219,7 +230,7 @@ function viewSample(route) {
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("samples") }, "All samples"), "samples");
   const name = sample.name, fixed_ = { sample: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`sample/${encodeURIComponent(name)}`, { ...askOf(other), sample: "" }), root = h("div", { class: "stack" });
   fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, name), h("p", { class: "sub" }, [sample.study ? `Study ${sample.study}` : "", sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : "", sample.sequenced ? `${number(sample.sequenced)} read pairs sequenced` : ""].filter(Boolean).join(" · "), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "Quality control of this sample")] : null), sampleDonorFacts(sample) ? h("p", { class: "sub small" }, sampleDonorFacts(sample)) : null, sample.description ? h("p", { class: "sub small" }, sample.description) : null), stageNotice(sample)]);
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, name), h("p", { class: "sub" }, sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, [sample.study ? `Study ${sample.study}` : "", sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : "", sample.sequenced ? `${number(sample.sequenced)} read pairs sequenced` : ""].filter(Boolean).join(" · "), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "Quality control of this sample")] : null), sampleDonorFacts(sample) ? h("p", { class: "sub small" }, sampleDonorFacts(sample)) : null, sample.description ? h("p", { class: "sub small" }, sample.description) : null), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, "Its putative insertions"), h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4].filter(tier => own[tier]);

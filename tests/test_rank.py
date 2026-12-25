@@ -826,3 +826,52 @@ def test_masked_patch_sandwich_and_both_flanks_guards_and_pool_breakpoints_by_do
     p2 = {**point(1001, 3, donor=20, flank="L", orientation="+"), "donor_chrom": "KSHV"}
     pooled = pool_breakpoints([{"breakpoints": [p1]}, {"breakpoints": [p2]}], tolerance=3)
     assert len(pooled) == 2 and {p["donor_chrom"] for p in pooled} == {"Ty3", "KSHV"}
+
+
+def test_clipped_mates_demotes_unresolved_double_clipped_island_and_keeps_genuine_pairs():
+    from wallaby.loci import summarize
+
+    def row(idx, near_parts, far_parts=None, flags=UNIQUE):
+        return [0, f"r{idx}", near_parts, far_parts or [[10, 109, 0, 0, "+"]], flags]
+
+    # Case 1 (#3246 ISNme4 pattern): unresolved with counted_pairs_exact=29, double-clipped human parts in detail
+    double_rows = [row(i, [[1000, 1029, 30, 91, "+"]]) for i in range(6)]
+    m_clip = [locus("s1", 1, [], chr="chr5", start=2976225, stop=2976256, fragments=29, unique=29, split=0, discordant=29, detail=double_rows)]
+    m_clip[0]["counted_pairs_exact"] = 29
+    t_clip = transfer(m_clip, chr="chr5", start=2976225, stop=2976256, virus="ISNme4", discordant=29, split=0)
+    r_clip = rank_transfers([t_clip], m_clip, CALLING, 1, "panel")[0]
+    assert r_clip["tier"] == 3 and r_clip["held"] == 2 and r_clip["clipped_mates"] is True
+    assert r_clip["by_sample"][0]["tier"] == 3
+    assert "clipped_mates" in {f["code"] for f in r_clip["flags"]}
+    # Idempotent on re-rank
+    r_clip2 = rank_transfers([r_clip], m_clip, CALLING, 1, "panel")[0]
+    assert r_clip2["tier"] == 3 and r_clip2["held"] == 2 and r_clip2["clipped_mates"] is True
+
+    # Case 2: unresolved genuine pairs (unclipped or single-end clipped) stay Tier 2
+    ok_rows = [row(i, [[1000 + i * 20, 1049 + i * 20, 0, 0 if i % 2 == 0 else 100, "+"]]) for i in range(6)]
+    m_ok = [locus("s1", 2, [], chr="chr19", start=1000, stop=1300, fragments=6, unique=6, split=0, discordant=6, detail=ok_rows)]
+    t_ok = transfer(m_ok, chr="chr19", start=1000, stop=1300, virus="HIV-1", discordant=6, split=0)
+    r_ok = rank_transfers([t_ok], m_ok, CALLING, 1, "panel")[0]
+    assert r_ok["tier"] == 2 and "clipped_mates" not in r_ok and "held" not in r_ok
+
+    # Case 3: resolved insertion with split reads stays Tier 1 even if detail pairs are double-clipped
+    bp = point(1100, 6, donor=50)
+    m_res = [locus("s1", 3, [bp], chr="chr1", start=900, stop=1400, fragments=8, unique=8, split=6, discordant=2, detail=double_rows)]
+    t_res = transfer(m_res, chr="chr1", start=900, stop=1400, virus="HIV-1", discordant=2, split=6)
+    r_res = rank_transfers([t_res], m_res, CALLING, 1, "panel")[0]
+    assert r_res["tier"] == 1 and "clipped_mates" not in r_res and "held" not in r_res
+
+    # Case 4: loci.summarize() exact_pairs excludes double-clipped human segments while keeping unclipped/single-end clipped mates
+    def seg(chrom, start, end, before=0, after=0, strand="+", primary=True):
+        return SimpleNamespace(chrom=chrom, start=start, end=end, before=before, after=after, strand=strand, primary=primary, mapq=60, length=end - start + 1)
+
+    ev = [
+        SimpleNamespace(name="dbl", fragment="dbl", kind="1Md_1Mr", unique=True, junctions=[], baseq_mean=30.0, mismatch_rate=0.0,
+                        recipient=((seg("chr5", 1000, 1029, before=30, after=91),), ()), donor=((), (seg("ISNme4", 10, 109),))),
+        SimpleNamespace(name="one_end", fragment="one_end", kind="1Md_1Mr", unique=True, junctions=[], baseq_mean=30.0, mismatch_rate=0.0,
+                        recipient=((seg("chr5", 1000, 1049, before=0, after=100),), ()), donor=((), (seg("ISNme4", 20, 119),))),
+        SimpleNamespace(name="clean", fragment="clean", kind="1Md_1Mr", unique=True, junctions=[], baseq_mean=30.0, mismatch_rate=0.0,
+                        recipient=((seg("chr5", 1000, 1149, before=0, after=0),), ()), donor=((), (seg("ISNme4", 30, 129),))),
+    ]
+    loc = summarize("chr5", 1000, 1149, [0, 1, 2], ev, CALLING)
+    assert loc["discordant"] == 3 and loc["counted_pairs_exact"] == 2

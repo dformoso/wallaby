@@ -23,6 +23,7 @@ CONFIDENCE = {"low": 0, "medium": 1, "high": 2}
 MIN_REACH = 35  # bases that some read must match on each side of a join: a stretch shorter than this matches the other genome by chance somewhere
 MIN_CLEAR = 30  # of the shorter side, bases that only that genome explains (the bases that both genomes share at the join say nothing): what the engine asks of any match (Rules.min_mapped)
 MIN_MATE = 30  # bases of the human genome that a mate must match, where the pairs of a place are, for the pair to count: what the engine asks of any mate (Rules.min_mapped)
+MIN_DOUBLE_CLIP = 5  # bases clipped on both ends of a human match (embedded short cross-match inside a foreign read)
 MARGIN = 50  # bases beside a place that still count as at it, as `loci` counts them when it asks whether a junction lies in a place
 DONOR_MARGIN = 2  # a sample may have this many times more fragments of the donor at a place than it has reads that match the donor well
 PAIR_KIND = KINDS.index("1Md_1Mr")  # the kind of a stored read pair (detail row) that has one mate on each genome
@@ -222,6 +223,32 @@ def pairs_in(rows, low, high):
     return shown, counting
 
 
+def clipped_island(members):
+    """Whether most human-side matches of uniquely placed pairs in `detail` are clipped on both ends (>= MIN_DOUBLE_CLIP)."""
+    total = clipped = 0
+    for locus in members:
+        rows = locus.get("detail")
+        if not isinstance(rows, (list, tuple)):
+            continue
+        for row in rows:
+            try:
+                kind, near, _, flags = read_row(row)
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(flags, int) or isinstance(flags, bool) or kind != PAIR_KIND or not flags & UNIQUE:
+                continue
+            for stored in near:
+                if not isinstance(stored, (list, tuple)) or len(stored) not in (5, 6):
+                    continue
+                before, after = stored[2], stored[3]
+                if isinstance(before, bool) or isinstance(after, bool) or not isinstance(before, (int, float)) or not isinstance(after, (int, float)):
+                    continue
+                total += 1
+                if before >= MIN_DOUBLE_CLIP and after >= MIN_DOUBLE_CLIP:
+                    clipped += 1
+    return total >= 3 and clipped >= 0.5 * total
+
+
 def real_pairs(members):
     """How many of the pairs with one mate on each genome that some loci count are shown, by their stored reads, to be pairs at their place.
 
@@ -336,7 +363,7 @@ def per_sample(members, calling, noise=None, absent=(), cap_tier=None):
         sample_stop = max(locus["stop"] for locus in sample_loci)
         row["tier"] = tier_of(point, row["discordant"], has_both_flanks(points, sample_start, sample_stop), calling,
                               real_pairs(sample_loci)["pairs"])
-        if row["sample"] in absent or (row["fragments"] and unique < 0.5 * row["fragments"]):
+        if row["sample"] in absent or (row["fragments"] and unique < 0.5 * row["fragments"]) or (not resolved(point) and clipped_island(sample_loci)):
             row["tier"] = max(row["tier"], 3)
         if cap_tier is not None:
             row["tier"] = max(row["tier"], cap_tier)
@@ -465,6 +492,8 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
         flags.append({"code": "lab_vector", "text": vec_text})
     if transfer.get("masked_patch"):
         flags.append({"code": "masked_patch", "text": "Reads span only a short host segment enclosed by donor matches with no flanking host pairs: hallmark of a masked repeat patch inside the donor rather than an insertion."})
+    if transfer.get("clipped_mates"):
+        flags.append({"code": "clipped_mates", "text": "Most human-side matches of these unresolved pairs are clipped on both ends (an embedded short match inside foreign/bacterial reads, not a full human mate)."})
     if transfer["both_flanks"] and any(each.get("diversity", {}).get("strand_biased") for each in members):
         flags.append({"code": "strand_bias", "text": "Strong strand imbalance among distinct human-side fragments (binomial p < 0.001): check for alignment or library bias."})
     hr = transfer.get("human_repeat")
@@ -493,7 +522,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     for transfer in transfers:
-        for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "human_repeat", "outside_known_human_te", "masked_patch"):  # markers that are set only for some transfers, and that an earlier ranking may have left
+        for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "human_repeat", "outside_known_human_te", "masked_patch", "clipped_mates"):  # markers that are set only for some transfers, and that an earlier ranking may have left
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         point_now = transfer["breakpoint"]
@@ -561,9 +590,12 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         masked = is_masked_patch(transfer["joins"], transfer["start"], transfer["stop"], transfer["discordant"])
         if masked:
             transfer["masked_patch"] = True
+        clipped_mates = bool(not transfer["resolved"] and clipped_island(members))
+        if clipped_mates:
+            transfer["clipped_mates"] = True
         low_uniq = bool(transfer["fragments"] and sum(each["unique"] for each in members) < 0.5 * transfer["fragments"])
         shared_te_inside = bool(contig_kind == "shared_te" and transfer.get("human_repeat") and transfer["human_repeat"].get("inside"))
-        artifact_cap = bool(transfer.get("is_vector") or transfer.get("is_control") or is_mito or is_unplaced or masked or shared_te_inside)
+        artifact_cap = bool(transfer.get("is_vector") or transfer.get("is_control") or is_mito or is_unplaced or masked or shared_te_inside or clipped_mates)
         control = donor_control(members, transfer.get("virus"), strong, calling)
         transfer["by_sample"] = per_sample(members, calling, noise, {each[0] for each in control}, cap_tier=3 if artifact_cap else None)
         checked = real_pairs(members)

@@ -25,7 +25,7 @@ let BY_GENE = new Map(), GENE_MODELS_BY_NAME = new Map(), BY_LOCUS_KEY = new Map
 let PAIRS = new Map(), READS = new Map(), SAMPLE_READS = new Map(), DEPTH_BY_SAMPLE = new Map(), DONOR_READS_CACHE = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
 const EMPTY_READS = { samples: 0, reads: 0, perMillion: 0, peak: 0 };
 let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
-let SAMPLE_AGE = new Map(), HAS_AGES = false;
+let SAMPLE_AGE = new Map(), HAS_AGES = false, SAMPLE_GROUP = new Map(), HAS_SAMPLE_GROUPS = false;
 const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
 
 const tierInfo = tier => TIERS.find(each => each.tier === tier) ?? { tier, label: LABELS[tier] ?? "Not graded", rule: "" };
@@ -53,11 +53,15 @@ function adopt(packed) {
   BY_SAMPLE = new Map(SAMPLES.map(sample => [sample.name, sample]));
   SAMPLE_AGE = new Map();
   HAS_AGES = false;
+  SAMPLE_GROUP = new Map();
   for (const sample of SAMPLES) {
     const a = sampleAgeYears(sample);
     SAMPLE_AGE.set(sample.name, a);
     if (a != null) HAS_AGES = true;
+    const g = classifySampleGroup(sample);
+    if (g) SAMPLE_GROUP.set(sample.name, g);
   }
+  HAS_SAMPLE_GROUPS = SAMPLES.length >= 2 && new Set(SAMPLE_GROUP.values()).size >= 1;
   CHROM.clear();
   GENOME = 0;
   RECIP.chromosomes.forEach(([name, length], index) => { CHROM.set(name, { index, length, offset: GENOME }); GENOME += length; });
@@ -194,6 +198,44 @@ function formatAgeShort(ageVal) {
   if (ageVal < 1) return `${Math.max(0, Math.round(ageVal * 12))}m`;
   if (ageVal < 2) return `${fixed(ageVal, 1)}y`;
   return `${Math.round(ageVal)}y`;
+}
+
+// MECE sample groups
+const SAMPLE_GROUPS = [
+  ["control_cell_line", "Control (cell line)", "Control", "control", "sg-ctl-cell"],
+  ["control_primary", "Control (primary)", "Control", "control", "sg-ctl-prim"],
+  ["primary_blood", "Blood / saliva", "Blood/saliva", "cohort", "sg-blood"],
+  ["primary_solid", "Solid tissue", "Solid tissue", "cohort", "sg-solid"],
+  ["primary_tumor", "Primary tumor", "Tumor", "cohort", "sg-tumor"],
+].map(([key, label, short, role, cls]) => ({ key, label, short, role, cls }));
+const SAMPLE_GROUP_MAP = new Map(SAMPLE_GROUPS.map(g => [g.key, g]));
+const SG_CELL_RE = /\b(?:hela|hek293|293t|293-f|293-h|bc-3|bcbl-1|pel|cell line)\b/i,
+  SG_CTL_RE = /\b(?:doid:526|hiv-?1|positive control|transduced with lv-)\b/i,
+  SG_NORM_RE = /\b(?:normal|non-cancerous|non-tumor|adjacent|matched normal|healthy|unaffected|germline)\b/i,
+  SG_TUMOR_RE = /\b(?:tumou?r\w*|cancer\w*|\w*carcinoma|\w*leuka?emia|\w*lymphoma|\w*glioma|glioblastoma|\w*sarcoma|\w*melanoma|\w*myeloma|neoplasm|malignant|metasta\w*|aml|cll|mds|nsclc|\w*blastoma|\w*epithelioma|liposarocma|ulms|meningioma)\b/i,
+  SG_HEME_RE = /\b(?:\w*leuka?emia|\w*lymphoma|\w*myeloma|aml|cll|mds|myeloid|lymphocytic|lymphoblastic|plasmacytoma)\b/i,
+  SG_BLOOD_RE = /\b(?:blood|pbmc|leukocyte|buffy|plasma|saliva|buccal|marrow|lymphocyte|mononuclear|cord)\b/i;
+function classifySampleGroup(s) {
+  if (!s) return "";
+  if (SAMPLE_GROUP_MAP.has(s.sample_group)) return s.sample_group;
+  const lc = v => String(v ?? "").trim().toLowerCase(), cl = lc(s.cell_line), tis = lc(s.tissue), dis = lc(s.disease), st = lc(s.sample_title), d = lc(s.description);
+  if (!(cl || tis || dis || s.donor_age || s.donor_age_years != null || st || d)) return "";
+  if (sampleAgeYears(s) == null) {
+    if (cl || SG_CELL_RE.test(`${tis} ${st} ${d}`)) return "control_cell_line";
+    if (SG_CTL_RE.test(`${dis} ${st} ${d}`)) return "control_primary";
+  }
+  if (cl) return "control_cell_line";
+  const tumOk = !SG_NORM_RE.test(`${tis} ${st}`), blob = `${tis} ${dis} ${st}`;
+  if (SG_BLOOD_RE.test(tis)) return tumOk && SG_HEME_RE.test(blob) ? "primary_tumor" : "primary_blood";
+  return tumOk && SG_TUMOR_RE.test(blob) ? "primary_tumor" : "primary_solid";
+}
+const cleanGroupFilter = r => { const s = String(r ?? "").trim().toLowerCase(); return s === "cohort" || s === "control" || SAMPLE_GROUP_MAP.has(s) ? s : ""; };
+const sampleGroupInfo = c => SAMPLE_GROUP_MAP.get(c) ?? null;
+const sampleGroupLabel = c => (c === "cohort" ? "Cohort only" : c === "control" ? "Controls" : sampleGroupInfo(c)?.label ?? "");
+const sampleGroupMatches = (c, w) => (!w || (w === "cohort" || w === "control" ? sampleGroupInfo(c)?.role === w : c === w));
+function sampleGroupTag(s, { quietNormal = false } = {}) {
+  const c = typeof s === "string" ? SAMPLE_GROUP.get(s) ?? "" : SAMPLE_GROUP.get(s?.name) ?? classifySampleGroup(s), g = sampleGroupInfo(c);
+  return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : h("small", { class: `dtag ${g.cls}` }, quietNormal ? g.short : g.label);
 }
 
 function logGamma(z) {
@@ -464,7 +506,9 @@ function sampleDonorFacts(sample) {
 function sampleHoverLines(sampleOrName) {
   const sample = typeof sampleOrName === "string" ? BY_SAMPLE.get(sampleOrName) : sampleOrName;
   if (!sample) return [String(sampleOrName ?? "")];
-  const lines = [sample.cell_line ? `${sample.name} (${sample.cell_line})` : sample.name];
+  const gLbl = sampleGroupLabel(SAMPLE_GROUP.get(sample.name) ?? classifySampleGroup(sample));
+  const head = [sample.name, gLbl, sample.cell_line || ""].filter(Boolean).join(" · ");
+  const lines = [head];
   const facts = sampleDonorFacts(sample);
   lines.push(facts || "Donor age/sex/tissue not recorded in BioSample");
   if (sample.study || sample.study_title) lines.push([sample.study, sample.study_title ? short(sample.study_title, 78) : ""].filter(Boolean).join(": "));

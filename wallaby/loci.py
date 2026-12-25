@@ -17,6 +17,7 @@ from .evidence import KINDS
 SPLIT = "split"
 EXACT_MIN_MATE = 30  # matches rank.MIN_MATE for exact non-truncated pair counting
 EXACT_MARGIN = 50
+EXACT_MAX_DOUBLE_CLIP = 5  # bases clipped on both ends of a human match (embedded island)
 
 
 @dataclass(frozen=True)
@@ -108,7 +109,9 @@ def summarize(chrom, start, stop, indexes, usable, calling):
     exact_pairs = sum(
         1 for each in sure
         if each.kind == "1Md_1Mr" and not here(each)
-        and any(s.chrom == chrom and s.start <= stop + EXACT_MARGIN and s.end >= start - EXACT_MARGIN and s.length >= EXACT_MIN_MATE
+        and any(s.chrom == chrom and s.start <= stop + EXACT_MARGIN and s.end >= start - EXACT_MARGIN
+                and s.length >= EXACT_MIN_MATE
+                and not (s.before >= EXACT_MAX_DOUBLE_CLIP and s.after >= EXACT_MAX_DOUBLE_CLIP)
                 for mate in each.recipient for s in mate)
         and any(s.length >= EXACT_MIN_MATE for mate in each.donor for s in mate)
     )

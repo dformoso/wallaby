@@ -22,7 +22,8 @@ vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
 globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
   adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; },
-  parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES };`, context, { filename: "page.js" });
+  parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES,
+  SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag };`, context, { filename: "page.js" });
 const api = context.__api;
 
 const failures = [];
@@ -521,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawPile, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawPile, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -627,7 +628,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.match(dom.donorHoverLines("hpv18").join("\n"), /Human papillomavirus 18.*7,857 bases.*circular/s);
     const metaSample = { name: "SRR9", study: "PRJNA1", study_title: "Test cohort", donor_age: "42", donor_sex: "female", cell_line: "HeLa", tissue: "cervix", disease: "carcinoma", sequenced: 1_000_000 };
     assert.match(dom.sampleDonorFacts(metaSample), /Age 42.*Female.*HeLa.*cervix.*carcinoma/);
-    assert.match(dom.sampleHoverLines(metaSample).join("\n"), /SRR9 \(HeLa\).*Age 42.*PRJNA1: Test cohort/s);
+    assert.match(dom.sampleHoverLines(metaSample).join("\n"), /SRR9 · Control \(cell line\) · HeLa.*Age 42.*PRJNA1: Test cohort/s);
   });
   check("donorShortLabel keeps selector chips, zero-count chips, and More donors menus compact while hover retains full names", () => {
     const longPrimer = "Illumina PCR Primer (Oligonucleotide sequence copyright 2007-2012 Illumina, Inc. All rights reserved.)";
@@ -867,7 +868,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const byS = new Map([["S1", [doc.transfers[0]]], ["S2", [doc.transfers[1]]]]);
     const cs = dom.cohortSummaryBlock({}, byS);
     assert.ok(cs && cs.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-chart")).length === 1, "cohortSummaryBlock renders age SVG chart");
-    assert.ok(cs.textContent.includes("Primary tissue / donor (1)") && cs.textContent.includes("Cell line (1)") && cs.textContent.includes("PRJNA1 (2)"));
+    assert.ok(cs.textContent.includes("Blood / saliva (1)") && cs.textContent.includes("Control (cell line) (1)") && cs.textContent.includes("PRJNA1 (2)"));
     const pace = dom.cohortPaceBlock();
     assert.ok(pace && pace.textContent.includes("2 / 300 WGS") && pace.textContent.includes("2 samples/h") && pace.textContent.includes("Batch ETA") && pace.textContent.includes("Cohort ETA (/300)"));
     const readsCol = dom.insertionColumns({}).find(c => c.key === "reads");
@@ -1317,6 +1318,64 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // Help page documents unplaced_contig, masked_patch, artifact gate, split-vote, and WGS depth
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
     assert.ok(help.textContent.includes("Unplaced / decoy scaffold") && help.textContent.includes("Masked donor repeat patch") && help.textContent.includes("Confirmed/Probable artifact gate") && help.textContent.includes("Vector-priority split-vote") && help.textContent.includes("12–18×"));
+  });
+  check("MECE sample groups classify all 5 labels, filter cohort/control shortcuts, exclude controls from age plot, and wire clipped_mates", () => {
+    same(api.SAMPLE_GROUPS.map(g => g.key), ["control_cell_line", "control_primary", "primary_blood", "primary_solid", "primary_tumor"]);
+    assert.equal(api.classifySampleGroup({ cell_line: "HeLa", donor_age_years: 31 }), "control_cell_line");
+    assert.equal(api.classifySampleGroup({ disease: "HIV-1 infection", description: "positive control" }), "control_primary");
+    assert.equal(api.classifySampleGroup({ tissue: "Peripheral blood", donor_age_years: 40 }), "primary_blood");
+    assert.equal(api.classifySampleGroup({ tissue: "whole blood", disease: "prostate cancer", donor_age_years: 65 }), "primary_blood");
+    assert.equal(api.classifySampleGroup({ tissue: "PBMC", disease: "AML", donor_age_years: 52 }), "primary_tumor");
+    assert.equal(api.classifySampleGroup({ tissue: "Normal adjacent tissue", disease: "Wilms tumor", donor_age_years: 7 }), "primary_solid");
+    assert.equal(api.classifySampleGroup({ tissue: "Colon", donor_age_years: 55 }), "primary_solid");
+    assert.equal(api.classifySampleGroup({ tissue: "Mullerian adenosarcoma", donor_age_years: 60 }), "primary_tumor");
+    assert.equal(api.classifySampleGroup({ tissue: "formalin-fixed biopsy (tumoral mass)", disease: "NSCLC", donor_age_years: 63 }), "primary_tumor");
+    assert.equal(api.classifySampleGroup({ tissue: "Brain", disease: "Neuroepithelioma", donor_age_years: 14 }), "primary_tumor");
+
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), samples: ["S_CTL"], n_samples: 1 },
+        { ...engineCall(2, { tier: 1 }), samples: ["S_HIV"], n_samples: 1 },
+        { ...engineCall(3, { tier: 1 }), samples: ["S_BLD"], n_samples: 1 },
+        { ...engineCall(4, { tier: 1 }), samples: ["S_SLD"], n_samples: 1 },
+        { ...engineCall(5, { tier: 1 }), samples: ["S_TUM"], n_samples: 1 },
+        { ...engineCall(6, { tier: 3, held: 2, flags: [flag("clipped_mates", "Double clipped")] }), samples: ["S_BLD"], n_samples: 1 },
+      ]),
+      samples: [
+        { name: "S_CTL", stage: "done", cell_line: "HeLa", donor_age: "31", donor_age_years: 31, study: "PRJ1" },
+        { name: "S_HIV", stage: "done", disease: "HIV-1 infection", description: "positive control", study: "PRJ2" },
+        { name: "S_BLD", stage: "done", tissue: "whole blood", disease: "prostate cancer", donor_age: "65", donor_age_years: 65, study: "PRJ3" },
+        { name: "S_SLD", stage: "done", tissue: "Normal colon", disease: "colorectal cancer", donor_age: "70", donor_age_years: 70, study: "PRJ4" },
+        { name: "S_TUM", stage: "done", tissue: "PBMC", disease: "AML", donor_age: "52", donor_age_years: 52, study: "PRJ5" },
+        { name: "S_TUM2", stage: "done", tissue: "tumor tissue", donor_age: "58", donor_age_years: 58, study: "PRJ5" },
+      ],
+    });
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("group=cohort"))), 3);
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("group=control"))), 2);
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("group=primary_tumor"))), 1);
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("group=primary_blood"))), 1);
+    assert.equal(dom.count(dom.filterFrom(new URLSearchParams("group=control_cell_line"))), 1);
+
+    const chips = dom.sampleGroupChips({}, f => dom.listHref(f));
+    assert.ok(chips && chips.textContent.includes("Cohort only") && chips.textContent.includes("Primary tumor") && chips.textContent.includes("Control (cell line)"));
+    const bar = dom.sampleGroupBar({}, f => dom.listHref(f));
+    assert.ok(bar && bar.textContent.includes("Cohort only") && bar.textContent.includes("Blood / saliva") && bar.textContent.includes("Solid tissue"));
+    const byS = new Map(dom.TRANSFERS.map(t => [t.v.samples[0], [t]]));
+    const cs = dom.cohortSummaryBlock({}, byS);
+    assert.ok(cs && cs.textContent.includes("Control (cell line) (1)") && cs.textContent.includes("Control (primary) (1)") && cs.textContent.includes("Blood / saliva (1)") && cs.textContent.includes("Solid tissue (1)") && cs.textContent.includes("Primary tumor (2)"));
+
+    dom.overviewState.tab = "cohort"; dom.overviewState.groupBy = "group"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({});
+    assert.ok(ov.textContent.includes("By group") && ov.textContent.includes("Group / sample") && ov.textContent.includes("Primary tumor"));
+
+    const ageHost = domContext.document.createElement("div");
+    dom.drawOverviewAge(ageHost, {}, dom.TRANSFERS, () => {});
+    assert.ok(ageHost.textContent.includes("n=4"), `aged HeLa control must be excluded from age plot, got: ${ageHost.textContent}`);
+
+    const clipped = dom.TRANSFERS.find(t => t.id === 6);
+    assert.match(clipped.v.flags[0].text, /clipped on both ends/);
+    assert.equal(clipped.v.checks.states[7], "fail", "clipped_mates fails clean check");
+    assert.equal(dom.cautionWord("clipped_mates"), "double-clipped host mates");
   });
 }
 

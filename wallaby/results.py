@@ -28,6 +28,60 @@ RNA_NOTE = ("These reads come from RNA, so a join marks where a transcript passe
             "The DNA insertion itself can lie some distance away, in an intron or beside the gene.")
 SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; those of confirmed and probable insertions, and of those that the checks lowered from there (`held`), keep theirs beyond it
 
+SAMPLE_GROUPS = (
+    ("control_cell_line", "Control (cell line)"),
+    ("control_primary", "Control (primary)"),
+    ("primary_blood", "Blood / saliva"),
+    ("primary_solid", "Solid tissue"),
+    ("primary_tumor", "Primary tumor"),
+)
+_SAMPLE_GROUP_KEYS = {key for key, _ in SAMPLE_GROUPS}
+_SG_CELL_RE = re.compile(r"\b(?:hela|hek293|293t|293-f|293-h|bc-3|bcbl-1|pel|cell line)\b", re.I)
+_SG_CTL_PRIM_RE = re.compile(r"\b(?:doid:526|hiv-?1|positive control|transduced with lv-)\b", re.I)
+_SG_NORM_RE = re.compile(r"\b(?:normal|non-cancerous|non-tumor|adjacent|matched normal|healthy|unaffected|germline)\b", re.I)
+_SG_TUMOR_RE = re.compile(
+    r"\b(?:tumou?r\w*|cancer\w*|\w*carcinoma|\w*leuka?emia|\w*lymphoma|\w*glioma|glioblastoma|\w*sarcoma|\w*melanoma|"
+    r"\w*myeloma|neoplasm|malignant|metasta\w*|aml|cll|mds|nsclc|\w*blastoma|\w*epithelioma|liposarocma|ulms|meningioma)\b",
+    re.I,
+)
+_SG_HEME_RE = re.compile(
+    r"\b(?:\w*leuka?emia|\w*lymphoma|\w*myeloma|aml|cll|mds|myeloid|lymphocytic|lymphoblastic|plasmacytoma)\b",
+    re.I,
+)
+_SG_BLOOD_RE = re.compile(r"\b(?:blood|pbmc|leukocyte|buffy|plasma|saliva|buccal|marrow|lymphocyte|mononuclear|cord)\b", re.I)
+
+
+def classify_sample_group(info):
+    """Assigns one MECE sample group key from sample-level metadata (never study_title), or "" when metadata is absent."""
+    if not info:
+        return ""
+    existing = info.get("sample_group")
+    if existing in _SAMPLE_GROUP_KEYS:
+        return existing
+    if not any(info.get(k) not in (None, "") for k in ("cell_line", "tissue", "disease", "donor_age", "donor_age_years", "sample_title", "description")):
+        return ""
+    age = info.get("donor_age_years")
+    has_age = isinstance(age, (int, float)) and not isinstance(age, bool)
+    cl = str(info.get("cell_line") or "").strip()
+    tis = str(info.get("tissue") or "").strip().lower()
+    dis = str(info.get("disease") or "").strip().lower()
+    stitle = str(info.get("sample_title") or "").strip().lower()
+    desc = str(info.get("description") or "").strip().lower()
+    if not has_age:
+        if cl or _SG_CELL_RE.search(f"{tis} {stitle} {desc}"):
+            return "control_cell_line"
+        if _SG_CTL_PRIM_RE.search(f"{dis} {stitle} {desc}"):
+            return "control_primary"
+    if cl:
+        return "control_cell_line"
+    if _SG_BLOOD_RE.search(tis):
+        if not _SG_NORM_RE.search(f"{tis} {stitle}") and _SG_HEME_RE.search(f"{tis} {dis} {stitle}"):
+            return "primary_tumor"
+        return "primary_blood"
+    if not _SG_NORM_RE.search(f"{tis} {stitle}") and _SG_TUMOR_RE.search(f"{tis} {dis} {stitle}"):
+        return "primary_tumor"
+    return "primary_solid"
+
 
 def timeline(jobs):
     """The scheduled jobs, with the ones still going given an end of now."""
@@ -294,9 +348,13 @@ def assemble(found):
         done = found.results.get(name)
         entry = {"name": name, **found.status.get(name, {"stage": "done" if done else "waiting"})}
         sample_info = found.sample_meta.get(name) or {}
-        for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_age_years", "age_unit", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument"):
+        for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_age_years", "age_unit", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument", "sample_group"):
             if sample_info.get(meta_key):
                 entry[meta_key] = sample_info[meta_key]
+        if not entry.get("sample_group") and sample_info:
+            grp = classify_sample_group(sample_info)
+            if grp:
+                entry["sample_group"] = grp
         if done:
             quality = done["quality"]
             sequenced = quality.get("sequenced", 0)
