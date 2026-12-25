@@ -68,7 +68,7 @@ function activeDonors(rows, { includeReads = false, limit = overviewState.donorL
   const counts = new Map();
   for (const transfer of rows) counts.set(transfer.v.donor, (counts.get(transfer.v.donor) ?? 0) + 1);
   const pool = CONTIGS.filter(contig => counts.has(contig.name) || (includeReads && READS.has(contig.name)));
-  const bioFirst = filter?.kind !== "vector" && filter?.kind !== "control";
+  const bioFirst = kindBioFirst(filter?.kind);
   const bioRank = contig => (bioFirst ? (isBioKind(contig.kind) ? 0 : 1) : 0);
   const ordered = pool.sort((a, b) => (bioRank(a) - bioRank(b))
     || (counts.get(b.name) ?? 0) - (counts.get(a.name) ?? 0)
@@ -189,7 +189,7 @@ function geneHeatFill(n, bestTier, maxCount) {
 function drawGeneDonorHeatmap(host, filter, rows, redraw) {
   const distinctActive = unique(rows.map(t => t.v.donor)).length;
   const colMode = overviewState.donorMode === "auto" ? (distinctActive > 18 ? "family" : "donor") : overviewState.donorMode;
-  const bioFirst = filter?.kind !== "vector" && filter?.kind !== "control";
+  const bioFirst = kindBioFirst(filter?.kind);
   const cols = (() => {
     if (colMode === "family" && MULTI) {
       const buckets = new Map();
@@ -394,7 +394,7 @@ function drawOverviewFamilies(host, filter, rows) {
     for (const g of transfer.v.genes) cur.genes.set(g, (cur.genes.get(g) ?? 0) + 1);
     cur.best = Math.min(cur.best, transfer.v.tier || 4);
   }
-  const bioFirst = filter?.kind !== "vector" && filter?.kind !== "control";
+  const bioFirst = kindBioFirst(filter?.kind);
   const ordered = [...byFam.values()].sort((a, b) => (bioFirst ? (isBioKind(a.kind) ? 0 : 1) - (isBioKind(b.kind) ? 0 : 1) : 0)
     || b.n - a.n || b.samples.size - a.samples.size || a.best - b.best || a.family.localeCompare(b.family));
   if (!ordered.length) {
@@ -1009,7 +1009,7 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   }
   const donorAllowed = dName => {
     const k = CONTIG.get(dName)?.kind;
-    if (baseFilter.kind && (baseFilter.kind === "bio" ? !isBioKind(k) : k !== baseFilter.kind)) return false;
+    if (!kindMatches(k, baseFilter.kind)) return false;
     if (baseFilter.family && donorFamily(dName).toLowerCase() !== baseFilter.family.toLowerCase()) return false;
     if (baseFilter.donor.length && !baseFilter.donor.includes(dName)) return false;
     return true;

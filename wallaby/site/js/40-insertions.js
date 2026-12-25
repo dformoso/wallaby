@@ -98,70 +98,55 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
       h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "Download as CSV")) : null);
 }
 
-const DONOR_CHIPS = 5;
+const DONOR_CHIPS = 5, toggleIn = (l, x) => (l.includes(x) ? l.filter(y => y !== x) : [...l, x]), curOf = (v, ...p) => (!v || p.includes(v) ? [] : v.split(","));
+const mChip = (label, fld, k, cur, base, at, n, o = {}, all) => {
+  const nx = toggleIn(cur, k), single = tidy({ ...base, [fld]: fld === "donor" ? [k] : k });
+  const tgt = tidy({ ...base, [fld]: fld === "donor" ? nx : all && nx.length === all.length && all.every(x => nx.includes(x)) ? "" : nx.join(",") });
+  return chip(label, { href: at(tgt), count: n, current: cur.includes(k), key: `${fld}-${k}`, val: k, ...o, exactCount: sameFilter(tgt, single) });
+};
 function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
+  const f = tidy(filter), cur = curOf(f.tier, "all"), pChip = (l, t) => { const c = tidy({ ...f, tier: t }); return chip(l, { href: at(c), count: count(c), current: sameFilter(c, f), key: `tier-${c.tier}`, val: t }); };
   return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
-    tierChoices(filter).map(choice => { const tiers = tiersOf(choice); return chip(tiers ? upper(tierWords(choice)) : "All", { href: at(choice), count: count(choice), current: sameFilter(choice, filter), key: `tier-${choice.tier}`, mark: tiers?.length === 1 ? strength(tiers[0]) : null }); }));
+    MAIN.length > 1 ? pChip(upper(tierWords({})), String(MAIN)) : null,
+    [1, 2, 3, 4].map(n => mChip(upper(tierWord(n)), "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n) })), pChip("All", "all"));
 }
 function kindChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || KINDS.length < 2) return null;
-  const f = tidy(filter), base = { ...f, kind: "", family: "", donor: [] };
-  const hasNonBio = KINDS.some(kind => !isBioKind(kind));
-  const chips = [chip("All", { href: at(base), count: sizeOf(list, base), current: !f.kind, key: "kind-", list })];
-  if (hasNonBio) {
-    const bioFilter = { ...base, kind: "bio" };
-    const nBio = sizeOf(list, bioFilter);
-    if (nBio || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") {
-      chips.push(chip("Biological only", { href: at(bioFilter), count: nBio, current: f.kind === "bio", key: "kind-bio", list }));
-    }
-  }
-  for (const kind of KINDS) {
-    const kf = { ...base, kind }, n = sizeOf(list, kf), usual = sizeOf(list, { ...NO_FILTER, kind });
-    if (n || usual || f.kind === kind) chips.push(chip(kindName(kind), { href: at(kf), count: n, current: f.kind === kind, key: `kind-${kind}`, mark: kindDot(kind), list }));
-  }
+  const f = tidy(filter), b = { ...f, kind: "", family: "", donor: [] }, cur = curOf(f.kind, "bio");
+  const chips = [chip("All", { href: at(b), count: sizeOf(list, b), current: !f.kind, key: "kind-", val: "", list })];
+  if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); if (nb || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list })); }
+  for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); if (n || sizeOf(list, { ...NO_FILTER, kind: k }) || cur.includes(k)) chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list })); }
   return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
 }
 function donorChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || byDonor.size < 2) return null;
-  const f = tidy(filter), rest = without(f, "donor"), all = donorChoices(f, list), rows = all.filter(row => row.count || row.usual), chosen = f.donor.length === 1 ? f.donor[0] : "";
-  let shown = rows.slice(0, DONOR_CHIPS);
-  if (chosen && !shown.some(row => row.name === chosen)) shown = [...shown.slice(0, DONOR_CHIPS - 1), rows.find(row => row.name === chosen) ?? { name: chosen, count: sizeOf(list, f) }];
-  const more = all.filter(row => row.count && !shown.some(each => each.name === row.name));
+  const f = tidy(filter), rest = without(f, "donor"), all = donorChoices(f, list), rows = all.filter(r => r.count || r.usual), shown = rows.slice(0, DONOR_CHIPS);
+  for (const name of f.donor) if (!shown.some(r => r.name === name)) shown.push(rows.find(r => r.name === name) ?? { name, count: sizeOf(list, { ...rest, donor: [name] }) });
+  const more = all.filter(r => r.count && !shown.some(e => e.name === r.name)), multi = f.donor.length > 0;
   return h("div", { class: "choice", role: "group", "aria-label": "Donor" }, h("span", { class: "label" }, "Donor"),
-    chip("All", { href: at(rest), count: sizeOf(list, rest), current: !f.donor.length, key: "donor-", list }),
-    shown.map(row => { const node = chip(donorShortLabel(row.name), { href: at({ ...f, donor: [row.name] }), count: row.count, current: row.name === chosen, title: "", key: `donor-${row.name}`, list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => [...donorHoverLines(row.name), ...(!row.count ? ["None under these conditions"] : [])]) : node; }),
-    f.donor.length > 1 ? (() => { const node = chip(f.donor.map(name => donorShortLabel(name, 18)).join(" or "), { href: at(f), count: sizeOf(list, f), current: true, title: "", key: "donor-several", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => f.donor.map(donorCommonName)) : node; })() : null,
-    more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(row => ({ text: donorShortLabel(row.name, 28), title: donorCommonName(row.name), group: kindName(CONTIG.get(row.name)?.kind ?? "donor"), href: at({ ...f, donor: [row.name] }), count: row.count }))], { key: "donor-more", list }) : null);
+    chip("All", { href: at(rest), count: sizeOf(list, rest), current: !multi, key: "donor-", val: "", list }),
+    shown.map(r => { const node = mChip(donorShortLabel(r.name), "donor", r.name, f.donor, f, at, r.count, { title: "", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => [...donorHoverLines(r.name), ...(!r.count ? ["None under these conditions"] : [])]) : node; }),
+    more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(r => ({ text: donorShortLabel(r.name, 28) + (multi ? ` (${number(r.count)})` : ""), title: donorCommonName(r.name), group: kindName(CONTIG.get(r.name)?.kind ?? "donor"), href: at({ ...f, donor: toggleIn(f.donor, r.name) }), count: multi ? null : r.count }))], { key: "donor-more", list }) : null);
 }
 function sampleGroupChips(f, at = listHref, list = "insertions") {
   if (!HAS_SAMPLE_GROUPS) return null;
-  f = tidy(f); const rest = without(f, "group"), p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || f.group === g.key), base = list === "insertions" ? select(rest) : null, nOf = c => (base ? base.filter(t => t.v.samples.some(n => sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", c))).length : sizeOf(list, { ...rest, group: c }));
-  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Sample group"), chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f.group, key: "group-", list }), p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", list }) : null, p.map(g => chip(g.label, { href: at({ ...rest, group: g.key }), count: nOf(g.key), current: f.group === g.key, key: `group-${g.key}`, mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), list })));
+  f = tidy(f); const rest = without(f, "group"), cur = curOf(f.group, "cohort", "control");
+  const p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || cur.includes(g.key)), base = list === "insertions" ? select(rest) : null, nOf = c => (base ? base.filter(t => t.v.samples.some(n => sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", c))).length : sizeOf(list, { ...rest, group: c }));
+  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Sample group"),
+    chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f.group, key: "group-", val: "", list }),
+    p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", val: "cohort", list }) : null,
+    p.map(g => mChip(g.label, "group", g.key, cur, rest, at, nOf(g.key), { mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), list })));
 }
 function ageChips(filter, at = listHref, list = "insertions") {
   if (!HAS_AGES) return null;
-  const f = tidy(filter), rest = without(f, "age");
-  const hasUnknown = SAMPLES.some(sample => SAMPLE_AGE.get(sample.name) == null);
-  const standardKeys = [...AGE_GROUPS.map(g => g.key), ...(hasUnknown ? ["unknown"] : [])];
-  const keys = f.age && !standardKeys.includes(f.age) ? [...standardKeys, f.age] : standardKeys;
-  const counts = new Map(keys.map(k => [k, 0]));
+  const f = tidy(filter), rest = without(f, "age"), cur = curOf(f.age, "known"), std = [...AGE_GROUPS.map(g => g.key), ...(SAMPLES.some(s => SAMPLE_AGE.get(s.name) == null) ? ["unknown"] : [])], keys = unique([...std, ...cur]), counts = new Map(keys.map(k => [k, 0]));
   let total = 0;
-  if (list === "insertions") {
-    const base = select(rest);
-    total = base.length;
-    for (const t of base) {
-      const ages = t.v.samples.map(name => SAMPLE_AGE.get(name) ?? null);
-      for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-  } else {
-    total = sizeOf(list, rest);
-    for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k }));
-  }
-  const labelOf = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
+  if (list === "insertions") { const base = select(rest); total = base.length; for (const t of base) { const ages = t.v.samples.map(n => SAMPLE_AGE.get(n) ?? null); for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1); } }
+  else { total = sizeOf(list, rest); for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k })); }
+  const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
   return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Donor age"),
-    chip("All", { href: at(rest), count: total, current: !f.age, key: "age-", list }),
-    keys.map(k => chip(labelOf(k), { href: at({ ...rest, age: k }), count: counts.get(k) ?? 0, current: f.age === k, key: `age-${k}`, list })));
+    chip("All", { href: at(rest), count: total, current: !f.age, key: "age-", val: "", list }), keys.map(k => mChip(lbl(k), "age", k, cur, rest, at, counts.get(k) ?? 0, { list }, std)));
 }
 // A menu of one field of the filter: everything, then each value with the rows it would leave
 function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {

@@ -23,7 +23,7 @@ RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 13000
 globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
   adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, get PROVEN() { return PROVEN_BY_ENGINE; },
   parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES,
-  SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag, sampleDepthX, formatDepthX };`, context, { filename: "page.js" });
+  SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag, sampleDepthX, formatDepthX, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel };`, context, { filename: "page.js" });
 const api = context.__api;
 
 const failures = [];
@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1131,7 +1131,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.count(dom.filterFrom(new URLSearchParams("age=60-79"))), 3);
     const chips = dom.ageChips({ age: "60-79" }, dom.listHref);
     assert.equal(chips.attrs["aria-label"], "Donor age");
-    assert.equal(chips.findAll(n => n.attrs["data-count"] === "3" && n.attrs["aria-current"] === "true").length, 1);
+    assert.equal(chips.findAll(n => n.attrs["data-val"] === "60-79" && n.attrs["aria-current"] === "true" && n.textContent.includes("3") && n.attrs["data-count"] === undefined).length, 1);
+    assert.equal(dom.ageChips({}, dom.listHref).findAll(n => n.attrs["data-val"] === "60-79" && n.attrs["data-count"] === "3").length, 1);
     const sChips = dom.sampleAgeChips({ age: "80+" }, f => `#/samples?age=${f.age}`);
     assert.ok(sChips && sChips.textContent.includes("80+1"));
     const cs = dom.cohortSummaryBlock({ age: "80+" }, new Map([["S6", [1, 2, 3]]]));
@@ -1553,6 +1554,101 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // No external URLs in 49-help.js
     const helpSrc = readFileSync(join(root, "wallaby/site/js/49-help.js"), "utf8");
     assert.equal((helpSrc.match(/https?:\/\/[^\s"'`)>]+/g) ?? []).filter(u => u !== "http://www.w3.org/2000/svg").length, 0, "no external URLs in 49-help.js");
+  });
+  check("multi-select filter pills toggle cleanly, omit mismatched data-count, keep 90-check parity, and CSS aligns all 5 matrix square classes", () => {
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.match(css, /\.hm-empty,\s*\.hm-cell,\s*\.hm-muted-n,\s*\.cm-cell,\s*\.cell\s*\{\s*vertical-align:\s*middle;\s*\}/, "all 5 matrix square classes have vertical-align: middle");
+    const contigs = [
+      { name: "KSHV", label: "KSHV", kind: "virus", length: 130000, circular: true },
+      { name: "HPV18", label: "HPV18", kind: "virus", length: 7857, circular: true },
+      { name: "IS1", label: "IS1", kind: "bacterial_te", length: 768, circular: false },
+      { name: "pUC19", label: "pUC19", kind: "vector", length: 2686, circular: true },
+    ];
+    const call = (id, tier, virus, sample) => ({ ...engineCall(id, { tier }), virus, samples: [sample], n_samples: 1 });
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        call(1, 1, "KSHV", "S1"),
+        call(2, 2, "HPV18", "S2"),
+        call(3, 3, "IS1", "S3"),
+        call(4, 4, "pUC19", "S4"),
+      ]),
+      donor: { name: "screen_v3", length: 130000, genes: [], contigs },
+      samples: [
+        { name: "S1", stage: "done", tissue: "whole blood", donor_age_years: 25 },
+        { name: "S2", stage: "done", tissue: "skin", donor_age_years: 65 },
+        { name: "S3", stage: "done", tissue: "skin", donor_age_years: 84 },
+        { name: "S4", stage: "done", cell_line: "HeLa" },
+      ],
+    });
+    const linksOf = node => node.findAll(n => n.tag === "a");
+    const byVal = (node, v) => linksOf(node).find(n => (n.attrs["data-val"] ?? "") === v);
+    const qOf = a => new URLSearchParams((a.attrs.href ?? "").split("?")[1] ?? "");
+
+    // Evidence tier multi-select: 1 -> 1,3 -> 3; 1+2 -> ""; 1+2+3 -> +4 -> "all"
+    const t1 = dom.levelChips({ tier: "1" });
+    assert.equal(qOf(byVal(t1, "3")).get("tier"), "1,3");
+    assert.equal(byVal(t1, "3").attrs["data-count"], undefined, "union toggle omits mismatched data-count");
+    assert.equal(qOf(byVal(t1, "1")).get("tier"), null, "deselecting sole tier returns default");
+    assert.equal(qOf(byVal(t1, "2")).get("tier"), null, "1+2 normalizes to default MAIN");
+    const t13 = dom.levelChips({ tier: "1,3" });
+    same(linksOf(t13).filter(n => n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["1", "3"]);
+    assert.equal(qOf(byVal(t13, "1")).get("tier"), "3");
+    assert.equal(qOf(byVal(dom.levelChips({ tier: "1,2,3" }), "4")).get("tier"), "all");
+
+    // Category multi-select
+    const k1 = dom.kindChips({ kind: "virus", tier: "all" });
+    assert.equal(qOf(byVal(k1, "bacterial_te")).get("kind"), "virus,bacterial_te");
+    assert.equal(byVal(k1, "bacterial_te").attrs["data-count"], undefined);
+    const k12 = dom.kindChips({ kind: "virus,bacterial_te", tier: "all" });
+    same(linksOf(k12).filter(n => n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["virus", "bacterial_te"]);
+    assert.equal(qOf(byVal(k12, "")).get("kind"), null);
+    assert.equal(dom.cleanKindFilter("bacterial_te,virus"), "virus,bacterial_te");
+    assert.equal(dom.kindMatches("bacterial_te", "virus,bacterial_te"), true);
+    assert.equal(dom.kindMatches("vector", "virus,bacterial_te"), false);
+
+    // Donor multi-select (no merged donor-several chip; individual chips marked)
+    const d1 = dom.donorChips({ donor: ["KSHV"], tier: "all" });
+    same(qOf(byVal(d1, "HPV18")).getAll("donor"), ["KSHV", "HPV18"]);
+    const d12 = dom.donorChips({ donor: ["KSHV", "HPV18"], tier: "all" });
+    same(linksOf(d12).filter(n => n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["KSHV", "HPV18"]);
+    assert.equal(linksOf(d12).find(n => n.attrs["data-key"] === "donor-several"), undefined);
+    same(qOf(byVal(d12, "KSHV")).getAll("donor"), ["HPV18"]);
+
+    // Age multi-select
+    const a1 = dom.ageChips({ age: "60-79", tier: "all" });
+    assert.equal(qOf(byVal(a1, "80+")).get("age"), "60-79,80+");
+    assert.equal(api.cleanAgeFilter("80+,60-79"), "60-79,80+");
+    assert.equal(api.ageFilterLabel("60-79,80+"), "age 60–79 yr and 80+ yr");
+    const sa1 = dom.sampleAgeChips({ age: "60-79" }, f => dom.listHref(f));
+    assert.equal(qOf(byVal(sa1, "80+")).get("age"), "60-79,80+");
+
+    // Sample group multi-select + Cohort only preset
+    const g1 = dom.sampleGroupChips({ group: "primary_blood", tier: "all" });
+    assert.equal(qOf(byVal(g1, "primary_solid")).get("group"), "primary_blood,primary_solid");
+    assert.equal(qOf(byVal(g1, "cohort")).get("group"), "cohort");
+    const g12 = dom.sampleGroupChips({ group: "primary_blood,primary_solid", tier: "all" });
+    same(linksOf(g12).filter(n => n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["primary_blood", "primary_solid"]);
+    assert.equal(api.cleanGroupFilter("primary_solid,primary_blood"), "primary_blood,primary_solid");
+    assert.equal(api.sampleGroupMatches("primary_solid", "primary_blood,primary_solid"), true);
+    assert.equal(api.sampleGroupMatches("control_cell_line", "primary_blood,primary_solid"), false);
+    const sgBar = dom.sampleGroupBar({ group: "primary_blood" }, f => dom.listHref(f));
+    assert.equal(qOf(byVal(sgBar, "primary_solid")).get("group"), "primary_blood,primary_solid");
+
+    // 90-check.js belongs() parity with multi-value filters
+    const checkSrc = readFileSync(join(root, "wallaby/site/js/90-check.js"), "utf8");
+    assert.match(checkSrc, /kindMatches\(raw\.kind,\s*f\.kind\)/);
+    assert.match(checkSrc, /getAttribute\("data-val"\)/);
+    const fnSrc = checkSrc.slice(checkSrc.indexOf("function rawRow("), checkSrc.indexOf("// Lets the browser breathe"));
+    const checkBelongs = vm.runInContext(`(() => { ${fnSrc}\nreturn belongs; })()`, domContext);
+    const multiF = dom.tidy({ tier: "1,3", kind: "virus,bacterial_te", donor: ["KSHV", "IS1"], group: "primary_blood,primary_solid", age: "20-39,80+" });
+    const rawTransfers = [
+      { id: 1, tier: 1, virus: "KSHV", samples: ["S1"], chr: "chr1", where: "", genes: "", flags: [] },
+      { id: 2, tier: 2, virus: "HPV18", samples: ["S2"], chr: "chr1", where: "", genes: "", flags: [] },
+      { id: 3, tier: 3, virus: "IS1", samples: ["S3"], chr: "chr1", where: "", genes: "", flags: [] },
+      { id: 4, tier: 4, virus: "pUC19", samples: ["S4"], chr: "chr1", where: "", genes: "", flags: [] },
+    ];
+    same(rawTransfers.filter(t => checkBelongs(t, multiF)).map(t => t.id), [1, 3]);
+    assert.equal(dom.count(multiF), 2);
   });
 }
 

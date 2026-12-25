@@ -49,6 +49,12 @@ const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group
 const FIELDS = Object.keys(NO_FILTER);
 
 // Canonical filter shape for equality comparison
+const cleanKindFilter = r => {
+  const t = csvOf(r).filter(s => s === "bio" || KINDS.includes(s));
+  return !t.length ? "" : t.includes("bio") ? (t.some(k => k !== "bio" && !isBioKind(k)) ? "" : "bio") : t.length === KINDS.length && KINDS.length > 1 ? "" : t.sort((a, b) => KINDS.indexOf(a) - KINDS.indexOf(b)).join(",");
+};
+const kindMatches = (k, w) => !w || String(w).split(",").some(x => (x === "bio" ? isBioKind(k) : k === x));
+const kindBioFirst = k => !k || k === "bio" || k.split(",").some(isBioKind);
 function tidy(filter = {}) {
   const f = { ...NO_FILTER, ...filter };
   const asked = String(f.tier ?? "");
@@ -56,7 +62,7 @@ function tidy(filter = {}) {
     const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 4)).sort();
     f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 4 ? "all" : String(tiers);
   } else f.tier = GRADED ? "all" : "";
-  f.kind = f.kind === "bio" || KINDS.includes(f.kind) ? f.kind : "";
+  f.kind = cleanKindFilter(f.kind);
   f.family = String(f.family ?? "").trim();
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
   f.group = cleanGroupFilter(f.group);
@@ -90,7 +96,7 @@ const tiersOf = filter => (filter.tier === "all" ? null : filter.tier ? filter.t
 // One test for each field; null where the field asks nothing
 const TESTS = {
   tier: f => { const tiers = tiersOf(f); return tiers && (transfer => tiers.includes(transfer.v.tier)); },
-  kind: f => (!f.kind ? null : f.kind === "bio" ? transfer => isBioKind(CONTIG.get(transfer.v.donor)?.kind) : transfer => CONTIG.get(transfer.v.donor)?.kind === f.kind),
+  kind: f => (!f.kind ? null : transfer => kindMatches(CONTIG.get(transfer.v.donor)?.kind, f.kind)),
   family: f => (!f.family ? null : transfer => donorFamily(transfer.v.donor).toLowerCase() === f.family.toLowerCase()),
   donor: f => (f.donor.length ? transfer => f.donor.includes(transfer.v.donor) : null),
   sample: f => (f.sample ? transfer => transfer.v.samples.includes(f.sample) : null),
@@ -143,7 +149,7 @@ function selectPlaces(filter) {
     kept.set(key, LOCI.filter(locus => {
       const ld = donorOfLocus(locus), lk = CONTIG.get(ld)?.kind;
       return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.group || sampleGroupMatches(SAMPLE_GROUP.get(locus.sample) ?? "", f.group)) && (!f.age || ageMatches(SAMPLE_AGE.get(locus.sample) ?? null, f.age)) && (!f.donor.length || f.donor.includes(ld))
-        && (!f.kind || (f.kind === "bio" ? isBioKind(lk) : lk === f.kind))
+        && kindMatches(lk, f.kind)
         && (!f.family || donorFamily(ld).toLowerCase() === f.family.toLowerCase())
         && (!f.chr || locus.chr === f.chr)
         && (!wanted.length || wanted.includes(locus.where || "unknown")) && (!gene || geneNames(locus.genes).some(name => name.toUpperCase() === gene)) && (!f.region || (area && overlaps(locus, area))) && (!word || word(locus));
@@ -178,7 +184,7 @@ function levelled(filter, found = 2) {
 // What a filter asks beyond the evidence level, one entry for each field: {field, text}
 function conditions(filter) {
   const f = tidy(filter), out = [], put = (field, text) => out.push({ field, text });
-  if (f.kind) put("kind", f.kind === "bio" ? "biological only" : kindName(f.kind).toLowerCase());
+  if (f.kind) put("kind", f.kind === "bio" ? "biological only" : listOf(f.kind.split(",").map(k => kindName(k).toLowerCase()), 4));
   if (f.family) put("family", `family ${f.family}`);
   if (f.donor.length) put("donor", listOf(f.donor.map(name => donorShortLabel(name, 24)), 3));
   if (f.sample) put("sample", f.sample);
@@ -223,7 +229,7 @@ function facetCounts(filter, field) {
 // The donors that have rows under the other conditions, most first: [{name, count}]
 function donorChoices(filter, list = "insertions") {
   const f = tidy(filter), rest = without(f, "donor"), rows = [];
-  const bioRank = name => (f.kind === "vector" || f.kind === "control" ? 0 : isBioKind(CONTIG.get(name)?.kind) ? 0 : 1);
+  const bioRank = name => (kindBioFirst(f.kind) ? (isBioKind(CONTIG.get(name)?.kind) ? 0 : 1) : 0);
   let countsInRest = null, genesUsual = null;
   if (list === "insertions") {
     countsInRest = new Map();
@@ -244,7 +250,7 @@ function donorChoices(filter, list = "insertions") {
   }
   for (const contig of CONTIGS) {
     if (!byDonor.has(contig.name)) continue;
-    if (f.kind && (f.kind === "bio" ? !isBioKind(contig.kind) : contig.kind !== f.kind)) continue;
+    if (!kindMatches(contig.kind, f.kind)) continue;
     if (f.family && donorFamily(contig.name).toLowerCase() !== f.family.toLowerCase()) continue;
     const cVal = list === "insertions" ? (countsInRest.get(contig.name) ?? 0)
       : list === "genes" ? (countsInRest.get(contig.name)?.size ?? 0)

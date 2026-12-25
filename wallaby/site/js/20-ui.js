@@ -43,10 +43,10 @@ const insertionTally = (filter, props) => tally(filter, found => [bold(number(fo
 // ---------- Choices: each is a link to the address with that choice made ----------
 // The number on a choice counts the rows of the list on the page that it leads to: insertions as a rule, genes on the page of genes. `list` says which.
 
-function chip(label, { href, count: found, current = false, key, mark, title, list = "insertions" } = {}) {
+function chip(label, { href, count: found, current = false, key, val, mark, title, list = "insertions", exactCount = true } = {}) {
   const inside = [mark ?? null, h("span", { class: "l" }, label), " ", found != null ? h("span", { class: "n" }, number(found)) : null]; // the space is for those who hear the page
   if (!found && found != null && !current) return h("span", { class: "chip zero", title: title === "" ? undefined : (title ?? "None under these conditions") }, inside);
-  return h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, title: title || undefined, ...(found != null ? { "data-count": found, "data-list": list } : {}) }, inside);
+  return h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, "data-val": val, title: title || undefined, ...(found != null && exactCount ? { "data-count": found, "data-list": list } : {}) }, inside);
 }
 // A menu whose entries are addresses. options: [{text, href, current, count, title, group}]
 function menu(label, options, { key, wide, list = "insertions" } = {}) {

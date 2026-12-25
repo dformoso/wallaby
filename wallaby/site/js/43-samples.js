@@ -2,27 +2,17 @@
 
 const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age }); // what a page of totals can be asked
 
-function sampleGroupBar(filter, at) {
+function sampleGroupBar(f, at) {
   if (!HAS_SAMPLE_GROUPS) return null;
-  const f = tidy(filter), rest = without(f, "group"), present = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || f.group === g.key);
-  const gChip = (t, k, n, m = null) => h("a", { class: "chip", href: at({ ...rest, group: k }), "aria-current": f.group === k ? "true" : undefined }, m, t, h("small", null, number(n)));
-  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Sample group"),
-    gChip("All", "", SAMPLES.length),
-    present.some(g => g.role === "control") && present.some(g => g.role === "cohort") ? gChip("Cohort only", "cohort", SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "cohort")).length) : null,
-    present.map(g => gChip(g.label, g.key, SAMPLES.filter(s => SAMPLE_GROUP.get(s.name) === g.key).length, h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }))));
+  f = tidy(f); const rest = without(f, "group"), cur = curOf(f.group, "cohort", "control"), p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || cur.includes(g.key));
+  const c = (t, k, tgt, on, n, m = null) => h("a", { class: "chip", href: at({ ...rest, group: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, m, t, h("small", null, number(n)));
+  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Sample group"), c("All", "", "", !f.group, SAMPLES.length), p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? c("Cohort only", "cohort", "cohort", f.group === "cohort", SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "cohort")).length) : null, p.map(g => c(g.label, g.key, toggleIn(cur, g.key).join(","), cur.includes(g.key), SAMPLES.filter(s => SAMPLE_GROUP.get(s.name) === g.key).length, h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }))));
 }
-
-function sampleAgeChips(filter, at) {
+function sampleAgeChips(f, at) {
   if (!HAS_AGES) return null;
-  const f = tidy(filter), rest = without(f, "age");
-  const hasUnknown = SAMPLES.some(sample => SAMPLE_AGE.get(sample.name) == null);
-  const standardKeys = [...AGE_GROUPS.map(g => g.key), ...(hasUnknown ? ["unknown"] : [])];
-  const keys = f.age && !standardKeys.includes(f.age) ? [...standardKeys, f.age] : standardKeys;
-  const labelOf = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
-  const sChip = (text, key, cnt) => h("a", { class: "chip", href: at({ ...rest, age: key }), "aria-current": f.age === key ? "true" : undefined }, text, h("small", null, number(cnt)));
-  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Donor age"),
-    sChip("All", "", SAMPLES.length),
-    keys.map(k => sChip(labelOf(k), k, SAMPLES.filter(sample => ageMatches(SAMPLE_AGE.get(sample.name) ?? null, k)).length)));
+  f = tidy(f); const rest = without(f, "age"), cur = curOf(f.age, "known"), std = [...AGE_GROUPS.map(g => g.key), ...(SAMPLES.some(s => SAMPLE_AGE.get(s.name) == null) ? ["unknown"] : [])], keys = unique([...std, ...cur]);
+  const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`), c = (t, k, tgt, on, n) => h("a", { class: "chip", href: at({ ...rest, age: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, t, h("small", null, number(n)));
+  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Donor age"), c("All", "", "", !f.age, SAMPLES.length), keys.map(k => { const nx = toggleIn(cur, k); return c(lbl(k), k, nx.length === std.length && std.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, k)).length); }));
 }
 
 function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
@@ -96,6 +86,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
   ].filter(s => s.n > 0);
   const topStudies = [...studyMap.values()].sort((a, b) => b.count - a.count || a.study.localeCompare(b.study)).slice(0, 5);
 
+  const grpHref = k => address("samples", askOf(ofPage({ ...filter, group: toggleIn(curOf(filter.group, "cohort", "control"), k).join(",") })));
   return h("section", { class: "cohort-summary", "aria-label": "Cohort composition and donor age" },
     h("div", { class: "cs-card" },
       h("h3", null, "Donor age distribution"),
@@ -107,9 +98,9 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
     h("div", { class: "cs-card" },
       h("h3", null, "Sample groups & studies"),
       h("div", { class: "src-bar", role: "img", "aria-label": sources.map(s => `${s.lbl}: ${s.n}`).join(", ") },
-        sources.map(s => h(s.key ? "a" : "i", { class: s.cls, style: { width: `${(s.n / tot * 100).toFixed(1)}%` }, ...(s.key ? { href: address("samples", askOf(ofPage({ ...filter, group: filter.group === s.key ? "" : s.key }))), title: `${s.lbl} (${number(s.n)})` } : {}) }))),
+        sources.map(s => h(s.key ? "a" : "i", { class: s.cls, style: { width: `${(s.n / tot * 100).toFixed(1)}%` }, ...(s.key ? { href: grpHref(s.key), title: `${s.lbl} (${number(s.n)})` } : {}) }))),
       h("div", { class: "legend small" },
-        sources.map(s => h(s.key ? "a" : "span", s.key ? { class: "sg-leg", href: address("samples", askOf(ofPage({ ...filter, group: filter.group === s.key ? "" : s.key }))) } : null, h("i", { class: `sw ${s.cls}` }), `${s.lbl} (${number(s.n)})`))),
+        sources.map(s => h(s.key ? "a" : "span", s.key ? { class: "sg-leg", href: grpHref(s.key) } : null, h("i", { class: `sw ${s.cls}` }), `${s.lbl} (${number(s.n)})`))),
       studyMap.size ? h("div", { class: "cs-studies" },
         h("span", { class: "muted small" }, `${plural(studyMap.size, "BioProject")}: `),
         topStudies.map(st => {

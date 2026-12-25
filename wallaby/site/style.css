@@ -647,6 +647,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .hotspot-sw { background: color-mix(in srgb, var(--warn) 38%, transparent); border: 1px solid var(--warn); }
 .chr-hit { cursor: pointer; }
 .cm-cell { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: color-mix(in srgb, var(--donor) calc(var(--level) * 100%), var(--tint)); color: var(--ink); font-size: 12px; text-decoration: none; font-variant-numeric: tabular-nums; }
+.hm-empty, .hm-cell, .hm-muted-n, .cm-cell, .cell { vertical-align: middle; }
 .cm-cell.joined { outline: 1.5px solid var(--ink-2); outline-offset: -1px; }
 .cm-cell b { padding: 0 3px; border-radius: 3px; background: var(--bg); line-height: 15px; font-size: 11px; }
 .cm-btn { border: 0; cursor: pointer; }

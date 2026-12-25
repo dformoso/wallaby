@@ -173,29 +173,24 @@ function sampleAgeYears(sample) {
   return parseAgeYears(sample.donor_age, sample.age_unit ?? "");
 }
 
-function cleanAgeFilter(raw) {
-  const s = String(raw ?? "").trim().toLowerCase().replace("–", "-");
-  if (!s) return "";
-  if (s === "known" || s === "unknown" || /^\d+-\d+$/.test(s) || /^\d+\+$/.test(s)) return s;
-  return "";
-}
-
-function ageMatches(ageVal, code) {
-  if (!code) return true;
-  if (code === "known") return ageVal != null;
-  if (code === "unknown") return ageVal == null;
-  if (code.endsWith("+")) return ageVal != null && ageVal >= Number(code.slice(0, -1));
-  const m = /^(\d+)-(\d+)$/.exec(code);
-  if (m) return ageVal != null && ageVal >= Number(m[1]) && ageVal < Number(m[2]) + 1;
-  return true;
-}
-
-function ageFilterLabel(code) {
-  if (!code) return "";
-  if (code === "known") return "with age";
-  if (code === "unknown") return "no recorded age";
-  return `age ${code.replace("-", "–")} yr`;
-}
+const csvOf = r => unique(String(r ?? "").toLowerCase().replaceAll("–", "-").split(",").map(s => s.trim()).filter(Boolean));
+const ageOrd = k => (k === "known" ? -1 : k === "unknown" ? 99 : (AGE_GROUPS.findIndex(g => g.key === k) + 1 || 51) - 1);
+const cleanAgeFilter = r => {
+  const t = csvOf(r).filter(s => s === "known" || s === "unknown" || /^\d+-\d+$|^\d+\+$/.test(s));
+  return !t.length ? "" : t.includes("known") ? (t.includes("unknown") ? "" : "known") : t.sort((a, b) => ageOrd(a) - ageOrd(b) || a.localeCompare(b)).join(",");
+};
+const ageMatches = (a, w) => !w || String(w).split(",").some(c => {
+  if (c === "known") return a != null;
+  if (c === "unknown") return a == null;
+  if (c.endsWith("+")) return a != null && a >= +c.slice(0, -1);
+  const m = /^(\d+)-(\d+)$/.exec(c);
+  return !m || (a != null && a >= +m[1] && a < +m[2] + 1);
+});
+const ageFilterLabel = c => {
+  if (!c) return "";
+  const p = String(c).split(",").map(k => (k === "known" ? "with age" : k === "unknown" ? "no recorded age" : `${k.replace("-", "–")} yr`));
+  return p.length === 1 && (c === "known" || c === "unknown") ? p[0] : `age ${listOf(p, 4)}`;
+};
 
 function formatAgeShort(ageVal) {
   if (ageVal == null || !Number.isFinite(ageVal)) return "–";
@@ -233,10 +228,13 @@ function classifySampleGroup(s) {
   if (SG_BLOOD_RE.test(tis)) return tumOk && SG_HEME_RE.test(blob) ? "primary_tumor" : "primary_blood";
   return tumOk && SG_TUMOR_RE.test(blob) ? "primary_tumor" : "primary_solid";
 }
-const cleanGroupFilter = r => { const s = String(r ?? "").trim().toLowerCase(); return s === "cohort" || s === "control" || SAMPLE_GROUP_MAP.has(s) ? s : ""; };
+const cleanGroupFilter = r => {
+  const t = csvOf(r).filter(s => s === "cohort" || s === "control" || SAMPLE_GROUP_MAP.has(s)), o = SAMPLE_GROUPS.map(g => g.key);
+  return !t.length || (t.includes("cohort") && t.includes("control")) ? "" : t.includes("cohort") ? "cohort" : t.includes("control") ? "control" : t.length === o.length ? "" : t.sort((a, b) => o.indexOf(a) - o.indexOf(b)).join(",");
+};
 const sampleGroupInfo = c => SAMPLE_GROUP_MAP.get(c) ?? null;
-const sampleGroupLabel = c => (c === "cohort" ? "Cohort only" : c === "control" ? "Controls" : sampleGroupInfo(c)?.label ?? "");
-const sampleGroupMatches = (c, w) => (!w || (w === "cohort" || w === "control" ? sampleGroupInfo(c)?.role === w : c === w));
+const sampleGroupLabel = c => (!c ? "" : c === "cohort" ? "Cohort only" : c === "control" ? "Controls" : listOf(c.split(",").map(k => sampleGroupInfo(k)?.label ?? k), 4));
+const sampleGroupMatches = (c, w) => !w || String(w).split(",").some(k => (k === "cohort" || k === "control" ? sampleGroupInfo(c)?.role === k : c === k));
 function sampleGroupTag(s, { quietNormal = false } = {}) {
   const c = typeof s === "string" ? SAMPLE_GROUP.get(s) ?? "" : SAMPLE_GROUP.get(s?.name) ?? classifySampleGroup(s), g = sampleGroupInfo(c);
   return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : h("small", { class: `dtag ${g.cls}` }, quietNormal ? g.short : g.label);
