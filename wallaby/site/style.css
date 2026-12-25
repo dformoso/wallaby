@@ -286,6 +286,18 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .evidence-scatter .alpha-line { stroke: var(--warn); stroke-width: 1.3; stroke-dasharray: 5 4; opacity: 0.85; }
 .evidence-scatter .alpha-lbl { fill: var(--warn); font-size: 11px; font-weight: 600; }
 .ev-ring-sw { border: 1.5px solid var(--ink); border-radius: 50%; background: none; }
+.reg-bar { display: flex; gap: 2px; height: 10px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.reg-bar i { display: block; height: 100%; }
+.reg-intron { background: var(--t3); }
+.reg-exon { background: var(--t1); }
+.reg-inter { background: var(--line-2); }
+.reg-other { background: var(--edge); }
+.reg-link { display: inline-flex; align-items: center; gap: 7px; color: inherit; text-decoration: none; }
+.reg-link:hover { color: var(--link); text-decoration: underline; }
+.top-genes-chart { width: 100%; height: auto; }
+.top-genes-chart a:hover rect:first-child { fill: var(--tint-2); }
+.top-genes-chart .fb-label { fill: var(--ink); font-size: 12px; }
+.top-genes-chart .fb-val { fill: var(--ink-2); font-size: 11px; }
 .c-start, .c-end, .c-id, .c-reads { white-space: nowrap; }
 .sheet.cards .c-chr { width: 92px; }
 .sheet.cards .c-pairs { min-width: 98px; }

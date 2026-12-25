@@ -520,7 +520,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, redrawAll };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -999,6 +999,30 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(svg.findAll(n => n.attrs.class === "ev-pt").length, 3, "plots all 3 transfers");
     assert.equal(svg.findAll(n => n.attrs.class === "alpha-line").length, 1, "draws alpha threshold line");
     assert.equal(svg.findAll(n => n.attrs.class === "ev-ring").length, 1, "adds outer ring for 2-study hit");
+  });
+  check("Loop 8 geneLollipop and genesOverviewStrip render exons, lollipops, region bar, and top-genes bars", () => {
+    const contigs = [{ name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true, genes: [] }];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hpv18", genes: "MYC", where: "intron", chr: "chr8", start: 1000, stop: 1200, samples: ["S1", "S2"], n_samples: 2,
+          gene_models: [{ name: "MYC", start: 500, end: 3000, strand: "+", exons: [[600, 900], [2000, 2600]] }],
+          breakpoint: joinFor(1100, { donor_chrom: "hpv18" }), joins: [joinFor(1100, { donor_chrom: "hpv18" })] },
+        { ...engineCall(2, { tier: 2 }), virus: "hpv18", genes: "MYC", where: "exon", chr: "chr8", start: 2100, stop: 2300, samples: ["S1"], n_samples: 1,
+          breakpoint: joinFor(2200, { donor_chrom: "hpv18" }), joins: [joinFor(2200, { donor_chrom: "hpv18" })] },
+      ]),
+      donor: { name: "screen_v3", length: 7857, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr8", 145138636]] },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
+    });
+    const lpHost = domContext.document.createElement("div");
+    dom.geneLollipop(lpHost, "MYC", dom.TRANSFERS);
+    const lpSvg = lpHost.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("gene-lollipop"))[0];
+    assert.ok(lpSvg, "geneLollipop renders SVG");
+    assert.equal(lpSvg.findAll(n => n.attrs.class === "lp-exon").length, 2, "draws both exons");
+    assert.equal(lpSvg.findAll(n => n.tag === "circle" && !("hidden" in n.attrs)).length, 2, "draws 2 lollipop dots");
+    const strip = dom.genesOverviewStrip({ tier: "all" }, [{ gene: "MYC", rows: dom.TRANSFERS, samples: 2, best: 1 }], new Map([["intron", 1], ["exon", 1]]));
+    assert.equal(strip.findAll(n => n.attrs.class === "reg-bar").length, 1, "renders region stacked bar");
+    assert.equal(strip.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("top-genes-chart")).length, 1, "renders top genes SVG chart");
   });
 }
 

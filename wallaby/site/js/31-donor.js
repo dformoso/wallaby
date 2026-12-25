@@ -244,3 +244,84 @@ function geneStrip(host, transfer, zoomed = false) {
   svg.append(s("text", { x: left, y: baseline + 32 }, `${transfer.chr}, ${distance(high - low)} shown`));
   host.append(svg);
 }
+
+// ---------- Lollipop plot of all insertions inside one human gene ----------
+
+function geneLollipop(host, sym, transfers) {
+  host.replaceChildren();
+  if (!transfers.length) return;
+  const up = sym.toUpperCase();
+  const entry = GENE_MODELS_BY_NAME.get(up) ?? (() => {
+    for (const t of transfers) {
+      const m = (t.gene_models ?? []).find(each => String(each.name ?? "").toUpperCase() === up);
+      if (m) return { chr: t.chr, model: m };
+    }
+    return null;
+  })();
+  const model = entry?.model ?? null;
+  const chr = entry?.chr ?? transfers[0].chr;
+  let low = Math.min(...transfers.map(t => Math.min(t.start, t.v.at)));
+  let high = Math.max(...transfers.map(t => Math.max(t.stop, t.v.at)));
+  if (model) {
+    low = Math.min(low, model.start);
+    high = Math.max(high, model.end);
+  }
+  const pad = Math.max(200, Math.round((high - low) * 0.05));
+  low = Math.max(1, low - pad);
+  high = high + pad;
+
+  const width = widthOf(host), left = 16, right = 16, plot = Math.max(80, width - left - right);
+  const height = 148, baseY = 104;
+  const x = pos => left + (pos - low) / Math.max(1, high - low) * plot;
+  const svg = s("svg", { class: "chart gene-lollipop", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": `${plural(transfers.length, "insertion")} along ${sym} on ${chr}. Arrow keys step between marks, Enter opens one.` });
+
+  // Gene backbone + strand + exons
+  if (model) {
+    const x0 = x(model.start), x1 = x(model.end);
+    svg.append(s("line", { x1: x0, x2: x1, y1: baseY, y2: baseY, stroke: "var(--ink-3)", "stroke-width": 2 }));
+    const arrow = model.strand === "-" ? -1 : model.strand === "+" ? 1 : 0;
+    if (arrow) {
+      let path = "";
+      for (let at2 = x0 + 18; at2 < x1 - 10; at2 += 28) path += `M${at2 - arrow * 3} ${baseY - 3.5}L${at2 + arrow * 2} ${baseY}L${at2 - arrow * 3} ${baseY + 3.5}`;
+      if (path) svg.append(s("path", { d: path, fill: "none", stroke: "var(--ink-3)", "stroke-width": 1.3 }));
+    }
+    for (const [a, b] of model.exons ?? []) {
+      svg.append(s("rect", { class: "lp-exon", x: x(a), y: baseY - 7, width: Math.max(2, x(b) - x(a)), height: 14, rx: 2, fill: "var(--ink-2)" }));
+    }
+    if (!model.exons?.length) svg.append(s("rect", { class: "lp-exon", x: x0, y: baseY - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
+  } else {
+    svg.append(s("line", { x1: left, x2: width - right, y1: baseY, y2: baseY, stroke: "var(--line-2)", "stroke-width": 4 }));
+  }
+
+  // Lollipop stems & dots (draw weak first so Confirmed/Probable sit on top)
+  const maxS = Math.max(1, top(transfers.map(t => t.v.nsamples)));
+  const marks = [];
+  for (const transfer of [...transfers].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {
+    const px = x(transfer.v.at);
+    const stem = 18 + Math.round(clamp((transfer.v.nsamples - 1) / Math.max(1, maxS - 1), 0, 1) * 46);
+    const cy = baseY - stem;
+    svg.append(s("line", { x1: px, x2: px, y1: baseY - 2, y2: cy, stroke: tierFill(transfer.v.tier), "stroke-width": 1.6 }));
+    dot(svg, px, cy, transfer.v.tier, 5);
+    marks.push({ transfer, x: px, y: cy });
+  }
+  // Labels above top non-overlapping peaks
+  const taken = [];
+  for (const mark of [...marks].sort((a, b) => a.transfer.v.tier - b.transfer.v.tier || b.transfer.v.nsamples - a.transfer.v.nsamples || a.transfer.v.rank - b.transfer.v.rank)) {
+    if (taken.length >= 6) break;
+    const text = donorShortLabel(mark.transfer.v.donor, 16);
+    const half = text.length * 3.4 + 4, lx = clamp(mark.x, left + half, width - right - half);
+    if (taken.some(each => Math.abs(each.x - lx) < each.half + half + 6 && Math.abs(each.y - mark.y) < 15)) continue;
+    taken.push({ x: lx, y: mark.y, half });
+    svg.append(s("text", { x: lx, y: mark.y - 10, "text-anchor": "middle", class: "strong halo" }, text));
+  }
+
+  // Ruler & caption
+  svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: baseY + 14, y2: baseY + 14 }));
+  for (const tick of ticks(low, high, plot, 120)) {
+    svg.append(s("line", { class: "axis", x1: x(tick), x2: x(tick), y1: baseY + 14, y2: baseY + 18 }),
+      s("text", { x: x(tick), y: baseY + 31, "text-anchor": "middle", class: "num" }, number(tick)));
+  }
+  svg.append(s("text", { x: left, y: height - 2 }, `${chr}, ${distance(high - low)} shown${model?.strand && model.strand !== "." ? ` · ${model.strand === "-" ? "−" : "+"} strand` : ""}`));
+  host.append(svg);
+  attachMarks(svg, marks);
+}
