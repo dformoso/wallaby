@@ -278,6 +278,85 @@ def test_the_script_parses(tmp_path):
     assert done.returncode == 0, done.stderr
 
 
+def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tmp_path, monkeypatch):
+    # Synthetic site covers tricky lexer cases: template literals with // lines, nested ${...},
+    # escaped backticks/backslashes, regexes holding quotes and */, strings holding /*, and CSS comments.
+    fake = tmp_path / "site"
+    (fake / "js").mkdir(parents=True)
+    (fake / "index.html").write_text("<html><head><style>{{style}}</style></head><body>{{prelude}}<script id=\"data\" type=\"text/plain\">{{data}}</script><script type=\"module\">{{script}}</script></body></html>", encoding="utf-8")
+    (fake / "style.css").write_text(
+        "/* full-line CSS comment */\n"
+        "/* multi-line\n   CSS comment */\n"
+        ".a { border: 1px/*sep*/solid red; content: \"/* keep css string */\"; }\n"
+        ".b { color: blue; /* inline CSS comment */ }\n",
+        encoding="utf-8",
+    )
+    (fake / "js" / "05-pack.js").write_text(
+        "// leading JS comment\n"
+        "  // indented JS comment\n"
+        "function inflate(x) { return x; } // keep inline comment\n"
+        "const ns = \"http://www.w3.org/2000/svg\";\n"
+        "const tpl = `line1\n"
+        "// keep inside template\n"
+        "  // keep indented inside template\n"
+        "\\` // still inside template \\\\\n"
+        "${`inner\n"
+        "// keep inside nested template\n`}`;\n"
+        "const tpl2 = `ends with backslash \\\\`;\n"
+        "// comment right after escaped-backslash template close\n"
+        "const re1 = /[&<>\"']/g;\n"
+        "const re2 = /\\d[\\d,]*/g;\n"
+        "const pathLike = \"chrUn/*_random/*_alt\";\n"
+        "// trailing JS comment after tricky tokens\n",
+        encoding="utf-8",
+    )
+    (fake / "app.js").write_text("export { inflate, ns, tpl, tpl2, re1, re2, pathLike };\n", encoding="utf-8")
+    monkeypatch.setattr(report, "SITE", fake)
+    document = json.loads(REAL.read_text(encoding="utf-8"))
+    out = tmp_path / "synthetic.html"
+    report.write_page(document, out)
+    html_text = out.read_text(encoding="utf-8")
+    style = re.search(r"<style>(.*?)</style>", html_text, re.S)[1]
+    script = re.search(r'<script type="module">(.*?)</script>', html_text, re.S)[1]
+    assert "full-line CSS comment" not in style and "multi-line" not in style and "inline CSS comment" not in style
+    assert 'content: "/* keep css string */"' in style and "border: 1px solid red;" in style
+    assert "// leading JS comment" not in script and "// indented JS comment" not in script and "// trailing JS comment" not in script
+    assert "// comment right after escaped-backslash template close" not in script
+    assert "function inflate(x) { return x; } // keep inline comment" in script
+    assert "http://www.w3.org/2000/svg" in script
+    assert "\n// keep inside template\n  // keep indented inside template\n" in script
+    assert "\\` // still inside template \\\\\n" in script
+    assert "`ends with backslash \\\\`;" in script
+    assert "\n// keep inside nested template\n" in script
+    assert "/[&<>\"']/g" in script and r"/\d[\d,]*/g" in script and '"chrUn/*_random/*_alt"' in script
+    assert "pack" in recover(html_text, packed=True), 'comment stripping must keep "function inflate(" detection working'
+    if shutil.which("node") is not None:
+        mjs = tmp_path / "synthetic.mjs"
+        mjs.write_text(script, encoding="utf-8")
+        done = subprocess.run(["node", "--check", str(mjs)], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+
+    # Now verify on the real site assets: emitted <script> parses cleanly, preserves SVG ns, and frees budget.
+    monkeypatch.undo()
+    real_out = tmp_path / "real.html"
+    report.write_page(document, real_out)
+    real_html = real_out.read_text(encoding="utf-8")
+    real_style = re.search(r"<style>(.*?)</style>", real_html, re.S)[1]
+    real_script = re.search(r'<script type="module">(.*?)</script>', real_html, re.S)[1]
+    raw_css = (report.SITE / "style.css").read_text(encoding="utf-8")
+    raw_js = "\n".join(file.read_text(encoding="utf-8") for file in report.scripts())
+    assert "http://www.w3.org/2000/svg" in real_script
+    assert len(real_style.encode()) < len(raw_css.encode()) and len(real_script.encode()) < len(raw_js.encode())
+    assert not re.search(r"(?m)^\s*//", real_script), "no full-line // comments remain in the real site script"
+    assert len(without_data(real_html).encode()) < PAGE_CODE_LIMIT - 30_000
+    assert "pack" in recover(real_html, packed=True)
+    if shutil.which("node") is not None:
+        real_mjs = tmp_path / "real.mjs"
+        real_mjs.write_text(real_script, encoding="utf-8")
+        done = subprocess.run(["node", "--check", str(real_mjs)], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+
+
 def test_every_view_the_router_names_is_written():
     code = "\n".join(file.read_text(encoding="utf-8") for file in report.scripts())
     router = re.search(r"const VIEWS = \{(.*?)\};", code, re.S)[1]

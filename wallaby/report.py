@@ -25,6 +25,274 @@ SITE = Path(__file__).parent / "site"
 SLOT = re.compile(r"\{\{(\w+)\}\}")
 SHOWN = 10  # insertions listed in the plain-HTML answer
 LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
+_REGEX_PREFIX_WORDS = frozenset({"return", "throw", "case", "delete", "void", "typeof", "yield", "await", "in", "instanceof", "new", "of", "do", "else", "export", "default", "extends"})
+_COND_WORDS = frozenset({"if", "while", "for", "with"})
+_REGEX_AFTER_PUNCT = frozenset("([{,;:=!?~&|^+-*%<>}")
+
+
+def _line_blank_before(out):
+    for chunk in reversed(out):
+        for ch in reversed(chunk):
+            if ch == "\n":
+                return True
+            if ch not in " \t\r":
+                return False
+    return True
+
+
+def _trim_blank_tail(out):
+    while out:
+        tail = out[-1].rstrip(" \t\r")
+        if tail:
+            out[-1] = tail
+            return
+        out.pop()
+
+
+def _last_char(out):
+    for chunk in reversed(out):
+        if chunk:
+            return chunk[-1]
+    return ""
+
+
+def strip_css_comments(text):
+    """Removes CSS /* ... */ comments while preserving quoted strings and token boundaries."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ("'", '"'):
+            quote, start = ch, i
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            out.append(text[start:i])
+        elif ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            end = n if end == -1 else end + 2
+            if _line_blank_before(out):
+                pos = end
+                while pos < n and text[pos] in " \t\r":
+                    pos += 1
+                if pos == n or text[pos] == "\n":
+                    _trim_blank_tail(out)
+                    i = pos + (1 if pos < n else 0)
+                    continue
+            prev, nxt = _last_char(out), (text[end] if end < n else "")
+            if prev and nxt and (prev.isalnum() or prev in "%_-") and (nxt.isalnum() or nxt in "%_-"):
+                out.append(" ")
+            i = end
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def strip_js_comments(text):
+    """Removes full-line JS // comments outside backtick template literals, strings, regex literals, and block comments."""
+    out, i, n = [], 0, len(text)
+    state, brace_stack, paren_cond = "code", [], []
+    line_start, indent = True, ""
+    regex_allowed, after_dot, prev_word = True, False, ""
+
+    def flush():
+        nonlocal line_start, indent
+        if indent:
+            out.append(indent)
+            indent = ""
+        line_start = False
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if state == "code":
+            if ch == "\n":
+                if indent:
+                    out.append(indent)
+                    indent = ""
+                out.append("\n")
+                line_start = True
+                i += 1
+            elif ch in " \t\r":
+                if line_start:
+                    indent += ch
+                else:
+                    out.append(ch)
+                i += 1
+            elif ch == "/" and nxt == "/":
+                end = text.find("\n", i + 2)
+                if end == -1:
+                    end = n
+                if line_start and not brace_stack:
+                    indent = ""
+                    i = end + (1 if end < n else 0)
+                else:
+                    flush()
+                    out.append(text[i:end])
+                    i = end
+            elif ch == "/" and nxt == "*":
+                flush()
+                end = text.find("*/", i + 2)
+                end = n if end == -1 else end + 2
+                out.append(text[i:end])
+                i = end
+            elif ch == "'":
+                flush()
+                state = "squote"
+                out.append(ch)
+                after_dot, prev_word = False, ""
+                i += 1
+            elif ch == '"':
+                flush()
+                state = "dquote"
+                out.append(ch)
+                after_dot, prev_word = False, ""
+                i += 1
+            elif ch == "`":
+                flush()
+                state = "template"
+                out.append(ch)
+                after_dot, prev_word = False, ""
+                i += 1
+            elif ch == "/":
+                flush()
+                if regex_allowed:
+                    j, in_class, closed = i + 1, False, False
+                    while j < n:
+                        rc = text[j]
+                        if rc == "\n":
+                            break
+                        if rc == "\\":
+                            j += 2
+                            continue
+                        if rc == "[":
+                            in_class = True
+                        elif rc == "]":
+                            in_class = False
+                        elif rc == "/" and not in_class:
+                            j += 1
+                            while j < n and text[j].isalpha():
+                                j += 1
+                            closed = True
+                            break
+                        j += 1
+                    if closed:
+                        out.append(text[i:j])
+                        i = j
+                        regex_allowed, after_dot, prev_word = False, False, ""
+                        continue
+                out.append(ch)
+                regex_allowed, after_dot, prev_word = True, False, ""
+                i += 1
+            elif ch.isalpha() or ch in "_$":
+                flush()
+                j = i + 1
+                while j < n and (text[j].isalnum() or text[j] in "_$"):
+                    j += 1
+                word = text[i:j]
+                out.append(word)
+                if not after_dot and word in _REGEX_PREFIX_WORDS:
+                    regex_allowed, prev_word = True, word
+                else:
+                    regex_allowed, prev_word = False, ("" if after_dot else word)
+                after_dot = False
+                i = j
+            elif ch.isdigit() or (ch == "." and nxt.isdigit()):
+                flush()
+                j = i + 1
+                while j < n and (text[j].isalnum() or text[j] in "._"):
+                    j += 1
+                out.append(text[i:j])
+                regex_allowed, after_dot, prev_word = False, False, ""
+                i = j
+            elif ch == ".":
+                flush()
+                out.append(ch)
+                regex_allowed, after_dot, prev_word = False, True, ""
+                i += 1
+            elif ch == "(" :
+                flush()
+                out.append(ch)
+                paren_cond.append(prev_word in _COND_WORDS)
+                regex_allowed, after_dot, prev_word = True, False, ""
+                i += 1
+            elif ch == ")":
+                flush()
+                out.append(ch)
+                regex_allowed = paren_cond.pop() if paren_cond else False
+                after_dot, prev_word = False, ""
+                i += 1
+            elif ch == "{" and brace_stack:
+                flush()
+                out.append(ch)
+                brace_stack[-1] += 1
+                regex_allowed, after_dot, prev_word = True, False, ""
+                i += 1
+            elif ch == "}" and brace_stack:
+                flush()
+                out.append(ch)
+                if brace_stack[-1] == 0:
+                    brace_stack.pop()
+                    state = "template"
+                else:
+                    brace_stack[-1] -= 1
+                    regex_allowed = True
+                after_dot, prev_word = False, ""
+                i += 1
+            elif ch in ("+", "-") and nxt == ch:
+                flush()
+                out.append(text[i:i + 2])
+                after_dot, prev_word = False, ""
+                i += 2
+            else:
+                flush()
+                out.append(ch)
+                regex_allowed = ch in _REGEX_AFTER_PUNCT
+                after_dot, prev_word = False, ""
+                i += 1
+        elif state == "squote":
+            if ch == "\\":
+                out.append(text[i:i + 2])
+                i += 2
+            else:
+                out.append(ch)
+                if ch == "'":
+                    state, regex_allowed = "code", False
+                i += 1
+        elif state == "dquote":
+            if ch == "\\":
+                out.append(text[i:i + 2])
+                i += 2
+            else:
+                out.append(ch)
+                if ch == '"':
+                    state, regex_allowed = "code", False
+                i += 1
+        elif state == "template":
+            if ch == "\\":
+                out.append(text[i:i + 2])
+                i += 2
+            elif ch == "`":
+                out.append(ch)
+                state, regex_allowed = "code", False
+                i += 1
+            elif ch == "$" and nxt == "{":
+                out.append("${")
+                brace_stack.append(0)
+                state, regex_allowed, line_start, indent = "code", True, False, ""
+                i += 2
+            else:
+                out.append(ch)
+                i += 1
+    if indent:
+        out.append(indent)
+    return "".join(out)
 
 # The library calls some viruses by the name of their file; the page writes them as people do. The same list is in site/js/10-model.js.
 VIRUS_NAMES = {"hpv16": "HPV16", "hpv18": "HPV18", "hbv": "HBV", "htlv1": "HTLV-1", "ebv": "EBV", "kshv": "KSHV", "hhv6a": "HHV-6A", "hhv6b": "HHV-6B", "mcpyv": "MCPyV", "sv40": "SV40", "aav2": "AAV2", "hadv5": "HAdV-5"}
@@ -156,7 +424,7 @@ def encode(results):
 def write_page(results, path):
     """Writes the page for a results document, as one file that opens without a server."""
     results = unpack(results)  # a document that is already packed is first read as the whole one: the answer written into the page is made from that
-    script = "\n".join(file.read_text(encoding="utf-8") for file in scripts() if file.exists())
+    script = strip_js_comments("\n".join(file.read_text(encoding="utf-8") for file in scripts() if file.exists()))
     # The page carries the packed form (pack.py): the same findings, much smaller. A site that is kept as it was (WALLABY_SITE) may be one from before it could read that form:
     # it gets the whole document, as it always had.
     meta, text = results.get("meta") or {}, encode(pack(results, reuse=True) if "function inflate(" in script else results).encode()
@@ -164,7 +432,7 @@ def write_page(results, path):
     parts = {
         "title": html.escape(str(meta.get("title") or "Gene transfers")), "headline": html.escape(str(meta.get("headline") or "")),
         "summary": html.escape(tidy(str(meta.get("summary") or ""))), "prelude": prelude(results),
-        "style": (SITE / "style.css").read_text(encoding="utf-8"), "script": script.replace("</script", "<\\/script"),
+        "style": strip_css_comments((SITE / "style.css").read_text(encoding="utf-8")), "script": script.replace("</script", "<\\/script"),
         "data": base64.b64encode(packed).decode(),
     }
     page = (SITE / "index.html").read_text(encoding="utf-8")
