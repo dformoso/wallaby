@@ -26,15 +26,17 @@ function viewDonors(route) {
   if (SCREEN && MULTI) root.append(subtabs("Donors views", [["Donors & Library", address("donors", { tier: ask.tier }), true], ["All Donors × Samples", address("donors/samples", { tier: ask.tier }), false]]));
   root.append(pageHead("Donors", CONTIGS.length ? `${number(CONTIGS.length)} sequences · ${number(READS.size)} with reads · ${number(joined)} with calls` : "No donor metadata.", levelMenu(tidy({ tier: ask.tier }), other => at({ tier: other.tier }))));
   if (!CONTIGS.length) return finish("Donors", root, "donors");
+  const libByKind = new Map(), foundByKind = new Map();
   if (KINDS.length > 1) {
-    const libByKind = new Map(), foundByKind = new Map();
     for (const c of CONTIGS) {
       libByKind.set(c.kind, (libByKind.get(c.kind) ?? 0) + 1);
       if (isFound(c)) foundByKind.set(c.kind, (foundByKind.get(c.kind) ?? 0) + 1);
     }
-    root.append(h("div", { class: "insights-strip", role: "group", "aria-label": "Library summary by category" }, KINDS.map(kind => h("a", { class: `insight-card${ask.kind === kind ? " active" : ""}`, href: at({ kind: ask.kind === kind ? "" : kind, family: "" }), "aria-current": ask.kind === kind ? "true" : undefined },
-      h("span", { class: "ic-k" }, kindDot(kind), kindName(kind)), h("b", { class: "ic-n" }, number(libByKind.get(kind) ?? 0)), h("small", { class: "ic-d" }, `${number(foundByKind.get(kind) ?? 0)} detected · ${number(insByKind.get(kind) ?? 0)} calls`)))));
   }
+  const kindTip = kind => {
+    const summary = `${number(libByKind.get(kind) ?? 0)} in library · ${number(foundByKind.get(kind) ?? 0)} detected · ${number(insByKind.get(kind) ?? 0)} calls`;
+    return KIND_TIPS[kind] ? [KIND_TIPS[kind], summary] : summary;
+  };
   const famStats = new Map();
   for (const c of selectDonors({ ...ask, family: "" })) {
     const fam = donorFamily(c.name);
@@ -50,7 +52,7 @@ function viewDonors(route) {
     ...famList.map(item => ({ text: short(item.fam, 30), title: item.fam, href: at({ family: item.fam }), current: ask.family.toLowerCase() === item.fam.toLowerCase(), count: item.count })),
   ], { key: "donor-family", list: "donors" }) : null;
   root.append(h("div", { class: "filters" }, h("div", { class: "choice" }, h("span", { class: "label" }, "Show"), donorChip("Found", { all: false }, !ask.all, "found", "Donors with reads or calls"), donorChip("All", { all: true }, ask.all, "all", "Every sequence in the donor library")),
-      KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Category"), donorChip("Any", { kind: "", family: "" }, !ask.kind, "kind-"), KINDS.map(kind => donorChip(kindName(kind), { kind, family: "" }, ask.kind === kind, `kind-${kind}`, KIND_TIPS[kind]))) : null,
+      KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Category"), donorChip("Any", { kind: "", family: "" }, !ask.kind, "kind-"), KINDS.map(kind => donorChip(kindName(kind), { kind, family: "" }, ask.kind === kind, `kind-${kind}`, kindTip(kind)))) : null,
       h("div", { class: "menus line" }, famMenu, donorSearch(ask, at))));
   root.append(rows.length ? sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { tier: ask.tier }) }, donorShortLabel(row.contig.name, 42)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },

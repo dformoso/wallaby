@@ -222,20 +222,22 @@ function notice(kind, ...content) {
   return h("div", { class: `notice ${kind}`, role: kind === "bad" ? "alert" : "note" }, icon(kind === "note" ? "info" : "warn"), h("div", null, ...content));
 }
 // The cautions of the document: the note on RNA, samples that failed, a run that has not finished, and the run's own warnings behind a fold
-function notices() {
+function notices({ overview = false } = {}) {
   const box = h("div", { class: "notices" });
   if (META.note) box.append(notice("warn", h("p", null, META.note)));
-  const failed = SAMPLES.filter(sample => stageOf(sample) === "failed");
-  if (failed.length) box.append(notice("bad", h("p", null, bold(`${plural(failed.length, "sample")} failed: `), failed.slice(0, 5).flatMap((sample, at) => [at ? ", " : "", h("a", { href: sampleHref(sample.name) }, sample.name)]), failed.length > 5 ? ` and ${failed.length - 5} more` : "", `. ${failed.length === 1 ? "Its" : "Their"} insertions are missing from every list here.`)));
-  for (const [key, message] of Object.entries(FAILURES)) {
-    if (!BY_SAMPLE.has(key)) box.append(notice("bad", h("p", null, bold(`${upper(key)} failed. `), "This belongs to the run, not to one sample."), h("pre", null, message)));
+  if (!overview) {
+    const failed = SAMPLES.filter(sample => stageOf(sample) === "failed");
+    if (failed.length) box.append(notice("bad", h("p", null, bold(`${plural(failed.length, "sample")} failed: `), failed.slice(0, 5).flatMap((sample, at) => [at ? ", " : "", h("a", { href: sampleHref(sample.name) }, sample.name)]), failed.length > 5 ? ` and ${failed.length - 5} more` : "", `. ${failed.length === 1 ? "Its" : "Their"} insertions are missing from every list here.`)));
+    for (const [key, message] of Object.entries(FAILURES)) {
+      if (!BY_SAMPLE.has(key)) box.append(notice("bad", h("p", null, bold(`${upper(key)} failed. `), "This belongs to the run, not to one sample."), h("pre", null, message)));
+    }
+    if (META.finished === false && !following) {
+      const done = SAMPLES.filter(sample => ["done", "failed"].includes(stageOf(sample))).length;
+      box.append(notice("note", h("p", null, `The run had not finished when this page was written: ${number(done)} of ${number(SAMPLES.length)} samples were done, so more insertions may appear.`)));
+    }
+    const warnings = (META.warnings ?? []).filter(text => !/more than the page carries.*without their bases/i.test(String(text)));
+    if (warnings.length) box.append(fold(plural(warnings.length, "note on this run", "notes on this run"), () => h("ul", { class: "plain" }, warnings.map(text => h("li", null, text))), { id: "warnings", open: warnings.length === 1 }));
   }
-  if (META.finished === false && !following) {
-    const done = SAMPLES.filter(sample => ["done", "failed"].includes(stageOf(sample))).length;
-    box.append(notice("note", h("p", null, `The run had not finished when this page was written: ${number(done)} of ${number(SAMPLES.length)} samples were done, so more insertions may appear.`)));
-  }
-  const warnings = META.warnings ?? [];
-  if (warnings.length) box.append(fold(plural(warnings.length, "note on this run", "notes on this run"), () => h("ul", { class: "plain" }, warnings.map(text => h("li", null, text))), { id: "warnings", open: warnings.length === 1 }));
   return box.children.length ? box : null;
 }
 

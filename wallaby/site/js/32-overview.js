@@ -1,6 +1,6 @@
 // 32-overview: overview tabs (Genes×Donors, Groups×Donors, Chromosomes, Hotspots).
 
-const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "study", ageMetric: "count", ageScope: "all", expanded: new Set() };
+const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "study", ageMetric: "count", expanded: new Set() };
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
 const KIND_FILL = { virus: "var(--k-virus)", bacterial_te: "var(--k-bact)", transposon: "var(--k-bact)", shared_te: "var(--k-shared)", vector: "var(--k-vec)", control: "var(--k-ctrl)", donor: "var(--edge)" };
 
@@ -78,42 +78,6 @@ function activeDonors(rows, { includeReads = false, limit = overviewState.donorL
   return { shown: limit > 0 ? ordered.slice(0, limit) : ordered, total: ordered.length, counts };
 }
 
-function insightsStrip(filter) {
-  if (!MULTI || KINDS.length < 2) return null;
-  const base = { ...without(tidy(filter), "kind"), family: "", donor: [] };
-  const cards = KINDS.map(kind => {
-    const kf = { ...base, kind };
-    const matched = select(kf), n = matched.length;
-    const donorsHit = unique(matched.map(t => t.v.donor));
-    const samplesHit = unique(matched.flatMap(t => t.v.samples)).length;
-    const familiesHit = unique(matched.map(t => donorFamily(t.v.donor))).length;
-    let detail = "", tone = "";
-    if (kind === "virus") detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;
-    else if (kind === "bacterial_te") detail = `${plural(familiesHit, "family", "families")} · ${plural(samplesHit, "sample")}`;
-    else if (kind === "shared_te") {
-      const outside = matched.filter(t => t.outside_known_human_te).length;
-      const inside = matched.filter(t => t.human_repeat).length;
-      detail = `${number(outside)} outside human TE · ${number(inside)} inside`;
-    } else if (kind === "vector") detail = `decoy sink (${plural(donorsHit.length, "vector")})`;
-    else if (kind === "control") {
-      detail = n === 0 ? "0 hits (clean)" : "check artifact";
-      tone = n === 0 ? " ok" : " warn";
-    } else detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;
-    const tiers = [0, 0, 0, 0];
-    for (const t of matched) { const ti = t.v.tier; if (ti >= 1 && ti <= 4) tiers[ti - 1]++; }
-    const tierBar = h("span", { class: "ic-bar", "aria-hidden": "true" }, n ? tiers.map((cnt, i) => (cnt ? h("i", { class: `t${i + 1}`, style: { width: `${(cnt / n * 100).toFixed(1)}%` } }) : null)) : null);
-    const card = h("a", {
-      class: `insight-card${filter.kind === kind ? " active" : ""}${tone}`,
-      href: listHref(kf),
-      "data-count": n,
-      "data-list": "insertions",
-      "aria-current": filter.kind === kind ? "true" : undefined,
-    }, h("span", { class: "ic-k" }, kindDot(kind), kindName(kind)), h("b", { class: "ic-n" }, number(n)), tierBar, h("small", { class: "ic-d" }, detail));
-    return card;
-  });
-  return h("div", { class: "insights-strip", role: "group", "aria-label": "Findings by donor category" }, cards);
-}
-
 function overviewTabs(rows) {
   const tabs = [];
   if (ANNOTATED || MULTI) tabs.push(["heatmap", ANNOTATED ? (MULTI ? "Genes × Donors" : "Genes") : "Donors"]);
@@ -151,8 +115,6 @@ function overviewBlock(filter) {
       return;
     }
     host.replaceChildren();
-    const strip = insightsStrip(f);
-    if (strip) host.append(strip);
     if (!rows.length && overviewState.tab !== "cohort" && overviewState.tab !== "age") {
       host.append(h("p", { class: "muted overview-empty" }, "No insertions match the current filters."));
     } else if (overviewState.tab === "heatmap") {
@@ -432,33 +394,9 @@ function drawOverviewSignal(host, filter, rows) {
   const total = Math.max(1, rows.length);
   const width = Math.max(280, Math.floor((widthOf(host) - 24) / 2));
 
-  // Panel 1: Evidence tier funnel + Repeat & biological context
-  const tierCounts = [1, 2, 3, 4].map(tier => {
-    const matched = rows.filter(t => t.v.tier === tier);
-    return { tier, n: matched.length, samples: unique(matched.flatMap(t => t.v.samples)).length };
-  });
-  const maxTier = Math.max(1, top(tierCounts.map(each => each.n)));
-  const fLeft = 92, fRight = 104, fRowH = 26, fBarH = 16, fPlotW = Math.max(60, width - fLeft - fRight);
-  const funnelSvg = s("svg", { class: "chart signal-funnel", width, height: 12 + 4 * fRowH, viewBox: `0 0 ${width} ${12 + 4 * fRowH}`, role: "group", "aria-label": "Putative insertions by evidence tier" });
-  tierCounts.forEach(({ tier, n, samples }, i) => {
-    const y = 6 + i * fRowH;
-    const barW = n ? Math.max(3, n / maxTier * fPlotW) : 0;
-    const info = tierInfo(tier);
-    const link = s("a", { href: listHref({ ...filter, tier: String(tier) }) },
-      s("rect", { x: 0, y: y - 2, width, height: fRowH - 2, rx: 4, fill: "transparent" }),
-      s("text", { x: fLeft - 10, y: y + 12, "text-anchor": "end", class: "fb-label" }, info.label),
-      s("rect", { x: fLeft, y: y + 1, width: fPlotW, height: fBarH, rx: 4, fill: "var(--tint)" }),
-      barW ? s("rect", { x: fLeft, y: y + 1, width: barW, height: fBarH, rx: 4, fill: tierFill(tier) }) : null,
-      s("text", { x: fLeft + fPlotW + 10, y: y + 12, class: "num fb-val" }, `${number(n)} (${percent(n / total)})`));
-    tipOn(link, () => [
-      `${info.label} (Tier ${tier})`,
-      `${plural(n, "insertion")} (${percent(n / total)}) in ${plural(samples, "sample")}`,
-      info.rule ? short(upper(info.rule), 96) : "",
-    ].filter(Boolean));
-    funnelSvg.append(link);
-  });
-
+  // Panel 1: Repeat & biological context (clickable filter links where applicable)
   const ctx = { out: 0, inTe: 0, bioOther: 0, vec: 0, ctrl: 0 };
+  let bioOtherVirus = false, bioOtherNonVirus = false;
   for (const t of rows) {
     const kind = CONTIG.get(t.v.donor)?.kind;
     if (kind === "control") ctx.ctrl++;
@@ -466,23 +404,32 @@ function drawOverviewSignal(host, filter, rows) {
     else if (isBioKind(kind)) {
       if (t.outside_known_human_te) ctx.out++;
       else if (t.human_repeat) ctx.inTe++;
-      else ctx.bioOther++;
-    } else ctx.bioOther++;
+      else { ctx.bioOther++; if (kind === "virus") bioOtherVirus = true; else bioOtherNonVirus = true; }
+    } else { ctx.bioOther++; bioOtherNonVirus = true; }
   }
+  const hasBio = KINDS.some(isBioKind);
+  const bioOtherTarget = bioOtherVirus && !bioOtherNonVirus && KINDS.includes("virus") ? { ...filter, kind: "virus" } : hasBio ? { ...filter, kind: "bio" } : null;
   const ctxItems = [
-    ["Bio — outside human TE", ctx.out, "ctx-out"],
-    ["Bio — inside/near human TE", ctx.inTe, "ctx-in"],
-    ["Bio — virus / other", ctx.bioOther, "ctx-bio"],
-    ["Lab vectors", ctx.vec, "ctx-vec"],
-    ["Negative controls", ctx.ctrl, "ctx-ctrl"],
+    ["Bio — outside human TE", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "filter to biological donors"],
+    ["Bio — inside/near human TE", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "filter to biological donors"],
+    ["Bio — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? `filter to ${kindName("virus").toLowerCase()}` : "filter to biological donors"],
+    ["Lab vectors", ctx.vec, "ctx-vec", KINDS.includes("vector") ? { ...filter, kind: "vector" } : null, "filter to lab vectors"],
+    ["Negative controls", ctx.ctrl, "ctx-ctrl", KINDS.includes("control") ? { ...filter, kind: "control" } : null, "filter to negative controls"],
   ].filter(([, n]) => n > 0);
   const leftPanel = h("div", { class: "stack-s signal-panel" },
-    h("h3", null, "Evidence tiers"),
-    funnelSvg,
     h("h3", null, "Repeat & biological context"),
     h("div", { class: "ctx-bar", role: "img", "aria-label": ctxItems.map(([lbl, n]) => `${lbl}: ${n}`).join(", ") },
-      ctxItems.map(([, n, cls]) => h("i", { class: cls, style: { width: `${(n / total * 100).toFixed(1)}%` } }))),
-    h("div", { class: "legend small" }, ctxItems.map(([lbl, n, cls]) => h("span", null, h("i", { class: `sw ${cls}` }), `${lbl} (${number(n)})`))));
+      ctxItems.map(([lbl, n, cls, target, action]) => {
+        const segEl = target
+          ? h("a", { class: cls, href: listHref(target), style: { width: `${(n / total * 100).toFixed(1)}%` }, "aria-label": `${lbl} (${number(n)}) — ${action}` })
+          : h("i", { class: cls, style: { width: `${(n / total * 100).toFixed(1)}%` } });
+        return tipOn(segEl, [lbl, `${plural(n, "insertion")} (${percent(n / total)})${target ? ` — ${action}` : ""}`]);
+      })),
+    h("div", { class: "legend small" }, ctxItems.map(([lbl, n, cls, target, action]) => {
+      const text = `${lbl} (${number(n)})`;
+      if (!target) return h("span", null, h("i", { class: `sw ${cls}` }), text);
+      return tipOn(h("a", { class: "reg-link", href: listHref(target) }, h("i", { class: `sw ${cls}` }), text), [lbl, `${plural(n, "insertion")} (${percent(n / total)}) — ${action}`]);
+    })));
 
   // Panel 2: Top cautions clickable SVG bar chart
   const flagCounts = new Map();
@@ -991,16 +938,17 @@ const ageRangeOf = code => {
 function drawOverviewAge(host, filter, _rows, redraw) {
   const baseFilter = without(filter, "age");
   const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
-  const poolSamples = (doneSamples.length ? doneSamples : SAMPLES).filter(sample => SAMPLE_AGE.get(sample.name) != null && sampleGroupInfo(SAMPLE_GROUP.get(sample.name))?.role !== "control");
+  const basePool = (doneSamples.length ? doneSamples : SAMPLES).filter(sample => SAMPLE_AGE.get(sample.name) != null);
+  const poolSamples = filter.group
+    ? basePool.filter(sample => sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group))
+    : basePool.filter(sample => sampleGroupInfo(SAMPLE_GROUP.get(sample.name))?.role !== "control");
   if (!poolSamples.length) {
-    host.append(h("p", { class: "muted overview-empty" }, "No finished samples have recorded donor ages yet."));
+    host.append(h("p", { class: "muted overview-empty" }, filter.group ? "No finished samples in the selected group have recorded donor ages yet." : "No finished samples have recorded donor ages yet."));
     return;
   }
-  const hasControls = SAMPLES.some(s => sampleGroupInfo(SAMPLE_GROUP.get(s.name))?.role === "control");
+  const hasControls = !filter.group && SAMPLES.some(s => sampleGroupInfo(SAMPLE_GROUP.get(s.name))?.role === "control");
   const grpOf = s => SAMPLE_GROUP.get(s.name) || "primary_solid";
-  const scopeGroups = ["primary_blood", "primary_solid", "primary_tumor"].filter(k => poolSamples.some(s => grpOf(s) === k));
-  if (overviewState.ageScope !== "all" && !scopeGroups.includes(overviewState.ageScope)) overviewState.ageScope = "all";
-  const scopeSamples = poolSamples.filter(s => overviewState.ageScope === "all" || grpOf(s) === overviewState.ageScope);
+  const scopeGroups = SAMPLE_GROUPS.map(g => g.key).filter(k => poolSamples.some(s => grpOf(s) === k));
 
   const insBySample = new Map();
   for (const t of select(baseFilter)) {
@@ -1016,7 +964,7 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   const metric = overviewState.ageMetric;
   const metricLabel = metric === "count" ? "Insertions / sample" : metric === "rate" ? "Insertions / 30× depth" : "Donor reads (RPM)";
 
-  const pts = scopeSamples.map(sample => {
+  const pts = poolSamples.map(sample => {
     const x = SAMPLE_AGE.get(sample.name), count_ = insBySample.get(sample.name) ?? 0;
     let y = count_;
     if (metric === "rate") {
@@ -1033,12 +981,10 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   });
 
   const stats = ageCorrelationStats(pts);
-  const studyCount = unique(scopeSamples.map(sample => sample.study).filter(Boolean)).length;
-  const scopeOpts = [["all", "All cohort"], ...scopeGroups.map(k => [k, sampleGroupInfo(k).label])];
+  const studyCount = unique(poolSamples.map(sample => sample.study).filter(Boolean)).length;
 
   const controls = h("div", { class: "overview-tools age-tools" },
     seg("Metric", [["count", "Insertions"], ["rate", "Per 30× depth"], ["rpm", "Donor RPM"]], metric, v => { overviewState.ageMetric = v; redraw(); }),
-    seg("Samples", scopeOpts, overviewState.ageScope, v => { overviewState.ageScope = v; redraw(); }),
     filter.age ? h("span", { class: "small muted" }, `Highlighting ${ageFilterLabel(filter.age)} · `, h("a", { href: listHref(baseFilter) }, "Clear age")) : null);
 
   let badgeCls = "muted", badgeTxt = `Need ≥6 aged samples (n=${number(stats.n)})`;
@@ -1125,7 +1071,7 @@ function drawOverviewAge(host, filter, _rows, redraw) {
     }));
   }
 
-  const kindColor = { primary_blood: "var(--sg-blood)", primary_solid: "var(--sg-solid)", primary_tumor: "var(--sg-tumor)" };
+  const kindColor = { control_cell_line: "var(--sg-ctl-cell)", control_primary: "var(--sg-ctl-prim)", primary_blood: "var(--sg-blood)", primary_solid: "var(--sg-solid)", primary_tumor: "var(--sg-tumor)" };
   for (const pt of pts) {
     const dot = s("circle", {
       class: "age-pt", cx: sx(pt.x), cy: sy(pt.y), r: pt.inFilter ? 4.2 : 3.2,

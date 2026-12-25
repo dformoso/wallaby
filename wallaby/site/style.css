@@ -291,11 +291,11 @@ i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{backgrou
 .title .sub .dtag { margin-top: 0; vertical-align: 1px; }
 .signal-grid { align-items: start; }
 .signal-panel h3 { font-size: var(--f-2); }
-.signal-funnel a:hover rect:first-child, .signal-cautions a:hover rect:first-child { fill: var(--tint-2); }
-.signal-funnel .fb-label, .signal-cautions .fb-label { fill: var(--ink); font-size: 12px; }
-.signal-funnel .fb-val, .signal-cautions .fb-val { fill: var(--ink-2); font-size: 12px; }
+.signal-cautions a:hover rect:first-child { fill: var(--tint-2); }
+.signal-cautions .fb-label { fill: var(--ink); font-size: 12px; }
+.signal-cautions .fb-val { fill: var(--ink-2); font-size: 12px; }
 .ctx-bar { display: flex; gap: 2px; height: 10px; overflow: hidden; border-radius: 999px; background: var(--line); }
-.ctx-bar i { display: block; height: 100%; }
+.ctx-bar i, .ctx-bar a { display: block; height: 100%; }
 .ctx-out { background: var(--ok); }
 .ctx-in { background: var(--warn); }
 .ctx-bio { background: var(--k-virus); }
@@ -576,26 +576,12 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .kdot.k-vector { background: var(--k-vec); }
 .kdot.k-control { background: var(--k-ctrl); }
 .chip .kdot { margin-right: 0; }
-.insight-card .ic-k { display: inline-flex; align-items: center; }
-.insight-card .kdot { margin-right: 5px; }
-.ic-bar { display: flex; gap: 1px; height: 5px; margin: 3px 0 2px; overflow: hidden; border-radius: 999px; background: var(--line); }
-.ic-bar i { display: block; height: 100%; }
-.ic-bar i.t1 { background: var(--t1); }
-.ic-bar i.t2 { background: var(--t2); }
-.ic-bar i.t3 { background: var(--t3); }
-.ic-bar i.t4 { background: var(--t4); }
 .dtag { display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; }
 .dtag.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .dtag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .dtag.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .dtag.muted { background: var(--tint-2); color: var(--ink-3); }
 .stag { display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--t2) 14%, transparent); color: light-dark(var(--t1), var(--t3)); font-size: 11px; font-weight: 600; line-height: 1.4; }
-#live-more summary { width: fit-content; color: var(--ink-2); font-size: var(--f-1); cursor: pointer; }
-.gauges { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); padding-top: var(--s-2); font-size: var(--f-1); }
-.gauges div { min-width: 130px; }
-.gauges dt { color: var(--ink-3); } .gauges dd { font-weight: 600; }
-.gauges svg { width: 100%; height: 20px; }
-.gauges path { fill: none; stroke: var(--ink-2); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 
 /* ---------- Before the script has run ---------- */
 .prelude { display: grid; gap: var(--s-4); }
@@ -671,15 +657,6 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .chr-n { color: var(--ink-3); min-width: 22px; text-align: right; }
 
 /* ---------- How it works summary card ---------- */
-.insights-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: var(--s-2); }
-.insight-card { display: grid; gap: 2px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); color: var(--ink); text-decoration: none; transition: border-color 120ms ease, background 120ms ease; }
-.insight-card:hover { border-color: var(--edge); background: var(--tint-2); }
-.insight-card.active { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-.insight-card .ic-k { color: var(--ink-2); font-size: 12px; font-weight: 600; line-height: 1.25; }
-.insight-card .ic-n { font-size: var(--f-3); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.insight-card .ic-d { color: var(--ink-3); font-size: 12px; line-height: 1.3; }
-.insight-card.ok .ic-d { color: var(--ok); font-weight: 600; }
-.insight-card.warn .ic-d { color: var(--warn); font-weight: 600; }
 .how-card { padding: var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }
 .how-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3); }
 .how-step { padding: var(--s-3); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }

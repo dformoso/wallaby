@@ -522,8 +522,21 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
+  const readTip = el => {
+    const tipEl = new FakeNode("div");
+    tipEl.offsetWidth = 100; tipEl.offsetHeight = 40;
+    const prevGet = domContext.document.getElementById, prevW = domContext.innerWidth, prevH = domContext.innerHeight;
+    domContext.document.getElementById = id => (id === "tip" ? tipEl : prevGet(id));
+    domContext.innerWidth = 1200; domContext.innerHeight = 800;
+    try {
+      for (const fn of el?.listeners?.pointermove ?? []) fn({ clientX: 20, clientY: 20 });
+      return tipEl.textContent;
+    } finally {
+      domContext.document.getElementById = prevGet; domContext.innerWidth = prevW; domContext.innerHeight = prevH;
+    }
+  };
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
       engineCall(1),
@@ -698,7 +711,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.cautionWord("negative_control"), "negative control");
     assert.match(dom.datasetLine().textContent, /1 \/ 300 WGS/, "datasetLine shows Cohort done / 300 WGS");
   });
-  check("donorFamily, kindChips, bio-only filter, insightsStrip, and By family overview tab work with exact counts", () => {
+  check("donorFamily, kindChips enriched tips, bio-only filter, no duplicate insights-strip, and By family overview tab work with exact counts", () => {
     const contigs = [
       { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true },
       { name: "phage_mu", label: "phage_mu", kind: "virus", length: 36717, circular: false, info: { Phage: "true" } },
@@ -735,10 +748,16 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.count(dom.filterFrom(new URLSearchParams("family=IS3"))), 1);
     const kc = dom.kindChips({});
     assert.ok(kc && kc.textContent.includes("Biological only") && kc.textContent.includes("Bacterial-only TEs"));
+    const tipByKind = k => readTip(kc.findAll(n => n.attrs["data-val"] === k)[0]);
+    assert.match(tipByKind("virus"), /Human viruses & bacteriophages.*1 donor · 1 sample/);
+    assert.match(tipByKind("bacterial_te"), /Transposons found only in bacteria.*1 family · 1 sample/);
+    assert.match(tipByKind("shared_te"), /Transposons shared between bacteria & humans.*1 outside human TE · 0 inside/);
+    assert.match(tipByKind("vector"), /decoy sink \(1 vector\)/);
+    assert.match(tipByKind("control"), /1 hit — check artifact/);
 
     dom.overviewState.tab = "families"; dom.overviewState.collapsed = false;
     const ov = dom.overviewBlock({});
-    assert.ok(ov.findAll(n => (n.attrs.class ?? "").includes("insights-strip")).length === 1, "insights strip rendered");
+    assert.equal(ov.findAll(n => (n.attrs.class ?? "").includes("insights-strip")).length, 0, "no duplicate insights-strip in overviewBlock");
     assert.ok(ov.textContent.includes("IS3") && ov.textContent.includes("Sequencing primers & adapters"), "By family tab lists families");
     for (const link of ov.findAll(n => n.attrs["data-count"] != null && n.attrs["data-list"] === "insertions" && n.attrs.href)) {
       const [, q = ""] = link.attrs.href.split("?");
@@ -811,7 +830,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 3)).textContent, "Vector");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 4)).textContent, "Control");
   });
-  check("Loop 2 adds crosshair data-col, insight tier mini-bars, SVG family bars, and chromosome hotspot shading with data-chr", () => {
+  check("Loop 2 adds crosshair data-col, omits ic-bar, renders SVG family bars, and chromosome hotspot shading with data-chr", () => {
     const contigs = [
       { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true },
       { name: "is6110", label: "IS6110", kind: "bacterial_te", length: 1360, circular: false, info: { Family: "IS3" } },
@@ -829,7 +848,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     });
     dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
     const ov = dom.overviewBlock({ tier: "all" });
-    assert.ok(ov.findAll(n => (n.attrs.class ?? "").includes("ic-bar")).length === 2, "each insight card has a tier mini-bar");
+    assert.equal(ov.findAll(n => (n.attrs.class ?? "").includes("ic-bar")).length, 0, "no unused insight tier mini-bars in overviewBlock");
     assert.ok(ov.findAll(n => n.tag === "th" && n.attrs["data-col"] === "0").length >= 1, "heatmap column header carries data-col");
     assert.ok(ov.findAll(n => n.tag === "td" && n.attrs["data-col"] === "0").length >= 1, "heatmap cells carry data-col");
     const stripHost = domContext.document.createElement("div");
@@ -946,11 +965,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     });
     dom.overviewState.tab = "signal"; dom.overviewState.collapsed = false;
     const ov = dom.overviewBlock({ tier: "all" });
-    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-funnel")).length, 1, "Signal & Cautions renders tier funnel SVG");
+    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-funnel")).length, 0, "Signal & Cautions omits redundant Evidence tiers funnel SVG");
+    assert.ok(!ov.textContent.includes("Evidence tiers"), "Signal & Cautions omits redundant Evidence tiers heading");
     assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-cautions")).length, 1, "Signal & Cautions renders top cautions SVG");
     assert.equal(ov.findAll(n => n.attrs.class === "ctx-bar").length, 1, "Signal & Cautions renders context stacked bar");
+    assert.ok(ov.findAll(n => n.attrs.class === "ctx-bar")[0].findAll(n => n.tag === "a" && n.attrs.href).length >= 1, "context bar segments link to filters");
     assert.ok(ov.textContent.includes("Bio — outside human TE (1)") && ov.textContent.includes("Lab vectors (1)"));
     assert.ok(ov.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("caution=short_overhang")).length === 1, "caution bar links to caution filter");
+    assert.ok(ov.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("kind=vector")).length >= 1, "Lab vectors segment/legend links to kind=vector");
 
     const diag = dom.teFingerprintDiagram(dom.TRANSFERS.find(t => t.id === 1).te_fingerprint);
     assert.ok(diag.tag === "svg" && diag.textContent.includes("TSD: 5 bp (ATGCA)") && diag.textContent.includes("L: TIR/LTR end") && diag.textContent.includes("R: internal break"));
@@ -1689,6 +1711,102 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(note && note.findAll(n => n.attrs.class === "tipq" && hasTip(n)).length === 1, "heldNote moves explanation into tipq hover");
     const cols = dom.insertionColumns({});
     assert.ok(cols.find(c => c.key === "pairs")?.tip && cols.find(c => c.key === "checks")?.tip, "insertionColumns defines Pairs and Checks hover tips");
+  });
+  check("UI decluttering: no #live-more/gauges, no bottom Views nav, overview notices suppression, legacy warning filter, donor chip tips, and filter.group-driven age scope", () => {
+    const html = readFileSync(join(root, "wallaby/site/index.html"), "utf8");
+    const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.ok(!/live-more|gauges/.test(html), "index.html removes #live-more and gauges");
+    assert.ok(!/live-more|paintGauges|gauges/.test(appSrc), "app.js removes #live-more and paintGauges");
+    assert.ok(appSrc.includes("liveTelemetry") && appSrc.includes('stalled ? "Stopped?" : "Running"'), "app.js retains liveTelemetry streaming and stalled state");
+    assert.ok(!/failed`\s*\}\s*`/.test(appSrc) && !appSrc.includes(", ${number(failed)} failed"), "batchText omits failed noise");
+    assert.ok(!/#live-more|\.gauges|\.insights-strip|\.insight-card|\.ic-bar|\.signal-funnel/.test(css), "style.css removes unused selectors");
+
+    const contigs = [
+      { name: "hpv18", label: "HPV18", kind: "virus", length: 7857, circular: true, genes: [] },
+      { name: "is1", label: "IS1", kind: "bacterial_te", length: 768, circular: false, genes: [] },
+      { name: "vec", label: "pUC19", kind: "vector", length: 2686, circular: true, genes: [] },
+    ];
+    const baseDoc = {
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hpv18", samples: ["S_BLD"], n_samples: 1 },
+        { ...engineCall(2, { tier: 1 }), virus: "is1", samples: ["S_TUM"], n_samples: 1 },
+      ]),
+      meta: {
+        tiers: NEW_LEGEND, calling: { alpha: 0.05 }, annotated: true, finished: false,
+        note: "RNA-seq note kept",
+        warnings: [
+          "12 sequences are more than the page carries, so they are listed without their bases.",
+          "Real run warning kept on Samples and Run.",
+        ],
+      },
+      donor: { name: "screen_v3", length: 11311, genes: [], contigs },
+      samples: [
+        { name: "S_BLD", stage: "done", tissue: "whole blood", donor_age: "30", donor_age_years: 30 },
+        { name: "S_TUM", stage: "done", tissue: "tumor tissue", donor_age: "65", donor_age_years: 65 },
+        { name: "S_CTL", stage: "done", cell_line: "HeLa", donor_age: "31", donor_age_years: 31 },
+        { name: "S_FAIL", stage: "failed", message: "boom" },
+      ],
+      failures: { index: "index broke" },
+      loci: [],
+    };
+    dom.adopt(baseDoc);
+
+    // notices({ overview: true }) keeps only META.note; notices() keeps failed/unfinished/non-legacy warnings and drops legacy library-size warning
+    const ovNotices = dom.notices({ overview: true });
+    assert.ok(ovNotices && ovNotices.textContent.includes("RNA-seq note kept"));
+    assert.ok(!ovNotices.textContent.includes("S_FAIL") && !ovNotices.textContent.includes("failed") && !ovNotices.textContent.includes("not finished") && !ovNotices.textContent.includes("Real run warning") && !ovNotices.textContent.includes("more than the page carries"));
+    const fullNotices = dom.notices();
+    assert.ok(fullNotices, "notices() returns box");
+    const warnFold = fullNotices.findAll(n => n.attrs.id === "warnings")[0];
+    assert.ok(warnFold, "non-legacy warning fold exists");
+    assert.ok("open" in warnFold.attrs, "single remaining warning auto-opens fold");
+    warnFold.make();
+    for (const expected of ["RNA-seq note kept", "S_FAIL", "Index failed", "not finished", "1 note on this run", "Real run warning"]) {
+      assert.ok(fullNotices.textContent.includes(expected), `fullNotices missing ${expected}: ${fullNotices.textContent}`);
+    }
+    assert.ok(!fullNotices.textContent.includes("more than the page carries"), "legacy library-size warning filtered out on all pages");
+
+    // viewInsertions suppresses failed-sample banner and omits Views: bottom nav and empty .after when loose === 0
+    const insNoLoose = dom.viewInsertions({ query: new URLSearchParams() }).node;
+    assert.ok(insNoLoose.textContent.includes("RNA-seq note kept"));
+    assert.ok(!insNoLoose.textContent.includes("S_FAIL") && !insNoLoose.textContent.includes("Real run warning"));
+    assert.ok(!insNoLoose.textContent.includes("Views:"), "viewInsertions removes bottom Views: nav");
+    assert.equal(insNoLoose.findAll(n => (n.attrs.class ?? "").includes("after")).length, 0, "viewInsertions omits .after when loose === 0");
+
+    // viewInsertions keeps .after with just Excluded: when loose > 0
+    dom.adopt({ ...baseDoc, loci: [{ key: "S_BLD:9", id: 9, chr: "chr1", start: 100, stop: 200, sample: "S_BLD", pairs: 4, fragments: 4, split: 0, discordant: 4, shared: 0, viruses: { hpv18: 4 } }] });
+    const insWithLoose = dom.viewInsertions({ query: new URLSearchParams() }).node;
+    const afters = insWithLoose.findAll(n => (n.attrs.class ?? "").includes("after"));
+    assert.equal(afters.length, 1);
+    assert.ok(afters[0].textContent.includes("Excluded:") && !afters[0].textContent.includes("Views:"));
+
+    // viewDonors removes duplicate insights-strip and enriches Category chip hover tips
+    const donorsNode = dom.viewDonors({ args: [], query: new URLSearchParams("all=1") }).node;
+    assert.equal(donorsNode.findAll(n => (n.attrs.class ?? "").includes("insights-strip")).length, 0, "viewDonors removes duplicate insights-strip");
+    const virusChip = donorsNode.findAll(n => n.attrs["data-key"] === "kind-virus")[0];
+    assert.match(readTip(virusChip), /1 in library · 1 detected · 1 calls/);
+    const vecChip = donorsNode.findAll(n => n.attrs["data-key"] === "kind-vector")[0];
+    assert.match(readTip(vecChip), /1 in library · 0 detected · 0 calls/);
+
+    // drawOverviewAge removes redundant Samples switcher and respects filter.group
+    const ageDefault = domContext.document.createElement("div");
+    dom.drawOverviewAge(ageDefault, {}, dom.TRANSFERS, () => {});
+    assert.equal(ageDefault.findAll(n => n.attrs["aria-label"] === "Samples").length, 0, "drawOverviewAge removes redundant Samples scope switcher");
+    assert.ok(ageDefault.textContent.includes("Need ≥6 aged samples (n=2)") && ageDefault.textContent.includes("controls excluded"), `default age pool excludes HeLa control: ${ageDefault.textContent}`);
+    const ageTumor = domContext.document.createElement("div");
+    dom.drawOverviewAge(ageTumor, { group: "primary_tumor" }, dom.TRANSFERS, () => {});
+    assert.ok(ageTumor.textContent.includes("Need ≥6 aged samples (n=1)") && !ageTumor.textContent.includes("controls excluded"), `filter.group narrows age pool: ${ageTumor.textContent}`);
+    const ageCtl = domContext.document.createElement("div");
+    dom.drawOverviewAge(ageCtl, { group: "control_cell_line" }, dom.TRANSFERS, () => {});
+    assert.ok(ageCtl.textContent.includes("Need ≥6 aged samples (n=1)") && !ageCtl.textContent.includes("controls excluded"), `explicit control group includes control samples: ${ageCtl.textContent}`);
+
+    // drawOverviewSignal omits Evidence tiers and keeps clickable Repeat & biological context + Top cautions
+    const sigHost = domContext.document.createElement("div");
+    dom.drawOverviewSignal(sigHost, { tier: "all" }, dom.TRANSFERS);
+    assert.equal(sigHost.findAll(n => (n.attrs.class ?? "").includes("signal-funnel")).length, 0);
+    assert.ok(!sigHost.textContent.includes("Evidence tiers"));
+    assert.ok(sigHost.textContent.includes("Repeat & biological context") && sigHost.textContent.includes("Top cautions"));
   });
 }
 

@@ -114,9 +114,29 @@ function levelChips(filter, at = listHref) {
 function kindChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || KINDS.length < 2) return null;
   const f = tidy(filter), b = { ...f, kind: "", family: "", donor: [] }, cur = curOf(f.kind, "bio");
+  const byKind = new Map();
+  for (const t of select(b)) {
+    const k = CONTIG.get(t.v.donor)?.kind ?? "donor";
+    let bucket = byKind.get(k);
+    if (!bucket) { bucket = []; byKind.set(k, bucket); }
+    bucket.push(t);
+  }
+  const kindTip = k => {
+    const matched = byKind.get(k) ?? [], n = matched.length;
+    const donorsHit = unique(matched.map(t => t.v.donor));
+    const samplesHit = unique(matched.flatMap(t => t.v.samples)).length;
+    let detail = "";
+    if (k === "virus") detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;
+    else if (k === "bacterial_te") detail = `${plural(unique(matched.map(t => donorFamily(t.v.donor))).length, "family", "families")} · ${plural(samplesHit, "sample")}`;
+    else if (k === "shared_te") detail = `${number(matched.filter(t => t.outside_known_human_te).length)} outside human TE · ${number(matched.filter(t => t.human_repeat).length)} inside`;
+    else if (k === "vector") detail = `decoy sink (${plural(donorsHit.length, "vector")})`;
+    else if (k === "control") detail = n === 0 ? "0 hits (clean)" : `${plural(n, "hit")} — check artifact`;
+    else detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;
+    return KIND_TIPS[k] ? [KIND_TIPS[k], detail] : detail;
+  };
   const chips = [chip("All", { href: at(b), count: sizeOf(list, b), current: !f.kind, key: "kind-", val: "", list })];
   if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); if (nb || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list, tip: KIND_TIPS.bio })); }
-  for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); if (n || sizeOf(list, { ...NO_FILTER, kind: k }) || cur.includes(k)) chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list, tip: KIND_TIPS[k] })); }
+  for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); if (n || sizeOf(list, { ...NO_FILTER, kind: k }) || cur.includes(k)) chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list, tip: kindTip(k) })); }
   return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
 }
 function donorChips(filter, at = listHref, list = "insertions") {
@@ -224,7 +244,7 @@ function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
   root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
     MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null, heldNote(filter)));
-  const warn = notices();
+  const warn = notices({ overview: true });
   if (warn) root.append(warn);
   root.append(howToRead());
   if (TRANSFERS.length) {
@@ -235,10 +255,8 @@ function viewInsertions(route) {
     else root.append(h("section", { class: "stack-s", "aria-label": "Putative insertions" }, listHead(filter), insertionsTable(filter)));
   } else root.append(insertionsTable(filter));
   const loose = selectPlaces(filter).length;
-  root.append(h("div", { class: "after small" },
-    h("p", null,
-      loose ? ["Excluded: ", tally(filter, found => plural(found, "multi-map place"), { list: "places" }), " ", tipQ("why?", `Every read at these sites maps to multiple ${HOST()} locations, so they are excluded from insertion calls.`), " · "] : null,
-      TRANSFERS.length ? ["Views: ", h("a", { href: address("samples") }, "Samples"), " · ", h("a", { href: address("donors") }, "Donors"), ANNOTATED ? [" · ", h("a", { href: address("genes") }, "Genes")] : null, " · ", h("a", { href: address("genome") }, "Chromosomes"), " · ", h("a", { href: address("help") }, "Methods")] : null)));
+  if (loose) root.append(h("div", { class: "after small" },
+    h("p", null, "Excluded: ", tally(filter, found => plural(found, "multi-map place"), { list: "places" }), " ", tipQ("why?", `Every read at these sites maps to multiple ${HOST()} locations, so they are excluded from insertion calls.`))));
   return finish("Putative insertions", root, "insertions");
 }
 

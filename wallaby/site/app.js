@@ -265,10 +265,9 @@ function paintStatus(status) {
   const silent = silence(status), was = stalled;
   stalled = silent > SKEW;
   $("live").classList.toggle("stalled", stalled);
-  $("live-more").hidden = stalled; // what the machine did when the run was last heard of is not what it does now
   say($("live-state"), stalled ? "Stopped?" : "Running");
   const target = status.cohort_target || META.cohort_target || 0;
-  const batchText = `${number(done)} of ${plural(total, "sample")} done${failed ? `, ${number(failed)} failed` : ""}`;
+  const batchText = `${number(done)} of ${plural(total, "sample")} done`;
   say($("live-count"), target > total ? `${number(done)} of ${number(target)} WGS done (${batchText} in batch).` : `${batchText}.`);
   const bar = $("live-bar");
   let cohort = $("live-cohort");
@@ -302,7 +301,6 @@ function paintStatus(status) {
   const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["waiting", "done", "failed"].includes(each.stage), quiet = performance.now() - changed > 8000, open = total - done - failed;
   const words = ([name, each]) => `${name} ${each.stage}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
   say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(", ") || (done + failed === total && total ? "Finishing up." : "Starting."));
-  paintGauges(status, now, readings);
   // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed
   const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);
   liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, since: each.since, message: each.message, note: each.note }]));
@@ -320,22 +318,6 @@ function paintStatus(status) {
   const refreshRun = route.name === "run" && readings.length > 0 && (different || was !== stalled || performance.now() - lastRunPaint >= 3000);
   if (refreshRun) lastRunPaint = performance.now();
   if (((different || was !== stalled) && ["", "insertions", "samples", "sample", "quality"].includes(route.name)) || refreshRun) renderSoon();
-}
-function paintGauges(status, now, readings) {
-  const box = $("gauges"), memory = META.machine?.memory_gb ?? RUN.memory_gb;
-  box.replaceChildren();
-  if (!$("live-more").open) return;
-  const gauge = (label, text, line) => {
-    const item = h("div", null, h("dt", null, label), h("dd", null, text));
-    if (line) item.append(s("svg", { viewBox: "0 0 120 20", preserveAspectRatio: "none", "aria-hidden": "true" }, s("path", { d: `M${line.map((value, at) => `${at * 120 / Math.max(1, line.length - 1)} ${19 - clamp(value ?? 0, 0, 100) * 0.18}`).join("L")}` })));
-    box.append(item);
-  };
-  if (now) {
-    gauge("Processor", `${Math.round(now.cpu)}%`, readings.map(reading => reading.cpu));
-    gauge("Memory", memory ? `${fixed(now.memory_gb)} of ${fixed(memory)} GB` : `${fixed(now.memory_gb)} GB`, memory ? readings.map(reading => 100 * reading.memory_gb / memory) : null);
-    if (now.gpu != null) gauge("Graphics card", `${Math.round(now.gpu)}%, ${fixed(now.gpu_memory_gb ?? 0)} GB`, readings.map(reading => reading.gpu));
-  }
-  if (status.threads) gauge("Threads reserved", `${status.busy} of ${status.threads}`);
 }
 
 // New results: take them in and draw them, with everything the reader chose as it was. Locus IDs follow the genome, so they move when a new
