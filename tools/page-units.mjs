@@ -1650,6 +1650,46 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     same(rawTransfers.filter(t => checkBelongs(t, multiF)).map(t => t.id), [1, 3]);
     assert.equal(dom.count(multiF), 2);
   });
+  check("compact pills, shortened labels, and hover tooltips are wired consistently across views", () => {
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.match(css, /\.chip\s*\{[^}]*min-height:\s*28px;/, ".chip uses compact 28px min-height");
+    assert.match(css, /\.hm-empty,\s*\.hm-cell,\s*\.hm-muted-n,\s*\.cm-cell,\s*\.cell\s*\{\s*vertical-align:\s*middle;\s*\}/);
+    const contigs = [
+      { name: "hpv18", label: "HPV18", kind: "virus", length: 7857, circular: true },
+      { name: "is630", label: "IS630", kind: "shared_te", length: 1200, circular: false },
+      { name: "vec", label: "pUC19", kind: "vector", length: 2686, circular: true },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hpv18", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 3, held: 1 }), virus: "is630", samples: ["S2"], n_samples: 1 },
+      ]),
+      donor: { name: "screen_v3", length: 11743, genes: [], contigs },
+      samples: [
+        { name: "S1", stage: "done", tissue: "whole blood", donor_age_years: 30 },
+        { name: "S2", stage: "done", cell_line: "HeLa" },
+      ],
+    });
+    const hasTip = el => (el?.listeners?.pointermove?.length ?? 0) > 0;
+    const lc = dom.levelChips({ tier: "1" });
+    assert.ok(lc.findAll(n => n.attrs["data-val"] === "1").every(hasTip), "levelChips attaches hover tips");
+    const kc = dom.kindChips({ tier: "all" });
+    assert.ok(kc.textContent.includes("Shared TEs") && !kc.textContent.includes("Shared TEs (bacteria & human)"), "Shared TEs label is shortened");
+    assert.ok(kc.findAll(n => n.attrs["data-val"] === "shared_te").every(hasTip), "kindChips attaches hover tips");
+    const gc = dom.sampleGroupChips({ tier: "all" });
+    assert.equal(gc.attrs["aria-label"], "Sample group");
+    assert.equal(gc.findAll(n => n.attrs.class === "label")[0].textContent, "Group");
+    assert.ok(gc.findAll(n => n.attrs["data-val"] === "cohort").every(hasTip), "sampleGroupChips attaches hover tips");
+    const ac = dom.ageChips({ tier: "all" });
+    assert.equal(ac.attrs["aria-label"], "Donor age");
+    assert.equal(ac.findAll(n => n.attrs.class === "label")[0].textContent, "Age");
+    const sgBar = dom.sampleGroupBar({}, f => dom.listHref(f));
+    assert.ok(sgBar.findAll(n => n.attrs["data-val"] === "cohort").every(hasTip), "sampleGroupBar attaches hover tips");
+    const note = dom.heldNote({});
+    assert.ok(note && note.findAll(n => n.attrs.class === "tipq" && hasTip(n)).length === 1, "heldNote moves explanation into tipq hover");
+    const cols = dom.insertionColumns({});
+    assert.ok(cols.find(c => c.key === "pairs")?.tip && cols.find(c => c.key === "checks")?.tip, "insertionColumns defines Pairs and Checks hover tips");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

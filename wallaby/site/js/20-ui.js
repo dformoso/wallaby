@@ -43,10 +43,12 @@ const insertionTally = (filter, props) => tally(filter, found => [bold(number(fo
 // ---------- Choices: each is a link to the address with that choice made ----------
 // The number on a choice counts the rows of the list on the page that it leads to: insertions as a rule, genes on the page of genes. `list` says which.
 
-function chip(label, { href, count: found, current = false, key, val, mark, title, list = "insertions", exactCount = true } = {}) {
+function chip(label, { href, count: found, current = false, key, val, mark, title, list = "insertions", exactCount = true, tip } = {}) {
   const inside = [mark ?? null, h("span", { class: "l" }, label), " ", found != null ? h("span", { class: "n" }, number(found)) : null]; // the space is for those who hear the page
-  if (!found && found != null && !current) return h("span", { class: "chip zero", title: title === "" ? undefined : (title ?? "None under these conditions") }, inside);
-  return h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, "data-val": val, title: title || undefined, ...(found != null && exactCount ? { "data-count": found, "data-list": list } : {}) }, inside);
+  const node = !found && found != null && !current
+    ? h("span", { class: "chip zero", title: tip ? undefined : title === "" ? undefined : (title ?? "None under these conditions") }, inside)
+    : h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, "data-val": val, title: tip ? undefined : (title || undefined), ...(found != null && exactCount ? { "data-count": found, "data-list": list } : {}) }, inside);
+  return tip ? tipOn(node, tip) : node;
 }
 // A menu whose entries are addresses. options: [{text, href, current, count, title, group}]
 function menu(label, options, { key, wide, list = "insertions" } = {}) {
@@ -188,8 +190,11 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
       const order = typeof x === "string" || typeof y === "string" ? String(x ?? "").localeCompare(String(y ?? ""), "en", { numeric: true }) : (x ?? -Infinity) - (y ?? -Infinity);
       return (state.descending ? -order : order) || i - j; // rows that are equal keep the order they came in
     }).map(each => each[2]) : rows;
-    const head = h("tr", null, columns.map(each => h("th", { scope: "col", class: `c-${each.key}${each.numeric ? " r" : ""}`, title: each.title, "aria-sort": each.key === state.key ? (state.descending ? "descending" : "ascending") : undefined },
-      each.value ? h("button", { type: "button", "data-key": `${id}-sort-${each.key}`, onclick: () => { state.descending = each.key === state.key ? !state.descending : Boolean(each.numeric); state.key = each.key; draw(); wrap.querySelector(`[data-key="${id}-sort-${each.key}"]`)?.focus(); } }, each.label) : each.label ?? "")));
+    const head = h("tr", null, columns.map(each => {
+      const th = h("th", { scope: "col", class: `c-${each.key}${each.numeric ? " r" : ""}`, title: each.tip ? undefined : each.title, "data-tip": each.tip ? "" : undefined, "aria-sort": each.key === state.key ? (state.descending ? "descending" : "ascending") : undefined },
+        each.value ? h("button", { type: "button", "data-key": `${id}-sort-${each.key}`, onclick: () => { state.descending = each.key === state.key ? !state.descending : Boolean(each.numeric); state.key = each.key; draw(); wrap.querySelector(`[data-key="${id}-sort-${each.key}"]`)?.focus(); } }, each.label) : each.label ?? "");
+      return each.tip ? tipOn(th, each.tip) : th;
+    }));
     const body = h("tbody", null, ordered.slice(0, state.limit).map(row => {
       const href = rowHref?.(row), line = h("tr", { class: `${href ? "go " : ""}${rowClass?.(row) ?? ""}`.trim(), "data-id": row.id },
         columns.map(each => h("td", { class: `c-${each.key}${each.numeric ? " r" : ""}${each.wrap ? " wrapok" : ""}`, "data-label": each.label }, each.render(row))));

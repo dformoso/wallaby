@@ -43,7 +43,7 @@ function verdict(transfer) {
   if (SAMPLES.length > 1 && v.nsamples > 1) say_.push(` It is seen in ${number(v.nsamples)} of ${plural(SAMPLES.length, "sample")}.`);
   return h("div", { class: `verdict t${v.tier}` }, h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")),
     h("div", null, h("p", { class: "sentence" }, say_), v.flags.length ? cautions(v.flags) : null,
-      h("p", { class: "rankline" }, `By its checks it stands ${number(v.place)} of ${number(TRANSFERS.length)}: ${number(v.checks.passed)} of ${number(v.checks.applicable)} passed. `, h("button", { class: "link", type: "button", onclick: showRank }, "How this rank is made"))));
+      h("p", { class: "rankline" }, `Rank #${number(v.place)}/${number(TRANSFERS.length)} · ${number(v.checks.passed)}/${number(v.checks.applicable)} checks · `, h("button", { class: "link", type: "button", onclick: showRank }, "How rank works"))));
 }
 // Open rank-explanation fold and focus its summary
 function showRank() {
@@ -61,7 +61,7 @@ function cautions(flags) {
 
 // ---------- The reads ----------
 
-const READ_VIEWS = [["", "Across the insertion"], ["human", "Reads at locus"], ["donor", "Reads mapped to donor"], ["table", "As a table"]];
+const READ_VIEWS = [["", "Across join"], ["human", "Host"], ["donor", "Donor"], ["table", "Table"]];
 const readState = new Map(); // for each place: the rows of identical copies that were opened one by one, and whether all rows are drawn
 // View-tab strip with horizontal scroll arrows on narrow screens
 function viewStrip(links) {
@@ -129,25 +129,25 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
     const hasPartContigs = reads.pairs.some(pair => pair.donor.some(part => part[5]));
     foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, leftOut.length ? h("p", { class: "note" }, `Not drawn yet: ${listOf(leftOut)} rows.`) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farOther: Boolean(layout?.farOther), farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farGuess: Boolean(layout?.farGuess), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
       reads.kept < reads.crossing ? h("p", { class: "note" }, bold(`${number(reads.kept)} of its ${number(reads.crossing)} read pairs are here. `), "The results file holds no more of one place; those that run through a join come first. The numbers below count them all.") : null,
-      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read; read pairs share a row where there is room. " : "Each row is one read pair; copies that are the same to the base and the strand are one row. ", !strong.length ? `Every read here is weak evidence. ` : faintPairs ? `Weak reads fit other places in the ${human} genome too, match only a few bases, or have a match that does not fit at the join; they are kept apart so that they do not count as evidence. ` : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}${hasPartContigs ? " (each match names its sequence)" : "; the results do not say which"}. ` : "", view === "table" ? "" : "The results do not say which of the two reads is R1, nor which read a match belongs to.")].filter(Boolean));
+      h("p", { class: "note" }, view === "table" ? "" : view ? "Each bar is a read. " : "One row per read pair (exact copies merged). ", !strong.length ? "Every read here is weak evidence. " : "", reads.others.length ? `Some fragments match ${listOf(reads.others.map(donorLabel), 3)} instead of ${label}${hasPartContigs ? " (each match names its sequence)" : "; the results do not say which"}. ` : "", view === "table" ? "" : tipQ("Read caveats", `${faintPairs ? `Weak reads fit other ${human} places, match few bases, or disagree with the join. ` : ""}Results do not distinguish R1 vs R2 or assign each match to a specific mate.`))].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
 }
 function readsLegend(reads, view, { weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false } = {}) {
-  const human = HOST(), label = donorLabel(reads.donor), item = (mark, text) => h("li", null, mark, h("span", null, text)), sample = name => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }), fill = arrows(svg, 12, 11); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: name, fill: fill(true) }); return svg; };
+  const human = HOST(), label = donorLabel(reads.donor), item = (mark, text, tip) => h("li", null, mark, tip ? tipOn(h("span", { class: "tipq", tabindex: "0" }, text), tip) : h("span", null, text)), sample = name => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }), fill = arrows(svg, 12, 11); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: name, fill: fill(true) }); return svg; };
   return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
-    item(sample("human"), `matches ${human}`), item(sample("donor"), `matches ${label}`),
-    item(h("i", { class: "k mates" }), "links the two reads of a pair"),
-    view === "sketch" ? null : item(h("i", { class: "k rest" }), view ? "rest of the read, in the colour of what it matches" : "rest of the read: no match here"),
-    item(h("i", { class: "k join" }), "the join: where the two genomes meet"),
-    pale ? item(h("i", { class: "k pale" }), "the insertion goes on: not seen by these reads") : null,
-    farAway || farPast || farOther ? item(h("i", { class: "k far" }), `a match on ${farOther && !farAway && !farPast ? "another donor sequence" : label} that is not drawn to scale: ${[farOther ? "it matches another homologous donor sequence" : "", farAway ? "it does not lie next to the join" : "", farPast ? `it overlaps or lies next to the join but reaches past the ${farGuess ? "estimated " : ""}end of the insertion${farGuess ? " (where an end was not read through, its place on the donor is the nearest of the matches)" : ""}` : ""].filter(Boolean).join(", or ")} (the partner of a hybrid pair, or another match of the pair)`) : null,
-    farHuman ? item(h("i", { class: "k far" }), `a match of the pair on ${reads.chr} reaches more than ${number(REACH)} bases from the join: a caution, since the pair is not sure to belong here`) : null,
-    view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `its partner lies on ${view === "human" ? label : human}`) : null,
-    copies ? item(h("i", { class: "k copies" }, "×N"), "identical copies, probably PCR duplicates: click to show each one") : null,
-    weak ? item(h("i", { class: "k unsure" }), "faint: weak evidence") : null,
-    h("li", { class: "say" }, "Arrows point the way each read was sequenced."));
+    item(sample("human"), human), item(sample("donor"), donorShortLabel(reads.donor, 18)),
+    item(h("i", { class: "k mates" }), "pair link"),
+    view === "sketch" ? null : item(h("i", { class: "k rest" }), "unmapped tail"),
+    item(h("i", { class: "k join" }), "join"),
+    pale ? item(h("i", { class: "k pale" }), "unseen body") : null,
+    farAway || farPast || farOther ? item(h("i", { class: "k far" }), `${donorShortLabel(reads.donor, 14)}: not to scale`, `A match on ${farOther && !farAway && !farPast ? "another donor sequence" : label}: ${[farOther ? "homologous donor contig" : "", farAway ? "away from join" : "", farPast ? `past the ${farGuess ? "estimated " : ""}insertion end` : ""].filter(Boolean).join(", or ")}`) : null,
+    farHuman ? item(h("i", { class: "k far" }), `${reads.chr}: >${number(REACH)} bp`, `A match on ${reads.chr} reaches more than ${number(REACH)} bases from the join`) : null,
+    view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `mate on ${view === "human" ? donorShortLabel(reads.donor, 14) : human}`) : null,
+    copies ? item(h("i", { class: "k copies" }, "×N"), "copies (click)") : null,
+    weak ? item(h("i", { class: "k unsure" }), "faint = weak") : null,
+    h("li", { class: "say" }, "arrows = strand"));
 }
 
 // ---------- What stands behind the folds ----------
@@ -241,8 +241,8 @@ function stepper(transfer) {
   const from = clamp(at - 60, 0, Math.max(0, order.length - 120)), near = order.slice(from, from + 120);
   const jump = h("select", { "aria-label": "Jump to another insertion of the list", "data-key": "jump", onchange: event => goTo(insertionHref(BY_ID.get(Number(event.target.value)))) }, near.map(each => h("option", { value: each.id, selected: each === transfer }, `${each.id} · ${MULTI ? `${donorShortLabel(each.v.donor, 14)} · ` : ""}${each.v.point ? "join at " : "about "}${each.v.locusText}`)));
   jump.value = String(transfer.id);
-  return h("div", { class: "stepper" }, h("a", { class: "back", href: lastList.href, "data-count": order.length === count(lastList.filter) ? order.length : undefined, "data-list": "insertions" }, icon("left"), `Back to the list (${number(order.length)})`),
-    h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(order.length)}`), step(-1, "Previous", "k"), jump, step(1, "Next", "j")));
+  return h("div", { class: "stepper" }, h("a", { class: "back", href: lastList.href, "data-count": order.length === count(lastList.filter) ? order.length : undefined, "data-list": "insertions" }, icon("left"), `List (${number(order.length)})`),
+    h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(order.length)}`), step(-1, "Prev", "k"), jump, step(1, "Next", "j")));
 }
 
 function teFingerprintDiagram(teFp) {
@@ -297,26 +297,26 @@ function viewInsertion(route) {
 
   // the numbers, in the owner's words
   const { left, right } = joinsOf(transfer), joinAt = [left, right].filter(Boolean), sureText = v.sure != null ? `, ${v.sure === v.fragments ? "all" : number(v.sure)} fit only here` : "";
-  root.append(block("The numbers", { id: "numbers" }, facts([
-    { label: "Place", value: region(transfer.chr, transfer.start, transfer.stop), note: `${number(transfer.stop - transfer.start + 1)} bases covered by the reads` },
-    { label: "Read pairs that cross", term: "crossing", value: number(v.crossing), note: `${plural(v.fragments, "distinct fragment")}${sureText}; ${plural(v.reads, "read")} on ${HOST()}` },
-    { label: "Chimeric reads", term: "chimeric", value: number(v.chimeric), note: "fragments with a read through the join" },
-    { label: "Hybrid pairs", term: "hybrid", value: number(v.hybrid), note: "fragments with one read on each genome" },
-    { label: `Join on ${HOST()}`, term: "join", value: joinAt.length ? joinAt.map(join => number(join.recipient)).join(" and ") : "not known", note: joinAt.length ? `on ${transfer.chr}` : "" },
-    { label: `Join on ${shortLabel}`, value: joinAt.some(join => join.donor != null) ? joinAt.filter(join => join.donor != null).map(join => number(join.donor)).join(" and ") : "not known", note: v.orientation ? `the donor reads ${v.orientation === "+" ? "forward" : "backwards"} here` : "its direction is not known" },
-    ANNOTATED ? { label: "Gene", value: v.genes.length ? h("span", null, v.genes.slice(0, 3).flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, g), () => geneHoverLines(g))]), v.genes.length > 3 ? ` and ${number(v.genes.length - 3)} more` : null) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
-    SAMPLES.length > 1 ? { label: "Seen in", value: `${number(v.nsamples)} of ${number(SAMPLES.length)} samples` } : null,
-    transfer.outside_known_human_te ? { label: "Human repeat context", value: "Outside known human TE sites", note: "No RepeatMasker TE within 500 bp" }
-      : transfer.human_repeat ? { label: "Human repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `Near (${number(transfer.human_repeat.distance)} bp)`} ${transfer.human_repeat.family}: ${transfer.human_repeat.name}`, note: "Known hg38 RepeatMasker TE site" } : null,
+  root.append(block("Numbers", { id: "numbers" }, facts([
+    { label: "Locus", value: region(transfer.chr, transfer.start, transfer.stop), note: `${number(transfer.stop - transfer.start + 1)} bp span` },
+    { label: "Crossing pairs", term: "crossing", value: number(v.crossing), note: `${plural(v.fragments, "fragment")}${sureText}; ${plural(v.reads, "read")} on ${HOST()}` },
+    { label: "Chimeric", term: "chimeric", value: number(v.chimeric), note: "split read through join" },
+    { label: "Hybrid", term: "hybrid", value: number(v.hybrid), note: "one mate on each genome" },
+    { label: "Host join", term: "join", value: joinAt.length ? joinAt.map(join => number(join.recipient)).join(" and ") : "not known", note: joinAt.length ? transfer.chr : "" },
+    { label: "Donor join", value: joinAt.some(join => join.donor != null) ? joinAt.filter(join => join.donor != null).map(join => number(join.donor)).join(" and ") : "not known", note: v.orientation ? `${v.orientation === "+" ? "forward" : "reversed"} (${shortLabel})` : "direction unknown" },
+    ANNOTATED ? { label: "Gene", value: v.genes.length ? h("span", null, v.genes.slice(0, 3).flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, g), () => geneHoverLines(g))]), v.genes.length > 3 ? ` +${number(v.genes.length - 3)}` : null) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
+    SAMPLES.length > 1 ? { label: "Samples", value: `${number(v.nsamples)} / ${number(SAMPLES.length)}` } : null,
+    transfer.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
+      : transfer.human_repeat ? { label: "Repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `${number(transfer.human_repeat.distance)} bp from`} ${transfer.human_repeat.family}`, note: transfer.human_repeat.name } : null,
   ])));
 
-  // the way on: the sample's quality, the sample, the donor, the genes, a genome browser
-  root.append(h("div", { class: "goon" }, h("h2", null, "From here"), h("ul", null,
-    h("li", null, h("a", { href: qualityHref(sample) }, `Quality control of ${sample}`), ": how good its reads are"),
-    h("li", null, h("a", { href: sampleHref(sample) }, `Sample ${sample}`), ": all its insertions and donors"),
-    h("li", null, h("a", { href: donorHref(v.donor, { at: v.point?.donor, site: transfer.id }) }, `Donor ${shortLabel}`), v.point?.donor != null ? ": its genes and bases, opened at this join" : ": its genes and bases"),
-    v.genes.slice(0, 4).map(name => h("li", null, tipOn(h("a", { href: geneHref(name, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, `Gene ${name}`), () => geneHoverLines(name)), ": every insertion in it")),
-    h("li", null, h("button", { class: "link", type: "button", onclick: () => copyText(igvLocus(transfer), "Copied for IGV") }, "Copy the place for IGV"), `: ${igvLocus(transfer)}`))));
+  const jmp = (href, txt, tip) => h("li", null, tipOn(h("a", { class: "pill", href }, txt), tip));
+  root.append(h("div", { class: "goon" }, h("h2", null, "Jump to"), h("ul", null,
+    jmp(sampleHref(sample), sample, `All insertions and donors in ${sample}`),
+    jmp(qualityHref(sample), "QC", `Quality control of ${sample}`),
+    jmp(donorHref(v.donor, { at: v.point?.donor, site: transfer.id }), shortLabel, v.point?.donor != null ? "Donor map opened at this join" : "Donor map, genes & sequence"),
+    v.genes.slice(0, 4).map(name => jmp(geneHref(name, { tier: MAIN?.includes(v.tier) ? "" : "all" }), name, () => geneHoverLines(name))),
+    h("li", null, tipOn(h("button", { class: "pill", type: "button", onclick: () => copyText(igvLocus(transfer), "Copied for IGV") }, "Copy IGV"), `Copy ${igvLocus(transfer)} for IGV`)))));
 
   // everything else is here, closed
   const near = (BY_CHR.get(transfer.chr) ?? []).filter(other => other !== transfer && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));

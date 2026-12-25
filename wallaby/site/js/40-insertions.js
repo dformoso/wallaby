@@ -20,16 +20,16 @@ function insertionColumns(fixed = {}) {
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
       : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : ""; const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, dx ? small(dx) : null, sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null, studies >= 2 ? h("small", { class: "stag" }, `${number(studies)} studies`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
-    { key: "id", label: "Locus ID", render: ({ id }) => String(id), value: ({ id }) => id },
-    { key: "chr", label: "Chromosome", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
+    { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
+    { key: "chr", label: "Chr", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
-    { key: "pairs", label: "Read pairs that cross", numeric: true, render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
+    { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: transfer => { const { v } = transfer; return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", null, donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), statusTag(transfer)]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
-    { key: "checks", label: "Checks", title: `One mark for each check of the numbers of the insertion${PROVEN_BY_ENGINE ? " and of the engine's own checks" : ""}: filled passed, dashed failed, a short bar does not apply. Open the insertion to see what each one asked.`, render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
-    { key: "reads", label: "", render: transfer => h("span", { class: "row-acts" }, h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "See reads"), h("button", { class: "copy-locus", type: "button", title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
+    { key: "checks", label: "Checks", tip: ["Quality checks", `Filled = pass, dashed = fail, bar = n/a${PROVEN_BY_ENGINE ? " (includes engine checks)" : ""}. Open a row for details.`], render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
+    { key: "reads", label: "", render: transfer => h("span", { class: "row-acts" }, h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "Reads"), h("button", { class: "copy-locus", type: "button", title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
 // Check marks: filled=pass, dashed=fail, bar=n/a (13-checks.js)
@@ -83,7 +83,7 @@ function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
 function heldLink(filter, at) {
   const f = tidy(filter), only = { ...f, caution: "held" };
   if (f.caution || !count(only) || !parseHash(at(only)).query.has("caution")) return null;
-  return h("span", { class: "small heldlink" }, tally(only, found => [bold(number(found)), ` of these ${found === 1 ? "was" : "were"} held back by the checks: show only ${found === 1 ? "it" : "them"}`], { at }));
+  return h("span", { class: "small heldlink" }, tipOn(tally(only, found => [bold(number(found)), " held back"], { at }), ["Held back by engine checks", "Lowered from Confirmed/Probable to Possible — click to filter"]));
 }
 function listHead(filter, { at = listHref, fixed = {} } = {}) {
   const f = tidy(filter), found = count(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
@@ -92,10 +92,10 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
     loose.map(({ field, text }) => { const pill = h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (f.donor.length === 1 ? donorHoverLines(f.donor[0]) : f.donor.map(donorCommonName))) : pill; }),
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
     heldLink(f, at),
-    found ? h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Ordered by the engine's level: order by checks instead" : "Ordered by fewest failed checks: order by the engine's level instead") : null,
+    found ? tipOn(h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Sort: engine · switch to checks" : "Sort: checks · switch to engine"), f.order ? "Currently sorted by engine tier/rank — click to sort by checks" : "Currently sorted by fewest failed checks — click to sort by engine tier") : null,
     found ? h("div", { class: "row end" },
-      h("button", { class: "btn quiet", type: "button", title: "Download as IGV/UCSC 6-column BED track", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"),
-      h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "Download as CSV")) : null);
+      tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track"),
+      tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
 }
 
 const DONOR_CHIPS = 5, toggleIn = (l, x) => (l.includes(x) ? l.filter(y => y !== x) : [...l, x]), curOf = (v, ...p) => (!v || p.includes(v) ? [] : v.split(","));
@@ -106,17 +106,17 @@ const mChip = (label, fld, k, cur, base, at, n, o = {}, all) => {
 };
 function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
-  const f = tidy(filter), cur = curOf(f.tier, "all"), pChip = (l, t) => { const c = tidy({ ...f, tier: t }); return chip(l, { href: at(c), count: count(c), current: sameFilter(c, f), key: `tier-${c.tier}`, val: t }); };
+  const f = tidy(filter), cur = curOf(f.tier, "all"), pChip = (l, t, tip) => { const c = tidy({ ...f, tier: t }); return chip(l, { href: at(c), count: count(c), current: sameFilter(c, f), key: `tier-${c.tier}`, val: t, tip }); };
   return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
-    MAIN.length > 1 ? pChip(upper(tierWords({})), String(MAIN)) : null,
-    [1, 2, 3, 4].map(n => mChip(upper(tierWord(n)), "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n) })), pChip("All", "all"));
+    MAIN.length > 1 ? pChip(upper(tierWords({})), String(MAIN), "High-confidence calls (Tier 1 + Tier 2)") : null,
+    [1, 2, 3, 4].map(n => { const info = tierInfo(n); return mChip(upper(info.label), "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: info.rule ? [info.label, upper(info.rule)] : info.label }); }), pChip("All", "all", "Include Possible and Weak calls"));
 }
 function kindChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || KINDS.length < 2) return null;
   const f = tidy(filter), b = { ...f, kind: "", family: "", donor: [] }, cur = curOf(f.kind, "bio");
   const chips = [chip("All", { href: at(b), count: sizeOf(list, b), current: !f.kind, key: "kind-", val: "", list })];
-  if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); if (nb || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list })); }
-  for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); if (n || sizeOf(list, { ...NO_FILTER, kind: k }) || cur.includes(k)) chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list })); }
+  if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); if (nb || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list, tip: KIND_TIPS.bio })); }
+  for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); if (n || sizeOf(list, { ...NO_FILTER, kind: k }) || cur.includes(k)) chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list, tip: KIND_TIPS[k] })); }
   return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
 }
 function donorChips(filter, at = listHref, list = "insertions") {
@@ -133,10 +133,10 @@ function sampleGroupChips(f, at = listHref, list = "insertions") {
   if (!HAS_SAMPLE_GROUPS) return null;
   f = tidy(f); const rest = without(f, "group"), cur = curOf(f.group, "cohort", "control");
   const p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || cur.includes(g.key)), base = list === "insertions" ? select(rest) : null, nOf = c => (base ? base.filter(t => t.v.samples.some(n => sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", c))).length : sizeOf(list, { ...rest, group: c }));
-  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Sample group"),
+  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Group"),
     chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f.group, key: "group-", val: "", list }),
-    p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", val: "cohort", list }) : null,
-    p.map(g => mChip(g.label, "group", g.key, cur, rest, at, nOf(g.key), { mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), list })));
+    p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", val: "cohort", list, tip: SG_TIPS.cohort }) : null,
+    p.map(g => mChip(g.label, "group", g.key, cur, rest, at, nOf(g.key), { mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), list, tip: SG_TIPS[g.key] })));
 }
 function ageChips(filter, at = listHref, list = "insertions") {
   if (!HAS_AGES) return null;
@@ -145,7 +145,7 @@ function ageChips(filter, at = listHref, list = "insertions") {
   if (list === "insertions") { const base = select(rest); total = base.length; for (const t of base) { const ages = t.v.samples.map(n => SAMPLE_AGE.get(n) ?? null); for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1); } }
   else { total = sizeOf(list, rest); for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k })); }
   const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
-  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Donor age"),
+  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Age"),
     chip("All", { href: at(rest), count: total, current: !f.age, key: "age-", val: "", list }), keys.map(k => mChip(lbl(k), "age", k, cur, rest, at, counts.get(k) ?? 0, { list }, std)));
 }
 // A menu of one field of the filter: everything, then each value with the rows it would leave
@@ -201,24 +201,23 @@ const HELD_ALL = { caution: "held", tier: "all" };
 function heldNote(filter) {
   if (filter?.caution === "held") return null;
   const found = count(HELD_ALL);
-  if (!found || count({ caution: "held" })) return null; // none; or some are in the table that opens, which says so in its own head
-  return h("p", { class: "sub", "data-held": found }, tally(HELD_ALL, n => [bold(number(n)), ` more ${n === 1 ? "was" : "were"} held back by the checks: show ${n === 1 ? "it" : "them"}`]),
-    ". The engine's earlier rule called ", found === 1 ? "it" : "them", " confirmed or probable; its checks lowered ", found === 1 ? "it" : "them", " to possible, and the reads are kept.");
+  if (!found || count({ caution: "held" })) return null;
+  return h("p", { class: "sub", "data-held": found }, tally(HELD_ALL, n => [bold(number(n)), ` more ${n === 1 ? "was" : "were"} held back by the checks`]), " · ", tipQ("why?", ["Held back by engine checks", "Earlier rule called these Confirmed/Probable; checks lowered them to Possible and kept their reads."]));
 }
 function howToRead() {
   const host = HOST(), donors = MULTI ? "a donor" : DONOR.name, held = count(HELD_ALL);
-  return fold("How to read this page", () => h("ol", { class: "how" },
-    h("li", null, bold("Each row is one putative insertion: "), `a place in the ${host} genome where reads suggest that DNA of ${donors} is built in.`),
-    h("li", null, bold("Evidence says how sure the reads make us. "), "The table opens with ", levelled({}), "; the buttons above it show the others."),
-    h("li", null, bold("Click a row to see its reads, "), `drawn as ${upper(host)} | Donor | ${upper(host)}. A read that changes colour shows the base where the two genomes meet. `, h("a", { href: address("help") }, "What the words mean")),
-    h("li", null, bold("Checks are the row of small marks. "), `Each mark is one check of the numbers (is the join read through, how far do the reads reach, and so on): filled passed, dashed failed, a short bar does not apply.${PROVEN_BY_ENGINE ? " Some are the engine's own (the join read through on its own, the pairs that can be shown to count, the donor in every sample that shows the place): where the engine says one failed, the mark fails too." : ""} The table opens with the insertions whose reads are kept, those with a join read through first, then the fewest failed checks; an insertion's own page says what each mark asked.`),
-    held ? h("li", null, bold("Held back is a caution on a call that the engine lowered. "), `Its earlier rule called the call confirmed or probable; the engine's checks found that the join is not read through on its own, or that too few pairs can be shown to count, or that a sample that shows the place lacks the donor, and lowered it to possible. Such a call comes after the calls that fail as many checks and are not held back. `,
-      tally(HELD_ALL, n => `Show the ${plural(n, "call")} held back`)) : null), { id: "how", remember: "how", counted: true });
+  return fold("Quick guide", () => h("ol", { class: "how" },
+    h("li", null, bold("Rows: "), `candidate ${donors} insertions in ${host} DNA.`),
+    h("li", null, bold("Evidence: "), "opens with ", levelled({}), "; pills multi-select."),
+    h("li", null, bold("Checks: "), `filled = pass, dashed = fail, bar = n/a${PROVEN_BY_ENGINE ? " (engine + page)" : ""}.`),
+    h("li", null, bold("Reads: "), `click any row for ${upper(host)} | Donor | ${upper(host)} alignments. `, h("a", { href: address("help") }, "Full methods →")),
+    held ? h("li", null, bold("Held back: "), "lowered by checks from Confirmed/Probable to Possible. ", tally(HELD_ALL, n => `Show ${plural(n, "call")}`)) : null), { id: "how", remember: "how", hint: "evidence, checks & reads", counted: true });
 }
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
-  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", MULTI ? `${DONOR.name} (${number(CONTIGS.length)} sequences)` : DONOR.name), part("Recipient", RECIP.name));
+  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${DONOR.name} (${number(CONTIGS.length)} seqs)`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : DONOR.name;
+  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", RECIP.name));
 }
 
 function viewInsertions(route) {
@@ -236,10 +235,10 @@ function viewInsertions(route) {
     else root.append(h("section", { class: "stack-s", "aria-label": "Putative insertions" }, listHead(filter), insertionsTable(filter)));
   } else root.append(insertionsTable(filter));
   const loose = selectPlaces(filter).length;
-  root.append(h("div", { class: "after" },
-    TRANSFERS.length ? h("p", null, bold("Read pairs that cross "), `are pairs whose two reads, taken together, match both genomes: ${HOST()} and donor.`) : null,
-    loose ? h("p", null, "Not in this table: ", tally(filter, found => plural(found, "more place"), { list: "places" }), ` where reads of both genomes gather. Every one of those reads fits several places in the ${HOST()} genome, so none of them counts as an insertion.`) : null,
-    TRANSFERS.length ? h("p", null, "The same insertions, seen another way: ", h("a", { href: address("samples") }, "sample by sample"), ", ", h("a", { href: address("donors") }, "donor by donor"), ANNOTATED ? [", ", h("a", { href: address("genes") }, "gene by gene")] : null, ", ", h("a", { href: address("genome") }, "along the chromosomes"), ".") : null));
+  root.append(h("div", { class: "after small" },
+    h("p", null,
+      loose ? ["Excluded: ", tally(filter, found => plural(found, "multi-map place"), { list: "places" }), " ", tipQ("why?", `Every read at these sites maps to multiple ${HOST()} locations, so they are excluded from insertion calls.`), " · "] : null,
+      TRANSFERS.length ? ["Views: ", h("a", { href: address("samples") }, "Samples"), " · ", h("a", { href: address("donors") }, "Donors"), ANNOTATED ? [" · ", h("a", { href: address("genes") }, "Genes")] : null, " · ", h("a", { href: address("genome") }, "Chromosomes"), " · ", h("a", { href: address("help") }, "Methods")] : null)));
   return finish("Putative insertions", root, "insertions");
 }
 
@@ -247,17 +246,17 @@ function viewInsertions(route) {
 
 function viewPlaces(route) {
   const filter = filterFrom(route.query), rows = selectPlaces(filter), asked = conditions(filter), root = h("div", { class: "stack" });
-  root.append(pageHead("Places that do not count as insertions", `Reads of both genomes gather here, but every read fits several places in the ${HOST()} genome, so they cannot say where the donor DNA sits. They are kept so that nothing is hidden.`),
+  root.append(pageHead("Excluded multi-map places", `Multi-mapping ${HOST()}/donor clusters excluded from calls.`),
     h("div", { class: "listhead" }, h("p", { role: "status", "data-total": rows.length }, bold(number(rows.length)), ` ${rows.length === 1 ? "place" : "places"}`), asked.map(({ field, text }) => { const pill = h("a", { class: "pill", href: placesHref(without(filter, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (filter.donor.length === 1 ? donorHoverLines(filter.donor[0]) : filter.donor.map(donorCommonName))) : pill; })),
     rows.length ? sortableTable([
       { key: "sample", label: "Sample", render: locus => breakable(locus.sample), value: locus => locus.sample },
-      { key: "chr", label: "Chromosome", render: locus => breakable(locus.chr), value: locus => (CHROM.get(locus.chr)?.index ?? 999) * 1e10 + locus.start },
+      { key: "chr", label: "Chr", render: locus => breakable(locus.chr), value: locus => (CHROM.get(locus.chr)?.index ?? 999) * 1e10 + locus.start },
       { key: "start", label: "Start", numeric: true, render: locus => number(locus.start), value: locus => locus.start },
       { key: "end", label: "End", numeric: true, render: locus => number(locus.stop), value: locus => locus.stop },
-      { key: "pairs", label: "Read pairs that cross", numeric: true, render: locus => number(locus.pairs), value: locus => locus.pairs },
+      { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: locus => number(locus.pairs), value: locus => locus.pairs },
       ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: locus => (locus.genes ? short(locus.genes, 40) : h("span", { class: "muted" }, locus.nearest ? `near ${locus.nearest}` : "between genes")), value: locus => locus.genes || `~${locus.nearest ?? ""}` }] : []),
       ...(MULTI ? [{ key: "donor", label: "Donor", render: locus => tipOn(h("span", null, donorShortLabel(donorOfLocus(locus))), () => donorHoverLines(donorOfLocus(locus))), value: locus => donorLabel(donorOfLocus(locus)) }] : []),
-      { key: "reads", label: "", render: locus => h("a", { class: "see", href: placeHref(locus) }, "See reads") },
+      { key: "reads", label: "", render: locus => h("a", { class: "see", href: placeHref(locus) }, "Reads") },
     ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Places that do not count as insertions" })
       : h("div", { "data-list": "places", "data-rows": 0 }, empty("No such place", h("p", { class: "ways" }, asked.length ? h("a", { class: "btn", href: placesHref({}) }, "Show all of them") : h("a", { class: "btn", href: listHref({}) }, "The putative insertions")))));
   return finish("Places that do not count", root, "insertions");

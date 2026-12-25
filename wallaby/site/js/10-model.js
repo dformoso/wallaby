@@ -12,8 +12,10 @@ const DEFAULT_TIERS = [
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
 const STAGES = ["waiting", "reading", "scanning", "aligning", "evidence", "done"];
-const KIND_NAMES = { virus: "Viruses & phages", bacterial_te: "Bacterial-only TEs", shared_te: "Shared TEs (bacteria & human)", transposon: "Transposons", vector: "Lab vectors", control: "Negative controls", donor: "Other sequences" },
-  KIND_WORD = { virus: "virus / phage", bacterial_te: "bacterial-only TE", shared_te: "shared bacterial/human TE", transposon: "transposon", vector: "lab vector", control: "negative control", donor: "sequence" };
+const KIND_NAMES = { virus: "Viruses & phages", bacterial_te: "Bacterial-only TEs", shared_te: "Shared TEs", transposon: "Transposons", vector: "Lab vectors", control: "Negative controls", donor: "Other sequences" },
+  KIND_WORD = { virus: "virus / phage", bacterial_te: "bacterial-only TE", shared_te: "shared bacterial/human TE", transposon: "transposon", vector: "lab vector", control: "negative control", donor: "sequence" },
+  KIND_TIPS = { bio: "Biological donors only (excludes lab vectors & controls)", virus: "Human viruses & bacteriophages", bacterial_te: "Transposons found only in bacteria", shared_te: "Transposons shared between bacteria & humans", transposon: "Mobile DNA elements", vector: "Cloning vectors, primers & adapters (decoy sink)", control: "Non-human negative control elements", donor: "Other donor sequences" },
+  SG_TIPS = { cohort: "Primary human samples (excludes controls)", control_cell_line: "Lab cell lines (positive controls)", control_primary: "Primary positive-control samples", primary_blood: "Blood, PBMC, saliva or marrow", primary_solid: "Non-tumor solid tissue", primary_tumor: "Tumor tissue or blood malignancy" };
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };

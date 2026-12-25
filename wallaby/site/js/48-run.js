@@ -57,7 +57,7 @@ function effectiveRunJobs(readings) {
 function viewRun() {
   const root = h("div", { class: "stack" }), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
   const liveMore = liveTelemetry.length > 0 && readings.length > (RUN.telemetry?.length ?? 0);
-  root.append(pageHead("The run and the machine", `${SAMPLES.length ? plural(SAMPLES.length, "sample") : "No samples"}${used.seconds != null ? `, ${duration(used.seconds)} on ${RUN.threads ? plural(RUN.threads, "thread") : "this machine"}` : ""}. How the machine was used, and what it ran when.${liveMore ? " Updating live from status.json." : ""} Nothing here says anything about the insertions.`));
+  root.append(pageHead("Run & machine", `${SAMPLES.length ? plural(SAMPLES.length, "sample") : "No samples"}${used.seconds != null ? ` · ${duration(used.seconds)}` : ""}${RUN.threads ? ` · ${RUN.threads} threads` : ""}${liveMore ? " · live" : ""}`));
   const warn = notices();
   if (warn) root.append(warn);
   if (readings.length) {
@@ -81,12 +81,12 @@ function viewRun() {
   }
   if (jobs.length) {
     const kinds = unique(jobs.map(jobKind)).map(kind => { const list = jobs.filter(job => jobKind(job) === kind); return { kind, count: list.length, total: sum(list, job => job.end - job.start), most: top(list.map(job => job.end - job.start)) }; });
-    root.append(block("Jobs by kind", { id: "jobs", hint: `${plural(jobs.length, "job")} scheduled.` }, sortableTable([
+    root.append(block("Jobs by kind", { id: "jobs", hint: [`${plural(jobs.length, "job")} · `, tipQ("downloads", "Downloads use 0 CPU threads (network-bound) and are drawn lighter.")] }, sortableTable([
       { key: "kind", label: "Job", render: row => (JOBS[row.kind]?.[0] ?? row.kind), value: row => row.kind },
-      { key: "count", label: "How many", numeric: true, render: row => number(row.count), value: row => row.count },
-      { key: "total", label: "Time added up", numeric: true, render: row => duration(row.total), value: row => row.total },
+      { key: "count", label: "Count", numeric: true, render: row => number(row.count), value: row => row.count },
+      { key: "total", label: "Total", numeric: true, render: row => duration(row.total), value: row => row.total },
       { key: "most", label: "Longest", numeric: true, render: row => duration(row.most), value: row => row.most },
-    ], kinds, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" }), h("p", { class: "note" }, "A download uses no threads: it waits on the line, so it is drawn lighter and does not count against the processor.")));
+    ], kinds, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })));
   }
   return finish("The run", root, "run");
 }
@@ -94,13 +94,13 @@ function viewRun() {
 function usageTiles(readings, used = RUN.usage ?? {}) {
   const threads = readings[0].cores?.length || RUN.threads, memory = META.machine?.memory_gb ?? RUN.memory_gb;
   const tiles = [
-    ["CPU, average", used.cpu_mean != null && `${fixed(used.cpu_mean)}%`, threads ? `of all ${threads} threads` : ""],
-    ["Time above 90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `95% of the time at or below ${fixed(used.cpu_p95)}%` : ""],
-    ["Memory, peak", used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB`, memory ? `of ${fixed(memory)} GB` : ""],
-    ["GPU, average", used.gpu_mean != null ? `${fixed(used.gpu_mean)}%` : !readings.some(reading => reading.gpu != null) && "None seen",
-      used.gpu_mean != null ? `peak ${fixed(used.gpu_peak)}%, ${fixed(used.gpu_memory_peak_gb)} GB of memory at most` : "no graphics card readings"],
-    ["Disk, peak read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s`, used.write_mb_peak != null ? `peak write ${number(Math.round(used.write_mb_peak))} MB/s` : ""],
-    ["Duration", used.seconds != null && clock(used.seconds), "minutes:seconds"],
+    ["Avg CPU", used.cpu_mean != null && `${fixed(used.cpu_mean)}%`, threads ? `of ${threads} threads` : ""],
+    [">90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : ""],
+    ["Peak RAM", used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB`, memory ? `of ${fixed(memory)} GB` : ""],
+    ["Avg GPU", used.gpu_mean != null ? `${fixed(used.gpu_mean)}%` : !readings.some(reading => reading.gpu != null) && "None seen",
+      used.gpu_mean != null ? `peak ${fixed(used.gpu_peak)}% · ${fixed(used.gpu_memory_peak_gb)} GB VRAM` : "no GPU readings"],
+    ["Peak disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""],
+    ["Duration", used.seconds != null && clock(used.seconds), "mm:ss"],
   ];
   return facts(tiles.map(([label, value, note]) => ({ label, value: value || null, note })));
 }
@@ -166,7 +166,7 @@ function stepTimes() {
 
 function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const holder = block("The machine over time", { id: "machine" });
-  const readout = h("output", { class: "readout", "aria-live": "polite" }, "Point at the charts, or focus them and press the left and right arrow keys, to read one moment of the run.");
+  const readout = h("output", { class: "readout", "aria-live": "polite" }, "Hover or press ←/→ to inspect a timestamp.");
   const stack = h("div", { class: "rungraph", tabindex: "0", role: "group", "aria-label": "Charts of the run over time, aligned: processor, memory, graphics card, schedule of jobs and each processor thread. Left and right arrow keys read a moment in time." });
   const lines = s("svg", { role: "img", "aria-label": "Processor, memory and graphics card use over the run" }), gantt = s("svg", { role: "img", "aria-label": "Schedule of jobs over the run" });
   const legend = h("ul", { class: "legend", style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Time since the run began" }), cursor = h("div", { class: "cursor", hidden: "" });

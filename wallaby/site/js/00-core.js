@@ -154,6 +154,7 @@ function textLines(content) {
 const hideTip = () => { tipNode().hidden = true; };
 // Gives an element a tooltip for the pointer and for the keyboard. `content` may be a function, asked when it is needed.
 function tipOn(node, content) {
+  if (!node?.addEventListener) return node;
   const get = () => (typeof content === "function" ? content() : content);
   node.addEventListener("pointermove", event => showTip(event.clientX, event.clientY, get()));
   node.addEventListener("pointerleave", hideTip);
@@ -161,6 +162,7 @@ function tipOn(node, content) {
   node.addEventListener("blur", hideTip);
   return node;
 }
+const tipQ = (label, lines) => tipOn(h("span", { class: "tipq", tabindex: "0" }, label), lines);
 
 // ---------- The few words that need explaining ----------
 

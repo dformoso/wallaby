@@ -19,9 +19,9 @@ function qcReport() {
 const isOdd = (sample, key) => qcReport()[key].odd.has(sample.name);
 
 const QC_COLUMNS = () => [
-  { key: "sequenced", label: "Read pairs sequenced", format: number }, { key: "q30", label: "Bases at quality 30", term: "q30", format: percent }, { key: "duplication", label: "Duplication", term: "duplication", format: percent },
-  { key: "gc", label: "GC", format: percent }, { key: "insert_peak", label: "Fragment length", term: "insert", format: value => (value == null ? "–" : `${number(value)} bases`) },
-  { key: "viral_fraction", label: "Reads that reach a donor", term: "viral", format: fractionText, heading: "Reads that reach a donor, per million", cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray fragments", term: "alone", format: number },
+  { key: "sequenced", label: "Pairs", tip: "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
+  { key: "gc", label: "GC", tip: "GC base fraction (~41% in human DNA)", format: percent }, { key: "insert_peak", label: "Insert", term: "insert", tip: GLOSSARY.insert, format: value => (value == null ? "–" : `${number(value)} bp`) },
+  { key: "viral_fraction", label: "Donor RPM", term: "viral", tip: GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Noise", term: "alone", tip: GLOSSARY.alone, format: number },
 ];
 
 function qcSummaryFacts(known, odd) {
@@ -43,13 +43,13 @@ function viewQuality(route) {
   if (route.args[0]) return viewQualityOf(route);
   const known = SAMPLES.filter(sample => sample.sequenced !== undefined), odd = known.filter(sample => QC_COLUMNS().some(column => isOdd(sample, column.key))), root = h("div", { class: "stack" });
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples"), false], ["Quality Control", qualityHref(), true]]),
-    pageHead("Quality control", known.length ? `How good the reads of each sample are. ${known.length < 6 ? "" : odd.length ? `Figures with a sign are unlike those of most samples: ${listOf(odd.map(sample => sample.name), 4)}. ` : "No sample stands out from the others. "}Choose a sample for its full report.` : "No sample has been read yet."));
+    pageHead("Quality control", known.length ? `${plural(known.length, "sample")}${known.length < 6 ? "" : odd.length ? ` · ${plural(odd.length, "outlier")} flagged` : " · no outliers"} · click a sample for curves` : "No sample has been read yet."));
   if (!known.length) return finish("Quality control", root, "samples");
   if (known.length >= 2) root.append(qcSummaryFacts(known, odd));
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
-    ...QC_COLUMNS().map(column => { const show = column.cell ?? column.format; return { key: column.key, label: column.heading ?? column.label, numeric: true, value: sample => sample[column.key] ?? -1,
+    ...QC_COLUMNS().map(column => { const show = column.cell ?? column.format; return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: sample => sample[column.key] ?? -1,
       render: sample => (isOdd(sample, column.key) ? h("span", { class: "oddone", title: `Unlike most samples, whose median is ${show(qcReport()[column.key].median)}` }, icon("warn"), show(sample[column.key])) : show(sample[column.key])) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
   if (known.length >= 6) root.append(chart("qc", "The samples side by side", { hint: "One bar for each sample; one in colour is unlike most of the others.", draw: host => qcStrip(host, known), table: () => qcTable(known) }));
@@ -66,14 +66,14 @@ function viewQualityOf(route) {
 
   const kept = sample.trimmed != null && sample.sequenced ? `${number(sample.trimmed)} left after trimming (${percent(sample.trimmed / sample.sequenced)})` : "";
   const dx = SAMPLE_DEPTH.get(name) ?? sampleDepthX(sample);
-  root.append(block("The reads as sequenced", { id: "fastq" }, facts([dx ? { label: "WGS depth", value: formatDepthX(dx), note: dx.exact ? "read length × sequenced pairs / genome" : "estimated from metadata" } : null, fact("sequenced", kept), fact("q30", "higher is better"), fact("duplication", "copies of the same fragment"), fact("gc", "about 41% in the human genome"), fact("insert_peak", "the most common length"),
+  root.append(block("Sequencing", { id: "fastq" }, facts([dx ? { label: "WGS depth", value: formatDepthX(dx), note: dx.exact ? "read length × sequenced pairs / genome" : "estimated from metadata" } : null, fact("sequenced", kept), fact("q30", "higher is better"), fact("duplication", "copies of the same fragment"), fact("gc", "about 41% in the human genome"), fact("insert_peak", "the most common length"),
     { label: "Adapters cut from", value: sample.adapter_trimmed != null ? plural(sample.adapter_trimmed, "pair") : null }, { label: "Downloaded", value: sample.input_gb ? size(sample.input_gb) : null, note: sample.accession }]),
     sample.quality?.length ? qualityCurves(sample) : null));
 
   const donorsCount = SAMPLE_READS.get(name)?.size ?? 0;
-  root.append(block("Reads mapped to the donor", { id: "to-donor" }, facts([fact("viral_fraction", `${plural(sample.donor_pairs ?? 0, "pair")}`), MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)} searched for` } : null])), ...depthCharts(sample));
+  root.append(block("Donor reads", { id: "to-donor" }, facts([fact("viral_fraction", `${plural(sample.donor_pairs ?? 0, "pair")}`), MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)} searched for` } : null])), ...depthCharts(sample));
 
-  root.append(block(`Reads mapped to ${HOST()}`, { id: "to-human" }, facts([
+  root.append(block("Host alignment", { id: "to-human" }, facts([
     { label: "Read pairs that cross", term: "crossing", value: number(sample.crossing), note: "one side on each genome" }, { label: "Chimeric reads", term: "chimeric", value: number(sample.split), note: "before places are called" },
     fact("alone", "the background noise"), { label: "Places where they gather", value: number(sample.loci), note: "with enough reads to look at" },
     { label: "Putative insertions", value: tally({ sample: name }), note: tierWords({}) }])));

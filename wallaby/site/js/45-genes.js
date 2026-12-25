@@ -69,33 +69,33 @@ function genesOverviewStrip(filter, genes, whereCounts) {
 function viewGenes(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genes", askOf(ofMap(other))), genes = selectGenes(filter), spots = hotspotsOf(filter), all = sizeOf("hotspots", { tier: "all" }), root = h("div", { class: "stack" });
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), true], ["Along the Chromosomes", address("genome", askOf(filter)), false]]),
-    pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `The ${HOST()} genes that the ${levelled(filter)} fall in.` : `Where the insertions of several samples lie close together. No gene file was given to this run, so genes are not named.`, levelMenu(filter, at)));
+    pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `${HOST()} genes hit by ${levelled(filter)}` : "Clusters of insertions from 2+ samples (no gene annotation).", levelMenu(filter, at)));
   if (ANNOTATED || all) root.append(mapFilters(filter, at, ANNOTATED ? "genes" : "hotspots"));
   if (ANNOTATED) {
     const whereCounts = new Map();
     for (const transfer of select(filter)) if (transfer.v.where) whereCounts.set(transfer.v.where, (whereCounts.get(transfer.v.where) ?? 0) + 1);
     const where = [...whereCounts.keys()].sort((a, b) => (whereCounts.get(b) ?? 0) - (whereCounts.get(a) ?? 0));
-    if (where.length) root.append(h("p", { class: "sentence" }, "Of ", insertionTally(filter), ", ", where.flatMap((name, i) => [i ? (i === where.length - 1 ? " and " : ", ") : "", tally({ ...filter, where: name }, found => `${number(found)} ${found === 1 ? "lies" : "lie"} ${name === "intergenic" ? "between genes" : name === "intron" ? "in an intron" : name === "exon" ? "in an exon" : `in ${name}`}`)]), "."));
+    if (!genes.length && where.length) root.append(h("p", { class: "sentence" }, "Of ", insertionTally(filter), ", ", where.flatMap((name, i) => [i ? (i === where.length - 1 ? " and " : ", ") : "", tally({ ...filter, where: name }, found => `${number(found)} ${found === 1 ? "lies" : "lie"} ${name === "intergenic" ? "between genes" : name === "intron" ? "in an intron" : name === "exon" ? "in an exon" : `in ${name}`}`)]), "."));
     if (genes.length) root.append(genesOverviewStrip(filter, genes, whereCounts));
     root.append(h("div", { class: "listhead" }, h("p", { role: "status", "data-total": genes.length }, bold(number(genes.length)), ` ${genes.length === 1 ? "gene" : "genes"} hit by ${levelled(filter)}`)));
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([
       { key: "gene", label: "Gene", render: row => tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },
-      { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ ...filter, gene: row.gene }), value: row => row.rows.length },
+      { key: "found", label: "Calls", numeric: true, render: row => tally({ ...filter, gene: row.gene }), value: row => row.rows.length },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
       ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => listOf(row.donors, 3), value: row => row.donors.join() }] : []),
-      { key: "best", label: "Best evidence", render: row => evidence(row.best % 9), value: row => row.best },
+      { key: "best", label: "Best", render: row => evidence(row.best % 9), value: row => row.best },
       { key: "place", label: "Place", render: row => `${row.rows[0].v.locusText}${row.rows.length > 1 ? ` and ${number(row.rows.length - 1)} more` : ""}`, value: row => row.rows[0].v.position },
     ], genes, { id: "genes", list: "genes", rowHref: row => geneHref(row.gene, askOf(filter)), label: "Genes hit" }));
   }
-  if (SAMPLES.length > 1) root.append(block(ANNOTATED ? "Hotspots" : null, { id: "hotspots" }, h("p", null, "A hotspot is a stretch of a chromosome in which insertions of 2 or more samples lie close together, with no more than 50 kb between neighbours."),
-    !spots.length ? h("p", { "data-list": "hotspots", "data-rows": 0 }, all ? ["There is none among these insertions. At every evidence level there ", all === 1 ? "is " : "are ", tally({ tier: "all" }, n => plural(n, "hotspot"), { list: "hotspots", at }), "."]
-      : ["There is none in this run. ", !TRANSFERS.length ? null : tally(count(filter) ? filter : { tier: "all" }, n => `Show the ${plural(n, "insertion")}`)]) : sortableTable([
+  if (SAMPLES.length > 1) root.append(block(ANNOTATED ? "Hotspots" : null, { id: "hotspots", hint: tipQ("50 kb clusters", "A hotspot groups insertions from 2+ samples with ≤50 kb between neighbours.") },
+    !spots.length ? h("p", { "data-list": "hotspots", "data-rows": 0 }, all ? ["None here. At all levels: ", tally({ tier: "all" }, n => plural(n, "hotspot"), { list: "hotspots", at }), "."]
+      : ["None in this run. ", !TRANSFERS.length ? null : tally(count(filter) ? filter : { tier: "all" }, n => `Show ${plural(n, "insertion")}`)]) : sortableTable([
       { key: "area", label: "Stretch", render: row => h("a", { class: "main", href: listHref({ ...filter, region: row.area }) }, region(row.spot.chr, row.spot.start, row.spot.stop)), value: row => genomePosition(row.spot.chr, row.spot.start) ?? 0 },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
-      { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ ...filter, region: row.area }), value: row => row.rows.length },
+      { key: "found", label: "Calls", numeric: true, render: row => tally({ ...filter, region: row.area }), value: row => row.rows.length },
       { key: "span", label: "Length", numeric: true, render: row => distance(row.spot.stop - row.spot.start), value: row => row.spot.stop - row.spot.start },
       { key: "genes", label: "Genes", wrap: true, render: row => listOf(unique(row.rows.flatMap(transfer => transfer.v.genes)), 5) || (ANNOTATED ? "none" : "–"), value: row => row.spot.genes ?? "" },
-      { key: "best", label: "Best evidence", render: row => evidence(least(row.rows.map(transfer => transfer.v.tier || 4))), value: row => least(row.rows.map(transfer => transfer.v.tier || 4)) },
+      { key: "best", label: "Best", render: row => evidence(least(row.rows.map(transfer => transfer.v.tier || 4))), value: row => least(row.rows.map(transfer => transfer.v.tier || 4)) },
     ], spots, { id: "hotspots", list: "hotspots", limit: 50, rowHref: row => listHref({ ...filter, region: row.area }), label: "Hotspots" })));
   return finish(ANNOTATED ? "Genes hit" : "Hotspots", root, "genes");
 }
@@ -130,7 +130,7 @@ function viewGene(route) {
 function viewGenome(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genome", askOf(ofMap(other))), rows = select(filter), root = h("div", { class: "stack" });
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), false], ["Along the Chromosomes", address("genome", askOf(filter)), true]]),
-    pageHead("Along the chromosomes", ["Where ", rows.length ? insertionTally(filter) : "no insertion", " lie in the genome. Point at a mark to see what it is, and click it for its reads."], levelMenu(filter, at)), mapFilters(filter, at));
+    pageHead("Along the chromosomes", [rows.length ? insertionTally(filter) : "No insertions", " · hover to inspect, click for reads"], levelMenu(filter, at)), mapFilters(filter, at));
   if (rows.length) root.append(genomeChart(rows, filter));
   root.append(h("section", { class: "stack-s", "aria-label": "The insertions drawn above" }, listHead(filter, { at }), insertionsTable(filter, { at, limit: 25 })));
   return finish("Along the chromosomes", root, "genome");

@@ -238,7 +238,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
   const controls = h("div", { class: "overview-tools" },
     MULTI ? seg("Columns", [["donor", "By donor"], ["family", "By family"]], colMode, value => { overviewState.donorMode = value; redraw(); }) : null,
     allGenes.length > 15 ? choose("Genes shown", [[15, "Top 15"], [25, "Top 25"], [40, "Top 40"], [0, `All ${number(allGenes.length)}`]].map(([v, t]) => [String(v), t]), String(overviewState.geneLimit), value => { overviewState.geneLimit = Number(value); redraw(); }) : null,
-    h("span", { class: "muted small" }, cols.total > cols.shown.length ? `Top ${number(cols.shown.length)} of ${number(cols.total)} ${cols.isFamily ? "families" : "donors"}` : plural(cols.shown.length, cols.isFamily ? "family" : "donor", cols.isFamily ? "families" : "donors"), ANNOTATED ? ` · ${plural(allGenes.length, "gene")} hit` : ""),
+    h("span", { class: "muted small" }, cols.total > cols.shown.length ? `${number(cols.shown.length)} of ${number(cols.total)} ${cols.isFamily ? "families" : "donors"}` : plural(cols.shown.length, cols.isFamily ? "family" : "donor", cols.isFamily ? "families" : "donors"), ANNOTATED ? ` · ${plural(allGenes.length, "gene")}` : ""),
     levelLegend());
 
   const headerCells = cols.shown.map((col, ci) => {
@@ -405,7 +405,7 @@ function drawOverviewFamilies(host, filter, rows) {
   const barHost = h("div", { class: "fb-host" });
   drawFamilyBars(barHost, filter, ordered.slice(0, 12), libCounts);
   host.append(
-    h("p", { class: "muted small" }, `Showing ${number(shown.length)} of ${plural(ordered.length, "family", "families")} (biological families listed first).`),
+    h("p", { class: "muted small" }, `${number(shown.length)} of ${plural(ordered.length, "family", "families")} (bio first)`),
     barHost,
     tableFrom({
       head: ["Family", "Category", "Donors hit", "Samples", "Studies", "Insertions", "Best evidence", ANNOTATED ? "Top genes" : ""].filter(Boolean),
@@ -512,8 +512,7 @@ function drawOverviewSignal(host, filter, rows) {
   }
   const rightPanel = h("div", { class: "stack-s signal-panel" },
     h("h3", null, "Top cautions"),
-    rightBody,
-    h("p", { class: "note small" }, "Click any bar to filter the table below to that tier or caution."));
+    rightBody);
   host.append(h("div", { class: "two signal-grid" }, leftPanel, rightPanel));
 }
 
@@ -782,7 +781,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   wireCrosshair(cohortTable);
   host.append(
     h("div", { class: "tablewrap heatmap-wrap" }, cohortTable),
-    h("div", { class: "legend" }, h("span", null, "Donor reads per million:"), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "under 1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined + count = insertions")));
+    h("div", { class: "legend" }, h("span", null, "RPM:"), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = insertions")));
 }
 
 function drawCohortCanvas(host, filter, donors) {
@@ -1054,21 +1053,21 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   const pctPos = g => (g.n ? `${Math.round(g.nonzero / g.n * 100)}% pos` : "no samples");
   const kpis = h("div", { class: "age-kpis" },
     h("div", { class: "age-kpi" },
-      h("span", { class: "k-lbl" }, "Spearman ρ (rank trend)"),
+      h("span", { class: "k-lbl" }, "Spearman ρ"),
       h("b", { class: "k-val num" }, stats.rho == null ? "–" : fmtSigned(stats.rho, 2)),
       h("small", { class: "k-sub" }, `p = ${fmtP(stats.pSpearman)}`)),
     h("div", { class: "age-kpi" },
-      h("span", { class: "k-lbl" }, "Linear trend / +10 yr"),
+      h("span", { class: "k-lbl" }, "Trend / +10 yr"),
       h("b", { class: "k-val num" }, stats.zeroVar ? "0" : fmtSigned(stats.slopeDecade, 2)),
-      h("small", { class: "k-sub" }, `Pearson r = ${stats.r == null ? "–" : fmtSigned(stats.r, 2)} (p = ${fmtP(stats.pPearson)})`)),
+      h("small", { class: "k-sub" }, `r = ${stats.r == null ? "–" : fmtSigned(stats.r, 2)} (p = ${fmtP(stats.pPearson)})`)),
     h("div", { class: "age-kpi" },
-      h("span", { class: "k-lbl" }, "Young (<40y) vs Older (60+y)"),
+      h("span", { class: "k-lbl" }, "<40y vs 60+y"),
       h("b", { class: "k-val num" }, `${metricFmt(stats.young.mean, metric)} vs ${metricFmt(stats.older.mean, metric)}`),
       h("small", { class: "k-sub" }, `${pctPos(stats.young)} (n=${stats.young.n}) · ${pctPos(stats.older)} (n=${stats.older.n})`)),
     h("div", { class: "age-kpi" },
       h("span", { class: "k-lbl" }, "Aged samples"),
       h("b", { class: "k-val num" }, `${number(stats.n)} (${Math.round(stats.minX)}–${Math.round(stats.maxX)}y)`),
-      h("small", { class: "k-sub" }, studyCount ? `${plural(studyCount, "BioProject")} · full lifespan` : "Full lifespan shown")));
+      h("small", { class: "k-sub" }, studyCount ? `${plural(studyCount, "BioProject")} · full lifespan` : "Full lifespan")));
 
   // Decade aggregation
   const decades = AGE_DECADES.map(d => {
@@ -1185,7 +1184,7 @@ function drawOverviewAge(host, filter, _rows, redraw) {
 
   host.append(h("div", { class: "age-panel" },
     controls,
-    h("div", { class: "age-verdict" }, h("span", { class: `age-badge ${badgeCls}` }, badgeTxt), h("span", { class: "small muted" }, `Metric: ${metricLabel} · ${plural(stats.n, "aged sample")}${hasControls ? " · primary cohort only (controls excluded)" : ""}`)),
+    h("div", { class: "age-verdict" }, h("span", { class: `age-badge ${badgeCls}` }, badgeTxt), h("span", { class: "small muted" }, `${metricLabel} · ${plural(stats.n, "aged sample")}`, hasControls ? [" · ", tipQ("controls excluded", "Positive-control cell lines and primary controls are excluded from age trend stats.")] : null)),
     kpis,
     h("div", { class: "age-charts" },
       h("div", { class: "age-card" },
