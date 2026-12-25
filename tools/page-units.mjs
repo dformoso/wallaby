@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -1474,6 +1474,79 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(sPills.length, 3, "hollow hybrid sketch bars omit both text and pill");
     assert.ok(sketchHost.textContent.includes("Hybrid pairs"), "hybrid sketch row was rendered");
     assert.equal(frame.joinDonor, "hpv18");
+  });
+  check("Methods page (#/help, #/methods) renders live context, exact significance math, 7+ SVGs, 0-done safety, 90-check link parity, and full caution spec", () => {
+    // Exact wallaby/significance.py crossovers at G=3.1e9, reach=450, alpha=0.05
+    for (const [alone, want] of [[1, 2], [586, 2], [587, 3], [13355, 3], [13356, 4], [63954, 4], [63955, 5], [100000, 5], [164639, 6]]) {
+      assert.equal(dom.sigNeeded(alone, 3.1e9, 450, 0.05), want, `sigNeeded(${alone}) expected ${want}`);
+    }
+    // Single declarative caution spec covers CAUTIONS, HELD_CAUSES, and CHECK_CAUTIONS
+    const specCodes = new Set(dom.CAUTION_SPEC.map(([code]) => code));
+    assert.equal(specCodes.size, dom.CAUTION_SPEC.length, "CAUTION_SPEC has no duplicate codes");
+    for (const code of [...Object.keys(dom.CAUTIONS), ...dom.HELD_CAUSES.map(([c]) => c), ...Object.keys(dom.CHECK_CAUTIONS)]) {
+      assert.ok(specCodes.has(code), `CAUTION_SPEC missing ${code}`);
+    }
+    const heldEntry = dom.CAUTION_SPEC.find(([c]) => c === "held")[3];
+    assert.ok(heldEntry.includes("double-clipped host mates"), "held description mentions clipped_mates");
+
+    // Zero finished samples graceful handling
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { tiers: NEW_LEGEND, calling: { alpha: 0.01, gap: 250, min_reads: 4, min_fragments: 3, merge_gap: 600 }, annotated: true, finished: false, cohort_target: 300 },
+      samples: [{ name: "S_WAIT", stage: "reading" }],
+    });
+    const emptyHelp = dom.viewHelp({ query: new URLSearchParams() }).node;
+    assert.ok(!/NaN|Infinity/.test(emptyHelp.textContent), "0-done help page contains no NaN/Infinity");
+    assert.ok(emptyHelp.textContent.includes("0 / 300") && emptyHelp.textContent.includes("0.01") && emptyHelp.textContent.includes("250 bp") && emptyHelp.textContent.includes("600 bp"));
+
+    // Populated run with live calling overrides, categories, depth, sample groups, and artifacts
+    const q302 = [{ mate: 1, trimmed: false, points: [[151, 36]] }, { mate: 2, trimmed: false, points: [[151, 35]] }];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hv", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 3, held: 1, flags: [flag("lab_vector", "vec"), flag("unplaced_contig", "unp")] }), virus: "pv", chr: "chrUn_GL000214v1", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(3, { tier: 3, held: 2, flags: [flag("masked_patch", "mp"), flag("short_overhang", "so")] }), virus: "bt", samples: ["S2"], n_samples: 1 },
+      ]),
+      meta: { tiers: NEW_LEGEND, calling: { alpha: 0.05, gap: 300, min_reads: 3, min_fragments: 2, confident_split: 3, high_fragments: 5, tolerance: 3, breakpoint_mapq: 20, min_clip: 5, merge_gap: 500 }, annotated: true, finished: true, cohort_target: 50, versions: { engine: "2026.12" } },
+      donor: { name: "screen_v3", length: 20000, genes: [], contigs: [
+        { name: "hv", label: "HPV18", kind: "virus", length: 7857, circular: true },
+        { name: "bt", label: "IS1", kind: "bacterial_te", length: 768, circular: false },
+        { name: "st", label: "IS630", kind: "shared_te", length: 1200, circular: false },
+        { name: "pv", label: "pUC19", kind: "vector", length: 2686, circular: true },
+        { name: "ct", label: "P_dmel", kind: "control", length: 2907, circular: false },
+      ] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 3097983757]] },
+      samples: [
+        { name: "S1", stage: "done", sequenced: 342131395, donor_pairs: 1200000, alone: 1200, quality: q302, tissue: "whole blood", donor_age_years: 45 },
+        { name: "S2", stage: "done", sequenced: 342131395, donor_pairs: 800000, alone: 75000, quality: q302, cell_line: "HeLa" },
+      ],
+      loci: [{ key: "S1:1", id: 1, chr: "chr1", start: 1000, stop: 1200, sample: "S1", pairs: 10, fragments: 8, split: 4, discordant: 6, shared: 0, breakpoints: [] }],
+    });
+    const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    const svgs = help.findAll(n => n.tag === "svg" && n.attrs.role === "img");
+    assert.ok(svgs.length >= 14, `expected pipeline/funnel/cat/mask/reads/chance/tree/8-trap/te SVGs, got ${svgs.length}`);
+    for (const svg of svgs) {
+      assert.ok(svg.attrs.viewBox && svg.attrs["aria-label"], "every Methods SVG has viewBox and aria-label");
+    }
+    assert.equal(help.findAll(n => n.attrs.class === "m-trap").length, 8, "8-card artifact trap gallery rendered");
+    assert.equal(help.findAll(n => n.attrs.class === "m-dot-h").length, 2, "live finished samples overlaid on significance curve");
+    assert.ok(help.textContent.includes("LTR end bonus") && help.textContent.indexOf("LTR end bonus") < help.textContent.indexOf("→ fragments →"), "ranking order lists LTR end bonus before fragments");
+    assert.ok(help.textContent.includes("33×") && help.textContent.includes("2 / 50") && help.textContent.includes("12–18×"), "live depth, cohort progress, and heterozygous coverage rendered");
+    assert.equal(dom.activeChecks().length, 9);
+    // Every data-count + data-list="insertions" link matches count(filterFrom(query)) and shows that integer
+    for (const link of help.findAll(n => n.attrs["data-count"] != null && n.attrs["data-list"] === "insertions")) {
+      const href = link.attrs.href ?? "", qStr = href.split("?")[1] ?? "";
+      const want = dom.count(dom.filterFrom(new URLSearchParams(qStr)));
+      assert.equal(Number(link.attrs["data-count"]), want, `Methods data-count mismatch for ${href}`);
+      const nums = (link.textContent.match(/\d[\d,]*/g) ?? []).map(s => Number(s.replaceAll(",", "")));
+      assert.ok(nums.includes(want), `Methods link text "${link.textContent}" missing ${want}`);
+    }
+    // app.js exposes #/methods alias and updated menu label
+    const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
+    assert.ok(appSrc.includes('methods: () => address("help")') && appSrc.includes('"Methods & how it works"'), "app.js wires #/methods alias and label");
+    // No external URLs in 49-help.js
+    const helpSrc = readFileSync(join(root, "wallaby/site/js/49-help.js"), "utf8");
+    assert.equal((helpSrc.match(/https?:\/\/[^\s"'`)>]+/g) ?? []).filter(u => u !== "http://www.w3.org/2000/svg").length, 0, "no external URLs in 49-help.js");
   });
 }
 

@@ -12,6 +12,7 @@ const MOVED = {
   library: ({ args, query }) => (args[0] ? donorHref(args[0], Object.fromEntries(query)) : address("donors", { q: query.get("q"), all: true })),
   screen: ({ query }) => address("donors/samples", { q: query.get("q") }),
   how: () => address("help"),
+  methods: () => address("help"),
   donor: ({ args, query }) => { const name = query.get("show") && donorFromKey(query.get("show")); return args[0] ? null : name ? donorHref(name) : CONTIGS.length === 1 ? donorHref(CONTIGS[0].name) : address("donors"); },
 };
 let route = { name: "", args: [], query: new URLSearchParams() };
@@ -104,7 +105,7 @@ document.addEventListener("click", event => { if (event.target.closest?.('a[href
 const MORE = () => [
   ["Where (genes & chromosomes)", address(ANNOTATED ? "genes" : "genome"), "where"],
   ["Run & machine", address("run"), "run"],
-  ["How it works & evidence", address("help"), "help"],
+  ["Methods & how it works", address("help"), "help"],
   ["Check the numbers", address("check"), "check"],
 ];
 function drawBar(tab) {
