@@ -52,12 +52,24 @@ def md5_of(path, block=1 << 24):
     return digest.hexdigest()
 
 
+def _download_limit_args():
+    """Optional live download cap from outputs/.download_limit_kbps (integer KB/s per aria2c process)."""
+    for candidate in (Path("/wallaby/outputs/.download_limit_kbps"), Path("outputs/.download_limit_kbps")):
+        try:
+            raw = candidate.read_text(encoding="utf-8").strip()
+            if raw.isdigit() and int(raw) > 0:
+                return ["--max-overall-download-limit", f"{int(raw)}K"]
+        except OSError:
+            pass
+    return []
+
+
 def aria_command(url, folder, connections=8):
     """aria2c command for one file, in `connections` pieces. A download that was cut off carries on where it stopped."""
     return ["aria2c", "-x", str(connections), "-s", str(connections), "-k", "8M", "--file-allocation=none",
             "--auto-file-renaming=false", "--allow-overwrite=true", "--continue=true", "--max-tries=5", "--retry-wait=5",
             "--timeout=60", "--connect-timeout=30", "--console-log-level=warn", "--summary-interval=0",
-            "-d", str(folder), "-o", url.rsplit("/", 1)[1], url]
+            *_download_limit_args(), "-d", str(folder), "-o", url.rsplit("/", 1)[1], url]
 
 
 async def run(command, folder):
@@ -202,7 +214,7 @@ async def download_sra(accession, folder, validate=True):
     if not whole:
         await run(["aria2c", "-x", "16", "-s", "48", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",
-                   "--summary-interval=0", "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
+                   "--summary-interval=0", *_download_limit_args(), "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
     if validate:
         await run(["vdb-validate", str(sra)], folder)
     return sra
