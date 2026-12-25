@@ -2,12 +2,23 @@
 
 // A reason as the engine wrote it ("... join chr1:2,285,954 to HPV16:223"), with each place on a donor sequence made a link to its base
 function withDonorLinks(text, transfer) {
-  const labels = unique(CONTIGS.flatMap(contig => [contig.label, contig.id])).sort((a, b) => b.length - a.length);
-  if (!labels.length) return [text];
-  const pattern = new RegExp(`(^|[^\\w])(${labels.map(label => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}):(\\d[\\d,]*)`, "g"), parts = [];
+  const relevant = new Map(), relNames = new Set();
+  const addContig = name => {
+    const contig = name ? CONTIG.get(name) : null;
+    if (!contig) return;
+    for (const tok of [contig.label, contig.id]) if (tok) { relevant.set(tok, contig); relNames.add(tok); }
+  };
+  if (transfer?.v) {
+    addContig(transfer.v.donor);
+    for (const [name] of transfer.v.donors ?? []) addContig(name);
+    for (const join of transfer.v.joins ?? []) addContig(join.donor_chrom);
+  }
+  const relAlt = [...relNames].sort((a, b) => b.length - a.length).map(label => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const pattern = new RegExp(`(^|[^\\w])(${relAlt ? `${relAlt}|` : ""}[A-Za-z0-9_.|-]+):(\\d[\\d,]*)`, "g"), parts = [];
   let last = 0;
   for (const found of text.matchAll(pattern)) {
-    const at = found.index + found[1].length, base = Number(found[3].replaceAll(",", "")), contig = CONTIGS.find(each => each.label === found[2] || each.id === found[2]);
+    const at = found.index + found[1].length, base = Number(found[3].replaceAll(",", ""));
+    const contig = relevant.get(found[2]) ?? CONTIG.get(donorFromKey(found[2]));
     if (!contig || !base) continue;
     parts.push(text.slice(last, at), h("a", { href: donorHref(contig.name, { at: base, site: transfer?.id }) }, `${contig.label}:${found[3]}`));
     last = at + found[2].length + 1 + found[3].length;
@@ -202,7 +213,7 @@ function donorInside(transfer) {
 }
 function nearbyInside(transfer, near) {
   const spot = (DOC?.hotspots ?? []).find(each => each.transfers?.includes(transfer.id));
-  return h("div", { class: "stack-s" }, h("ul", { class: "plain" }, near.slice(0, 12).map(other => h("li", null, h("a", { href: insertionHref(other) }, `${donorLabel(other.v.donor)} at ${other.v.locusText}`), `, ${distance(Math.abs(other.v.at - transfer.v.at))} away, ${tierWord(other.v.tier)}, ${plural(other.v.nsamples, "sample")}`))),
+  return h("div", { class: "stack-s" }, h("ul", { class: "plain" }, near.slice(0, 12).map(other => h("li", null, h("a", { href: insertionHref(other) }, `${donorShortLabel(other.v.donor, 28)} at ${other.v.locusText}`), `, ${distance(Math.abs(other.v.at - transfer.v.at))} away, ${tierWord(other.v.tier)}, ${plural(other.v.nsamples, "sample")}`))),
     near.length > 12 ? h("p", null, `and ${number(near.length - 12)} more.`) : null,
     spot ? h("p", null, "This stretch is a ", term("hotspot", "hotspot"), ": ", insertionTally({ region: `${spot.chr}:${spot.start}-${spot.stop}`, tier: "all" }), ` of ${plural(spot.n_samples, "sample")} within ${distance(spot.stop - spot.start)}.`) : null);
 }
@@ -226,13 +237,14 @@ function stepper(transfer) {
 function viewInsertion(route) {
   const transfer = BY_ID.get(Number(route.args[0]));
   if (!transfer) return notFound("There is no such insertion", `These results have no insertion with the locus ID ${route.args[0] ?? ""}.`, h("a", { href: listHref({}) }, "All putative insertions"), "insertions");
-  const v = transfer.v, label = donorLabel(v.donor), root = h("div", { class: "stack" });
+  const v = transfer.v, label = donorLabel(v.donor), shortLabel = donorShortLabel(v.donor, 40), root = h("div", { class: "stack" });
   const keeps = row => v.loci.some(locus => locus.sample === row.sample && locus.detail?.length);
   const sample = v.samples.includes(route.query.get("sample")) ? route.query.get("sample") : (v.rows.find(keeps) ?? v.rows[0])?.sample ?? v.samples[0] ?? "";
   const view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "", at = more => insertionHref(transfer, { sample: route.query.get("sample"), view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more });
   lastInsertion = transfer.id;
+  const tag = statusTag(transfer);
   root.append(stepper(transfer),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${label} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, [donorCommonName(v.donor) !== label ? donorCommonName(v.donor) : "", `Putative insertion ${transfer.id}`].filter(Boolean).join(" · "))),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, `${shortLabel} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? donorCommonName(v.donor) : "", `Putative insertion ${transfer.id}`].filter(Boolean).join(" · "), tag ? [" ", tag] : null)),
     verdict(transfer));
   if (META.note) root.append(notice("warn", h("p", null, META.note)));
 
@@ -249,8 +261,8 @@ function viewInsertion(route) {
     { label: "Chimeric reads", term: "chimeric", value: number(v.chimeric), note: "fragments with a read through the join" },
     { label: "Hybrid pairs", term: "hybrid", value: number(v.hybrid), note: "fragments with one read on each genome" },
     { label: `Join on ${HOST()}`, term: "join", value: joinAt.length ? joinAt.map(join => number(join.recipient)).join(" and ") : "not known", note: joinAt.length ? `on ${transfer.chr}` : "" },
-    { label: `Join on ${label}`, value: joinAt.some(join => join.donor != null) ? joinAt.filter(join => join.donor != null).map(join => number(join.donor)).join(" and ") : "not known", note: v.orientation ? `the donor reads ${v.orientation === "+" ? "forward" : "backwards"} here` : "its direction is not known" },
-    ANNOTATED ? { label: "Gene", value: v.genes.length ? listOf(v.genes, 3) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
+    { label: `Join on ${shortLabel}`, value: joinAt.some(join => join.donor != null) ? joinAt.filter(join => join.donor != null).map(join => number(join.donor)).join(" and ") : "not known", note: v.orientation ? `the donor reads ${v.orientation === "+" ? "forward" : "backwards"} here` : "its direction is not known" },
+    ANNOTATED ? { label: "Gene", value: v.genes.length ? h("span", null, v.genes.slice(0, 3).flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, g), () => geneHoverLines(g))]), v.genes.length > 3 ? ` and ${number(v.genes.length - 3)} more` : null) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
     SAMPLES.length > 1 ? { label: "Seen in", value: `${number(v.nsamples)} of ${number(SAMPLES.length)} samples` } : null,
     transfer.outside_known_human_te ? { label: "Human repeat context", value: "Outside known human TE sites", note: "No RepeatMasker TE within 500 bp" }
       : transfer.human_repeat ? { label: "Human repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `Near (${number(transfer.human_repeat.distance)} bp)`} ${transfer.human_repeat.family}: ${transfer.human_repeat.name}`, note: "Known hg38 RepeatMasker TE site" } : null,
@@ -260,12 +272,12 @@ function viewInsertion(route) {
   root.append(h("div", { class: "goon" }, h("h2", null, "From here"), h("ul", null,
     h("li", null, h("a", { href: qualityHref(sample) }, `Quality control of ${sample}`), ": how good its reads are"),
     h("li", null, h("a", { href: sampleHref(sample) }, `Sample ${sample}`), ": all its insertions and donors"),
-    h("li", null, h("a", { href: donorHref(v.donor, { at: v.point?.donor, site: transfer.id }) }, `Donor ${label}`), v.point?.donor != null ? ": its genes and bases, opened at this join" : ": its genes and bases"),
+    h("li", null, h("a", { href: donorHref(v.donor, { at: v.point?.donor, site: transfer.id }) }, `Donor ${shortLabel}`), v.point?.donor != null ? ": its genes and bases, opened at this join" : ": its genes and bases"),
     v.genes.slice(0, 4).map(name => h("li", null, tipOn(h("a", { href: geneHref(name, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, `Gene ${name}`), () => geneHoverLines(name)), ": every insertion in it")),
     h("li", null, h("button", { class: "link", type: "button", onclick: () => copyText(igvLocus(transfer), "Copied for IGV") }, "Copy the place for IGV"), `: ${igvLocus(transfer)}`))));
 
   // everything else is here, closed
-  const near = TRANSFERS.filter(other => other !== transfer && other.chr === transfer.chr && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
+  const near = (BY_CHR.get(transfer.chr) ?? []).filter(other => other !== transfer && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   const teFp = transfer.te_fingerprint;
   const teFold = teFp ? fold("Mechanistic fingerprint (TSD & termini)", () => facts([
     { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
@@ -282,10 +294,10 @@ function viewInsertion(route) {
     fold("The joins, base by base", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
     several || SAMPLES.length > 1 ? fold("The samples that have it", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: several }) : null,
     ANNOTATED || transfer.gene_models?.length ? fold("The genes around it", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,
-    CONTIGS.length ? fold(`Where on ${label}`, () => donorInside(transfer), { id: "donor", hint: v.joinText ? v.joinText.split(":").at(-1) : "" }) : null,
-    v.donors.length > 1 ? fold("Other donors among its reads", () => h("ul", { class: "plain" }, v.donors.map(([name, fragments]) => h("li", null, h("a", { href: donorHref(name) }, donorLabel(name)), `: ${plural(fragments, "fragment")}`))), { id: "donors-here", hint: plural(v.donors.length, "donor") }) : null,
+    CONTIGS.length ? fold(`Where on ${shortLabel}`, () => donorInside(transfer), { id: "donor", hint: v.joinText ? v.joinText.split(":").at(-1) : "" }) : null,
+    v.donors.length > 1 ? fold("Other donors among its reads", () => h("ul", { class: "plain" }, v.donors.map(([name, fragments]) => h("li", null, h("a", { href: donorHref(name) }, donorShortLabel(name, 36)), `: ${plural(fragments, "fragment")}`))), { id: "donors-here", hint: plural(v.donors.length, "donor") }) : null,
     near.length ? fold("Other insertions nearby", () => nearbyInside(transfer, near), { id: "near", hint: `${number(near.length)} within 50 kb` }) : null));
-  return finish(`${label} in ${v.name}, insertion ${transfer.id}`, root, "reads");
+  return finish(`${shortLabel} in ${v.name}, insertion ${transfer.id}`, root, "reads");
 }
 let lastInsertion = null; // the insertion that "Reads" in the top bar goes back to
 
@@ -293,10 +305,10 @@ let lastInsertion = null; // the insertion that "Reads" in the top bar goes back
 function viewPlace(route) {
   const locus = BY_KEY.get(route.args[0]);
   if (!locus) return notFound("There is no such place", "", h("a", { href: placesHref({}) }, "All places that do not count"), "insertions");
-  const transfer = TRANSFERS.find(each => each.loci?.includes(locus.key)), root = h("div", { class: "stack" }), view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "";
-  const reads = readsFrom([locus], { donor: transfer?.v.donor ?? donorOfLocus(locus) }), label = donorLabel(reads.donor);
+  const transfer = BY_LOCUS_KEY.get(locus.key), root = h("div", { class: "stack" }), view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "";
+  const reads = readsFrom([locus], { donor: transfer?.v.donor ?? donorOfLocus(locus) }), shortLabel = donorShortLabel(reads.donor, 40);
   root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: placesHref({}) }, icon("left"), "All places that do not count")),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${label} reads at ${region(locus.chr, locus.start, locus.stop)}`), h("p", { class: "sub" }, `In ${locus.sample}${locus.genes ? `, in ${short(locus.genes, 60)}` : locus.nearest ? `, near ${locus.nearest}` : ""}`)),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${shortLabel} reads at ${region(locus.chr, locus.start, locus.stop)}`), h("p", { class: "sub" }, `In ${locus.sample}${locus.genes ? `, in ${short(locus.genes, 60)}` : locus.nearest ? `, near ${locus.nearest}` : ""}`)),
     transfer ? h("p", null, h("a", { href: insertionHref(transfer) }, `This place is part of insertion ${transfer.id}`)) : h("p", { class: "sentence" }, `This does not count as an insertion: reads of both genomes gather here, but each of them fits several places in the ${HOST()} genome.`),
     readsBlock(reads, { view, at: name => address(`place/${encodeURIComponent(locus.key)}`, { view: name, copies: route.query.get("copies"), weak: route.query.get("weak") }), href: more => address(`place/${encodeURIComponent(locus.key)}`, { view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more }),
       copies: route.query.get("copies") === "1", weak: route.query.get("weak") ?? "", key: locus.key, title: `The reads in ${locus.sample}` }),

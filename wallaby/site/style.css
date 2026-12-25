@@ -253,6 +253,12 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .step-total { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
 .step-bar { display: inline-block; width: 56px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--tint-2); }
 .step-bar i { display: block; height: 100%; border-radius: 999px; background: var(--ink-2); }
+.depth-cursor { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
+.depth-hit { cursor: crosshair; }
+.gene-link:hover rect:not(:first-child) { fill: var(--link); }
+.gene-link:hover text { fill: var(--link); }
+.title h1 .kdot { width: 11px; height: 11px; margin-right: 9px; vertical-align: 2px; }
+.title .sub .dtag { margin-top: 0; vertical-align: 1px; }
 .c-start, .c-end, .c-id, .c-reads { white-space: nowrap; }
 .sheet.cards .c-chr { width: 92px; }
 .sheet.cards .c-pairs { min-width: 98px; }

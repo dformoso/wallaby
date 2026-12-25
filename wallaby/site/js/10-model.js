@@ -21,7 +21,7 @@ let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
 let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = []; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
 const CONTIG = new Map(); // name: {name, id: as the results call it, label: as the page writes it, kind, length, circular, index, genes, info, sequence}
 let LABEL_COUNTS = new Map(), BY_LABEL = new Map(), BY_ID_KEY = new Map(), BY_LABEL_LOWER = new Map();
-let BY_GENE = new Map(), GENE_MODELS_BY_NAME = new Map();
+let BY_GENE = new Map(), GENE_MODELS_BY_NAME = new Map(), BY_LOCUS_KEY = new Map(), BY_CHR = new Map();
 let PAIRS = new Map(), READS = new Map(), SAMPLE_READS = new Map(), DEPTH_BY_SAMPLE = new Map(), DONOR_READS_CACHE = new Map(); // donor: sample: [insertions]; donor: sample: {reads, per_million}
 const EMPTY_READS = { samples: 0, reads: 0, perMillion: 0, peak: 0 };
 let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
@@ -63,7 +63,13 @@ function adopt(packed) {
   GRADED = !TRANSFERS.length || TRANSFERS.some(transfer => transfer.v.tier > 0); // an older document has no tiers
   BY_GENE = new Map();
   GENE_MODELS_BY_NAME = new Map();
+  BY_LOCUS_KEY = new Map();
+  BY_CHR = new Map();
   for (const transfer of TRANSFERS) {
+    for (const key of transfer.loci ?? []) BY_LOCUS_KEY.set(key, transfer);
+    let chrBucket = BY_CHR.get(transfer.chr);
+    if (!chrBucket) { chrBucket = []; BY_CHR.set(transfer.chr, chrBucket); }
+    chrBucket.push(transfer);
     for (const g of transfer.v.genes) {
       const up = g.toUpperCase();
       let bucket = BY_GENE.get(up);

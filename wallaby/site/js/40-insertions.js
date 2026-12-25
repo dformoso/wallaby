@@ -7,6 +7,9 @@ const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such a
 function statusTag(transfer) {
   if (transfer.is_control) return h("small", { class: "dtag bad" }, "Control");
   if (transfer.human_repeat?.inside) return h("small", { class: "dtag warn" }, "Known human TE");
+  const fp = transfer.te_fingerprint;
+  if (fp?.verdict === "canonical_te_insertion") return h("small", { class: "dtag ok" }, "TSD + TIR ✓");
+  if (fp?.verdict === "terminus_matched" || fp?.termini_ok) return h("small", { class: "dtag ok" }, "TIR/LTR end");
   const kind = CONTIG.get(transfer.v.donor)?.kind;
   if (transfer.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te")) return h("small", { class: "dtag ok" }, "Outside human TE");
   if (kind === "vector") return h("small", { class: "dtag muted" }, "Vector");

@@ -8,14 +8,44 @@
 let MAIN = [1, 2]; // the evidence levels that a list shows when none is asked for
 const kept = new Map(); // what select() has worked out, until the document changes
 let byDonor = new Map(), bySample = new Map();
+let MAIN_TOTAL = 0, DONOR_MAIN_COUNTS = new Map(), GENE_MAIN_COUNTS = new Map(), SAMPLE_MAIN_COUNTS = new Map(), FAMILY_COUNTS = new Map();
 
 function resetLists() {
   kept.clear();
   const have = tier => TRANSFERS.some(transfer => transfer.v.tier === tier);
   MAIN = !GRADED ? null : !have(1) && !have(2) && have(3) ? [3] : [1, 2]; // nothing is confirmed or probable: the possible ones are what there is
-  byDonor = groupedBy(TRANSFERS, transfer => transfer.v.donor);
+  byDonor = new Map();
   bySample = new Map();
-  for (const transfer of TRANSFERS) for (const name of transfer.v.samples) { const list = bySample.get(name); if (list) list.push(transfer); else bySample.set(name, [transfer]); }
+  MAIN_TOTAL = 0;
+  DONOR_MAIN_COUNTS = new Map();
+  GENE_MAIN_COUNTS = new Map();
+  SAMPLE_MAIN_COUNTS = new Map();
+  FAMILY_COUNTS = new Map();
+  for (const transfer of TRANSFERS) {
+    const v = transfer.v, isMain = !MAIN || MAIN.includes(v.tier);
+    if (isMain) MAIN_TOTAL++;
+    let dList = byDonor.get(v.donor);
+    if (!dList) { dList = []; byDonor.set(v.donor, dList); }
+    dList.push(transfer);
+    if (isMain) DONOR_MAIN_COUNTS.set(v.donor, (DONOR_MAIN_COUNTS.get(v.donor) ?? 0) + 1);
+    for (const name of v.samples) {
+      let sList = bySample.get(name);
+      if (!sList) { sList = []; bySample.set(name, sList); }
+      sList.push(transfer);
+      if (isMain) SAMPLE_MAIN_COUNTS.set(name, (SAMPLE_MAIN_COUNTS.get(name) ?? 0) + 1);
+    }
+    if (isMain) {
+      for (const g of v.genes) {
+        const up = g.toUpperCase();
+        GENE_MAIN_COUNTS.set(up, (GENE_MAIN_COUNTS.get(up) ?? 0) + 1);
+      }
+    }
+    const fam = donorFamily(v.donor), fk = fam.toLowerCase();
+    let fStat = FAMILY_COUNTS.get(fk);
+    if (!fStat) { fStat = { family: fam, main: 0, all: 0 }; FAMILY_COUNTS.set(fk, fStat); }
+    fStat.all++;
+    if (isMain) fStat.main++;
+  }
 }
 
 // ---------- The filter ----------

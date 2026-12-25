@@ -90,6 +90,26 @@ function donorTrack(host, o = {}) {
       s("line", { class: "axis", x1: left, x2: width - right, y1: y + tall, y2: y + tall }),
       s("text", { x: left - 6, y: y + 10, "text-anchor": "end", class: "num" }, compact(peak)), s("text", { x: left - 6, y: y + tall + 3, "text-anchor": "end", class: "num" }, "0"));
     svg.append(s("text", { x: left + 2, y: y + 10 }, o.depthLabel ?? "depth"));
+    const dCursor = s("line", { class: "depth-cursor", x1: left, x2: left, y1: y, y2: y + tall, hidden: "" });
+    const dHit = s("rect", { class: "depth-hit", x: left, y, width: Math.max(1, plot), height: tall, fill: "transparent" });
+    dHit.addEventListener("pointermove", event => {
+      const box = svg.getBoundingClientRect();
+      const px = clamp((event.clientX - box.left) * (width / Math.max(1, box.width)), left, width - right);
+      const bi = clamp(Math.floor((px - left) / Math.max(1, plot) * mean.length), 0, mean.length - 1);
+      dCursor.removeAttribute("hidden");
+      dCursor.setAttribute("x1", px);
+      dCursor.setAttribute("x2", px);
+      const mid = bi * bin + Math.round(bin / 2);
+      const feat = featureText(mid, contig);
+      showTip(event.clientX, event.clientY, [
+        `${donorShortLabel(contig?.name ?? "", 28)} bases ${number(bi * bin + 1)}–${number(Math.min(length, (bi + 1) * bin))}`,
+        `Mean depth: ${fixed(mean[bi], 1)}×`,
+        feat || "",
+        o.onPick ? "Click to open bases here" : "",
+      ].filter(Boolean));
+    });
+    dHit.addEventListener("pointerleave", () => { dCursor.setAttribute("hidden", ""); hideTip(); });
+    over.append(dCursor, dHit);
     y += tall + 10;
   }
 
@@ -193,20 +213,24 @@ function geneStrip(host, transfer, zoomed = false) {
   models.forEach((model, lane) => {
     const y = top0 + lane * laneHeight + 22, startsIn = model.start >= low, endsIn = model.end <= high;
     const x0 = x(inside(model.start)), x1 = x(inside(model.end));
-    svg.append(s("line", { x1: x0, x2: x1, y1: y, y2: y, stroke: "var(--ink-3)", "stroke-width": 1.5 }));
+    const link = s("a", { class: "gene-link", href: geneHref(model.name, { tier: MAIN?.includes(transfer.v.tier) ? "" : "all" }) });
+    link.append(s("rect", { x: x0, y: y - 24, width: Math.max(24, x1 - x0), height: 34, fill: "transparent" }));
+    link.append(s("line", { x1: x0, x2: x1, y1: y, y2: y, stroke: "var(--ink-3)", "stroke-width": 1.5 }));
     const arrow = model.strand === "-" ? -1 : model.strand === "+" ? 1 : 0;
     if (arrow) {
       let path = "";
       for (let at2 = x0 + 14; at2 < x1 - 8; at2 += 26) path += `M${at2 - arrow * 3} ${y - 3.5}L${at2 + arrow * 2} ${y}L${at2 - arrow * 3} ${y + 3.5}`;
-      svg.append(s("path", { d: path, fill: "none", stroke: "var(--ink-3)", "stroke-width": 1.3 }));
+      link.append(s("path", { d: path, fill: "none", stroke: "var(--ink-3)", "stroke-width": 1.3 }));
     }
     for (const [a, b] of model.exons ?? []) {
       if (b < low || a > high) continue;
-      svg.append(s("rect", { x: x(inside(a)), y: y - 7, width: Math.max(2, x(inside(b)) - x(inside(a))), height: 14, rx: 2, fill: "var(--ink-2)" }));
+      link.append(s("rect", { x: x(inside(a)), y: y - 7, width: Math.max(2, x(inside(b)) - x(inside(a))), height: 14, rx: 2, fill: "var(--ink-2)" }));
     }
-    if (!model.exons?.length) svg.append(s("rect", { x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
+    if (!model.exons?.length) link.append(s("rect", { x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
     const label = `${model.name} ${arrow < 0 ? "←" : arrow > 0 ? "→" : ""}${!startsIn || !endsIn ? " (continues)" : ""}`;
-    svg.append(s("text", { x: clamp(x0, left, width - right - label.length * 6.4), y: y - 14, class: "strong" }, label));
+    link.append(s("text", { x: clamp(x0, left, width - right - label.length * 6.4), y: y - 14, class: "strong" }, label));
+    tipOn(link, () => geneHoverLines(model.name));
+    svg.append(link);
   });
   const px = x(at);
   svg.append(s("line", { x1: px, x2: px, y1: top0 - 14, y2: baseline, stroke: "var(--ink)", "stroke-width": 2 }));

@@ -117,6 +117,7 @@ function sequenceBlock(contig, o, ready) {
   const syncInputs = () => {
     from.value = state.region ? state.region[0] : "";
     to.value = state.region ? state.region[1] : "";
+    dlRegionBtn.disabled = !state.region;
     preview.hidden = !(state.rc && state.region);
     if (!preview.hidden) { const text = regionText(); preview.replaceChildren(h("b", null, `Reverse complement of ${number(state.region[0])}–${number(state.region[1])}`), h("code", null, text.length > 4000 ? `${text.slice(0, 4000)}…` : text)); }
   };
@@ -139,6 +140,7 @@ function sequenceBlock(contig, o, ready) {
     joinSelect.value = "";
   }) : null;
   const copy = (text, what) => copyText(text, `Copied ${what}`);
+  const dlRegionBtn = h("button", { class: "btn quiet", type: "button", disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region");
   const tools = h("div", { class: "seqtools" },
     h("div", { class: "line" }, h("span", { class: "label" }, "Go to"), goInput, h("button", { class: "btn", type: "button", onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
     h("div", { class: "line" }, h("span", { class: "label" }, "Region"), from, "–", to,
@@ -147,7 +149,7 @@ function sequenceBlock(contig, o, ready) {
       h("button", { class: "btn quiet", type: "button", onclick: () => { state.region = null; redraw(); syncInputs(); } }, "Clear")),
     h("div", { class: "line" }, h("button", { class: "btn", type: "button", onclick: () => copy(sequence, plural(length, "base")) }, icon("copy"), "Copy the whole sequence"),
       h("button", { class: "btn", type: "button", onclick: () => download(`${contig.name.replace(/[^\w.-]+/g, "_")}.fasta`, fastaOf(contig.name, contig.label, sequence), "text/plain") }, icon("download"), "Download as FASTA"),
-      h("button", { class: "btn quiet", type: "button", disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region"),
+      dlRegionBtn,
       h("label", { class: "check" }, h("input", { type: "checkbox", checked: state.colour, onchange: event => { state.colour = event.target.checked; view.classList.toggle("plain", !state.colour); } }), "colour the bases")));
   // a click marks a base, a shift-click ends a region
   view.addEventListener("click", event => {
@@ -160,7 +162,7 @@ function sequenceBlock(contig, o, ready) {
   let waiting = false;
   view.addEventListener("scroll", () => { if (!waiting) { waiting = true; requestAnimationFrame(() => { waiting = false; paint(); }); } });
   let last = 0;
-  new ResizeObserver(() => { if (Math.abs(view.clientWidth - last) > 4) { last = view.clientWidth; debounced(); } }).observe(view);
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (Math.abs(view.clientWidth - last) > 4) { last = view.clientWidth; debounced(); } }).observe(view);
   const debounced = debounce(layout, 80);
 
   box.append(tools, status, view, preview,

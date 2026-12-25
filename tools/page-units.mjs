@@ -510,14 +510,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     set textContent(value) { this.text = String(value); this.children = []; }
     findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
   }
-  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "13-checks", "20-ui", "30-charts", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "45-genes", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "45-genes", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -869,6 +869,47 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const readsCol = dom.insertionColumns({}).find(c => c.key === "reads");
     const cell = readsCol.render(dom.TRANSFERS[0]);
     assert.equal(cell.findAll(n => n.tag === "button" && n.attrs.class === "copy-locus").length, 1, "reads column includes copy-locus button");
+  });
+  check("Loop 4 adds O(1) common-name/family search, targeted withDonorLinks, TE pills, depth crosshair, and clickable geneStrip links", () => {
+    const contigs = [
+      { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true, genes: [] },
+      { name: "is6110", label: "IS6110", kind: "bacterial_te", length: 1360, circular: false, info: { Family: "IS3" }, genes: [] },
+      { name: "p_vec", label: "Cloning vector pUC19", kind: "vector", length: 2686, circular: true, genes: [] },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hpv18", genes: "MYC", chr: "chr8", start: 1000, stop: 1300, samples: ["S1"], n_samples: 1,
+          te_fingerprint: { verdict: "canonical_te_insertion", family: "IS3", class: "DNA", termini_ok: true, observed_tsd_bp: 5 },
+          gene_models: [{ name: "MYC", start: 500, end: 2500, strand: "+", exons: [[600, 900], [1800, 2200]] }],
+          breakpoint: joinFor(1100, { donor_chrom: "hpv18" }), joins: [joinFor(1100, { donor_chrom: "hpv18" })] },
+        { ...engineCall(2, { tier: 2 }), virus: "is6110", genes: "TP53", chr: "chr17", start: 2000, stop: 2300, samples: ["S1"], n_samples: 1,
+          te_fingerprint: { verdict: "terminus_matched", family: "IS3", class: "DNA", termini_ok: true },
+          breakpoint: joinFor(2100, { donor_chrom: "is6110" }), joins: [joinFor(2100, { donor_chrom: "is6110" })] },
+        { ...engineCall(3, { tier: 3 }), virus: "p_vec", genes: "", chr: "chr1", start: 3000, stop: 3300, samples: ["S1"], n_samples: 1,
+          breakpoint: joinFor(3100, { donor_chrom: "p_vec" }), joins: [joinFor(3100, { donor_chrom: "p_vec" })] },
+      ]),
+      donor: { name: "screen_v3", length: 11903, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chr8", 145138636], ["chr17", 83257441]] },
+      samples: [{ name: "S1", stage: "done", study: "PRJNA99", cell_line: "HeLa" }],
+    });
+    const byCommon = dom.searchAll("papillomavirus");
+    assert.ok(byCommon.some(r => r.kind === "Donor" && r.label === "HPV18" && r.count === 1), "search finds HPV18 by common name");
+    const byFam = dom.searchAll("IS3");
+    assert.ok(byFam.some(r => r.kind === "Family" && r.label === "IS3" && r.count === 1), "search finds IS3 family");
+    const byCell = dom.searchAll("HeLa");
+    assert.ok(byCell.some(r => r.kind === "Sample" && r.label === "S1" && r.count === 2), "search finds sample by cell line");
+    const linked = dom.withDonorLinks("join chr8:1,100 to Cloning vector pUC19:120 and IS6110:42", dom.TRANSFERS.find(t => t.id === 3));
+    const anchors = linked.filter(x => x && typeof x === "object" && x.tag === "a");
+    same(anchors.map(a => a.textContent), ["Cloning vector pUC19:120", "IS6110:42"]);
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 1)).textContent, "TSD + TIR ✓");
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 2)).textContent, "TIR/LTR end");
+    const trackHost = domContext.document.createElement("div");
+    dom.donorTrack(trackHost, { contig: contigs[0], depth: { bin: 1000, mean: [1, 5, 3, 2] } });
+    assert.equal(trackHost.findAll(n => n.attrs.class === "depth-cursor").length, 1, "donorTrack renders depth crosshair");
+    assert.equal(trackHost.findAll(n => n.attrs.class === "depth-hit").length, 1, "donorTrack renders depth hit zone");
+    const geneHost = domContext.document.createElement("div");
+    dom.geneStrip(geneHost, dom.TRANSFERS.find(t => t.id === 1));
+    assert.equal(geneHost.findAll(n => n.tag === "a" && n.attrs.class === "gene-link").length, 1, "geneStrip wraps gene model in clickable link");
   });
 }
 
