@@ -230,6 +230,29 @@ tr.go:hover > *, tr.here > * { background: var(--tint); }
 tr.failed > * { color: var(--ink-3); }
 a.main { color: var(--ink); font-weight: 600; text-decoration-color: var(--line-2); }
 .see { font-weight: 600; white-space: nowrap; }
+.row-acts { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.copy-locus { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink-3); cursor: pointer; opacity: 0; transition: opacity 120ms ease, background 120ms ease, color 120ms ease; }
+.copy-locus .ico { width: 14px; height: 14px; }
+tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { opacity: 1; }
+.copy-locus:hover { border-color: var(--line-2); background: var(--tint-2); color: var(--ink); }
+.sheet .tablewrap thead th { position: sticky; top: 0; z-index: 1; background: var(--bg); }
+.cohort-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--s-4); }
+.cs-card { display: grid; gap: var(--s-3); align-content: start; padding: var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }
+.cs-card h3 { font-size: var(--f-2); }
+.age-chart { width: 100%; height: auto; }
+.age-chart .age-n { fill: var(--ink-2); font-size: 11px; }
+.age-chart .age-lbl { fill: var(--ink-3); font-size: 11px; }
+.src-bar { display: flex; gap: 2px; height: 10px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.src-bar i { display: block; height: 100%; }
+.src-primary { background: var(--k-bact); }
+.src-cell { background: var(--ink-2); }
+.src-unknown { background: var(--line-2); }
+.src-total { background: var(--line-2); }
+.cs-studies { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.study-badge { display: inline-flex; padding: 2px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg); color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; cursor: default; }
+.step-total { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+.step-bar { display: inline-block; width: 56px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--tint-2); }
+.step-bar i { display: block; height: 100%; border-radius: 999px; background: var(--ink-2); }
 .c-start, .c-end, .c-id, .c-reads { white-space: nowrap; }
 .sheet.cards .c-chr { width: 92px; }
 .sheet.cards .c-pairs { min-width: 98px; }
@@ -655,6 +678,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) {
   .btn, .chip, .seg button { min-height: 42px; }
   .menu select, .menu input, .steps select, .search input { height: 42px; }
+  .copy-locus { opacity: 1; width: 32px; height: 32px; }
 }
 .printing body { width: 700px; }
 .printing .fold::details-content { content-visibility: visible; block-size: auto; }

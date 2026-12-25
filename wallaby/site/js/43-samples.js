@@ -2,6 +2,116 @@
 
 const ofPage = filter => tidy({ tier: filter.tier, donor: filter.donor }); // what a page of totals can be asked: the evidence level and the donor
 
+const AGE_BRACKETS = [
+  ["<20", age => age < 20],
+  ["20–39", age => age >= 20 && age < 40],
+  ["40–59", age => age >= 40 && age < 60],
+  ["60–79", age => age >= 60 && age < 80],
+  ["80+", age => age >= 80],
+];
+function parseAgeYears(raw) {
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "number") return Number.isFinite(raw) && raw >= 0 && raw <= 130 ? raw : null;
+  const text = String(raw).trim();
+  if (!text) return null;
+  const range = /^(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)/i.exec(text);
+  if (range) {
+    const mid = (Number(range[1]) + Number(range[2])) / 2;
+    return Number.isFinite(mid) && mid >= 0 && mid <= 130 ? mid : null;
+  }
+  const single = /^(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|years?)?\b/i.exec(text);
+  if (!single) return null;
+  const val = Number(single[1]);
+  return Number.isFinite(val) && val >= 0 && val <= 130 ? val : null;
+}
+
+function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
+  if (SAMPLES.length < 2) return null;
+  const hasMeta = SAMPLES.some(sample => sample.donor_age || sample.cell_line || sample.tissue || sample.study);
+  if (!hasMeta) return null;
+
+  const brackets = [...AGE_BRACKETS.map(([label]) => ({ label, total: 0, withIns: 0, ins: 0 })), { label: "Unrecorded", total: 0, withIns: 0, ins: 0 }];
+  let primary = 0, cellLine = 0, unknown = 0;
+  const studyMap = new Map();
+  for (const sample of SAMPLES) {
+    const hits = bySampleFiltered.get(sample.name)?.length ?? 0;
+    const age = parseAgeYears(sample.donor_age);
+    let idx = brackets.length - 1;
+    if (age != null) {
+      const found = AGE_BRACKETS.findIndex(([, test]) => test(age));
+      if (found >= 0) idx = found;
+    }
+    brackets[idx].total++;
+    if (hits) brackets[idx].withIns++;
+    brackets[idx].ins += hits;
+    if (sample.cell_line) cellLine++;
+    else if (sample.tissue || sample.donor_age || sample.disease) primary++;
+    else unknown++;
+    if (sample.study) {
+      let st = studyMap.get(sample.study);
+      if (!st) { st = { study: sample.study, title: sample.study_title || "", count: 0, tissues: new Set(), ages: [] }; studyMap.set(sample.study, st); }
+      st.count++;
+      if (!st.title && sample.study_title) st.title = sample.study_title;
+      if (sample.tissue) st.tissues.add(sample.tissue);
+      if (age != null) st.ages.push(age);
+    }
+  }
+
+  const maxB = Math.max(1, top(brackets.map(b => b.total)));
+  const svgW = 380, svgH = 112, left = 4, right = 4, plotW = svgW - left - right, colW = plotW / brackets.length, barW = Math.min(36, colW - 10), baseY = 82, maxH = 62;
+  const ageSvg = s("svg", { class: "chart age-chart", width: svgW, height: svgH, viewBox: `0 0 ${svgW} ${svgH}`, role: "img", "aria-label": "Cohort samples by donor age bracket, highlighting samples with matching putative insertions" });
+  ageSvg.append(s("line", { class: "axis", x1: left, x2: svgW - right, y1: baseY, y2: baseY }));
+  brackets.forEach((b, i) => {
+    const cx = left + i * colW + colW / 2, x = cx - barW / 2;
+    const totalH = b.total ? Math.max(3, b.total / maxB * maxH) : 0;
+    const hitH = b.withIns ? Math.max(2, b.withIns / maxB * maxH) : 0;
+    const g = s("g", { class: "age-col" });
+    g.append(s("rect", { x: left + i * colW, y: 10, width: colW, height: baseY - 10, fill: "transparent" }));
+    if (totalH) g.append(s("rect", { x, y: baseY - totalH, width: barW, height: totalH, rx: 3, fill: "var(--line-2)" }));
+    if (hitH) g.append(s("rect", { x, y: baseY - hitH, width: barW, height: hitH, rx: 3, fill: "var(--t2)" }));
+    if (b.total) g.append(s("text", { x: cx, y: baseY - totalH - 5, "text-anchor": "middle", class: "num age-n" }, number(b.total)));
+    g.append(s("text", { x: cx, y: baseY + 16, "text-anchor": "middle", class: "age-lbl" }, b.label));
+    tipOn(g, () => [
+      `Age ${b.label}`,
+      `${plural(b.total, "sample")}`,
+      b.total ? `${number(b.withIns)} with ≥1 matching insertion (${percent(b.withIns / b.total)})` : "No samples",
+      b.ins ? `${plural(b.ins, "matching insertion")}` : "",
+    ].filter(Boolean));
+    ageSvg.append(g);
+  });
+
+  const tot = SAMPLES.length;
+  const sources = [
+    ["Primary tissue / donor", primary, "src-primary"],
+    ["Cell line", cellLine, "src-cell"],
+    ["Metadata unrecorded", unknown, "src-unknown"],
+  ].filter(([, n]) => n > 0);
+  const topStudies = [...studyMap.values()].sort((a, b) => b.count - a.count || a.study.localeCompare(b.study)).slice(0, 5);
+
+  return h("section", { class: "cohort-summary", "aria-label": "Cohort composition and donor age" },
+    h("div", { class: "cs-card" },
+      h("h3", null, "Donor age distribution"),
+      ageSvg,
+      h("div", { class: "legend small" },
+        h("span", null, h("i", { class: "sw src-total" }), "All samples"),
+        h("span", null, h("i", { class: "sw t2" }), "With ≥1 matching insertion"))),
+    h("div", { class: "cs-card" },
+      h("h3", null, "Sample source & studies"),
+      h("div", { class: "src-bar", role: "img", "aria-label": sources.map(([lbl, n]) => `${lbl}: ${n}`).join(", ") },
+        sources.map(([, n, cls]) => h("i", { class: cls, style: { width: `${(n / tot * 100).toFixed(1)}%` } }))),
+      h("div", { class: "legend small" },
+        sources.map(([lbl, n, cls]) => h("span", null, h("i", { class: `sw ${cls}` }), `${lbl} (${number(n)})`))),
+      studyMap.size ? h("div", { class: "cs-studies" },
+        h("span", { class: "muted small" }, `${plural(studyMap.size, "BioProject")}: `),
+        topStudies.map(st => {
+          const ageSpan = st.ages.length ? `Age ${Math.round(least(st.ages))}${top(st.ages) !== least(st.ages) ? `–${Math.round(top(st.ages))}` : ""}` : "";
+          const badge = h("span", { class: "study-badge" }, `${st.study} (${number(st.count)})`);
+          tipOn(badge, () => [st.study, st.title ? short(st.title, 90) : "", [plural(st.count, "sample"), st.tissues.size ? listOf([...st.tissues], 3) : "", ageSpan].filter(Boolean).join(" · ")].filter(Boolean));
+          return badge;
+        }),
+        studyMap.size > topStudies.length ? h("span", { class: "muted small" }, `+${number(studyMap.size - topStudies.length)} more`) : null) : null));
+}
+
 function viewSamples(route) {
   const filter = ofPage(filterFrom(route.query)), at = other => address("samples", askOf(ofPage(other))), root = h("div", { class: "stack" });
   const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stage}`).join(", ");
@@ -20,6 +130,8 @@ function viewSamples(route) {
     }
   }
   const donorsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => donorShortLabel(transfer.v.donor, 20)));
+  const summary = cohortSummaryBlock(filter, bySampleFiltered);
+  if (summary) root.append(summary);
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null, sampleDonorFacts(sample) ? h("small", null, sampleDonorFacts(sample)) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => sample.study || "–", value: sample => sample.study || "" }] : []),

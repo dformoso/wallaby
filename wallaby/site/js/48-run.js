@@ -18,16 +18,21 @@ function viewRun() {
     root.append(usageTiles(readings));
     root.append(runCharts(readings));
   } else root.append(empty("No machine readings", "A run writes them as it goes. The results of an older run have none."));
+  const pace = cohortPaceBlock();
+  if (pace) root.append(pace);
   root.append(runFacts());
   const steps = stepTimes();
-  if (steps.length) root.append(block("Time by step", { id: "steps", hint: "All samples together." }, sortableTable([
-    { key: "step", label: "Step", render: row => row.step, value: row => row.step },
-    { key: "samples", label: "Samples", numeric: true, render: row => number(row.count), value: row => row.count },
-    { key: "mean", label: "Mean time", numeric: true, render: row => duration(row.mean), value: row => row.mean },
-    { key: "total", label: "Total time", numeric: true, render: row => duration(row.total), value: row => row.total },
-    { key: "cpu", label: "Processor time", numeric: true, render: row => (row.cpu ? duration(row.cpu) : "–"), value: row => row.cpu },
-    { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory / 1000)} GB` : "–"), value: row => row.memory },
-  ], steps, { initial: { key: "total", descending: true }, limit: 30, label: "Time by step", id: "steps-table" })));
+  if (steps.length) {
+    const totalStepSec = Math.max(1e-6, sum(steps, "total"));
+    root.append(block("Time by step", { id: "steps", hint: "All samples together." }, sortableTable([
+      { key: "step", label: "Step", render: row => row.step, value: row => row.step },
+      { key: "samples", label: "Samples", numeric: true, render: row => number(row.count), value: row => row.count },
+      { key: "mean", label: "Mean time", numeric: true, render: row => duration(row.mean), value: row => row.mean },
+      { key: "total", label: "Total time", numeric: true, render: row => h("span", { class: "step-total" }, h("span", { class: "step-bar", "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(2, row.total / totalStepSec * 100).toFixed(1)}%` } })), duration(row.total)), value: row => row.total },
+      { key: "cpu", label: "Processor time", numeric: true, render: row => (row.cpu ? duration(row.cpu) : "–"), value: row => row.cpu },
+      { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory / 1000)} GB` : "–"), value: row => row.memory },
+    ], steps, { initial: { key: "total", descending: true }, limit: 30, label: "Time by step", id: "steps-table" })));
+  }
   if (RUN.jobs?.length) {
     const kinds = unique(RUN.jobs.map(jobKind)).map(kind => { const jobs = RUN.jobs.filter(job => jobKind(job) === kind); return { kind, count: jobs.length, total: sum(jobs, job => job.end - job.start), most: top(jobs.map(job => job.end - job.start)) }; });
     root.append(block("Jobs by kind", { id: "jobs", hint: `${plural(RUN.jobs.length, "job")} scheduled.` }, sortableTable([
@@ -52,6 +57,30 @@ function usageTiles(readings) {
     ["Duration", used.seconds != null && clock(used.seconds), "minutes:seconds"],
   ];
   return facts(tiles.map(([label, value, note]) => ({ label, value: value || null, note })));
+}
+
+function cohortPaceBlock() {
+  const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
+  if (!doneSamples.length) return null;
+  const done = doneSamples.length;
+  const failed = SAMPLES.filter(sample => stageOf(sample) === "failed").length;
+  const target = META.cohort_target || SAMPLES.length;
+  const remainingBatch = Math.max(0, SAMPLES.length - done - failed);
+  const remainingCohort = Math.max(0, target - done);
+  const walls = doneSamples.map(sample => wallTime(sample.name)).filter(finite);
+  const meanWall = walls.length ? sum(walls, x => x) / walls.length : null;
+  const elapsedSec = RUN.usage?.seconds || (RUN.telemetry?.at(-1)?.t ?? 0);
+  const ratePerHour = elapsedSec > 60 ? done / (elapsedSec / 3600) : null;
+  const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
+  const etaCohort = target > SAMPLES.length && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
+  const items = [
+    { label: "Cohort progress", value: `${number(done)} / ${number(target)} WGS`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}% complete${failed ? ` · ${number(failed)} failed` : ""}` },
+    ratePerHour ? { label: "Throughput", value: `${fixed(ratePerHour, 1)} samples/h`, note: `over ${duration(elapsedSec)} elapsed` } : null,
+    meanWall != null ? { label: "Mean wall / sample", value: duration(meanWall), note: `across ${plural(walls.length, "completed sample")}` } : null,
+    etaBatch != null ? { label: "Batch ETA", value: duration(etaBatch), note: `${plural(remainingBatch, "sample")} left in batch` } : null,
+    etaCohort != null ? { label: `Cohort ETA (/${number(target)})`, value: duration(etaCohort), note: `${plural(remainingCohort, "WGS")} remaining at current pace` } : null,
+  ];
+  return block("Cohort pace & ETA", { id: "pace", hint: "Projected from completed samples in the current batch." }, facts(items));
 }
 
 function runFacts() {

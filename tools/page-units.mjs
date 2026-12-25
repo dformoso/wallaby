@@ -510,14 +510,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     set textContent(value) { this.text = String(value); this.children = []; }
     findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
   }
-  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "13-checks", "20-ui", "30-charts", "32-overview", "35-reads", "40-insertions", "42-insertion", "45-genes", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "13-checks", "20-ui", "30-charts", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "45-genes", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, donorChips, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -837,6 +837,38 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     dom.overviewState.tab = "families";
     const ovFam = dom.overviewBlock({ tier: "all" });
     assert.equal(ovFam.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("family-bars")).length, 1, "By family tab draws SVG family bars");
+  });
+  check("Loop 3 adds parseAgeYears, cohortSummaryBlock, cohortPaceBlock, and copy-locus row button", () => {
+    same([dom.parseAgeYears("42"), dom.parseAgeYears("60-69"), dom.parseAgeYears("18 years"), dom.parseAgeYears("unknown"), dom.parseAgeYears("")], [42, 64.5, 18, null, null]);
+    const doc = {
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 2 }), samples: ["S2"], n_samples: 1 },
+      ]),
+      meta: { tiers: NEW_LEGEND, calling: { alpha: 0.05 }, annotated: true, finished: false, cohort_target: 300 },
+      samples: [
+        { name: "S1", stage: "done", donor_age: "34", tissue: "blood", study: "PRJNA1", study_title: "Cohort A" },
+        { name: "S2", stage: "done", donor_age: "62-66", cell_line: "HeLa", study: "PRJNA1", study_title: "Cohort A" },
+        { name: "S3", stage: "waiting", study: "PRJNA2" },
+      ],
+      run: {
+        usage: { seconds: 3600 },
+        jobs: [
+          { job: "scan", sample: "S1", start: 0, end: 1200, threads: 8 },
+          { job: "scan", sample: "S2", start: 200, end: 1800, threads: 8 },
+        ],
+      },
+    };
+    dom.adopt(doc);
+    const byS = new Map([["S1", [doc.transfers[0]]], ["S2", [doc.transfers[1]]]]);
+    const cs = dom.cohortSummaryBlock({}, byS);
+    assert.ok(cs && cs.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-chart")).length === 1, "cohortSummaryBlock renders age SVG chart");
+    assert.ok(cs.textContent.includes("Primary tissue / donor (1)") && cs.textContent.includes("Cell line (1)") && cs.textContent.includes("PRJNA1 (2)"));
+    const pace = dom.cohortPaceBlock();
+    assert.ok(pace && pace.textContent.includes("2 / 300 WGS") && pace.textContent.includes("2 samples/h") && pace.textContent.includes("Batch ETA") && pace.textContent.includes("Cohort ETA (/300)"));
+    const readsCol = dom.insertionColumns({}).find(c => c.key === "reads");
+    const cell = readsCol.render(dom.TRANSFERS[0]);
+    assert.equal(cell.findAll(n => n.tag === "button" && n.attrs.class === "copy-locus").length, 1, "reads column includes copy-locus button");
   });
 }
 
