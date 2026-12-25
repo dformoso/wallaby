@@ -28,7 +28,7 @@ function viewGenes(route) {
     if (where.length) root.append(h("p", { class: "sentence" }, "Of ", insertionTally(filter), ", ", where.flatMap((name, i) => [i ? (i === where.length - 1 ? " and " : ", ") : "", tally({ ...filter, where: name }, found => `${number(found)} ${found === 1 ? "lies" : "lie"} ${name === "intergenic" ? "between genes" : name === "intron" ? "in an intron" : name === "exon" ? "in an exon" : `in ${name}`}`)]), "."));
     root.append(h("div", { class: "listhead" }, h("p", { role: "status", "data-total": genes.length }, bold(number(genes.length)), ` ${genes.length === 1 ? "gene" : "genes"} hit by ${levelled(filter)}`)));
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([
-      { key: "gene", label: "Gene", render: row => h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), value: row => row.gene },
+      { key: "gene", label: "Gene", render: row => tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },
       { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ ...filter, gene: row.gene }), value: row => row.rows.length },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
       ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => listOf(row.donors, 3), value: row => row.donors.join() }] : []),
@@ -62,8 +62,14 @@ function viewGene(route) {
   const name = route.args[0] ?? "", fixed_ = { gene: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`gene/${encodeURIComponent(name)}`, { ...askOf(other), gene: "" });
   const all = select({ gene: name, tier: "all" }), root = h("div", { class: "stack" });
   if (!all.length) return notFound(`No insertion in ${name || "this gene"}`, "No putative insertion at any evidence level lies in a gene of this name.", h("a", { href: address("genes") }, "All genes hit"), "genes");
+  const sym = all[0].v.genes.find(gene => gene.toUpperCase() === name.toUpperCase()) ?? name;
+  const gInfo = geneInfoOf(sym);
+  const idParts = [gInfo?.ncbi ? `NCBI Gene ${gInfo.ncbi}` : "", gInfo?.ensembl ? `Ensembl ${gInfo.ensembl}` : ""].filter(Boolean);
   root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("genes", { tier: askOf(filter).tier }) }, icon("left"), "All genes hit")),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Gene ${all[0].v.genes.find(gene => gene.toUpperCase() === name.toUpperCase()) ?? name}`), h("p", { class: "sub" }, `On ${unique(all.map(transfer => transfer.chr)).join(", ")}. The putative insertions that lie in it.`)),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Gene ${sym}`),
+      h("p", { class: "sub" }, [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location, `On ${unique(all.map(transfer => transfer.chr)).join(", ")}`].filter(Boolean).join(" · ")),
+      gInfo?.group ? h("p", { class: "sub small" }, gInfo.group) : null,
+      idParts.length ? h("p", { class: "sub small" }, idParts.join(" · ")) : null),
     h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_ }));
   return finish(`Gene ${name}`, root, "genes");
 }

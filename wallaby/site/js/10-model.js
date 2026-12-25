@@ -155,6 +155,72 @@ function donorFamily(name) {
   if (c.kind === "control") return "Negative controls";
   return KIND_NAMES[c.kind] ?? upper(c.kind);
 }
+const GENE_FALLBACK = {
+  PCAT1: { name: "prostate cancer associated transcript 1", type: "RNA, long non-coding", location: "8q24.21", group: "MYC locus lncRNA; frequent HPV18 integration hotspot in HeLa" },
+  CASC19: { name: "cancer susceptibility 19", type: "RNA, long non-coding", location: "8q24.21", group: "MYC locus lncRNA; recurrent HPV18 integration site" },
+  CCAT1: { name: "colon cancer associated transcript 1", type: "RNA, long non-coding", location: "8q24.21" },
+  PVT1: { name: "Pvt1 oncogene", type: "RNA, long non-coding", location: "8q24.21" },
+  MYC: { name: "MYC proto-oncogene, bHLH transcription factor", type: "protein-coding gene", location: "8q24.21" },
+  POU5F1B: { name: "POU class 5 homeobox 1B", type: "protein-coding gene", location: "8q24.21" },
+  TERT: { name: "telomerase reverse transcriptase", type: "protein-coding gene", location: "5p15.33" },
+  KMT2B: { name: "lysine methyltransferase 2B", type: "protein-coding gene", location: "19q13.12" },
+  CCNE1: { name: "cyclin E1", type: "protein-coding gene", location: "19q12" },
+  TP53: { name: "tumor protein p53", type: "protein-coding gene", location: "17p13.1" },
+  TP63: { name: "tumor protein p63", type: "protein-coding gene", location: "3q28" },
+  ARID5B: { name: "AT-rich interaction domain 5B", type: "protein-coding gene", location: "10q21.2" },
+  FHIT: { name: "fragile histidine triad diadenosine triphosphatase", type: "protein-coding gene", location: "3p14.2" },
+  LRP1B: { name: "LDL receptor related protein 1B", type: "protein-coding gene", location: "2q22.1-q22.2" },
+  MACROD2: { name: "mono-ADP ribosylhydrolase 2", type: "protein-coding gene", location: "20p12.1" },
+  RAD51B: { name: "RAD51 paralog B", type: "protein-coding gene", location: "14q24.1" },
+  BACH2: { name: "BTB domain and CNC homolog 2", type: "protein-coding gene", location: "6q15" },
+  MKL2: { name: "myocardin related transcription factor B (MRTFB)", type: "protein-coding gene", location: "16p13.12" },
+  STAT5B: { name: "signal transducer and activator of transcription 5B", type: "protein-coding gene", location: "17q21.2" },
+  "TRBV6-1": { name: "T cell receptor beta variable 6-1", type: "T cell receptor gene", location: "7q34" },
+  EBF2: { name: "EBF transcription factor 2", type: "protein-coding gene", location: "8p21.2" },
+  SSX2IP: { name: "SSX family member 2 interacting protein", type: "protein-coding gene", location: "1p22.3" },
+};
+function geneInfoOf(name) {
+  const key = String(name ?? "").trim();
+  if (!key) return null;
+  return DOC?.gene_info?.[key] ?? DOC?.gene_info?.[key.toUpperCase()] ?? GENE_FALLBACK[key.toUpperCase()] ?? null;
+}
+function geneHoverLines(geneName) {
+  const name = String(geneName ?? "").trim();
+  if (!name) return [];
+  const up = name.toUpperCase();
+  const info = geneInfoOf(name);
+  const lines = [info?.name ? `${name} — ${info.name}` : name];
+  const meta = [info?.type, info?.location, info?.group ? short(String(info.group), 56) : ""].filter(Boolean).join(" · ");
+  if (meta) lines.push(meta);
+  const hits = TRANSFERS.filter(t => t.v.genes.some(g => g.toUpperCase() === up));
+  const modelHolder = hits.find(t => (t.gene_models ?? []).some(m => String(m.name ?? "").toUpperCase() === up))
+    ?? TRANSFERS.find(t => (t.gene_models ?? []).some(m => String(m.name ?? "").toUpperCase() === up));
+  if (modelHolder) {
+    const m = modelHolder.gene_models.find(each => String(each.name ?? "").toUpperCase() === up);
+    if (m) {
+      const span = m.end >= m.start ? m.end - m.start + 1 : 0;
+      const parts = [`${modelHolder.chr}:${number(m.start)}–${number(m.end)}`];
+      if (span) parts.push(distance(span));
+      if (m.strand && m.strand !== ".") parts.push(`${m.strand === "-" ? "−" : "+"} strand`);
+      if (m.exons?.length) parts.push(plural(m.exons.length, "exon"));
+      lines.push(parts.join(" · "));
+    }
+  }
+  if (hits.length) {
+    const sampleSet = new Set(hits.flatMap(t => t.v.samples));
+    const studySet = new Set([...sampleSet].map(s => BY_SAMPLE.get(s)?.study || s));
+    const best = least(hits.map(t => t.v.tier || 4));
+    const wheres = unique(hits.map(t => WHERE[t.v.where] ?? t.v.where).filter(Boolean));
+    lines.push(`${plural(hits.length, "putative insertion")} in ${plural(sampleSet.size, "sample")}${studySet.size > 1 ? ` (${plural(studySet.size, "study", "studies")})` : ""} · best ${tierInfo(best).label}${wheres.length ? ` · ${wheres.join("/")}` : ""}`);
+    if (MULTI) {
+      const donors = unique(hits.map(t => t.v.donor));
+      if (donors.length) lines.push(`Donors: ${listOf(donors.map(d => donorShortLabel(d, 20)), 4)}`);
+    }
+  }
+  if (watch.names.includes(up)) lines.push("On your watchlist");
+  lines.push("Click to open gene page");
+  return lines;
+}
 function sampleDonorFacts(sample) {
   if (!sample) return "";
   return [

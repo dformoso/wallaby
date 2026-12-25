@@ -7,7 +7,9 @@ import csv
 import json
 import os
 import re
+import gzip
 import time
+from pathlib import Path
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
@@ -174,6 +176,54 @@ class Findings:
     cohort_target: int = 0  # optional multi-batch cohort target (e.g. 300) shown on the site
 
 
+_HGNC_CACHE = None
+
+
+def _hgnc_index():
+    """Lazily loads compact HGNC gene descriptions (empty dict when the optional file is absent)."""
+    global _HGNC_CACHE
+    if _HGNC_CACHE is None:
+        path = Path(__file__).resolve().parent.parent / "data" / "annotation" / "hgnc_genes.json.gz"
+        if path.exists():
+            try:
+                with gzip.open(path, "rt", encoding="utf-8") as fh:
+                    _HGNC_CACHE = json.load(fh)
+            except (OSError, ValueError):
+                _HGNC_CACHE = {}
+        else:
+            _HGNC_CACHE = {}
+    return _HGNC_CACHE
+
+
+def gene_info_for(transfers, loci=()):
+    """Returns {symbol: hgnc_entry} for all genes referenced by transfers and loci."""
+    idx = _hgnc_index()
+    if not idx:
+        return {}
+    names = set()
+    for t in transfers or ():
+        for field_name in ("genes", "breakpoint_genes"):
+            raw = t.get(field_name) or ""
+            for g in raw.split(", "):
+                if g:
+                    names.add(g)
+        for m in t.get("gene_models") or ():
+            if m.get("name"):
+                names.add(m["name"])
+    for loc in loci or ():
+        for g in (loc.get("genes") or "").split(", "):
+            if g:
+                names.add(g)
+        if loc.get("nearest"):
+            names.add(loc["nearest"])
+    out = {}
+    for g in sorted(names):
+        entry = idx.get(g) or idx.get(g.upper())
+        if entry:
+            out[g] = entry
+    return out
+
+
 def assemble(found):
     """The results document for a Findings."""
     names = found.samples
@@ -250,6 +300,7 @@ def assemble(found):
     chromosomes = [(name, length) for name, length in found.chromosomes
                    if MAIN_CHROMOSOME.fullmatch(name) or any(each["chr"] == name for each in loci)]
     headline, sentence = describe(transfers, found.donor_name, found.recipient_name, samples, loci, found.genes is not None, labels)
+    gene_info = gene_info_for(transfers, loci)
     return {
         "version": VERSION,
         "meta": {
@@ -270,6 +321,7 @@ def assemble(found):
         "transfers": transfers,
         "loci": loci,
         **tables,
+        **({"gene_info": gene_info} if gene_info else {}),
         "cohort": {**cohort_summary(transfers, samples, tables), **({"cohort_target": found.cohort_target} if found.cohort_target > 0 else {})},
         "screen": screen_table(found, samples, transfers),
         "library": found.donor_library,

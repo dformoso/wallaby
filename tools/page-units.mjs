@@ -517,7 +517,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {} };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorChips, kindChips, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine };`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, heldNote, heldLink, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorChips, kindChips, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine };`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   check("heldNote, heldLink, rankInside, viewHelp and fingerprint render the expected DOM for new-rule and old-rule documents", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
@@ -739,6 +739,41 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       const [, q = ""] = link.attrs.href.split("?");
       assert.equal(Number(link.attrs["data-count"]), dom.count(dom.filterFrom(new URLSearchParams(q))), `count mismatch on ${link.attrs.href}`);
     }
+  });
+  check("heatmap row labels separate gene name from sample count and geneHoverLines returns HGNC/fallback + locus context", () => {
+    const contigs = [
+      { name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true },
+      { name: "hbv", label: "hbv", kind: "virus", length: 3215, circular: true },
+    ];
+    const baseCall = (id, gene, extra = {}) => ({
+      ...engineCall(id, { tier: 1 }), virus: "hpv18", genes: gene, where: "intron", chr: "chr8",
+      start: 127000000 + id * 1000, stop: 127000300 + id * 1000, samples: ["S1", "S2", "S3", "S4"], n_samples: 4,
+      breakpoint: joinFor(127000100 + id * 1000, { donor_chrom: "hpv18" }), joins: [joinFor(127000100 + id * 1000, { donor_chrom: "hpv18" })],
+      ...extra,
+    });
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        baseCall(1, "PCAT1", { gene_models: [{ name: "PCAT1", start: 127000000, end: 127010000, strand: "+", exons: [[127000000, 127000500], [127009000, 127010000]] }] }),
+      ]),
+      donor: { name: "screen_v3", length: 7857, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr8", 145138636]] },
+      samples: ["S1", "S2", "S3", "S4"].map(name => ({ name, stage: "done" })),
+      gene_info: { PCAT1: { name: "prostate cancer associated transcript 1", type: "RNA, long non-coding", location: "8q24.21", group: "MYC locus lncRNA" } },
+    });
+    dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({});
+    const ths = ov.findAll(n => n.tag === "th" && n.attrs.class === "hm-row" && n.textContent.includes("PCAT1"));
+    assert.equal(ths.length, 1);
+    assert.ok(ths[0].textContent.includes("PCAT1 4 samples"), `expected gap between gene and sample count, got ${JSON.stringify(ths[0].textContent)}`);
+    const tip = dom.geneHoverLines("PCAT1").join("\n");
+    assert.match(tip, /PCAT1 — prostate cancer associated transcript 1/);
+    assert.match(tip, /RNA, long non-coding · 8q24\.21/);
+    assert.match(tip, /chr8:127,000,000–127,010,000/);
+    assert.match(tip, /1 putative insertion in 4 samples/);
+    assert.match(tip, /Donors: HPV18/);
+    // Fallback without DOC.gene_info
+    dom.adopt({ ...documentOf(NEW_LEGEND, [baseCall(1, "CASC19")]), donor: { name: "screen_v3", length: 7857, genes: [], contigs }, samples: [{ name: "S1", stage: "done" }] });
+    assert.match(dom.geneHoverLines("CASC19").join("\n"), /CASC19 — cancer susceptibility 19/);
   });
 }
 

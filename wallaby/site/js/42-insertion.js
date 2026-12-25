@@ -261,7 +261,7 @@ function viewInsertion(route) {
     h("li", null, h("a", { href: qualityHref(sample) }, `Quality control of ${sample}`), ": how good its reads are"),
     h("li", null, h("a", { href: sampleHref(sample) }, `Sample ${sample}`), ": all its insertions and donors"),
     h("li", null, h("a", { href: donorHref(v.donor, { at: v.point?.donor, site: transfer.id }) }, `Donor ${label}`), v.point?.donor != null ? ": its genes and bases, opened at this join" : ": its genes and bases"),
-    v.genes.slice(0, 4).map(name => h("li", null, h("a", { href: geneHref(name, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, `Gene ${name}`), ": every insertion in it")),
+    v.genes.slice(0, 4).map(name => h("li", null, tipOn(h("a", { href: geneHref(name, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, `Gene ${name}`), () => geneHoverLines(name)), ": every insertion in it")),
     h("li", null, h("button", { class: "link", type: "button", onclick: () => copyText(igvLocus(transfer), "Copied for IGV") }, "Copy the place for IGV"), `: ${igvLocus(transfer)}`))));
 
   // everything else is here, closed

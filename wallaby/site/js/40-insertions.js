@@ -34,8 +34,8 @@ function fingerprint(checks) {
 }
 function geneCell(transfer) {
   const { genes, where, nearest } = transfer.v;
-  if (!genes.length) return [h("span", { class: "muted" }, "between genes"), nearest ? h("small", null, `near ${nearest}`) : null];
-  return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, h("span", { title: genes[0].length > 22 ? genes[0] : undefined }, short(genes[0], 22)), h("small", null, [WHERE[where] ?? where, genes.length > 1 ? `and ${plural(genes.length - 1, "more gene")}` : ""].filter(Boolean).join(" "))];
+  if (!genes.length) return [h("span", { class: "muted" }, "between genes"), nearest ? [" ", tipOn(h("small", null, `near ${nearest}`), () => geneHoverLines(nearest))] : null];
+  return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", null, short(genes[0], 22)), () => geneHoverLines(genes[0])), " ", h("small", null, [WHERE[where] ?? where, genes.length > 1 ? `and ${plural(genes.length - 1, "more gene")}` : ""].filter(Boolean).join(" "))];
 }
 
 // The list the reader last looked at, for "previous", "next" and the way back from an insertion: {filter, href}
