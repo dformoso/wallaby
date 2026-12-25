@@ -185,7 +185,7 @@ function overviewBlock(filter) {
 
 function geneHeatFill(n, bestTier, maxCount) {
   const share = clamp(0.24 + 0.76 * Math.log1p(n) / Math.log1p(Math.max(1, maxCount)), 0.24, 1);
-  return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${Math.round(share * 100)}%, var(--tint))`, hi: bestTier <= 2 && share >= 0.62 };
+  return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${Math.round(share * 100)}%, var(--tint))`, hi: bestTier <= 2 && share >= 0.62, lo: bestTier >= 3 && share >= 0.72 };
 }
 
 function drawGeneDonorHeatmap(host, filter, rows, redraw) {
@@ -267,7 +267,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         const n = count(cellFilter);
         const fill = geneHeatFill(n, cell.best, maxCell);
         const link = h("a", {
-          class: `hm-cell${fill.hi ? " hi" : ""}`,
+          class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`,
           href: listHref(cellFilter),
           "data-count": n,
           "data-list": "insertions",
@@ -310,7 +310,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         const cellBest = least(select(cellFilter).map(transfer => transfer.v.tier || 4));
         const fill = geneHeatFill(n, cellBest, Math.max(maxCell, n));
         const link = h("a", {
-          class: `hm-cell${fill.hi ? " hi" : ""}`,
+          class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`,
           href: listHref(cellFilter),
           "data-count": n,
           "data-list": "insertions",
@@ -329,7 +329,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         const cellFilter = colFilterOf(filter, col);
         const n = count(cellFilter);
         const fill = geneHeatFill(n, 2, Math.max(1, rows.length));
-        const link = h("a", { class: `hm-cell${fill.hi ? " hi" : ""}`, href: listHref(cellFilter), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg } }, number(n));
+        const link = h("a", { class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`, href: listHref(cellFilter), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg } }, number(n));
         return h("td", { class: "hm-td", "data-col": ci }, link);
       })));
   }
