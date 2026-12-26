@@ -139,3 +139,88 @@ def test_the_size_of_an_sra_file_is_asked_with_head_and_is_zero_when_there_is_no
 
     monkeypatch.setattr(fetch, "head", missing)
     assert asyncio.run(fetch.sra_bytes("SRR4")) == 0
+
+
+def test_download_limit_file_and_command_rewriting(tmp_path, monkeypatch):
+    limit_file = tmp_path / ".download_limit_kbps"
+    monkeypatch.setattr(fetch, "DOWNLOAD_LIMIT_FILES", (limit_file,))
+    assert fetch._download_limit_kbps() is None
+    assert fetch._download_limit_args() == []
+    limit_file.write_text("0\n", encoding="utf-8")
+    assert fetch._download_limit_kbps() is None
+    limit_file.write_text("abc\n", encoding="utf-8")
+    assert fetch._download_limit_kbps() is None
+    limit_file.write_text("1041\n", encoding="utf-8")
+    assert fetch._download_limit_kbps() == 1041
+    assert fetch._download_limit_args() == ["--max-overall-download-limit", "1041K"]
+    assert fetch._download_limit_args(None) == []
+
+    base = ["aria2c", "-x", "16", "-s", "64", "-k", "8M", "--continue=true", "-d", "/tmp/d", "-o", "a.sra", "https://x/a.sra"]
+    capped = fetch._with_download_limit(base, 1041)
+    assert capped[capped.index("-x") + 1] == "4"
+    assert capped[capped.index("-s") + 1] == "8"
+    assert capped[capped.index("-k") + 1] == "8M"
+    assert capped[capped.index("--max-overall-download-limit") + 1] == "1041K"
+    assert capped.index("--max-overall-download-limit") < capped.index("-d")
+
+    uncapped = fetch._with_download_limit([*capped[:7], "--max-overall-download-limit=500K", *capped[7:]], None)
+    assert "--max-overall-download-limit" not in uncapped
+    assert not any(tok.startswith("--max-overall-download-limit=") for tok in uncapped)
+    base_uncapped = fetch._with_download_limit(base, None)
+    assert base_uncapped[base_uncapped.index("-x") + 1] == "16"
+    assert base_uncapped[base_uncapped.index("-s") + 1] == "64"
+
+
+def test_run_restarts_aria2c_when_download_limit_changes(tmp_path, monkeypatch):
+    limit_file = tmp_path / ".download_limit_kbps"
+    limit_file.write_text("1041\n", encoding="utf-8")
+    monkeypatch.setattr(fetch, "DOWNLOAD_LIMIT_FILES", (limit_file,))
+    monkeypatch.setattr(fetch, "DOWNLOAD_LIMIT_POLL_S", 0.05)
+
+    calls = []
+
+    class FakeProc:
+        def __init__(self, idx, cmd):
+            self.idx = idx
+            self.cmd = cmd
+            self.terminated = False
+            self.killed = False
+            self.returncode = None
+            self._done = asyncio.Event()
+
+        async def communicate(self):
+            if self.idx == 0:
+                # Flip the live cap while first download is active, then wait for terminate()
+                await REAL_SLEEP(0.08)
+                limit_file.unlink()
+                await self._done.wait()
+                return b"", None
+            self.returncode = 0
+            return b"", None
+
+        def terminate(self):
+            self.terminated = True
+            self.returncode = -15
+            self._done.set()
+
+        def kill(self):
+            self.killed = True
+            self.returncode = -9
+            self._done.set()
+
+    async def fake_exec(*cmd, cwd=None, stdout=None, stderr=None):
+        proc = FakeProc(len(calls), list(cmd))
+        calls.append(proc)
+        return proc
+
+    monkeypatch.setattr(fetch.asyncio, "create_subprocess_exec", fake_exec)
+    cmd = ["aria2c", "-x", "16", "-s", "64", "-k", "8M", "--continue=true", "-d", str(tmp_path), "-o", "a.sra", "https://x/a.sra"]
+    asyncio.run(fetch.run(cmd, tmp_path))
+    assert len(calls) == 2
+    assert calls[0].terminated and not calls[0].killed
+    assert "--max-overall-download-limit" in calls[0].cmd
+    assert calls[0].cmd[calls[0].cmd.index("--max-overall-download-limit") + 1] == "1041K"
+    assert calls[0].cmd[calls[0].cmd.index("-x") + 1] == "4"
+    assert "--max-overall-download-limit" not in calls[1].cmd
+    assert calls[1].cmd[calls[1].cmd.index("-x") + 1] == "16"
+    assert calls[1].cmd[calls[1].cmd.index("-s") + 1] == "64"

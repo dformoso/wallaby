@@ -52,16 +52,57 @@ def md5_of(path, block=1 << 24):
     return digest.hexdigest()
 
 
-def _download_limit_args():
-    """Optional live download cap from outputs/.download_limit_kbps (integer KB/s per aria2c process)."""
-    for candidate in (Path("/wallaby/outputs/.download_limit_kbps"), Path("outputs/.download_limit_kbps")):
+DOWNLOAD_LIMIT_FILES = (Path("/wallaby/outputs/.download_limit_kbps"), Path("outputs/.download_limit_kbps"))
+DOWNLOAD_LIMIT_POLL_S = 5.0
+_UNSET = object()
+
+
+def _download_limit_kbps():
+    """Optional live download cap in integer KB/s per aria2c process from outputs/.download_limit_kbps."""
+    for candidate in DOWNLOAD_LIMIT_FILES:
         try:
             raw = candidate.read_text(encoding="utf-8").strip()
             if raw.isdigit() and int(raw) > 0:
-                return ["--max-overall-download-limit", f"{int(raw)}K"]
+                return int(raw)
         except OSError:
             pass
-    return []
+    return None
+
+
+def _download_limit_args(limit_kbps=_UNSET):
+    """aria2c limit flag for the given (or live file) KB/s cap."""
+    limit = _download_limit_kbps() if limit_kbps is _UNSET else limit_kbps
+    return ["--max-overall-download-limit", f"{limit}K"] if limit else []
+
+
+def _with_download_limit(command, limit_kbps):
+    """Copy of an aria2c command with live download limit applied and sockets capped while throttled."""
+    out = []
+    i = 0
+    n = len(command)
+    while i < n:
+        tok = command[i]
+        if tok == "--max-overall-download-limit":
+            i += 2
+            continue
+        if tok.startswith("--max-overall-download-limit="):
+            i += 1
+            continue
+        if limit_kbps and tok in ("-x", "-s") and i + 1 < n and str(command[i + 1]).isdigit():
+            cap = 4 if tok == "-x" else 8
+            out.extend((tok, str(min(int(command[i + 1]), cap))))
+            i += 2
+            continue
+        out.append(tok)
+        i += 1
+    if limit_kbps:
+        flag = _download_limit_args(limit_kbps)
+        if "-d" in out:
+            at = out.index("-d")
+            out[at:at] = flag
+        else:
+            out.extend(flag)
+    return out
 
 
 def aria_command(url, folder, connections=8):
@@ -73,11 +114,37 @@ def aria_command(url, folder, connections=8):
 
 
 async def run(command, folder):
-    process = await asyncio.create_subprocess_exec(*command, cwd=folder, stdout=asyncio.subprocess.PIPE,
-                                                   stderr=asyncio.subprocess.STDOUT)
-    output, _ = await process.communicate()
-    if process.returncode:
-        raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
+    if command[0] != "aria2c":
+        process = await asyncio.create_subprocess_exec(*command, cwd=folder, stdout=asyncio.subprocess.PIPE,
+                                                       stderr=asyncio.subprocess.STDOUT)
+        output, _ = await process.communicate()
+        if process.returncode:
+            raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
+        return
+    while True:
+        cur = _download_limit_kbps()
+        cmd = _with_download_limit(command, cur)
+        process = await asyncio.create_subprocess_exec(*cmd, cwd=folder, stdout=asyncio.subprocess.PIPE,
+                                                       stderr=asyncio.subprocess.STDOUT)
+        comm = asyncio.create_task(process.communicate())
+        restarted = False
+        while not comm.done():
+            await asyncio.wait({comm}, timeout=DOWNLOAD_LIMIT_POLL_S)
+            if not comm.done() and _download_limit_kbps() != cur:
+                process.terminate()
+                try:
+                    await asyncio.wait_for(asyncio.shield(comm), timeout=10.0)
+                except asyncio.TimeoutError:
+                    process.kill()
+                    await comm
+                restarted = True
+                break
+        if restarted:
+            continue
+        output, _ = await comm
+        if process.returncode:
+            raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
+        return
 
 
 def transient(error):
