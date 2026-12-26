@@ -175,7 +175,7 @@ function parseAgeYears(raw, unit = "") {
   if (/^[<>≥≤]/.test(s) || /^(?:over|under|older than|younger than)\s/.test(s)) return null;
   const convert = (num, sfx) => {
     const t = sfx.trim(), sp = /^\s/.test(sfx);
-    if (/\b(?:year|yr|yo|y)\b/.test(t)) return num;
+    if (/\b(?:years?|yrs?|yo|y)\b/.test(t)) return num;
     const h = `${t} ${u}`.trim();
     if (/\b(?:months?|mos?|mo)\b/.test(h) || (t ? !sp && /^m\b/.test(t) : /^m\b/.test(u))) return num / 12;
     if (/\b(?:weeks?|wks?|wk|w)\b/.test(h) || /^w\b/.test(t || u)) return num / 52;

@@ -30,6 +30,14 @@ def test_fetch_metadata_parse_age_years_word_boundaries():
     assert fm.parse_age_years("365 days") == 1.0
     assert round(fm.parse_age_years("876 hours"), 4) == 0.1
     assert fm.parse_age_years("42 yr") == 42.0
+    # Round 8 parity with 10-model.js
+    assert fm.parse_age_years("2 to 5 years") == 3.5
+    assert round(fm.parse_age_years("1-20 months"), 4) == 0.875
+    assert fm.parse_age_years("116") == 116.0
+    assert fm.parse_age_years("120") == 120.0
+    assert fm.parse_age_years("121") is None
+    for bad in ("50f", "50x", "50%", "50kg"):
+        assert fm.parse_age_years(bad) is None, bad
 
 
 def test_build_phage_is_addon_avoids_is_substring():

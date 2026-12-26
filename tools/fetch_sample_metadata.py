@@ -26,8 +26,9 @@ _HIPAA_90_RE = re.compile(r"^(?:>=\s*90|>\s*89|>\s*90|90\s*\+|over\s+89|over\s+9
 _COMPOUND_YM_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|yo|y)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\b")
 _COMPOUND_MD_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:days?|d)\b")
 _BARE_ZERO_RE = re.compile(r"^0+(?:\.0+)?\s*(?:years?|yrs?|yo|y)?$")
-_RANGE_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)(\s*.*)$")
+_RANGE_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:[-–]|\bto\b)\s*(\d+(?:\.\d+)?)(\s*.*)$")
 _SINGLE_NUM_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)(\s*.*)$")
+_AGE_SFX_RE = re.compile(r"^(?:[+*\s-]|(?:years?|yrs?|yo|y|months?|mos?|m|weeks?|wks?|wk|w|days?|d|hours?|hrs?|hr|h)\b)", re.I)
 
 
 def _get(url, timeout=30):
@@ -114,16 +115,17 @@ def parse_age_years(val, unit="", allow_zero=False):
         m = _RANGE_RE.match(s)
         if m:
             a, b, rest = float(m.group(1)), float(m.group(2)), m.group(3)
-            if b < a or (b - a) > 10:
+            ay, by = _convert(a, rest), _convert(b, rest)
+            if b < a or (by - ay) > 10:
                 return None
-            y = _convert((a + b) / 2.0, rest)
+            y = (ay + by) / 2.0
         else:
             m = _SINGLE_NUM_RE.match(s)
-            if not m:
+            if not m or (m.group(2) and not _AGE_SFX_RE.match(m.group(2))):
                 return None
             y = _convert(float(m.group(1)), m.group(2))
 
-    if y < 0.0 or y > 115.0:
+    if y < 0.0 or y > 120.0:
         return None
     if y == 0.0 and not allow_zero:
         return None

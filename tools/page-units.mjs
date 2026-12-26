@@ -3221,6 +3221,11 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.parseAgeYears("50", "mostly"), 50);
     assert.equal(dom.parseAgeYears("50", "chronic"), 50);
     assert.equal(dom.parseAgeYears("50", "birthday"), 50);
+    // [R8 C1/V1] plural years/yrs override conflicting unit param
+    assert.equal(dom.parseAgeYears("25 years", "months"), 25);
+    assert.equal(dom.parseAgeYears("25 yrs", "months"), 25);
+    assert.equal(dom.parseAgeYears("30yrs", "weeks"), 30);
+    assert.equal(dom.parseAgeYears("30 years", "days"), 30);
     // [V1] findMotifHits circular origin wrap, non-circular default, and short contig guard
     const lin = dom.findMotifHits("AAAACCCCGGGGTTTT", "TTTAAA");
     assert.equal(lin.length, 0, "linear contig misses wrapped motif");
