@@ -88,7 +88,7 @@ function attachMarks(svg, marks, { ring = 5, filter = null } = {}) {
 
 function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   host.replaceChildren();
-  if (!CHROM.size) { host.append(h("p", { class: "muted" }, "The lengths of the chromosomes are not in this document, so the places cannot be drawn.")); return; }
+  if (!CHROM.size) { host.append(h("p", { class: "muted" }, "Chromosome lengths unavailable.")); return; }
   const placed = transfers.filter(transfer => CHROM.has(transfer.chr));
   const placedIds = new Set(placed.map(transfer => transfer.id));
   const activeSpots = (DOC?.hotspots ?? []).filter(spot => CHROM.has(spot.chr) && (spot.transfers ?? []).filter(id => placedIds.has(id)).length >= 2);
@@ -147,14 +147,14 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   }
   host.append(svg);
   attachMarks(svg, marks, { filter });
-  if (off) host.append(h("p", { class: "note" }, `${plural(off, "insertion")} ${off === 1 ? "lies" : "lie"} on pieces of the reference that are not among the chromosomes drawn here; the table has them.`));
+  if (off) host.append(h("p", { class: "note" }, tipQ(`${plural(off, "insertion")} off map`, "On reference contigs not drawn here; see Table view.")));
 }
-const ariaOf = (placed, off) => `Where ${plural(placed.length, "insertion")} lie on the chromosomes${off ? `, and ${off} elsewhere` : ""}. Each mark is one insertion, coloured by its evidence level and taller for more samples. Shaded bands mark 50 kb hotspots. Click a chromosome to filter. The table view lists them. Use the arrow keys to step from one to the next and Enter to open one.`;
+const ariaOf = (placed, off) => `${plural(placed.length, "insertion")} on chromosomes${off ? `, ${off} off map` : ""}. Color: evidence tier; height: samples; shaded: 50 kb hotspots. Click a chromosome to filter; arrow keys step, Enter opens.`;
 
 function genomeChart(transfers, filter = null) {
-  const modes = [["band", "In one line"], ["tracks", "One line each"]];
+  const modes = [["band", "Single row"], ["tracks", "Per chr"]];
   const holder = chart("genome", "Where they lie", {
-    legend: levelLegend(h("span", null, "taller: in more samples"), h("span", null, h("i", { class: "sw hotspot-sw" }), "50 kb hotspot")),
+    legend: levelLegend(h("span", null, "height = samples"), h("span", null, h("i", { class: "sw hotspot-sw" }), "50 kb hotspot")),
     draw: host => genomeStrip(host, transfers, genomeMode, { filter }),
     table: () => ({
       head: ["Place", "Donor", "Gene", "Evidence", "Samples", "Read pairs"],
@@ -162,7 +162,7 @@ function genomeChart(transfers, filter = null) {
     }),
     actions: (() => {
       let box = null;
-      const make = () => seg("How to lay out the chromosomes", modes, genomeMode, key => { genomeMode = key; store.set("genome-mode", key); const next = make(); box.replaceWith(next); box = next; holder.redraw(); });
+      const make = () => seg("Chromosome layout", modes, genomeMode, key => { genomeMode = key; store.set("genome-mode", key); const next = make(); box.replaceWith(next); box = next; holder.redraw(); });
       return box = make();
     })(),
   });
@@ -241,7 +241,7 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   svg.addEventListener("blur", () => mark(null));
   holder.append(svg);
   host.append(holder);
-  if (width > widthOf(host)) host.append(h("p", { class: "note" }, "Scroll sideways for the rest."));
+  if (width > widthOf(host)) host.append(h("p", { class: "note" }, "Scroll →"));
 }
 
 // ---------- The samples side by side: reads and how much of them reach the donor ----------
@@ -251,17 +251,19 @@ function qcStrip(host, samples) {
   const width = widthOf(host), left = 2, right = 2, count = samples.length, panelHeight = 92, gap = 34;
   const height = 2 * panelHeight + gap + 34;
   const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
-    "aria-label": `Read pairs sequenced and the share of them that reach a donor, for each of ${plural(count, "sample")}. The table view has the numbers.` });
+    "aria-label": `Read pairs sequenced and donor read share for ${plural(count, "sample")}. See Table view for numbers.` });
   const column = (width - left - right) / Math.max(1, count), barWidth = clamp(column * 0.68, 3, 22);
   const reads = samples.map(sample => sample.sequenced), shares = samples.map(sample => sample.viral_fraction);
   const oddReads = outliers(reads, { log: true, floor: 0.2 }), oddShares = outliers(shares, { log: true, floor: 0.35 });
   const panels = [
-    { title: "Read pairs sequenced", values: reads, odd: oddReads, y: 24, format: value => `${fixed(value / 1e6, 0)} M`, scale: value => value / Math.max(1, top(reads.filter(finite))) },
-    { title: "Pairs that reach a donor, as a share of all (each step up is ten times more)", values: shares, odd: oddShares, y: 24 + panelHeight + gap, format: fractionText,
+    { title: "Sequenced pairs", values: reads, odd: oddReads, y: 24, format: value => `${fixed(value / 1e6, 0)} M`, scale: value => value / Math.max(1, top(reads.filter(finite))) },
+    { title: "Donor read share (log₁₀)", tip: "Share of sequenced pairs matching a donor; each step up is 10×.", values: shares, odd: oddShares, y: 24 + panelHeight + gap, format: fractionText,
       scale: value => { const known = shares.filter(share => finite(share) && share > 0), low = Math.log10(Math.min(...known) / 2), high = Math.log10(Math.max(...known)); return value > 0 ? (Math.log10(value) - low) / Math.max(1e-6, high - low) : 0; } },
   ];
   for (const panel of panels) {
-    svg.append(s("text", { x: left, y: panel.y - 8, class: "strong" }, panel.title), s("line", { class: "axis", x1: left, x2: width - right, y1: panel.y + panelHeight, y2: panel.y + panelHeight }));
+    const titleEl = s("text", { x: left, y: panel.y - 8, class: "strong" }, panel.title);
+    if (panel.tip) tipOn(titleEl, panel.tip);
+    svg.append(titleEl, s("line", { class: "axis", x1: left, x2: width - right, y1: panel.y + panelHeight, y2: panel.y + panelHeight }));
     samples.forEach((sample, at) => {
       const value = panel.values[at], x = left + at * column + (column - barWidth) / 2;
       const link = s("a", { href: qualityHref(sample.name) });

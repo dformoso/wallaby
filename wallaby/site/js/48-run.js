@@ -63,14 +63,14 @@ function viewRun() {
   if (readings.length) {
     root.append(usageTiles(readings, used));
     root.append(runCharts(readings, jobs, used));
-  } else root.append(empty("No machine readings", "A run writes them as it goes. The results of an older run have none."));
+  } else root.append(empty("No machine readings", "Not recorded for this run."));
   const pace = cohortPaceBlock(used, readings);
   if (pace) root.append(pace);
   root.append(runFacts());
   const steps = stepTimes();
   if (steps.length) {
     const totalStepSec = Math.max(1e-6, sum(steps, "total"));
-    root.append(block("Time by step", { id: "steps", hint: "All samples together." }, sortableTable([
+    root.append(block("Time by step", { id: "steps", hint: tipQ("cumulative", "Summed across all samples.") }, sortableTable([
       { key: "step", label: "Step", render: row => row.step, value: row => row.step },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.count), value: row => row.count },
       { key: "mean", label: "Mean time", numeric: true, render: row => duration(row.mean), value: row => row.mean },
@@ -98,7 +98,7 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
     [">90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : ""],
     ["Peak RAM", used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB`, memory ? `of ${fixed(memory)} GB` : ""],
     ["Avg GPU", used.gpu_mean != null ? `${fixed(used.gpu_mean)}%` : !readings.some(reading => reading.gpu != null) && "None seen",
-      used.gpu_mean != null ? `peak ${fixed(used.gpu_peak)}% · ${fixed(used.gpu_memory_peak_gb)} GB VRAM` : "no GPU readings"],
+      used.gpu_mean != null ? `peak ${fixed(used.gpu_peak)}% · ${fixed(used.gpu_memory_peak_gb)} GB VRAM` : "no data"],
     ["Peak disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""],
     ["Duration", used.seconds != null && clock(used.seconds), "mm:ss"],
   ];
@@ -120,13 +120,13 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
   const etaCohort = target > SAMPLES.length && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
   const items = [
-    { label: "Cohort progress", value: `${number(done)} / ${number(target)} WGS`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}% complete${failed ? ` · ${number(failed)} failed` : ""}` },
-    ratePerHour ? { label: "Throughput", value: `${fixed(ratePerHour, 1)} samples/h`, note: `over ${duration(elapsedSec)} elapsed` } : null,
-    meanWall != null ? { label: "Mean wall / sample", value: duration(meanWall), note: `across ${plural(walls.length, "completed sample")}` } : null,
-    etaBatch != null ? { label: "Batch ETA", value: duration(etaBatch), note: `${plural(remainingBatch, "sample")} left in batch` } : null,
-    etaCohort != null ? { label: `Cohort ETA (/${number(target)})`, value: duration(etaCohort), note: `${plural(remainingCohort, "WGS")} remaining at current pace` } : null,
+    { label: "Cohort progress", value: `${number(done)} / ${number(target)} WGS`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
+    ratePerHour ? { label: "Throughput", value: `${fixed(ratePerHour, 1)} samples/h`, note: `${duration(elapsedSec)} elapsed` } : null,
+    meanWall != null ? { label: "Mean wall / sample", value: duration(meanWall), note: plural(walls.length, "sample") } : null,
+    etaBatch != null ? { label: "Batch ETA", value: duration(etaBatch), note: `${number(remainingBatch)} left` } : null,
+    etaCohort != null ? { label: `Cohort ETA (/${number(target)})`, value: duration(etaCohort), note: `${number(remainingCohort)} remaining` } : null,
   ];
-  return block("Cohort pace & ETA", { id: "pace", hint: "Projected from completed samples in the current batch." }, facts(items));
+  return block("Cohort pace & ETA", { id: "pace", hint: tipQ("batch projection", "Extrapolated from completed samples in this batch.") }, facts(items));
 }
 
 function runFacts() {
@@ -166,7 +166,7 @@ function stepTimes() {
 
 function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const holder = block("The machine over time", { id: "machine" });
-  const readout = h("output", { class: "readout", "aria-live": "polite" }, "Hover or press ←/→ to inspect a timestamp.");
+  const readout = h("output", { class: "readout", "aria-live": "polite" }, "Hover or use ←/→ to inspect.");
   const stack = h("div", { class: "rungraph", tabindex: "0", role: "group", "aria-label": "Charts of the run over time, aligned: processor, memory, graphics card, schedule of jobs and each processor thread. Left and right arrow keys read a moment in time." });
   const lines = s("svg", { role: "img", "aria-label": "Processor, memory and graphics card use over the run" }), gantt = s("svg", { role: "img", "aria-label": "Schedule of jobs over the run" });
   const legend = h("ul", { class: "legend", style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Time since the run began" }), cursor = h("div", { class: "cursor", hidden: "" });
@@ -187,10 +187,10 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const { width, x } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null);
     const memory = Math.max(1, META.machine?.memory_gb ?? RUN.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
     const panels = [
-      { title: `Processor, all ${threads} threads`, unit: "%", value: reading => reading.cpu, max: 100, height: 134, line: 90 },
-      { title: "Memory", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 94 },
-      ...(graphics ? [{ title: "Graphics card", unit: "%", value: reading => reading.gpu, max: 100, height: 94 },
-        { title: "Graphics card memory", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 84 }] : []),
+      { title: `CPU (${threads} threads)`, unit: "%", value: reading => reading.cpu, max: 100, height: 134, line: 90 },
+      { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 94 },
+      ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 94 },
+        { title: "VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 84 }] : []),
     ];
     const total = panels.reduce((all, panel) => all + panel.height + 12, 0);
     lines.setAttribute("height", total);
@@ -241,12 +241,12 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     }
     gantt.setAttribute("height", 30 + rows.length * 26);
     grid(gantt, 0, 30 + rows.length * 26);
-    gantt.append(s("text", { x: GUTTER, y: 18, class: "strong" }, `Schedule of jobs (${plural(rows.length, "row")})`));
+    gantt.append(s("text", { x: GUTTER, y: 18, class: "strong" }, `Jobs (${plural(rows.length, "row")})`));
     rows.forEach((row, index) => {
       for (const job of row.jobs) {
         const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), wait = job.threads === 0;
         const bar = s("rect", { x: from, y: 28 + index * 26, width: to - from, height: 20, rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
-        tipOn(bar, () => [`${job.job}${job.sample ? ` ${job.sample}` : ""}`, `${clock(job.start)} to ${clock(job.end)}, ${wait ? "uses no threads: it waits on the line" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean));
+        tipOn(bar, () => [`${job.job}${job.sample ? ` ${job.sample}` : ""}`, `${clock(job.start)}–${clock(job.end)}, ${wait ? "0 threads (network-bound)" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean));
         gantt.append(bar);
         if (jobKind(job) === "scan" && job.sample && to - from > job.sample.length * 7 + 16) gantt.append(s("text", { x: from + 8, y: 43 + index * 26, style: { fill: "#191919" }, class: "strong" }, job.sample));
       }
@@ -268,7 +268,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const ink = css("--ink"), quiet = css("--ink-2");
     context.font = "600 13px system-ui, sans-serif";
     context.fillStyle = ink;
-    context.fillText(`Each of the ${threads} threads`, GUTTER, 16);
+    context.fillText(`Per-thread CPU (${threads})`, GUTTER, 16);
     context.font = "12px system-ui, sans-serif";
     context.fillStyle = quiet;
     context.textAlign = "right";
@@ -296,7 +296,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     for (const moment of moments(frame.end, frame.width - GUTTER - EDGE)) {
       axis.append(s("line", { class: "axis", x1: frame.x(moment), x2: frame.x(moment), y1: 0, y2: 6 }), s("text", { x: Math.min(frame.x(moment), frame.width - 14), y: 22, "text-anchor": moment ? "middle" : "start", class: "num" }, clock(moment)));
     }
-    axis.append(s("text", { x: GUTTER, y: 40 }, "Time since the run began, minutes:seconds"));
+    axis.append(s("text", { x: GUTTER, y: 40 }, "Elapsed time (mm:ss)"));
   };
 
   // what the charts say at one moment, from a pointer or the arrow keys
@@ -305,8 +305,8 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     cursor.hidden = false;
     cursor.style.left = `${frame.x(moment)}px`;
     const busy = jobs.filter(job => job.start <= moment && moment < job.end);
-    const words = [`At ${clock(moment)}: processor ${fixed(reading.cpu)}%`, `memory ${fixed(reading.memory_gb)} GB`];
-    if (reading.gpu != null) words.push(`graphics card ${fixed(reading.gpu)}%`, `its memory ${fixed(reading.gpu_memory_gb ?? 0)} GB`);
+    const words = [`${clock(moment)}: CPU ${fixed(reading.cpu)}%`, `RAM ${fixed(reading.memory_gb)} GB`];
+    if (reading.gpu != null) words.push(`GPU ${fixed(reading.gpu)}%`, `VRAM ${fixed(reading.gpu_memory_gb ?? 0)} GB`);
     const named = busy.slice(0, 4).map(job => `${job.job}${job.sample ? ` ${job.sample}` : ""} (${job.threads === 0 ? "no threads" : plural(job.threads, "thread")})`);
     readout.textContent = `${words.join(", ")}. ${busy.length ? `Running: ${named.join(", ")}${busy.length > 4 ? ` and ${busy.length - 4} more` : ""}.` : "No job running."}`;
     return moment;
@@ -337,7 +337,7 @@ function foldedTables(readings, jobs) {
     rows.push([clock(chunk[0].t), clock(readings[Math.min(readings.length - 1, at + size1)].t), `${fixed(mean(chunk, "cpu"))}%`, `${fixed(peak(chunk, "cpu"))}%`, `${fixed(peak(chunk, "memory_gb"))} GB`, ...(graphics ? [`${fixed(mean(chunk, "gpu"))}%`, `${fixed(peak(chunk, "gpu_memory_gb"))} GB`] : [])]);
   }
   const folded = (title, table) => fold(title, () => tableFrom(table), { id: title });
-  box.append(folded("Processor, memory and graphics card as a table", { head: ["From", "To", "CPU average", "CPU peak", "Memory peak", ...(graphics ? ["GPU average", "GPU memory peak"] : [])], rows }));
-  if (jobs.length) box.append(folded("The jobs as a table", { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: jobs.slice(0, 300).map(job => [job.job, job.sample || "–", job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) }));
+  box.append(folded("Machine usage table", { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(graphics ? ["GPU average", "VRAM peak"] : [])], rows }));
+  if (jobs.length) box.append(folded("Jobs table", { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: jobs.slice(0, 300).map(job => [job.job, job.sample || "–", job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) }));
   return box;
 }

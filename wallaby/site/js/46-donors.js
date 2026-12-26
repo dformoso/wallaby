@@ -83,9 +83,9 @@ const shadeOf = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - 
 // What to say of a donor that has reads and no insertion
 function unjoinedNote(contig) {
   const words = Object.entries(contig.info ?? {}).map(([key, value]) => `${key} ${value}`).join(" ").toLowerCase();
-  if (/hhv.?6|herpesvirus 6|herpesvirus type 6/i.test(`${contig.label} ${words}`)) return "a known look-alike: human telomere repeats match its ends";
-  if (/(tool|vector).*(yes|true|known|works)|(yes|true).*(tool|vector)/i.test(words)) return "a known laboratory tool: probably a vector";
-  return "in the DNA, not joined";
+  if (/hhv.?6|herpesvirus 6|herpesvirus type 6/i.test(`${contig.label} ${words}`)) return "look-alike: matches human telomeres";
+  if (/(tool|vector).*(yes|true|known|works)|(yes|true).*(tool|vector)/i.test(words)) return "likely lab vector";
+  return "unjoined DNA";
 }
 function viewMatrix(route) {
   const ask = donorAskFrom(route.query), at = more => address("donors/samples", donorAsk({ ...ask, ...more })), rank = new Map((SCREEN?.by_donor ?? []).map((each, i) => [each.donor, i]));
@@ -127,7 +127,7 @@ function viewMatrix(route) {
     h("thead", null, h("tr", null, h("th", { scope: "col" }, "Donor"), SAMPLES.map(sample => h("th", { class: "turned", scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th", { class: "r", scope: "col" }, "Samples"), h("th", { class: "r", scope: "col" }, "Insertions"))),
     h("tbody", null, rows.slice(0, limit).map(row => h("tr", null, h("th", { scope: "row" }, tipOn(h("a", { class: "main", href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? h("small", null, unjoinedNote(row.contig)) : null),
       SAMPLES.map(sample => h("td", { class: "sq" }, square(row.contig, sample))), h("td", { class: "r" }, row.samples ? number(row.samples) : "–"), h("td", { class: "r" }, tally({ tier: ask.tier, donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p", { class: "ways" }, h("a", { class: "btn", href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
-  if (rows.length > limit) root.append(h("div", { class: "pager" }, h("span", null, `${number(limit)} of ${number(rows.length)} donors drawn`), h("button", { class: "btn", type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
+  if (rows.length > limit) root.append(h("div", { class: "pager" }, h("span", null, `${number(limit)} of ${number(rows.length)} shown`), h("button", { class: "btn", type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
   root.append(h("div", { class: "legend" }, h("span", null, "RPM:"), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": shadeOf(rate) } }), rate < 1 ? "<1" : number(rate)))));
   return finish("Every donor in every sample", root, "donors");
 }
@@ -185,36 +185,39 @@ function viewDonor(route) {
 
   // where along it the joins lie, and how deep the reads
   let viewer = null;
-  const joins = joinsAlong(name, listed), unread = select(listed).filter(transfer => !transfer.v.joins.some(join => join.donor != null)).length, genesHit = ANNOTATED ? selectGenes(ofMap(listed)).length : 0, whose = [["sum", "All samples added"], ["none", "None"], ...SAMPLES.filter(each => depthOfDonor(name, each.name)).map(each => [each.name, each.name])];
+  const joins = joinsAlong(name, listed), unread = select(listed).filter(transfer => !transfer.v.joins.some(join => join.donor != null)).length, genesHit = ANNOTATED ? selectGenes(ofMap(listed)).length : 0, whose = [["sum", "All samples"], ["none", "None"], ...SAMPLES.filter(each => depthOfDonor(name, each.name)).map(each => [each.name, each.name])];
   if (sample) donorState.depth = sample;
   if (!whose.some(([key]) => key === donorState.depth)) donorState.depth = "sum";
   const ltrs = contig.genes.filter(gene => gene.kind === "LTR");
   const balance = joins.length >= 2 ? joinBalanceStrip(joins) : null;
   if (balance) root.append(balance);
-  const map = chart("donor-map", `${shortLabel}: genes, joins & depth`, { hint: contig.sequence ? "Click the map to read bases there." : "",
-    actions: h("div", { class: "menus" }, joins.length ? choose("Joins", [["none", "All together"], ["flank", "Left and right ends apart"], ["orientation", "Forward and reversed apart"]], donorState.split, value => { donorState.split = value; map.redraw(); }) : null, whose.length > 2 ? choose("Reads of", whose, donorState.depth, value => { donorState.depth = value; map.redraw(); }) : null),
+  const noteParts = [];
+  if (joins.length && !balance) noteParts.push(plural(joins.length, "join"));
+  if (unread) noteParts.push(tipQ(`${unread} without split join`, `${plural(unread, "insertion")} lack a split read crossing the donor join.`));
+  if (contig.genes.length) noteParts.push("boxes = genes, tinted = LTR");
+  if (ltrs.length >= 2 && ltrs[0].start <= 10 && ltrs.at(-1).end >= contig.length - 10) noteParts.push(tipQ("RNA-form ref", `Reference spans ${ltrs[0].name}–${ltrs.at(-1).name}; proviral joins cluster near ${number(ltrs.at(-1).start)} and ${number(ltrs[0].end)}.`));
+  const map = chart("donor-map", `${shortLabel}: genes, joins & depth`, { hint: contig.sequence ? "Click map for sequence." : "",
+    actions: h("div", { class: "menus" }, joins.length ? choose("Joins", [["none", "Combined"], ["flank", "By end (L/R)"], ["orientation", "By strand (+/−)"]], donorState.split, value => { donorState.split = value; map.redraw(); }) : null, whose.length > 2 ? choose("Reads of", whose, donorState.depth, value => { donorState.depth = value; map.redraw(); }) : null),
     legend: joins.length ? levelLegend() : undefined,
-    draw: host => donorTrack(host, { junctions: joins.length ? joins : null, split: donorState.split, depth: depthOfDonor(name, donorState.depth), depthLabel: donorState.depth === "sum" ? "reads, all samples added" : "mean depth", lanes: 8, contig, arrows: true, onPick: contig.sequence ? base => viewer?.jump(base) : null,
-      aria: `${shortLabel}, ${plural(contig.length, "base")}, with its genes, ${plural(joins.length, "join")} and the depth of the reads. The table view lists the joins.` }),
+    draw: host => donorTrack(host, { junctions: joins.length ? joins : null, split: donorState.split, depth: depthOfDonor(name, donorState.depth), depthLabel: donorState.depth === "sum" ? "summed depth" : "mean depth", lanes: 8, contig, arrows: true, onPick: contig.sequence ? base => viewer?.jump(base) : null,
+      aria: `${shortLabel} (${plural(contig.length, "base")}) with genes, ${plural(joins.length, "join")} and read depth. See Table view for joins.` }),
     table: () => donorTable(joins),
-    note: [joins.length && !balance ? `${plural(joins.length, "join")} read through on ${shortLabel}. ` : "", unread ? `${plural(unread, "insertion")} lack a split read through the donor join. ` : "",
-      contig.genes.length ? "Boxes = genes, tinted = LTR. " : "",
-      ltrs.length >= 2 && ltrs[0].start <= 10 && ltrs.at(-1).end >= contig.length - 10 ? `This reference is the RNA form (${ltrs[0].name}–${ltrs.at(-1).name}), so proviral joins cluster at ${number(ltrs.at(-1).start)} and ${number(ltrs[0].end)}.` : ""].join("") });
+    note: noteParts.length ? noteParts.flatMap((part, i) => (i ? [" · ", part] : [part])) : "" });
   root.append(map);
 
   if (all) root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, `Putative insertions of ${shortLabel}`), h("div", { class: "filters" }, levelChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
-    genesHit ? h("p", { class: "note" }, "They fall in ", tally(ofMap(listed), found => plural(found, `${HOST()} gene`), { list: "genes" }), ".") : null));
+    genesHit ? h("p", { class: "note" }, "Genes hit: ", tally(ofMap(listed), found => plural(found, `${HOST()} gene`), { list: "genes" })) : null));
 
   const holders = SAMPLES.map(each => ({ sample: each.name, reads: READS.get(name)?.get(each.name), found: count({ ...fixed_, tier: listed.tier, sample: each.name }) })).filter(row => row.reads || row.found).sort((a, b) => (b.sample === sample) - (a.sample === sample) || b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   if (holders.length) {
     const drawn = holders.filter(row => depthOfDonor(name, row.sample)).slice(0, 16);
     root.append(block("The samples that have it", { id: "holders" }, sortableTable([
       { key: "sample", label: "Sample", render: row => h("a", { class: "main", href: sampleHref(row.sample) }, row.sample), value: row => row.sample },
-      { key: "found", label: "Putative insertions", numeric: true, render: row => tally({ ...fixed_, tier: listed.tier, sample: row.sample }), value: row => row.found },
+      { key: "found", label: "Calls", numeric: true, render: row => tally({ ...fixed_, tier: listed.tier, sample: row.sample }), value: row => row.found },
       { key: "reads", label: "Reads", numeric: true, render: row => readsCell(name, row.sample), value: row => row.reads?.reads ?? 0 },
-      { key: "rate", label: "Per million read pairs", numeric: true, render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
+      { key: "rate", label: "RPM", tip: "Reads per million sequenced pairs", numeric: true, render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
     ], holders, { id: `holders-${name}`, limit: 10, rowHref: row => sampleHref(row.sample), rowClass: row => (row.sample === sample ? "here" : ""), label: `Samples with reads of ${label}` }),
-      drawn.length ? h("div", { class: "folds" }, fold("Read depth, sample by sample", () => { const host = h("div"); registerDraw(() => depthStrips(host, contig, drawn, sample), host); return h("div", null, host, h("p", { class: "note" }, `Each strip is one sample, as long as the map above and drawn to its own height; the number is its deepest point.${holders.length > drawn.length ? " Depth is kept only for the donors with the most reads." : ""}`)); }, { id: "strips", hint: plural(drawn.length, "sample") })) : null));
+      drawn.length ? h("div", { class: "folds" }, fold("Read depth, sample by sample", () => { const host = h("div"); registerDraw(() => depthStrips(host, contig, drawn, sample), host); return h("div", null, host, h("p", { class: "note" }, tipQ("per-sample scale", `Each strip uses its own vertical scale (peak shown at right).${holders.length > drawn.length ? " Stored for top-read donors only." : ""}`))); }, { id: "strips", hint: plural(drawn.length, "sample") })) : null));
   }
 
   root.append(h("div", { class: "folds" }, info.length ? fold("About this sequence", () => facts([{ label: "Name", value: name }, ...info.map(([key, value]) => ({ label: upper(String(key).replaceAll("_", " ")), value: safeLink(value) ? h("a", { href: safeLink(value), target: "_blank", rel: "noopener noreferrer" }, String(value).replace(/^https?:\/\//, "")) : String(value) }))]), { id: "about", hint: contig.info?.Virus ?? contig.info?.Organism ?? "" }) : null,
@@ -232,7 +235,7 @@ function depthStrips(host, contig, rows, chosen) {
     const { mean, bin } = depthOfDonor(contig.name, row.sample), peak = top(mean) || 1, y0 = at * line + 4, tall = line - 12, link = s("a", { href: sampleHref(row.sample) }), points = mean.map((value, i) => `${x(i * bin + bin / 2)} ${y0 + tall - clamp(value / peak, 0, 1) * (tall - 2)}`);
     if (row.sample === chosen) link.append(s("rect", { x: 0, y: y0 - 3, width, height: line - 4, rx: 4, fill: "var(--tint-2)" }));
     link.append(s("text", { x: 4, y: y0 + 18, class: "strong" }, short(row.sample, width < 560 ? 11 : 16)), s("path", { d: `M${x(bin / 2)} ${y0 + tall}L${points.join("L")}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y0 + tall}Z`, class: "depth donor" }), s("path", { d: `M${points.join("L")}`, class: "depthline donor" }),
-      s("line", { class: "axis", x1: left, x2: width - right, y1: y0 + tall, y2: y0 + tall }), s("text", { x: width - right, y: y0 + 10, "text-anchor": "end", class: "num halo" }, `up to ${compact(peak)}`));
+      s("line", { class: "axis", x1: left, x2: width - right, y1: y0 + tall, y2: y0 + tall }), s("text", { x: width - right, y: y0 + 10, "text-anchor": "end", class: "num halo" }, `${compact(peak)}×`));
     svg.append(link);
   });
   for (const tick of ticks(0, length, plot, 90)) svg.append(s("line", { class: "axis", x1: x(tick || 1), x2: x(tick || 1), y1: height - 24, y2: height - 20 }), s("text", { x: x(tick || 1), y: height - 8, "text-anchor": tick ? "middle" : "start", class: "num" }, tick ? number(tick) : "1"));

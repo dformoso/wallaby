@@ -37,7 +37,7 @@ function genesOverviewStrip(filter, genes, whereCounts) {
   const otherN = [...whereCounts.entries()].filter(([k]) => !knownKeys.has(k)).reduce((a, [, v]) => a + v, 0);
   const regItems = [...buckets.map(([k, lbl, cls]) => [k, lbl, whereCounts.get(k) ?? 0, cls]), ...(otherN ? [["", "Other", otherN, "reg-other"]] : [])].filter(([, , n]) => n > 0);
   const leftCard = h("div", { class: "cs-card" },
-    h("h3", null, "Genomic region breakdown"),
+    h("h3", null, "Regions"),
     h("div", { class: "reg-bar", role: "img", "aria-label": regItems.map(([, lbl, n]) => `${lbl}: ${n}`).join(", ") },
       regItems.map(([, , n, cls]) => h("i", { class: cls, style: { width: `${(n / wTot * 100).toFixed(1)}%` } }))),
     h("div", { class: "legend small" }, regItems.map(([key, lbl, n, cls]) => {
@@ -61,7 +61,7 @@ function genesOverviewStrip(filter, genes, whereCounts) {
     gSvg.append(link);
   });
   const rightCard = h("div", { class: "cs-card" },
-    h("h3", null, "Top genes (samples / calls)"),
+    h("h3", null, "Top genes ", tipQ("(samples / calls)", "Bar length = distinct samples; parentheses = putative insertions.")),
     gSvg);
   return h("section", { class: "cohort-summary", "aria-label": "Gene region breakdown and top genes" }, leftCard, rightCard);
 }
@@ -69,7 +69,7 @@ function genesOverviewStrip(filter, genes, whereCounts) {
 function viewGenes(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genes", askOf(ofMap(other))), genes = selectGenes(filter), spots = hotspotsOf(filter), all = sizeOf("hotspots", { tier: "all" }), root = h("div", { class: "stack" });
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), true], ["Along the Chromosomes", address("genome", askOf(filter)), false]]),
-    pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `${HOST()} genes hit by ${levelled(filter)}` : "Clusters of insertions from 2+ samples (no gene annotation).", levelMenu(filter, at)));
+    pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `${HOST()} genes hit by ${levelled(filter)}` : "2+ sample clusters (unannotated)", levelMenu(filter, at)));
   if (ANNOTATED || all) root.append(mapFilters(filter, at, ANNOTATED ? "genes" : "hotspots"));
   if (ANNOTATED) {
     const whereCounts = new Map();
@@ -112,7 +112,7 @@ function noGenes(filter, at) {
 function viewGene(route) {
   const name = route.args[0] ?? "", fixed_ = { gene: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`gene/${encodeURIComponent(name)}`, { ...askOf(other), gene: "" });
   const all = select({ gene: name, tier: "all" }), root = h("div", { class: "stack" });
-  if (!all.length) return notFound(`No insertion in ${name || "this gene"}`, "No putative insertion at any evidence level lies in a gene of this name.", h("a", { href: address("genes") }, "All genes hit"), "genes");
+  if (!all.length) return notFound(`No insertion in ${name || "this gene"}`, "No insertions found in this gene.", h("a", { href: address("genes") }, "All genes hit"), "genes");
   const sym = all[0].v.genes.find(gene => gene.toUpperCase() === name.toUpperCase()) ?? name;
   const gInfo = geneInfoOf(sym);
   const idParts = [gInfo?.ncbi ? `NCBI Gene ${gInfo.ncbi}` : "", gInfo?.ensembl ? `Ensembl ${gInfo.ensembl}` : ""].filter(Boolean);
@@ -122,7 +122,7 @@ function viewGene(route) {
       gInfo?.group ? h("p", { class: "sub small" }, gInfo.group) : null,
       idParts.length ? h("p", { class: "sub small" }, idParts.join(" · ")) : null),
     h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)),
-    select(filter).length ? chart("gene-map", `Insertions along ${sym}`, { draw: host => geneLollipop(host, sym, select(filter)), legend: levelLegend(h("span", null, "taller: in more samples")) }) : null,
+    select(filter).length ? chart("gene-map", `Insertions along ${sym}`, { draw: host => geneLollipop(host, sym, select(filter)), legend: levelLegend(h("span", null, "height = samples")) }) : null,
     listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_ }));
   return finish(`Gene ${name}`, root, "genes");
 }
@@ -130,8 +130,8 @@ function viewGene(route) {
 function viewGenome(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genome", askOf(ofMap(other))), rows = select(filter), root = h("div", { class: "stack" });
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), false], ["Along the Chromosomes", address("genome", askOf(filter)), true]]),
-    pageHead("Along the chromosomes", [rows.length ? insertionTally(filter) : "No insertions", " · hover to inspect, click for reads"], levelMenu(filter, at)), mapFilters(filter, at));
+    pageHead("Along the chromosomes", [rows.length ? insertionTally(filter) : "No insertions", " · ", tipQ("map guide", "Hover a mark to inspect, click to open reads, or click a chromosome to filter.")], levelMenu(filter, at)), mapFilters(filter, at));
   if (rows.length) root.append(genomeChart(rows, filter));
-  root.append(h("section", { class: "stack-s", "aria-label": "The insertions drawn above" }, listHead(filter, { at }), insertionsTable(filter, { at, limit: 25 })));
+  root.append(h("section", { class: "stack-s", "aria-label": "Insertions on chromosomes" }, listHead(filter, { at }), insertionsTable(filter, { at, limit: 25 })));
   return finish("Along the chromosomes", root, "genome");
 }
