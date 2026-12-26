@@ -202,18 +202,19 @@ function evidenceVisuals(transfer, bal) {
   }
   const bLbl = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neutral` : ""}`;
   els.push(s("text", { x: X + W + 12, y: y + 12, class: "num" }, bLbl));
-  y += 26;
+  y += 38;
   const barRow = (label, val, max, thr, thrLbl, ok, valLbl) => {
     const bw = clamp(max > 0 ? (val / max) * W : 0, 0, W), tx = X + clamp(max > 0 ? (thr / max) * W : 0, 0, W);
+    const tAnchor = tx - X < 20 ? "start" : X + W - tx < 20 ? "end" : "middle", tX = tAnchor === "start" ? X : tAnchor === "end" ? X + W : tx;
     els.push(
       s("text", { x: X - 10, y: y + 12, "text-anchor": "end" }, label),
       s("rect", { x: X, y: y + 2, width: W, height: 12, rx: 3, fill: "var(--tint)" }),
       s("rect", { x: X, y: y + 2, width: bw.toFixed(1), height: 12, rx: 3, fill: ok ? "var(--ok)" : "var(--warn)" }),
-      s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 1, y2: y + 16, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
-      s("text", { x: tx.toFixed(1), y: y - 3, "text-anchor": "middle", class: "ev-thr" }, thrLbl),
+      s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 1, y2: y + 15, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
+      s("text", { x: tX.toFixed(1), y: y - 5, "text-anchor": tAnchor, class: "ev-thr" }, thrLbl),
       s("text", { x: X + W + 12, y: y + 12, class: "num" }, valLbl),
     );
-    y += 25;
+    y += 36;
   };
   if (res && v.point?.reach) {
     const [hr, dr] = v.point.reach, mx = Math.max(120, hr, dr);
@@ -232,7 +233,7 @@ function evidenceVisuals(transfer, bal) {
     const sep = Math.max(0, -transfer.log10_e), thr = Math.max(0, -Math.log10(ALPHA)), mx = Math.max(20, thr * 4, Math.min(60, sep));
     barRow("Noise separation", Math.min(sep, mx), mx, thr, `α=${ALPHA}`, v.significant, transfer.chance ? tidyChance(transfer.chance) : chanceWords(transfer.log10_e));
   }
-  return s("svg", { class: "chart ev-svg", viewBox: `0 0 680 ${y + 2}`, role: "img", "aria-label": `Evidence summary bars: ${bLbl}` }, els);
+  return s("svg", { class: "chart ev-svg", viewBox: `0 0 680 ${y - 6}`, role: "img", "aria-label": `Evidence summary bars: ${bLbl}` }, els);
 }
 function tierCriteriaList(transfer, bal) {
   const v = transfer.v, info = tierInfo(v.tier), codes = new Set(v.flagCodes);

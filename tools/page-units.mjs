@@ -1995,6 +1995,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const sumW = row1Rects.reduce((a, r) => a + Number(r.attrs.width), 0);
     const lblX = Number(evSvg.findAll(n => n.tag === "text" && n.textContent.includes("neutral"))[0].attrs.x);
     assert.ok(sumW <= 304.5 && 148 + sumW < lblX, `summary bar overflowed: sumW=${sumW}, lblX=${lblX}`);
+    const thrYs = evSvg.findAll(n => n.tag === "text" && n.attrs.class === "ev-thr").map(n => Number(n.attrs.y));
+    assert.ok(thrYs.length >= 2 && thrYs[0] >= 42 && thrYs.slice(1).every((y, i) => y - thrYs[i] >= 34), `ev-thr spacing too tight: ${thrYs}`);
     const v6 = dom.verdict(t6);
     const meter = v6.findAll(n => (n.attrs.class ?? "") === "ev-meter")[0];
     const pctSum = meter.children.reduce((a, el) => a + parseFloat(el.style?.width || "0"), 0);
