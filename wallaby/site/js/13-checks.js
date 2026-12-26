@@ -119,7 +119,7 @@ function checklistOf(transfer, v, words = false) {
   put("reach", shortByNumbers || shortByEngine ? "fail" : !resolved || !reach ? "na" : "pass", () => {
     const numbers = reach ? `${number(reach[0])} and ${number(reach[1])} bases` : resolved ? "not known: these results do not keep it" : "";
     if (!shortByEngine) return numbers;
-    return `${numbers}. ${shortByNumbers ? "The page's numbers fail (35 are needed on each side), and so does the engine's check" : reach ? "The page's numbers pass, but the engine's check fails" : "The engine's check fails"}: ${said("short_overhang")}`;
+    return `${numbers} · ${shortByNumbers ? "page (<35 bp) & engine failed" : reach ? "page passed, engine failed" : "engine failed"}: ${said("short_overhang")}`;
   });
   if (reach && !shortByEngine) { // where the engine says short_overhang (since 2026-12-25 of every join that is not read through on its own, before of one with hardly a pair across it), its own caution says it
     if (reach[1] < REACH_MIN) caution("short_donor_overhang", { n: reach[1] });
@@ -142,8 +142,8 @@ function checklistOf(transfer, v, words = false) {
   const fewMates = v.engineCodes.includes("short_mates"), unknown = !resolved && !seen;
   put("pairs", fewMates ? "fail" : unknown ? "na" : pairsOk ? "pass" : "fail", () => {
     if (!fewMates) return pairsNote();
-    const counts = v.counted != null ? `${v.counted ? `only ${number(v.counted)}` : "none"} of the ${plural(v.hybrid, "pair")} that it found can be shown to count (a pair counts when its stored reads show a human mate of 30 or more bases at this place; copies of one molecule count once)` : said("short_mates");
-    return `${pairsNote()}. ${unknown ? "The page cannot check this, but the engine's check fails" : pairsOk ? "The page's numbers pass, but the engine's check fails" : "The page's numbers fail, and so does the engine's check"}: ${counts}`;
+    const counts = v.counted != null ? `${v.counted ? number(v.counted) : "0"} of ${number(v.hybrid)} pairs counted (need ≥30 bp human mate)` : said("short_mates");
+    return `${pairsNote()} · ${unknown ? "engine failed" : pairsOk ? "page passed, engine failed" : "page & engine failed"}: ${counts}`;
   });
   // 4. the bases that both genomes share at the join, and the gap between the two ends
   const homology = resolved && point.microhomology != null ? Math.abs(point.microhomology) : null;
@@ -171,8 +171,7 @@ function checklistOf(transfer, v, words = false) {
   // 7. engine donor presence check (only judged on tiers 1-2 or held calls; ENGINE_ONLY)
   if (PROVEN_BY_ENGINE) {
     const absent = v.engineCodes.includes("donor_absent"), judged = (v.tier >= 1 && v.tier <= 2) || v.held > 0;
-    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "no sample that shows the place has more than twice as many fragments of the donor as reads that match it (a sample with fewer than 3 such fragments is not judged)"
-      : "not known: the engine tells this only of a call that it lowered and of one that passed it"));
+    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "Donor DNA present in all showing samples (≥3 frags judged)" : "Not judged by engine (only Tier 1–2 and held-back calls)"));
   }
   // the bonus: a retrovirus joins at the end of its LTR
   const bonus = resolved && ltrEnds(contig).some(end => Math.abs(point.donor - end) <= 5);

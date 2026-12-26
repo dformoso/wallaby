@@ -208,7 +208,10 @@ function mFlanks() {
     h("tbody", null, rows.map(([a, d, o]) => h("tr", null, h("th", { scope: "row" }, a), h("td", null, d), h("td", null, o))))));
   return mSec("m-flanks", "4. Single-sided vs. dual-sided insertions", "Both outer ends give stronger structural proof, while strongly supported single-sided joins remain valid Tier 1 calls.", svg, tbl,
     h("div", { class: "m-card" }, h("h3", null, "Why single-sided doesn't hurt the checklist score"),
-      h("p", { class: "small" }, "Viral and cancer integrations often delete kb of host DNA or sit beside repeats, so failing ", os(), " would bury real controls (HeLa HPV18 & KSHV). Instead, Wallaby raises the ", bold("Tier 1 split-read + hybrid-pair bar"), ` (≥${number(hf)} split + ≥1 pair vs. ≥${number(cs)} split), marks host-gap `, bold("n/a"), " (not a fail), and shows ", os(), " so you see which calls resolve both ends.")),
+      h("ul", { class: "ev-bullets small" },
+        h("li", null, bold("Real biology: "), "viral and cancer integrations often delete kb of host DNA or sit beside repeats — failing ", os(), " would bury real controls (HeLa HPV18 & KSHV)."),
+        h("li", null, bold("Higher Tier 1 bar: "), `single-sided calls need ≥${number(hf)} split fragments + ≥1 spanning pair (vs. ≥${number(cs)} split when both ends are found).`),
+        h("li", null, bold("Neutral host-gap check: "), "host-gap is marked ", bold("n/a"), " (not a fail), and ", os(), " flags which calls show one end only."))),
     h("div", { class: "m-row" }, h("span", { class: "m-kv" }, `In this run (T1/T2): ${number(dual)} dual-sided · ${number(single)} single-sided`)));
 }
 
@@ -264,7 +267,9 @@ function mTiers() {
     ["r", 524, 184, 178, 40, "tint", "t3", { rx: 8, "stroke-width": 1.6 }], ["t", 613, 202, "Tier 3 · Possible (no hold)", "m-sm", M], ["t", 613, 216, "e.g. 2 split · 2 pairs", "m-sm", M],
   ], "", "ma-t");
   return mSec("m-tiers", "6. Evidence tiers, Proven badge & FP killers", PROVEN_BY_ENGINE ? "Confirmed and Probable clear the proof floor and artifact gate; Publication-grade Proven adds single-molecule confirmation above Tier 1." : "Older engine run: page checklist still runs beside engine tiers.", svg,
-    h("dl", { class: "levels m-levels" }, TIERS.flatMap(t => [h("dt", null, evidence(t.tier)), h("dd", null, t.rule ? `${upper(t.rule)}.` : "")])),
+    h("div", { class: "tablewrap" }, h("table", { class: "m-tbl" },
+      h("thead", null, h("tr", null, ["Tier", "Requirements"].map(t => h("th", { scope: "col" }, t)))),
+      h("tbody", null, TIERS.map(t => h("tr", null, h("th", { scope: "row" }, evidence(t.tier)), h("td", null, h("ul", { class: "ev-bullets small" }, tierBullets(t.tier).map(b => h("li", null, "• ", b))))))))),
     h("div", { class: "m-card" }, h("h3", null, "Above Tier 1: Publication-grade Proven & 5 FP killers"),
       h("ul", { class: "plain small" },
         mLI("Publication-grade Proven: ", "T1 badge requiring ≥2–3 uninterrupted HiFi or ONT Q20+ simplex/duplex host–insert–host reads plus clonal PCR+Sanger or matched cis Hi-C (5mC supports; never blocks CGI-masked or fresh bacterial inserts)."),
@@ -378,8 +383,16 @@ function mGroups(m) {
     h("div", { class: "m-gg" }, SAMPLE_GROUPS.map(g => { const n = m.gc.get(g.key) ?? 0; return h("div", { class: "m-tile" }, h("span", { class: `dtag ${g.cls}` }, g.label), h("b", { class: "m-tv" }, number(n)), h("small", { class: "muted" }, `${g.role === "cohort" ? "Cohort only" : "Control"} · ${percent(n / tot)}`)); })),
     m.ungrp ? h("p", { class: "note" }, `${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
     h("div", { class: "m-two" },
-      h("div", { class: "m-card" }, h("h3", null, "WGS depth formula"), h("p", { class: "small" }, bold("Depth = sequenced × (R1 + R2) / genome. "), "Explicit depth_x or raw gate/fastp read-length curves give exact figures (e.g. ", bold("33×"), "); fallbacks (300 bp or description regex) show a tilde (e.g. ", bold("~42×"), "). Hidden on RNA-seq.")),
-      h("div", { class: "m-card" }, h("h3", null, "Donor DNA in sample (RPM)"), h("p", { class: "small" }, bold("Matching donor reads per million read pairs. "), "Adjusts for depth (30× vs 60×). Orange without an outline = free DNA (virus, bacteria, or reagent), not inserted; outlined number = putative insertions in human DNA; almost no donor DNA beside one flags a likely false positive."))),
+      h("div", { class: "m-card" }, h("h3", null, "WGS depth formula"),
+        h("ul", { class: "ev-bullets small" },
+          h("li", null, bold("Formula: "), "Depth = sequenced × (R1 + R2) / genome."),
+          h("li", null, bold("Exact vs estimate: "), "explicit depth_x or read-length curves give exact values (33×); fallbacks show a tilde (~42×)."),
+          h("li", null, bold("RNA-seq: "), "depth is hidden on RNA-seq runs."))),
+      h("div", { class: "m-card" }, h("h3", null, "Donor DNA in sample (RPM)"),
+        h("ul", { class: "ev-bullets small" },
+          h("li", null, bold("Meaning: "), "Matching donor reads per million read pairs (adjusts for 30× vs 60× depth)."),
+          h("li", null, bold("Heatmap colors: "), "orange without outline = free or background DNA; outlined number = putative insertions in human DNA."),
+          h("li", null, bold("Red flag: "), "almost no donor DNA beside an insertion flags a likely false positive.")))),
     mFold("Group precedence rules", h("ol", { class: "how small" },
       h("li", null, "Valid sample_group wins; all metadata empty → ungrouped."),
       h("li", null, "No age + cell_line/HeLa/HEK293/293T/BC-3/PEL → Control (cell line); DOID:526/HIV-1/positive control/LV- → Control (primary)."),
@@ -403,9 +416,9 @@ function mChecks() {
       h("ul", { class: "ev-bullets" },
         h("li", null, bold("N/A checks excluded: "), "checks that do not apply (such as gap when only one end was found, or donor presence on unjudged calls) are omitted from the passed/total count."),
         h("li", null, bold("Engine checks count too: "), "when the engine flags weak join proof, too few valid pairs, or missing donor DNA, that check fails alongside page-level checks."),
-        h("li", null, bold("Ties & held-back calls: "), "insertions with stored reads always rank above counts-only rows; among ties on failed checks, calls lowered (held back) from Confirmed or Probable sort after non-held calls."))),
-    h("ol", { class: "m-cl" }, list.map((c, i) => h("li", null, h("span", { class: "m-cn" }, String(i + 1)), h("code", { class: "mono" }, c.key), h("span", null, c.label)))),
-    h("p", { class: "note" }, PROVEN_BY_ENGINE ? "Bonus: ltr (±5 bp of outer LTR). All 9 checks active. " : "Legacy doc: 9th donor check omitted. ", "Each insertion page summarizes evidence in a 7-factor For vs. Against table (Junction proof, Spanning pairs, Insertion structure, Chance & recurrence, Donor validity, Host locus & repeats, Mechanistic scar)."));
+        h("li", null, bold("Ties & held-back calls: "), "insertions with stored reads always rank above counts-only rows; among ties on failed checks, calls lowered (held back) from Confirmed or Probable sort after non-held calls."),
+        h("li", null, bold("Bonus & summary: "), PROVEN_BY_ENGINE ? "ltr bonus (±5 bp of outer LTR); all 9 checks active." : "Legacy run: 9th donor check omitted.", " Each insertion page also shows a 7-factor For vs. Against table."))),
+    h("ol", { class: "m-cl" }, list.map((c, i) => h("li", null, h("span", { class: "m-cn" }, String(i + 1)), h("code", { class: "mono" }, c.key), h("span", null, c.label)))));
 }
 
 function mCautions() {

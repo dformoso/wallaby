@@ -217,8 +217,11 @@ function sequenceBlock(contig, o, ready) {
   const debounced = debounce(layout, 80);
 
   box.append(tools, status, view, preview,
-    h("p", { class: "note" }, `Bases are in groups of ten, as many to a line as fit; the number on the left is the first base of the line. Bars under the bases are genes: boxes are coding stretches, a thin line is an intron, ▸ and ◂ give the strand, tinted bars are repeats. A base underlined in colour is where an insertion joins it (darker for stronger evidence); choose it to open the insertion. Click a base to mark it, shift-click another to select a region.`,
-      contig.circular ? ` This sequence is circular: after base ${number(length)} comes base 1.` : ""));
+    h("ul", { class: "ev-bullets small muted" },
+      h("li", null, bold("Layout: "), "10-base groups; left number = first base on the line.", contig.circular ? ` Circular: base ${number(length)} wraps to 1.` : ""),
+      h("li", null, bold("Genes & repeats: "), "boxes = coding · thin line = intron · ▸/◂ = strand · tinted = repeat."),
+      h("li", null, bold("Joins: "), "colored underline = insertion join (darker = stronger); click to open."),
+      h("li", null, bold("Select: "), "click a base to mark it; Shift-click another to select a range.")));
   ready({ jump, setRegion });
   later(() => {
     layout();

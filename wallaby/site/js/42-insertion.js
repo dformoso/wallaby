@@ -51,7 +51,7 @@ function verdict(transfer) {
   const chips = agRows.length
     ? [...agRows.slice(0, 3).map(r => tipOn(h("span", { class: "ev-chip warn", tabindex: "0" }, r.label), () => [r.label, r.againstText])), agRows.length > 3 ? h("span", { class: "ev-chip neut" }, `+${number(agRows.length - 3)} more`) : null]
     : neutRow ? [tipOn(h("span", { class: "ev-chip neut", tabindex: "0" }, neutRow.id === "structure" && /Only one end/.test(neutRow.note) ? "1 end only" : neutRow.label), () => [neutRow.label, neutRow.note])] : [];
-  return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")), () => { const info = tierInfo(v.tier); return [info.label, info.rule ? upper(info.rule) : ""].filter(Boolean); }),
+  return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")), () => tierTip(v.tier)),
     h("div", null, h("p", { class: "sentence" }, say_),
       h("div", { class: "ev-brief" },
         h("span", { class: "ev-meter", "aria-hidden": "true" }, segs.map(([cls, n]) => h("i", { class: cls, style: { width: `${(n / tot * 100).toFixed(1)}%` } }))),
@@ -160,7 +160,12 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
       leftOut.length ? `Not shown: ${leftOut.join(", ")}` : null,
       reads.kept < reads.crossing ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(reads.kept)}/${number(reads.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
       reads.others.length ? `Also matches ${listOf(reads.others.map(donorLabel), 3)}${hasPartContigs ? " (each match names its sequence)" : "; the results do not say which"}` : null,
-      view === "table" ? null : tipQ("Notes", `${view ? "Each bar is a read. " : "One row per pair (exact copies merged). "}${faintPairs ? `Weak reads fit other ${human} places, match <35 bp, or disagree with the join. ` : ""}Results do not distinguish R1 vs R2 or tie extra matches to a specific mate.`),
+      view === "table" ? null : tipQ("Notes", [
+        "Read graph notes",
+        view ? "• Each bar is one read" : "• One row per pair (identical copies merged)",
+        ...(faintPairs ? ["• Faint bars: weak reads (multi-mapping, <35 bp, or off-join)"] : []),
+        "• R1/R2 mate order and extra-match links are not stored",
+      ]),
     ].filter(Boolean);
     foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farOther: Boolean(layout?.farOther), farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farGuess: Boolean(layout?.farGuess), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole, tsd: layout?.tsd ?? null }),
       metaParts.length ? h("p", { class: "note" }, metaParts.flatMap((part, i) => (i ? [" · ", part] : [part]))) : null].filter(Boolean));

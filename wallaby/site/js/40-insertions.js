@@ -131,7 +131,7 @@ function levelChips(filter, at = listHref) {
   const f = tidy(filter), cur = curOf(f.tier, "all"), pChip = (l, t, tip) => { const c = tidy({ ...f, tier: t }); return chip(l, { href: at(c), count: count(c), current: sameFilter(c, f), key: `tier-${c.tier}`, val: t, tip }); };
   return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
     MAIN.length > 1 ? pChip(upper(tierWords({})), String(MAIN), "High-confidence calls (Tier 1 + Tier 2)") : null,
-    [1, 2, 3, 4].map(n => { const info = tierInfo(n); return mChip(upper(info.label), "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: info.rule ? [info.label, upper(info.rule)] : info.label }); }), pChip("All", "all", "Include Possible and Weak calls"));
+    [1, 2, 3, 4].map(n => { const info = tierInfo(n); return mChip(upper(info.label), "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: tierTip(n) }); }), pChip("All", "all", "Include Possible and Weak calls"));
 }
 function kindChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || KINDS.length < 2) return null;

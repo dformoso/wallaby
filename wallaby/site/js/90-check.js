@@ -119,11 +119,23 @@ function viewCheck() {
     lastCheck = report;
     render({ keep: true });
   }, note = h("p", null, ""), button = (text, most, main) => h("button", { class: main ? "btn main" : "btn", type: "button", onclick: () => { $("announce").textContent = "The check has begun"; showChecking(note); run(most); } }, text);
-  root.append(pageHead("Check the numbers", "Every number here that counts insertions is made by the same function that fills the list it leads to. This check does not take that on trust: it follows the numbers as you would, counts the rows it finds, and compares them with the results read a second time."),
+  root.append(pageHead("Check the numbers", "Audits every insertion count across the site by opening its linked list and recounting."),
+    h("div", { class: "m-card" }, h("ul", { class: "ev-bullets small" },
+      h("li", null, "• Follows count links and checks rendered row totals"),
+      h("li", null, "• Re-reads raw results independently to verify counts"),
+      h("li", null, "• Verifies charts draw without errors"))),
     h("div", { class: "row" }, button("Check now", 1500, true), button("Check much more (a few minutes)", 20000)), out);
   if (lastCheck) {
     const { ok, pages, numbers, followed, notFollowed, drawn, seconds, problems, plain } = lastCheck;
-    out.append(notice(ok ? "good" : "bad", h("p", null, bold(ok ? "All true. " : `${plural(problems.length, "problem")}. `), `${number(numbers)} numbers on ${number(pages)} pages were read in ${number(seconds)} s, and ${number(followed)} of them were followed to a list${ok ? " that has exactly as many rows" : ""}.${notFollowed > 0 ? ` The other ${number(notFollowed)} lead to pages that this run did not reach.` : ""} ${number(drawn)} drawings were made.${plain ? ` The ${number(plain)} numbers written into the page itself agree with the lists.` : ""}`)));
+    out.append(notice(ok ? "good" : "bad", h("p", null, bold(ok ? "All checks passed." : `${plural(problems.length, "problem")} found.`), notFollowed > 0 ? ` (${number(notFollowed)} links outside the page cap were skipped.)` : "")));
+    out.append(facts([
+      { label: "Pages", value: number(pages) },
+      { label: "Numbers checked", value: number(numbers) },
+      { label: "Lists matched", value: number(followed) },
+      { label: "Drawings", value: number(drawn) },
+      plain ? { label: "Plain HTML", value: number(plain) } : null,
+      { label: "Time", value: `${number(seconds)} s` },
+    ]));
     if (problems.length) out.append(tableFrom({ head: ["Where", "What"], rows: problems.map(each => [h("a", { href: each.at.startsWith("#") ? each.at : "#/" }, short(each.at, 70)), h("span", { class: "wrapok" }, each.what)]) }));
   }
   return finish("Check the numbers", root, "check");

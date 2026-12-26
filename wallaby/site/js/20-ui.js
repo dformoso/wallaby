@@ -9,7 +9,7 @@ function strength(tier) {
 }
 function evidence(tier, more) {
   return tipOn(h("span", { class: "ev" }, strength(tier), h("span", { class: "w" }, tier ? tierInfo(tier).label : "Not graded"), more ? h("small", null, more) : null),
-    () => { const info = tierInfo(tier); return [info.label, info.rule ? upper(info.rule) : "", more ? `Cautions: ${more}` : ""].filter(Boolean); });
+    () => tierTip(tier, more ? `Cautions: ${more}` : ""));
 }
 // The four levels as a key for charts, with whatever else a chart needs to say
 function levelLegend(...extra) {

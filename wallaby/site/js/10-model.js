@@ -32,6 +32,30 @@ const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromo
 
 const tierInfo = tier => TIERS.find(each => each.tier === tier) ?? { tier, label: LABELS[tier] ?? "Not graded", rule: "" };
 const tierWord = tier => tierInfo(tier).label.toLowerCase();
+function tierBullets(tier) {
+  const hf = META.calling?.high_fragments ?? 5, cs = META.calling?.confident_split ?? 3;
+  if (tier === 1) return [
+    `Path A: ≥${number(hf)} split fragments + ≥1 spanning pair${PROVEN_BY_ENGINE ? " (mates ≥30 bp)" : ""}`,
+    `Path B: ≥${number(cs)} split fragments + both insertion ends found`,
+    ...(PROVEN_BY_ENGINE ? ["Join proof: ≥35 bp reach each side (≥30 unique bp)", "Donor check: sample carries matching donor DNA"] : []),
+  ];
+  if (tier === 2) return [
+    `Split reads: ≥${number(cs)} fragments${PROVEN_BY_ENGINE ? " (≥35 bp reach, ≥30 unique bp)" : ""}`,
+    `Or pairs only: ≥${number(cs + 2)} spanning pairs${PROVEN_BY_ENGINE ? " (mates ≥30 bp)" : ""}`,
+    ...(PROVEN_BY_ENGINE ? ["Donor check: sample carries matching donor DNA"] : []),
+  ];
+  if (tier === 3) return [
+    "Modest support: 2 split fragments, 1 split + 1 pair, or ≥2 pairs",
+    "Or a stronger call lowered (held back) by the proof or artifact gate",
+  ];
+  if (tier === 4) return [
+    "Single uniquely placed read or pair",
+    "Or too few fragments to separate from sample background noise",
+  ];
+  const rule = tierInfo(tier).rule;
+  return rule ? [upper(rule)] : [];
+}
+const tierTip = (tier, extra = "") => [tierInfo(tier).label, ...tierBullets(tier).map(b => `• ${b}`), extra || ""].filter(Boolean);
 
 // ---------- Taking a document in ----------
 
