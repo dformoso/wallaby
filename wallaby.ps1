@@ -44,6 +44,10 @@ if ($at -ge 0 -and ($at + 1) -lt $args.Count) {
 # while the sources of the page are being worked on.
 $extra = @()
 if ($env:WALLABY_SITE) { $extra += @('-v', "$($env:WALLABY_SITE):/wallaby/wallaby/site:ro") }
+if ($env:WALLABY_ARCHIVE_MOUNT) {
+    New-Item -ItemType Directory -Force $env:WALLABY_ARCHIVE_MOUNT | Out-Null
+    $extra += @('-v', "$($env:WALLABY_ARCHIVE_MOUNT):/archive")
+}
 
 try {
     docker compose @files run --rm @ports @extra engine @args

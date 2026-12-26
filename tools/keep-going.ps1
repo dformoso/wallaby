@@ -8,7 +8,7 @@
 # After a halt: deal with the cause (usually restart Windows: the kernel non-paged pool only comes back that way), delete outputs\queue\HALTED.txt, start again.
 # Each batch is run with the settings the 32-genome run was agreed with: 14 threads, an 8 GB budget, 150 GB of reads in flight, SRA files from NCBI's open copy.
 # A batch that did not complete (a crash, a stopped container) is tried again up to 3 times; a sample that fails stays failed in its page and the queue moves on.
-param([switch]$Status, [switch]$Stop, [switch]$Run, [switch]$StopWhenEmpty, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 12, [int]$InFlight = 14)
+param([switch]$Status, [switch]$Stop, [switch]$Run, [switch]$StopWhenEmpty, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 12, [int]$InFlight = 14, [string]$ArchiveMount = '', [string]$ArchiveDir = '')
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $repo
@@ -40,7 +40,12 @@ if ($Status) {
     $sf = Get-ChildItem outputs -Directory | ForEach-Object { Get-Item (Join-Path $_.FullName 'out\status.json') -ErrorAction SilentlyContinue } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($sf) { $s = Get-Content $sf.FullName -Raw | ConvertFrom-Json; $n = @($s.samples.PSObject.Properties); "current batch $($sf.Directory.Parent.Name): $(@($n | Where-Object { $_.Value.stage -eq 'done' }).Count) of $($n.Count) samples done, $(@($n | Where-Object { $_.Value.stage -eq 'failed' }).Count) failed; status.json $([math]::Round(((Get-Date) - $sf.LastWriteTime).TotalMinutes, 1)) min old" }
     $os = Get-CimInstance Win32_OperatingSystem
-    "C: free {0:N0} GB;  free memory {1:N1} GB;  kernel non-paged pool {2:N1} GB" -f ((Get-PSDrive C).Free / 1GB), ($os.FreePhysicalMemory / 1MB), ((Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB)
+    $archInfo = ''
+    if ($ArchiveMount -and (Test-Path $ArchiveMount)) {
+        $drv = (Get-Item $ArchiveMount).PSDrive
+        $archInfo = ";  archive ${ArchiveMount} ({0:N0} GB free)" -f ($drv.Free / 1GB)
+    }
+    "C: free {0:N0} GB;  free memory {1:N1} GB;  kernel non-paged pool {2:N1} GB$archInfo" -f ((Get-PSDrive C).Free / 1GB), ($os.FreePhysicalMemory / 1MB), ((Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB)
     'last log lines:'; if (Test-Path $log) { Get-Content $log -Tail 5 | ForEach-Object { '  ' + $_ } }
     return
 }
@@ -54,6 +59,8 @@ if (-not $Run) {
     if ((Test-Path $pidFile) -and (Alive (Get-Content $pidFile))) { 'already running, pid ' + (Get-Content $pidFile); return }
     if (Test-Path $halt) { 'HALTED: ' + (Get-Content $halt -Raw).Trim() + "`nDeal with the cause, delete $halt, then start again."; return }
     $extraArgs = if ($StopWhenEmpty) { @('-StopWhenEmpty') } else { @() }
+    if ($ArchiveMount) { $extraArgs += @('-ArchiveMount', $ArchiveMount) }
+    if ($ArchiveDir) { $extraArgs += @('-ArchiveDir', $ArchiveDir) }
     $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Run', '-Dataset', $Dataset, '-QueueDir', $QueueDir, '-Threads', $Threads, '-DiskGB', $DiskGB, '-Downloads', $Downloads, '-InFlight', $InFlight) + $extraArgs)
     Start-Sleep -Seconds 2; 'started in the background, pid ' + $p.Id + "; log: $log"
     return
@@ -78,6 +85,12 @@ while ($true) {
     if (Test-Path $halt) { Say ('halted: ' + (Get-Content $halt -Raw).Trim()); break }
     $why = Trouble
     if ($why) { Set-Content $halt ("$(Get-Date -Format s) $why"); Say "HALT before a round: $why"; break }
+    $dockerVer = (docker info --format '{{.ServerVersion}}' 2>$null) -join ''
+    if (-not $dockerVer) {
+        Say 'Docker daemon not reachable: sleeping 60s without advancing queue'
+        Start-Sleep -Seconds 60
+        continue
+    }
     if ($giveUp -or -not (Pending)) {
         $next = Get-ChildItem $queuePath -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
         if (-not $next) {
@@ -120,8 +133,16 @@ while ($true) {
     $env:WALLABY_MEM_LIMIT = "$([math]::Min($dockerVMGB - 1, $memBudget + 2))g"
     $gpuTag = (docker images -q dformoso/wallaby-engine:2026.12-gpu 2>$null) -join ''
     if ($gpuTag) { $env:WALLABY_ENGINE_IMAGE = 'dformoso/wallaby-engine:2026.12-gpu' }
-    Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT)) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE)"
-    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" 2>&1 | Add-Content (Join-Path $state "$name.log")
+    $archArgs = @()
+    if ($ArchiveMount) {
+        $env:WALLABY_ARCHIVE_MOUNT = $ArchiveMount
+        $targetArch = if ($ArchiveDir) { $ArchiveDir } else { '/archive' }
+        $archArgs = @('--archive-dir', $targetArch)
+    } elseif ($ArchiveDir) {
+        $archArgs = @('--archive-dir', $ArchiveDir)
+    }
+    Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT)) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE) archive=$($ArchiveMount)->$($ArchiveDir)"
+    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" @archArgs 2>&1 | Add-Content (Join-Path $state "$name.log")
     Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
     if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
     if ($Dataset -eq 'transposon_hgt_300' -and (Test-Path tools\backfill_failed.py) -and -not (Engine)) {

@@ -263,6 +263,7 @@ function donorsHere(sample, filter) {
 
 const JOBS = {
   download: ["Download", "var(--line-2)"], unpack: ["Unpacking", "var(--quiet)"], scan: ["Search for donor reads", "var(--donor)"],
+  archive: ["Cleaned archive (CRAM)", "var(--ok)"], "mm2-index": ["Archive index", "var(--edge)"],
   recipient: ["Alignment to human", "var(--human)"], evidence: ["Evidence and places", "var(--ink)"], index: ["Genome index", "var(--edge)"],
 };
 const jobKind = job => job.job.split(" ")[0];

@@ -43,7 +43,7 @@ function effectiveRunJobs(readings) {
   const base = [...(RUN.jobs ?? [])];
   if (!liveStages.size || !readings.length) return base;
   const nowT = readings.at(-1).t;
-  const stageKind = { reading: "download", scanning: "scan", aligning: "recipient", evidence: "evidence" };
+  const stageKind = { reading: "download", scanning: "scan", archiving: "archive", aligning: "recipient", evidence: "evidence" };
   for (const [sampleName, info] of liveStages) {
     const kind = stageKind[info.stage];
     if (!kind) continue;

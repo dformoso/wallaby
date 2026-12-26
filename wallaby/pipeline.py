@@ -28,7 +28,7 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from . import fetch, stream
+from . import archive, fetch, stream
 from .annotate import read_gene_track
 from .datasets import circular_names, genome_name, open_text, read_labels
 from .evidence import Rules, read_evidence
@@ -95,6 +95,8 @@ class Settings:
     recipient_aligner: str = "auto"  # "auto" is bwa for a genome over 1 GB, whose bwa-mem2 index would need 28 bytes a base to build
     trim: bool = True
     gate: str = "auto"  # "on" starts every scan with the gate (wallaby.gate), "off" without it, "auto" with it where it can run
+    archive_dir: Path | None = None  # optional folder to write Wallaby-lossless cleaned .wra.cram archives before deleting raw reads
+    archive_floor_gb: float = archive.DEFAULT_FLOOR_GB  # skip archiving (without failing the sample) if free space falls below this floor
     keep: bool = False  # keep the reads after the scan
     reuse: bool = True  # do not repeat a step whose result from an earlier run still fits
 
@@ -104,7 +106,7 @@ class Settings:
                 raise ValueError(f"{name} must be at least 1, not {getattr(self, name)}")
         if self.memory_gb <= 0:
             raise ValueError(f"memory_gb must be more than 0, not {self.memory_gb}")
-        for name in ("scan_threads", "samples_in_flight", "disk_gb"):
+        for name in ("scan_threads", "samples_in_flight", "disk_gb", "archive_floor_gb"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} cannot be negative")
         if self.convert not in ("auto", "stream", "files"):
@@ -575,6 +577,8 @@ class Run:
         self.on_change = None  # called with a sample's name and its result, or None when it failed
         self.space = Space(self.settings.disk_gb, self.settings.samples_in_flight)
         self.downloads = asyncio.Semaphore(self.settings.downloads)
+        self.archive_sem = asyncio.Semaphore(1)
+        self._mm2_lock = asyncio.Lock()
         self.lookups = asyncio.Semaphore(8)  # questions to the archive at once
         self.files = {}  # the archive's list of files for each run, once asked
         self.tools = package_versions(TOOLS)
@@ -702,14 +706,42 @@ class Run:
                 return await fetch.unpack(sample.fastq[0], folder)
         return sample.fastq
 
-    async def read_and_scan(self, index, sample, donor, scratch, key):
-        """Fetches the reads when it is the sample's turn and there is room, scans them, and deletes them."""
+    async def maybe_archive(self, sample, raw_source, recipient, scratch, report_path, size):
+        """Archive a Wallaby-lossless cleaned .wra.cram for `sample` without ever failing the sample."""
+        name = sample.name
+        archive_dir = self.settings.archive_dir
+        if not archive_dir or archive.already_archived(archive_dir, name):
+            return
+        try:
+            self.stage(name, "archiving")
+            await recipient.ready
+            async with self.archive_sem:
+                mm2_index = await archive.ensure_mm2_index(recipient.prefix, self.budget, self._mm2_lock)
+                src_bytes = self.sra.get(sample.accession) or int(sample.bytes or 0)
+                await archive.archive_sample(
+                    name, raw_source, recipient.prefix, mm2_index, archive_dir, self.settings.work,
+                    scratch / "scan", report_path, self.budget, self.settings,
+                    trim=self.settings.trim, floor_gb=self.settings.archive_floor_gb,
+                    accession=sample.accession, source_bytes=src_bytes,
+                )
+        except Exception as error:
+            msg = failure_text(error)
+            print(f"  {name}: archive skipped ({msg[:180]})", file=sys.stderr, flush=True)
+            try:
+                scratch.mkdir(parents=True, exist_ok=True)
+                (scratch / "archive_error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            except OSError:
+                pass
+
+    async def read_and_scan(self, index, sample, donor, recipient, scratch, key):
+        """Fetches the reads when it is the sample's turn and there is room, scans them, archives if asked, and deletes them."""
         name = sample.name
         size = await self.size_of(sample)
         self.stage(name, "reading", note="waiting for disk")
         async with self.space.hold(index, size):
             self.stage(name, "reading", note=f"{size:.1f} GB")
-            mates = await self.reads(sample, scratch, size)  # a download that fails keeps its pieces, to carry on from
+            raw_source = await self.reads(sample, scratch, size)  # a download that fails keeps its pieces, to carry on from
+            mates = raw_source
             self.stage(name, "scanning")
             feed, ticker = None, None
             try:
@@ -731,6 +763,8 @@ class Run:
                     ticker.cancel()
                 if feed:
                     feed.close()
+            if self.settings.archive_dir:
+                await self.maybe_archive(sample, raw_source, recipient, scratch, found[1], size)
             self.delete_reads(sample, scratch)  # a run that is stopped keeps them, to carry on from
         return (*found, size)
 
@@ -781,7 +815,7 @@ class Run:
             report = scratch / "scan" / ("gate.json" if scanned.get("gate") and (scratch / "scan" / "gate.json").exists() else "fastp.json")
             size = 0.0
         else:
-            hits, report, profile, size = await self.read_and_scan(index, sample, donor, scratch, keys["scan"])
+            hits, report, profile, size = await self.read_and_scan(index, sample, donor, recipient, scratch, keys["scan"])
         quality = read_quality(report)
         counts = await flagstat(hits)
         unpaired = check_pairing(name, counts)

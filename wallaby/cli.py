@@ -259,6 +259,8 @@ def command_run(arguments):
         donor_score=arguments.donor_score, recipient_score=arguments.recipient_score,
         recipient_aligner=arguments.recipient_aligner, gate=arguments.gate, rules=Rules(legacy_flags=arguments.legacy),
         calling=Calling(min_reads=arguments.min_reads, gap=arguments.gap, min_fragments=arguments.min_fragments, alpha=arguments.alpha),
+        archive_dir=Path(arguments.archive_dir) if arguments.archive_dir else None,
+        archive_floor_gb=arguments.archive_floor_gb,
         keep=arguments.keep, reuse=arguments.reuse)
     try:
         return asyncio.run(execute(dataset, settings, arguments.serve))
@@ -457,6 +459,10 @@ def main(argv=None):
     run.add_argument("--alpha", type=at_least(0.0, float), default=0.05,
                      help="the expected number of places in the genome that chance may give: a place above it is marked not significant")
     run.add_argument("--serve", type=int, default=0, metavar="PORT", help="serve the results page and live status here")
+    run.add_argument("--archive-dir", default=os.environ.get("WALLABY_ARCHIVE_DIR") or None,
+                     help="folder to save Wallaby-lossless cleaned .wra.cram archives before deleting raw reads")
+    run.add_argument("--archive-floor-gb", type=at_least(0, float), default=150.0,
+                     help="skip archiving (without failing the sample) if free space on --archive-dir is below this many GB")
     run.add_argument("--keep", action="store_true", help="keep downloaded reads after the scan")
     run.add_argument("--reuse", action=argparse.BooleanOptionalAction, default=True,
                      help="skip steps that an earlier run finished with the same settings (default)")
