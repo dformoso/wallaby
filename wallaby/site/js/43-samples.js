@@ -146,7 +146,7 @@ function viewSamples(route) {
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => (sample.study ? hTip(sample.study, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : "–"), value: sample => sample.study || "" }] : []),
     { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
     ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
-    { key: "reach", label: "Donor RPM", numeric: true, tip: ["Reads reaching a donor", "Per million sequenced read pairs"], render: sample => (sample.viral_fraction == null ? "–" : perMillion(sample.viral_fraction * 1e6)), value: sample => sample.viral_fraction ?? -1 },
+    { key: "reach", label: "Donor RPM", numeric: true, tip: ["Donor load (RPM)", "Reads reaching a donor per million sequenced pairs (depth-normalized; high RPM without calls = free/unintegrated DNA)"], render: sample => (sample.viral_fraction == null ? "–" : perMillion(sample.viral_fraction * 1e6)), value: sample => sample.viral_fraction ?? -1 },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     { key: "pairs", label: "Pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => number(sample.sequenced), value: sample => sample.sequenced ?? -1 },
     { key: "state", label: "State", render: sample => [stageMark(stageOf(sample)), noteOf(sample) ? h("small", null, noteOf(sample)) : null], value: sample => STAGES.indexOf(stageOf(sample)) },
@@ -255,7 +255,7 @@ function donorsHere(sample, filter) {
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, donorShortLabel(row.contig.name, 36)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
     { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tally({ tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
     { key: "reads", label: "Reads", numeric: true, render: row => readsCell(row.contig.name, sample.name), value: row => row.reads?.reads ?? 0 },
-    { key: "rate", label: "RPM", numeric: true, tip: "Reads per million sequenced pairs", render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
+    { key: "rate", label: "RPM", numeric: true, tip: "Strong donor reads per million sequenced pairs (depth-normalized abundance)", render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
   ], rows, { id: "donors-here", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));
 }
 

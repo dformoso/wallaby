@@ -2330,6 +2330,37 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       dom.setLiveTelemetry([]);
     }
   });
+  check("Groups × Donors places +/- icon on right, Donor load (RPM) tooltips/card/glossary render, and style.css drops fold::before", () => {
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 100, stop: 300, samples: ["S1", "S2"], n_samples: 2, loci: [] }]),
+      donor: { name: "panel", length: 9181, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }, { name: "kshv", label: "KSHV", kind: "virus", length: 130000 }] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 100000]] },
+      samples: [
+        { name: "S1", stage: "done", study: "PRJ1", sample_group: "primary_blood" },
+        { name: "S2", stage: "done", study: "PRJ1", sample_group: "primary_blood" },
+      ],
+      loci: [],
+    });
+    dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = "group"; dom.overviewState.expanded.clear();
+    const ov = dom.overviewBlock({ tier: "all" });
+    const btn = ov.findAll(n => n.tag === "button" && n.attrs.class === "cm-expand")[0];
+    assert.ok(btn, ".cm-expand button missing");
+    assert.doesNotMatch(btn.textContent, /[▸▾]/, "triangle glyph must not appear");
+    assert.equal(btn.children[0]?.tag, "b", "group label must come first");
+    assert.equal(btn.children[1]?.attrs?.class, "exp-ico", ".exp-ico badge must sit to the right");
+    assert.equal(btn.children[1]?.textContent, "+", "collapsed badge must show +");
+    btn.click();
+    const btnOpen = ov.findAll(n => n.tag === "button" && n.attrs.class === "cm-expand")[0];
+    assert.equal(btnOpen.children[1]?.textContent, "−", "expanded badge must show −");
+    const rpmTip = ov.findAll(n => (n.attrs.class ?? "").includes("tipq") && n.textContent === "Donor load (RPM):")[0];
+    assert.ok(rpmTip, "Donor load (RPM): legend missing");
+    assert.match(readTip(rpmTip), /free\/unintegrated DNA.*donor_absent/s, "RPM hover tooltip missing explanation");
+    const helpText = dom.viewHelp({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(helpText.includes("Donor load (RPM)") && helpText.includes("RPM = strong donor reads (AS ≥ 30)"), "Methods missing Donor load (RPM) card/glossary");
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.match(css, /\.exp-ico\b/, "style.css must define .exp-ico");
+    assert.doesNotMatch(css, /\.fold\s*>\s*summary::before/, "style.css must remove .fold > summary::before");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

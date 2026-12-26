@@ -374,10 +374,12 @@ function mTe() {
 
 function mGroups(m) {
   const tot = Math.max(1, SAMPLES.length);
-  return mSec("m-groups", "9. Sample groups & WGS sequencing depth", "Five mutually exclusive (MECE) groups; use Cohort only to exclude lab controls.",
+  return mSec("m-groups", "9. Sample groups, depth & Donor RPM", "Five mutually exclusive (MECE) groups; use Cohort only to exclude lab controls.",
     h("div", { class: "m-gg" }, SAMPLE_GROUPS.map(g => { const n = m.gc.get(g.key) ?? 0; return h("div", { class: "m-tile" }, h("span", { class: `dtag ${g.cls}` }, g.label), h("b", { class: "m-tv" }, number(n)), h("small", { class: "muted" }, `${g.role === "cohort" ? "Cohort only" : "Control"} · ${percent(n / tot)}`)); })),
     m.ungrp ? h("p", { class: "note" }, `${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
-    h("div", { class: "m-card" }, h("h3", null, "WGS depth formula"), h("p", { class: "small" }, bold("Depth = sequenced × (R1 + R2) / genome. "), "Explicit depth_x or raw gate/fastp read-length curves give exact figures (e.g. ", bold("33×"), "); fallbacks (300 bp or description regex) show a tilde (e.g. ", bold("~42×"), "). Hidden on RNA-seq.")),
+    h("div", { class: "m-two" },
+      h("div", { class: "m-card" }, h("h3", null, "WGS depth formula"), h("p", { class: "small" }, bold("Depth = sequenced × (R1 + R2) / genome. "), "Explicit depth_x or raw gate/fastp read-length curves give exact figures (e.g. ", bold("33×"), "); fallbacks (300 bp or description regex) show a tilde (e.g. ", bold("~42×"), "). Hidden on RNA-seq.")),
+      h("div", { class: "m-card" }, h("h3", null, "Donor load (RPM)"), h("p", { class: "small" }, bold("RPM = strong donor reads (AS ≥ 30) / million sequenced pairs. "), "Normalizes donor abundance across depths (30× vs 60×). In heatmaps, bright orange without a border means free/unintegrated DNA (episome, flora, or reagent); an outlined number marks a putative human integration; very low RPM beside a call triggers the donor_absent check."))),
     mFold("Group precedence rules", h("ol", { class: "how small" },
       h("li", null, "Valid sample_group wins; all metadata empty → ungrouped."),
       h("li", null, "No age + cell_line/HeLa/HEK293/293T/BC-3/PEL → Control (cell line); DOID:526/HIV-1/positive control/LV- → Control (primary)."),

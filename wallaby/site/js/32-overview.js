@@ -2,6 +2,7 @@
 
 const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "", ageMetric: "count", expanded: new Set() };
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
+const RPM_TIP = ["Donor load — strong donor reads (AS ≥ 30) per million sequenced pairs (log scale, depth-normalized).", "Orange without an outline = free/unintegrated DNA (episomal virus, flora, or reagent).", "Outlined number = putative human integration; very low RPM beside a call flags donor_absent."];
 const KIND_FILL = { virus: "var(--k-virus)", bacterial_te: "var(--k-bact)", transposon: "var(--k-bact)", shared_te: "var(--k-shared)", vector: "var(--k-vec)", control: "var(--k-ctrl)", donor: "var(--edge)" };
 
 function wireCrosshair(table) {
@@ -695,7 +696,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         class: "cm-expand",
         "aria-expanded": String(isOpen),
         onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
-      }, isOpen ? "▾ " : "▸ ", h("b", null, group.label));
+      }, h("b", null, group.label), h("span", { class: "exp-ico", "aria-hidden": "true" }, isOpen ? "−" : "+"));
       const ages = unique(group.samples.map(s => s.donor_age).filter(Boolean));
       const sexes = unique(group.samples.map(s => s.donor_sex).filter(Boolean));
       const lines = unique(group.samples.map(s => s.cell_line).filter(Boolean));
@@ -746,7 +747,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   wireCrosshair(cohortTable);
   host.append(
     h("div", { class: "tablewrap heatmap-wrap" }, cohortTable),
-    h("div", { class: "legend" }, h("span", null, tipQ("RPM:", "Reads per million sequenced pairs (log scale).")), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = calls")));
+    h("div", { class: "legend" }, h("span", null, tipQ("Donor load (RPM):", RPM_TIP)), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = calls")));
 }
 
 function drawCohortCanvas(host, filter, donors) {
@@ -755,7 +756,7 @@ function drawCohortCanvas(host, filter, donors) {
   wrap.append(canvas);
   host.append(wrap,
     h("div", { class: "legend" },
-      h("span", null, tipQ("RPM:", "Orange intensity shows reads per million sequenced pairs (log scale).")),
+      h("span", null, tipQ("Donor load (RPM):", RPM_TIP)),
       [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))),
       h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), tipQ("dot = calls", "Framed dot marks a putative insertion. Click any tile to open."))));
 
