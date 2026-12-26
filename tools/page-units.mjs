@@ -1019,6 +1019,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const sCol = dom.insertionColumns({}).find(c => c.key === "sample");
     const rendered = domContext.document.createElement("div");
     rendered.append(...sCol.render(dom.TRANSFERS.find(t => t.id === 1)));
+    assert.equal(rendered.findAll(n => n.attrs.class === "s-top").length, 1, "sample cell groups name, depth, and +N on one top line");
+    assert.equal(rendered.findAll(n => n.attrs.class === "s-more").length, 1, "sample cell shows compact +N count");
+    assert.ok(rendered.findAll(n => n.attrs.class === "s-more")[0].textContent === "+1");
+    assert.equal(rendered.findAll(n => n.attrs.class === "s-meta").length, 1, "sample cell groups badges inline in .s-meta");
     assert.equal(rendered.findAll(n => n.attrs.class === "stag").length, 1, "sample cell shows multi-study badge");
   });
   check("Loop 7 Evidence Map tab renders scatter SVG with points, alpha line, and accented rings", () => {

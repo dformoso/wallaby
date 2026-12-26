@@ -615,6 +615,11 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .dtag.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .dtag.muted { background: var(--tint-2); color: var(--ink-3); }
 .stag { display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--t2) 14%, transparent); color: light-dark(var(--t1), var(--t3)); font-size: 11px; font-weight: 600; line-height: 1.4; }
+.s-top { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 5px; white-space: nowrap; }
+.s-dx, .s-more { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.s-more { cursor: help; border-bottom: 1px dotted var(--line-2); }
+.s-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }
+.s-meta .dtag, .s-meta .stag { margin-top: 0; }
 
 /* ---------- Before the script has run ---------- */
 .prelude { display: grid; gap: var(--s-4); }

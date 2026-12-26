@@ -17,10 +17,15 @@ function statusTag(transfer) {
   return null;
 }
 function insertionColumns(fixed = {}) {
-  const small = text => (text ? h("small", null, text) : null);
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : ""; const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, dx ? small(dx) : null, sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, v.nsamples > 1 ? tipOn(h("small", null, `and ${number(v.nsamples - 1)} more`), () => v.samples.slice(1, 10).map(s => `${s}${formatDepthX(s) ? ` (${formatDepthX(s)})` : ""}`)) : null, studies >= 2 ? tipOn(h("small", { class: "stag" }, `${number(studies)} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean))) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+      : { key: "sample", label: "Sample", render: transfer => {
+        const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : "";
+        const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–";
+        const top = h("div", { class: "s-top" }, tag, dx ? h("span", { class: "s-dx" }, dx) : null, v.nsamples > 1 ? tipOn(h("span", { class: "s-more", tabindex: "0" }, `+${number(v.nsamples - 1)}`), () => v.samples.slice(1, 10).map(s => `${s}${formatDepthX(s) ? ` (${formatDepthX(s)})` : ""}`)) : null);
+        const metaItems = [sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, studies >= 2 ? tipOn(h("small", { class: "stag" }, `${number(studies)} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean))) : null].filter(Boolean);
+        return [top, metaItems.length ? h("div", { class: "s-meta" }, metaItems) : null].filter(Boolean);
+      }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
     { key: "chr", label: "Chr", render: ({ chr }) => hTip(breakable(chr), () => chrHoverLines(chr)), value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
