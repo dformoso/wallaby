@@ -259,7 +259,7 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .age-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .age-badge { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line-2); background: var(--tint-2); color: var(--ink); }
 .age-badge.pos { border-color: var(--ok); color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--bg)); }
-.age-badge.neg { border-color: var(--k-virus); color: var(--k-virus); background: color-mix(in srgb, var(--k-virus) 12%, var(--bg)); }
+.age-badge.neg { border-color: var(--k-virus); color: light-dark(color-mix(in srgb,var(--k-virus) 85%,#000),var(--k-virus)); background: color-mix(in srgb, var(--k-virus) 12%, var(--bg)); }
 .age-badge.flat, .age-badge.muted { color: var(--ink-2); }
 .age-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--s-2); }
 .age-kpi { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
@@ -279,7 +279,7 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .src-bar a{display:block;height:100%}
 .sg-ctl-cell{--sg:var(--sg-ctl-cell)}.sg-ctl-prim{--sg:var(--sg-ctl-prim)}.sg-blood{--sg:var(--sg-blood)}.sg-solid{--sg:var(--sg-solid)}.sg-tumor{--sg:var(--sg-tumor)}
 i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{background:var(--sg)}
-.dtag:is(.sg-ctl-cell,.sg-ctl-prim,.sg-blood,.sg-solid,.sg-tumor){background:color-mix(in srgb,var(--sg) 15%,transparent);color:var(--sg)}
+.dtag:is(.sg-ctl-cell,.sg-ctl-prim,.sg-blood,.sg-solid,.sg-tumor){background:color-mix(in srgb,var(--sg) 15%,transparent);color:light-dark(color-mix(in srgb,var(--sg) 72%,#000),var(--sg))}
 .src-unknown { background: var(--line-2); }
 .src-total { background: var(--line-2); }
 .cs-studies { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -633,8 +633,8 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .dtag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .dtag.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .dtag.muted { background: var(--tint-2); color: var(--ink-3); }
-.dtag.info { background: color-mix(in srgb, var(--human) 16%, transparent); color: var(--human); }
-.dtag.ctx-mucosal { background: color-mix(in srgb, var(--donor) 16%, transparent); color: var(--donor); }
+.dtag.info { background: color-mix(in srgb, var(--human) 16%, transparent); color: light-dark(color-mix(in srgb,var(--human) 78%,#000),var(--human)); }
+.dtag.ctx-mucosal { background: color-mix(in srgb, var(--donor) 16%, transparent); color: light-dark(color-mix(in srgb,var(--donor) 62%,#000),var(--donor)); }
 .dtag.ctx-infect { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
 .dtag.ctx-clonal { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .d-tags { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 4px; vertical-align: middle; }
@@ -824,6 +824,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .fold > .inside { display: block; }
   .fold > summary::after, .chr-unplaced > summary::after, .m-fold > summary::after { display: none; }
   .tablewrap, .matrixwrap { overflow: visible; }
+  .heatmap-wrap { max-height: none; }
   .tablewrap table, .tablewrap small { font-size: 12px; }
   .tablewrap th, .tablewrap td { padding: 5px 6px; white-space: normal; overflow-wrap: anywhere; }
   h2, h3, .fold > summary { break-after: avoid; }

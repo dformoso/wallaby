@@ -500,8 +500,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                     hit_tr["genes"] = ", ".join(g_union)
                 if not hit_tr.get("where"):
                     hit_tr["where"] = next((m.get("where") for m in members if m.get("where")), "")
-                if hit_tr["breakpoint"] and hit_tr["breakpoint"].get("genes") is not None:
-                    hit_tr["breakpoint_genes"] = hit_tr["breakpoint"]["genes"]
+                hit_tr["breakpoint_genes"] = (hit_tr["breakpoint"].get("genes") or "") if hit_tr["breakpoint"] else ""
             if standalone:
                 added_transfers = merge_samples(standalone, calling)
                 for tr in added_transfers:

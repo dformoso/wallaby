@@ -201,9 +201,13 @@ def classify_mece_group(ena_row, bs_row=None, virus_family=""):
     if virus_family:
         return "Virus-associated"
     blob = _meta_blob(ena_row, bs_row).lower()
+    dis = f"{(ena_row or {}).get('disease') or ''} {(bs_row or {}).get('disease') or ''}".lower()
+    is_solid = any(w in blob for w in SOLID_WORDS) and not any(w in blob for w in ("whole blood", "pbmc", "cord blood", "saliva"))
+    if re.search(r"\b(?:normal|healthy|unaffected|non[- ]?(?:cancer\w*|tumou?r\w*)|tumou?r[- ]?free)\b", dis):
+        return "Solid tissue" if is_solid else "Blood / saliva"
     if any(w in blob for w in TUMOR_WORDS):
         return "Primary tumor"
-    if any(w in blob for w in SOLID_WORDS) and not any(w in blob for w in ("whole blood", "pbmc", "cord blood", "saliva")):
+    if is_solid:
         return "Solid tissue"
     if any(w in blob for w in BLOOD_WORDS):
         return "Blood / saliva"

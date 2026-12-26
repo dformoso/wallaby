@@ -1200,7 +1200,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(merged.length, 4);
     assert.equal(merged.at(-1).t, 1810);
     const used = dom.effectiveRunUsage(merged);
-    assert.equal(used.seconds, 1810);
+    assert.equal(used.seconds, 1803.4);
     assert.equal(used.gpu_mean, 12);
     assert.equal(used.gpu_memory_peak_gb, 4.1);
     assert.ok(used.cpu_mean > 15 && used.memory_peak_gb === 12.5);
@@ -1210,7 +1210,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(jobs[0].start, 1700);
     assert.equal(jobs[0].end, 1810);
     const tiles = dom.usageTiles(merged, used);
-    assert.ok(tiles.textContent.includes("12%") && tiles.textContent.includes("30:10"));
+    assert.ok(tiles.textContent.includes("12%") && tiles.textContent.includes("30:03"));
     const charts = dom.runCharts(merged, jobs, used);
     assert.ok(charts && charts.findAll(n => n.tag === "svg").length >= 3);
     dom.setLiveTelemetry([]);
@@ -3160,6 +3160,58 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // [V7] usageTiles omits null gpu_peak / gpu_memory_peak_gb
     const gpuTxt = dom.usageTiles([{ t: 0, gpu: 42 }], { gpu_mean: 42, gpu_peak: null, gpu_memory_peak_gb: null }).textContent;
     assert.ok(gpuTxt.includes("42%") && !gpuTxt.includes("VRAM") && !gpuTxt.includes("–"), `gpuTile null handling: ${gpuTxt}`);
+  });
+  check("Round 6 regressions: V1 wrap gene clamp, V2 light-mode badge contrast, V3 print heatmap-wrap, V4 assemblyCard null agreement, V5 addons done, C2 effectiveRunUsage", () => {
+    // [V1] sequenceBlock clamps o.gene region to contig length on circular wrap gene
+    const prevLater = domContext.later, origSeqCE = domContext.document.createElement;
+    domContext.later = fn => fn();
+    domContext.document.createElement = tag => Object.assign(origSeqCE(tag), { getBoundingClientRect: () => ({ width: 820 }), querySelector: () => null, scrollIntoView() {}, remove() {}, clientHeight: 400, scrollTop: 0 });
+    try {
+      const sb = dom.sequenceBlock({ name: "c", label: "C", length: 3182, circular: true, sequence: "A".repeat(3182), genes: [{ name: "P", start: 2309, end: 4807, pieces: [[2309, 3182], [1, 1625]] }] }, { gene: "P", junctions: [] }, () => {});
+      const st = sb.findAll(n => n.attrs.class === "seqstatus")[0]?.text ?? "";
+      assert.ok(st.includes("region 2,309–3,182") && !st.includes("4,807"), `wrap gene region not clamped: ${st}`);
+    } finally {
+      domContext.later = prevLater;
+      domContext.document.createElement = origSeqCE;
+    }
+    // [V2] & [V3] style.css light-mode badge WCAG AA >= 4.5 on --bg & --tint-2, plus print .heatmap-wrap max-height:none
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.ok(/\.heatmap-wrap\s*\{\s*max-height:\s*none;\s*\}/.test(css), "print CSS resets .heatmap-wrap max-height");
+    const hexRgb = hx => (hx.length === 4 ? [1, 2, 3].map(i => parseInt(hx[i] + hx[i], 16)) : [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16)));
+    const mix = (a, b, s) => a.map((v, i) => v * s + b[i] * (1 - s));
+    const lum = rgb => { const f = c => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+    const cr = (a, b) => { const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+    const checkRule = (re, tokHex, alpha, name) => {
+      const m = css.match(re);
+      assert.ok(m, `missing darkened light-dark rule for ${name}`);
+      const fg = mix(hexRgb(tokHex), [0, 0, 0], Number(m[1]) / 100);
+      for (const [bn, bh] of [["--bg", "#ffffff"], ["--tint-2", "#eceef2"]]) {
+        assert.ok(cr(fg, mix(hexRgb(tokHex), hexRgb(bh), alpha)) >= 4.5, `${name} contrast <4.5 on ${bn}`);
+      }
+    };
+    checkRule(/\.dtag\.info[^}]*light-dark\(color-mix\(in srgb,var\(--human\) (\d+)%,#000\)/, "#1f6fd6", 0.16, "dtag.info");
+    checkRule(/\.dtag\.ctx-mucosal[^}]*light-dark\(color-mix\(in srgb,var\(--donor\) (\d+)%,#000\)/, "#e8702a", 0.16, "dtag.ctx-mucosal");
+    checkRule(/\.age-badge\.neg[^}]*light-dark\(color-mix\(in srgb,var\(--k-virus\) (\d+)%,#000\)/, "#c2410c", 0.12, "age-badge.neg");
+    for (const [cls, hx] of [["sg-ctl-cell", "#9333ea"], ["sg-ctl-prim", "#be123c"], ["sg-blood", "#0284c7"], ["sg-solid", "#0f766e"], ["sg-tumor", "#c2410c"]]) {
+      checkRule(/\.dtag:is\([^)]+\)[^}]*light-dark\(color-mix\(in srgb,var\(--sg\) (\d+)%,#000\)/, hx, 0.15, `dtag.${cls}`);
+    }
+    // [V4] assemblyCard omits agreement text when mean_agreement is null
+    const asmTxt = dom.assemblyCard({ id: 1, chr: "chr1", start: 100, source: "assembled", assembly: { max_depth: 5, mean_agreement: null, low_complexity: true } }).textContent;
+    assert.ok(!asmTxt.includes("agreement") && asmTxt.includes("low complexity"), `assemblyCard null agreement: ${asmTxt}`);
+    // [V5] addonsBlock says "Long-read done" when target > 0 && done >= target && !running
+    const addTxt = dom.addonsBlock({ longread: { done: 50, target: 50, running: false }, archive: {} }).textContent;
+    assert.ok(addTxt.includes("Long-read done") && !addTxt.includes("Long-read idle"), `addonsBlock done hint: ${addTxt}`);
+    // [C2a-c] effectiveRunUsage: else uses lastT - t0 and linear p95; if recomputes cpu_p95 on live tail
+    dom.adopt({ ...documentOf(NEW_LEGEND, []), run: { telemetry: [{ t: 10000, cpu: 10 }, { t: 11800, cpu: 20 }], usage: {} } });
+    dom.setLiveTelemetry([]);
+    const uElse = dom.effectiveRunUsage(dom.effectiveRunReadings());
+    assert.equal(uElse.seconds, 1800, "sliding window seconds uses lastT - t0");
+    assert.equal(uElse.cpu_p95, 19.5, "else cpu_p95 uses linear interpolation");
+    dom.adopt({ ...documentOf(NEW_LEGEND, []), run: { telemetry: [{ t: 0, cpu: 10 }], usage: { seconds: 10, cpu_mean: 10, cpu_p95: 10, cpu_over_90_share: 0 } } });
+    dom.setLiveTelemetry([{ t: 100, cpu: 99 }, { t: 200, cpu: 99 }]);
+    const uIf = dom.effectiveRunUsage(dom.effectiveRunReadings());
+    assert.ok(uIf.cpu_p95 > 90, `live tail should update cpu_p95, got ${uIf.cpu_p95}`);
+    dom.setLiveTelemetry([]);
   });
 }
 

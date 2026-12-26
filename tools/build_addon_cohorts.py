@@ -100,7 +100,7 @@ def render_toml(report, donor_path="data/ref_genomes/screen_v3/donors.fa", recip
         "",
     ]
     for run in report["open_runs"]:
-        note = run["note"].replace('"', "'").replace("\n", " ")
+        note = run["note"].replace("\\", "\\\\").replace('"', '\\"').replace("\r", " ").replace("\n", " ")
         lines.append("[[runs]]")
         lines.append(f'accession = "{run["accession"]}"')
         lines.append(f'study = "{run["study"]}"')

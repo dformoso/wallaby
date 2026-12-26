@@ -43,21 +43,22 @@ def toml_text(name, runs):
     return "\n".join(lines)
 
 
-def next_number():
-    numbers = [int(m[1]) for f in QUEUE.glob("**/q*.toml") if (m := re.match(r"q(\d+)", f.name))]
+def next_number(out=QUEUE):
+    numbers = [int(m[1]) for f in Path(out).glob("**/q*.toml") if (m := re.match(r"q(\d+)", f.name))]
     return max(numbers, default=0) + 1
 
 
-def write_batches(runs, *, dry=False):
+def write_batches(runs, *, dry=False, out=QUEUE):
     """Writes the runs, 25 to a file, as the next q<number>.toml files. Returns the names written."""
-    QUEUE.mkdir(parents=True, exist_ok=True)
-    (QUEUE / "done").mkdir(exist_ok=True)
-    names, number = [], next_number()
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "done").mkdir(exist_ok=True)
+    names, number = [], next_number(out)
     for start in range(0, len(runs), BATCH):
         chunk = runs[start:start + BATCH]
         name = f"queue_{number:03d}"
         if not dry:
-            (QUEUE / f"q{number:03d}.toml").write_text(toml_text(name, chunk), encoding="utf-8", newline="\n")
+            (out / f"q{number:03d}.toml").write_text(toml_text(name, chunk), encoding="utf-8", newline="\n")
         print(f"{name}: {len(chunk)} runs, {sum(r.get('bytes') or 0 for r in chunk) / 1e9:,.0f} GB of FASTQ" + (" (dry run)" if dry else ""))
         names.append(name)
         number += 1

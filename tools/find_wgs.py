@@ -71,7 +71,7 @@ def main():
             for _, size, row, word in ranked]
     print(f"{len(runs)} new samples found")
     if runs:
-        write_batches(runs, dry=arguments.dry)
+        write_batches(runs, dry=arguments.dry, out=Path(arguments.out))
 
 
 if __name__ == "__main__":

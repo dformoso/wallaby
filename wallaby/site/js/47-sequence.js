@@ -226,7 +226,7 @@ function sequenceBlock(contig, o, ready) {
   later(() => {
     layout();
     if (o.region && /^\d+-\d+$/.test(o.region)) { const [a, b] = o.region.split("-").map(Number); state.region = [clamp(Math.min(a, b), 1, length), clamp(Math.max(a, b), 1, length)]; }
-    if (o.gene) { const gene = contig.genes.find(each => each.name === o.gene); if (gene) { state.region = [gene.start, gene.end]; state.mark = gene.start; } }
+    if (o.gene) { const gene = contig.genes.find(each => each.name === o.gene); if (gene) { setRegion(gene.start, gene.end); state.mark = clamp(gene.start, 1, length); } }
     const left = seqMemory.get(contig.name);
     if (state.mark != null || state.region) { jump(state.mark ?? state.region[0]); box.scrollIntoView({ block: "start", behavior: "instant" }); }
     else if (left) { state.region = left.region; state.mark = left.mark; view.scrollTop = left.scrollTop; redraw(); }

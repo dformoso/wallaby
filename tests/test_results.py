@@ -391,3 +391,17 @@ def test_round5_rerank_extra_loci_preserves_genes_and_where():
     assert "TP53" in by_start[0]["genes"] and "WRAP53" in by_start[0]["genes"]
     assert by_start[0]["breakpoint_genes"] in ("TP53", "WRAP53")
     assert by_start[1]["genes"] == "BRCA1" and by_start[1]["where"] == "exon" and by_start[1]["breakpoint_genes"] == "BRCA1"
+
+    # [C1] If the winning merged breakpoint lacks "genes", stale breakpoint_genes is cleared
+    bp_no_g = {k: v for k, v in bp1.items() if k != "genes"}
+    bp_no_g.update(recipient=1150, fragments=20, split=20, reads=20)
+    extra_strong = [{
+        "id": 4, "key": "S1:rs4", "sample": "S1", "chr": "chr1", "start": 1000, "stop": 1200,
+        "reads": 20, "pairs": 20, "fragments": 20, "types": ["split"], "kinds": {"1Md_1Mr": 1},
+        "split": 20, "discordant": 0, "shared": 0, "unique": 20, "score": 40.0, "confidence": "high",
+        "donor": [1, 80], "viruses": {"HIV-1": 20}, "breakpoints": [bp_no_g], "detail": [],
+    }]
+    rerank(doc, extra_loci=extra_strong)
+    merged_tr = sorted(doc["transfers"], key=lambda t: t["start"])[0]
+    assert merged_tr["breakpoint"]["recipient"] == 1150
+    assert merged_tr["breakpoint_genes"] == ""

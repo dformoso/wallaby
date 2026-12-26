@@ -422,7 +422,7 @@ function assemblyCard(transfer) {
       asm?.assembly_mode ? { label: "Assembly mode", value: String(asm.assembly_mode).replaceAll("_", " "), note: asm.merged ? "merged" : "flank stubs" } : null,
       asm?.contig_len ? { label: "Contig length", value: `${number(asm.contig_len)} bp` } : null,
       asm?.tsd_bp != null ? { label: "TSD / overhang", value: asm.tsd_bp < 0 ? `${number(-asm.tsd_bp)} bp del` : `${number(asm.tsd_bp)} bp` } : null,
-      asm?.max_depth ? { label: "Depth / consensus", value: `${number(asm.max_depth)}×`, note: `${Math.round((asm.mean_agreement ?? 0) * 100)}% agreement${asm.low_complexity ? " · low complexity" : ""}` } : null,
+      asm?.max_depth ? { label: "Depth / consensus", value: `${number(asm.max_depth)}×`, note: [asm.mean_agreement != null ? `${Math.round(asm.mean_agreement * 100)}% agreement` : "", asm.low_complexity ? "low complexity" : ""].filter(Boolean).join(" · ") } : null,
       cls?.top_hit ? { label: "Top match", value: cls.top_hit, note: `${cls.source ?? "mmseqs2"}${cls.pident != null ? ` · ${fixed(cls.pident, 1)}% id` : ""}` } : { label: "Classification", value: "Novel / unclassified" },
       cls?.evalue != null ? { label: "E-value / bits", value: Number(cls.evalue).toExponential(1), note: cls.bits != null ? `${number(cls.bits)} bits` : "" } : null,
     ]),

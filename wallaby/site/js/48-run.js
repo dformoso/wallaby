@@ -33,7 +33,7 @@ function effectiveRunUsage(r) {
     return tw > 0 ? (same ? v0 : s / tw) : null;
   };
   const dts = a => { const w = a.map((x, i) => (i ? Math.max(0, x.t - a[i - 1].t) : 1)); if (a.length > 1) w[0] = median(w.slice(1).filter(d => d > 0)) || 1; return w; };
-  const over90 = x => (finite(x.cpu) ? +(x.cpu > 90) : null), pk = (a, f) => maxFin(a.map(x => x[f]));
+  const over90 = x => (finite(x.cpu) ? +(x.cpu > 90) : null), pk = (a, f) => maxFin(a.map(x => x[f])), p95 = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), p = 0.95 * (s.length - 1), lo = Math.floor(p), hi = Math.min(s.length - 1, lo + 1); return s[lo] + (s[hi] - s[lo]) * (p - lo); };
   if (u.seconds != null && u.cpu_mean != null) {
     const be = t0 + u.seconds, bw = Math.max(0, u.seconds), ex = r.filter(x => finite(x.t) && x.t > be + 0.5);
     let p = be; const ew = ex.map(x => { const d = Math.max(0, x.t - p); p = x.t; return d; }), o = { ...u };
@@ -41,6 +41,7 @@ function effectiveRunUsage(r) {
       o.seconds = Math.max(u.seconds, lastT - t0);
       o.cpu_mean = avgW(ex, ew, x => x.cpu, u.cpu_mean, bw);
       o.cpu_over_90_share = avgW(ex, ew, over90, u.cpu_over_90_share, bw);
+      const cs = r.map(x => x.cpu).filter(finite); if (cs.length) { const cp = p95(cs); o.cpu_p95 = u.cpu_p95 != null ? Math.max(u.cpu_p95, cp) : cp; }
       for (const [k, f] of [["memory_peak_gb", "memory_gb"], ["read_mb_peak", "read_mb_s"], ["write_mb_peak", "write_mb_s"], ["gpu_peak", "gpu"], ["gpu_memory_peak_gb", "gpu_memory_gb"]]) { const m = maxFin([u[k], ...ex.map(x => x[f])]); if (m != null) o[k] = m; }
       const g = avgW(ex, ew, x => x.gpu, u.gpu_mean, bw); if (g != null) o.gpu_mean = g;
     }
@@ -51,9 +52,9 @@ function effectiveRunUsage(r) {
     if (dn != null) o.down_mbps_now = dn;
     return o;
   }
-  const rw = dts(r), cs = r.map(x => x.cpu).filter(finite).sort((a, b) => a - b), gm = avgW(r, rw, x => x.gpu), gp = pk(r, "gpu"), gmp = pk(r, "gpu_memory_gb");
-  return { ...u, seconds: lastT, cpu_mean: avgW(r, rw, x => x.cpu), cpu_over_90_share: avgW(r, rw, over90),
-    cpu_p95: cs.length ? cs[Math.min(cs.length - 1, Math.floor((cs.length - 1) * 0.95))] : null,
+  const rw = dts(r), cs = r.map(x => x.cpu).filter(finite), gm = avgW(r, rw, x => x.gpu), gp = pk(r, "gpu"), gmp = pk(r, "gpu_memory_gb");
+  return { ...u, seconds: Math.max(0, lastT - t0), cpu_mean: avgW(r, rw, x => x.cpu), cpu_over_90_share: avgW(r, rw, over90),
+    cpu_p95: p95(cs),
     memory_peak_gb: pk(r, "memory_gb"), read_mb_peak: pk(r, "read_mb_s"), write_mb_peak: pk(r, "write_mb_s"),
     ...(gm != null ? { gpu_mean: gm, gpu_peak: gp } : {}), ...(gmp != null ? { gpu_memory_peak_gb: gmp } : {}),
     ...(dn != null ? { down_mbps_now: dn, down_mbps_mean: avgW(r, rw, x => x.down_mbps), down_mbps_peak: pk(r, "down_mbps") } : {}) };
@@ -116,7 +117,7 @@ function addonsBlock(data) {
   const disk = ar.disk_total_gb ? `${fixed(ar.cram_gb ?? 0, 1)} / ${number(ar.disk_total_gb)} GB` : `${fixed(ar.cram_gb ?? 0, 1)} GB`;
   const isHttp = location.protocol === "http:" || location.protocol === "https:";
   const enHref = isHttp && /\/out(\/|$)/.test(String(location.pathname ?? "")) ? "../out_enriched/" : "";
-  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched →") : null },
+  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched →") : null },
     facts([
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
       lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} ROI BAMs` : "0 ROI BAMs" } : null,
