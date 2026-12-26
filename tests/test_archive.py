@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from wallaby.archive import (
+    filter_sam_binary,
     filter_sam_stream,
     parse_cigar_clips_and_aligned,
     parse_cigar_metrics,
@@ -192,3 +193,45 @@ def test_cram31_roundtrip_with_real_samtools(tmp_path: Path):
     assert set(rec1) == set(rec2) == {"1", "2", "3", "4", "5"}
     recovered = {(rec1[k], rec2[k]) for k in rec1}
     assert recovered == set(expected.values())
+
+
+def test_numba_filter_matches_python_byte_for_byte():
+    header = "@HD\tVN:1.6\tSO:queryname\n@SQ\tSN:chr1\tLN:50000\n@SQ\tSN:chr2\tLN:50000\n"
+    records = [
+        _sam_rec("clean", 99, pos=100, tlen=350, tags=["NM:i:1"]),
+        _sam_rec("clean", 147, pos=300, tlen=-350, tags=["NM:i:0"]),
+        _sam_rec("unmap/1", 73, pos=500, rnext="=", pnext=500, tlen=0, seq="C" * 150),
+        _sam_rec("unmap/2", 133, rname="*", pos=0, mapq=0, cigar="*", rnext="=", pnext=500, tlen=0, seq="G" * 150),
+        _sam_rec("clip8", 99, cigar="8S142M", tags=["NM:i:0"]),
+        _sam_rec("clip8", 147, cigar="150M", tags=["NM:i:0"]),
+        _sam_rec("clip7_ok", 99, cigar="7S143M", tags=["NM:i:0"]),
+        _sam_rec("clip7_ok", 147, cigar="150M", tags=["NM:i:0"]),
+        _sam_rec("supp", 99, cigar="143M7S", tags=["SA:Z:chr2,1000,+,7S143M,60,0;"]),
+        _sam_rec("supp", 147, cigar="150M", tags=["NM:i:0"]),
+        _sam_rec("supp", 2145, rname="chr2", pos=1000, cigar="7H143M", tags=["NM:i:0"]),
+        _sam_rec("disc_chr", 65, rname="chr1", rnext="chr2", pnext=200, tlen=0),
+        _sam_rec("disc_chr", 129, rname="chr2", pos=200, rnext="chr1", pnext=100, tlen=0),
+        _sam_rec("disc_tlen", 99, pos=100, pnext=2500, tlen=2500),
+        _sam_rec("disc_tlen", 147, pos=2500, pnext=100, tlen=-2500),
+        _sam_rec("disc_flag", 81, pos=100, pnext=300, tlen=350),
+        _sam_rec("disc_flag", 161, pos=300, pnext=100, tlen=-350),
+        _sam_rec("nm5_ok", 99, cigar="150M", tags=["NM:i:5"]),
+        _sam_rec("nm5_ok", 147, cigar="150M", tags=["NM:i:0"]),
+        _sam_rec("high_nm", 99, cigar="150M", tags=["NM:i:6"]),
+        _sam_rec("high_nm", 147, cigar="150M", tags=["NM:i:0"]),
+        _sam_rec("indel2_ok", 99, cigar="74M2I74M", tags=["NM:i:2"]),
+        _sam_rec("indel2_ok", 147, cigar="150M", tags=["NM:i:0"]),
+        _sam_rec("indel3", 99, cigar="73M3D74M", tags=["NM:i:3"]),
+        _sam_rec("indel3", 147, cigar="150M", tags=["NM:i:0"]),
+        _sam_rec("mq0_clip", 99, mapq=0, cigar="5S145M", tags=["NM:i:0"]),
+        _sam_rec("mq0_clip", 147, mapq=60, cigar="150M", tags=["NM:i:0"]),
+    ]
+    raw_sam = header + "".join("\t".join(r) + "\n" for r in records)
+    for q_mode in ("drop", "keep"):
+        out_py = io.StringIO()
+        st_py = filter_sam_stream(io.StringIO(raw_sam), out_py, q_mode=q_mode)
+        for chunk_bytes in (128, 4096):
+            out_nb = io.BytesIO()
+            st_nb = filter_sam_binary(io.BytesIO(raw_sam.encode("utf-8")), out_nb, q_mode=q_mode, chunk_bytes=chunk_bytes)
+            assert st_nb == st_py, f"stats mismatch (q_mode={q_mode}, chunk={chunk_bytes}): {st_nb} != {st_py}"
+            assert out_nb.getvalue() == out_py.getvalue().encode("utf-8"), f"bytes mismatch (q_mode={q_mode}, chunk={chunk_bytes})"

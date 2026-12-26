@@ -179,6 +179,434 @@ def filter_sam_stream(in_stream, out_stream, *, q_mode="drop"):
     }
 
 
+_NUMBA_FILTER = None
+_NUMBA_AVAILABLE = None
+
+
+def _get_numba_filter():
+    """Lazily compile the Numba raw-byte Profile B SAM filter, or return None if unavailable."""
+    global _NUMBA_FILTER, _NUMBA_AVAILABLE
+    if _NUMBA_AVAILABLE is False:
+        return None
+    if _NUMBA_FILTER is not None:
+        return _NUMBA_FILTER
+    try:
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+        import numpy as np
+        from numba import njit
+    except Exception:
+        _NUMBA_AVAILABLE = False
+        return None
+
+    @njit(cache=True)
+    def _norm_qend(data, s, e):
+        if e - s >= 2 and data[e - 2] == 47 and (data[e - 1] == 49 or data[e - 1] == 50):
+            return e - 2
+        return e
+
+    @njit(cache=True)
+    def _bytes_eq(data, s1, e1, s2, e2):
+        n = e1 - s1
+        if n != e2 - s2:
+            return False
+        for i in range(n):
+            if data[s1 + i] != data[s2 + i]:
+                return False
+        return True
+
+    @njit(cache=True)
+    def _parse_uint(data, s, e):
+        v = 0
+        for i in range(s, e):
+            b = data[i]
+            if 48 <= b <= 57:
+                v = v * 10 + (b - 48)
+        return v
+
+    @njit(cache=True)
+    def _parse_int_strict(data, s, e):
+        if s >= e:
+            return 0, False
+        neg = False
+        i = s
+        if data[i] == 45:
+            neg = True
+            i += 1
+        elif data[i] == 43:
+            i += 1
+        if i >= e:
+            return 0, False
+        v = 0
+        for j in range(i, e):
+            b = data[j]
+            if b < 48 or b > 57:
+                return 0, False
+            v = v * 10 + (b - 48)
+        return (-v if neg else v), True
+
+    @njit(cache=True)
+    def _parse_cigar_nb(data, s, e):
+        if s >= e or (e - s == 1 and data[s] == 42):
+            return 0, 0, 0, 0
+        # Fast path for clean matches like "150M"
+        if data[e - 1] == 77:
+            all_d = True
+            num = 0
+            for i in range(s, e - 1):
+                b = data[i]
+                if 48 <= b <= 57:
+                    num = num * 10 + (b - 48)
+                else:
+                    all_d = False
+                    break
+            if all_d and num > 0:
+                return 0, 0, num, 0
+        lead = 0
+        trail = 0
+        aligned = 0
+        max_indel = 0
+        seen_non_clip = False
+        num = 0
+        for i in range(s, e):
+            b = data[i]
+            if 48 <= b <= 57:
+                num = num * 10 + (b - 48)
+            else:
+                if b == 83 or b == 72:  # S or H
+                    if not seen_non_clip:
+                        lead += num
+                    else:
+                        trail += num
+                else:
+                    seen_non_clip = True
+                    trail = 0
+                    if b == 77 or b == 61 or b == 88:  # M, =, X
+                        aligned += num
+                    elif b == 73 or b == 68:  # I, D
+                        aligned += num
+                        if num > max_indel:
+                            max_indel = num
+                num = 0
+        return lead, trail, aligned, max_indel
+
+    @njit(cache=True)
+    def _write_uint(out, pos, val):
+        if val == 0:
+            out[pos] = 48
+            return pos + 1
+        tmp = np.empty(24, dtype=np.uint8)
+        n = 0
+        while val > 0:
+            tmp[n] = 48 + (val % 10)
+            val //= 10
+            n += 1
+        for i in range(n - 1, -1, -1):
+            out[pos] = tmp[i]
+            pos += 1
+        return pos
+
+    @njit(cache=True)
+    def _copy_bytes(data, s, e, out, pos):
+        for i in range(s, e):
+            out[pos] = data[i]
+            pos += 1
+        return pos
+
+    @njit(cache=True)
+    def _eval_and_emit(
+        data, out, out_pos, q_mode_drop, counts, grp_n,
+        g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+    ):
+        # Compute needed bytes for primary records before touching counts
+        needed = 0
+        r_mask = 0
+        for k in range(grp_n):
+            r_mask |= g_mask[k]
+            if (g_flag[k] & 0x900) == 0:
+                needed += (g_le[k] - g_f0e[k]) + 24
+        if r_mask != 0 and out_pos + needed > out.shape[0]:
+            return -1
+        counts[0] += 1
+        if r_mask == 0:
+            return out_pos
+        counts[1] += 1
+        pair_id = counts[1]
+        for bit in range(7):
+            if r_mask & (1 << bit):
+                counts[2 + bit] += 1
+        for k in range(grp_n):
+            if g_flag[k] & 0x900:
+                continue
+            out_pos = _write_uint(out, out_pos, pair_id)
+            out_pos = _copy_bytes(data, g_f0e[k], g_f10s[k], out, out_pos)
+            seq_s = g_f9s[k]
+            seq_e = g_f9e[k]
+            seq_len = seq_e - seq_s
+            if q_mode_drop and not (seq_len == 1 and data[seq_s] == 42):
+                for _ in range(seq_len):
+                    out[out_pos] = 73  # 'I'
+                    out_pos += 1
+            else:
+                out_pos = _copy_bytes(data, g_f10s[k], g_f10e[k], out, out_pos)
+            out_pos = _copy_bytes(data, g_f10e[k], g_le[k], out, out_pos)
+            out[out_pos] = 10
+            out_pos += 1
+        return out_pos
+
+    @njit(cache=True)
+    def _filter_chunk_nb(
+        data, out, q_mode_drop, flush_last, counts,
+        g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+    ):
+        n = data.shape[0]
+        pos = 0
+        out_pos = 0
+        cur_qs = -1
+        cur_qe = -1
+        grp_n = 0
+        grp_cap = g_ls.shape[0]
+        fs = np.empty(12, dtype=np.int64)
+        fe = np.empty(12, dtype=np.int64)
+        while pos < n:
+            # Find end of line
+            nl = pos
+            while nl < n and data[nl] != 10:
+                nl += 1
+            if nl == n and not flush_last:
+                # Incomplete trailing line
+                return out_pos, (g_ls[0] if grp_n > 0 else pos)
+            le = nl
+            if le > pos and data[le - 1] == 13:
+                le -= 1
+            ls = pos
+            pos = nl + 1 if nl < n else n
+            if le == ls:
+                continue
+            if data[ls] == 64:  # '@' header line
+                if grp_n > 0:
+                    res = _eval_and_emit(
+                        data, out, out_pos, q_mode_drop, counts, grp_n,
+                        g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+                    )
+                    if res < 0:
+                        return -1, g_ls[0]
+                    out_pos = res
+                    grp_n = 0
+                    cur_qs = -1
+                if out_pos + (le - ls) + 1 > out.shape[0]:
+                    return -1, ls
+                out_pos = _copy_bytes(data, ls, le, out, out_pos)
+                out[out_pos] = 10
+                out_pos += 1
+                continue
+
+            # Parse first 11 tab-delimited fields
+            nf = 0
+            f0 = ls
+            i = ls
+            while i < le and nf < 11:
+                if data[i] == 9:
+                    fs[nf] = f0
+                    fe[nf] = i
+                    nf += 1
+                    f0 = i + 1
+                i += 1
+            if nf < 10:
+                continue
+            if nf == 10:
+                fs[10] = f0
+                fe[10] = le
+                opt_s = le
+            else:
+                opt_s = f0
+
+            qs = fs[0]
+            qe = _norm_qend(data, fs[0], fe[0])
+            if grp_n > 0 and not _bytes_eq(data, cur_qs, cur_qe, qs, qe):
+                res = _eval_and_emit(
+                    data, out, out_pos, q_mode_drop, counts, grp_n,
+                    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+                )
+                if res < 0:
+                    return -1, g_ls[0]
+                out_pos = res
+                grp_n = 0
+            if grp_n >= grp_cap:
+                return -2, g_ls[0]
+            if grp_n == 0:
+                cur_qs = qs
+                cur_qe = qe
+
+            flag = _parse_uint(data, fs[1], fe[1])
+            rmask = 0
+            if (flag & 0x4) or (flag & 0x8):
+                rmask |= 1  # unmapped
+            if flag & 0x800:
+                rmask |= 2  # supplementary
+            lead, trail, aligned, max_indel = _parse_cigar_nb(data, fs[5], fe[5])
+            max_clip = lead if lead >= trail else trail
+            if max_clip >= CLIP_BP:
+                rmask |= 4  # clipped
+            if max_indel >= MIN_INDEL_BP:
+                rmask |= 16  # indel
+            if (flag & 0x1) and (flag & 0xC) == 0 and (flag & 0x900) == 0:
+                tlen, _ = _parse_int_strict(data, fs[8], fe[8])
+                if tlen < 0:
+                    tlen = -tlen
+                rn_s = fs[6]
+                rn_e = fe[6]
+                rn_len = rn_e - rn_s
+                same_ref = (
+                    (rn_len == 1 and (data[rn_s] == 61 or data[rn_s] == 42))
+                    or _bytes_eq(data, rn_s, rn_e, fs[2], fe[2])
+                )
+                if (flag & 0x2) == 0 or (not same_ref) or tlen > MAX_TLEN:
+                    rmask |= 8  # discordant
+            mapq, ok_mq = _parse_int_strict(data, fs[4], fe[4])
+            if not ok_mq:
+                mapq = 0
+            if mapq == 0 and max_clip >= LOW_MAPQ_CLIP_BP:
+                rmask |= 64  # low_mapq_clip
+
+            # Optional tags: SA:Z: and first NM:i:
+            seen_nm = False
+            ts = opt_s
+            while ts < le:
+                if data[ts] == 9:
+                    ts += 1
+                te = ts
+                while te < le and data[te] != 9:
+                    te += 1
+                tlen_b = te - ts
+                if tlen_b >= 5:
+                    b0 = data[ts]
+                    b1 = data[ts + 1]
+                    b2 = data[ts + 2]
+                    b3 = data[ts + 3]
+                    b4 = data[ts + 4]
+                    if b0 == 83 and b1 == 65 and b2 == 58 and b3 == 90 and b4 == 58:  # SA:Z:
+                        rmask |= 2
+                    elif (not seen_nm) and aligned > 0 and b0 == 78 and b1 == 77 and b2 == 58 and b3 == 105 and b4 == 58:  # NM:i:
+                        nm, ok_nm = _parse_int_strict(data, ts + 5, te)
+                        if ok_nm and nm / aligned > MAX_NM_RATE:
+                            rmask |= 32  # high_nm
+                        seen_nm = True
+                ts = te
+
+            g_ls[grp_n] = ls
+            g_le[grp_n] = le
+            g_f0e[grp_n] = fe[0]
+            g_f9s[grp_n] = fs[9]
+            g_f9e[grp_n] = fe[9]
+            g_f10s[grp_n] = fs[10]
+            g_f10e[grp_n] = fe[10]
+            g_flag[grp_n] = flag
+            g_mask[grp_n] = rmask
+            grp_n += 1
+
+        if grp_n > 0:
+            if flush_last:
+                res = _eval_and_emit(
+                    data, out, out_pos, q_mode_drop, counts, grp_n,
+                    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+                )
+                if res < 0:
+                    return -1, g_ls[0]
+                return res, n
+            return out_pos, g_ls[0]
+        return out_pos, n
+
+    _NUMBA_FILTER = (np, _filter_chunk_nb)
+    _NUMBA_AVAILABLE = True
+    return _NUMBA_FILTER
+
+
+def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20):
+    """Numba-accelerated raw-byte equivalent of filter_sam_stream (falls back to Python if unavailable)."""
+    if q_mode not in ("drop", "keep"):
+        raise ValueError(f"q_mode must be 'drop' or 'keep', not {q_mode!r}")
+    compiled = _get_numba_filter()
+    if compiled is None:
+        import io
+        return filter_sam_stream(
+            io.TextIOWrapper(in_buf, encoding="utf-8", errors="replace"),
+            io.TextIOWrapper(out_buf, encoding="utf-8", write_through=True),
+            q_mode=q_mode,
+        )
+    np, _filter_chunk_nb = compiled
+    q_mode_drop = q_mode == "drop"
+    counts = np.zeros(9, dtype=np.int64)
+    grp_cap = 1024
+    g_ls = np.empty(grp_cap, dtype=np.int64)
+    g_le = np.empty(grp_cap, dtype=np.int64)
+    g_f0e = np.empty(grp_cap, dtype=np.int64)
+    g_f9s = np.empty(grp_cap, dtype=np.int64)
+    g_f9e = np.empty(grp_cap, dtype=np.int64)
+    g_f10s = np.empty(grp_cap, dtype=np.int64)
+    g_f10e = np.empty(grp_cap, dtype=np.int64)
+    g_flag = np.empty(grp_cap, dtype=np.int64)
+    g_mask = np.empty(grp_cap, dtype=np.int64)
+    out_arr = np.empty(max(chunk_bytes * 2 + 65536, 1 << 20), dtype=np.uint8)
+
+    carry = b""
+    eof = False
+    while not eof:
+        chunk = in_buf.read(chunk_bytes)
+        if not chunk:
+            eof = True
+        data_bytes = carry + chunk if carry else chunk
+        if not data_bytes:
+            break
+        data = np.frombuffer(bytearray(data_bytes), dtype=np.uint8)
+        need_out = data.shape[0] * 2 + 65536
+        if out_arr.shape[0] < need_out:
+            out_arr = np.empty(need_out, dtype=np.uint8)
+        while True:
+            saved_counts = counts.copy()
+            out_pos, next_start = _filter_chunk_nb(
+                data, out_arr, q_mode_drop, eof, counts,
+                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+            )
+            if out_pos == -1:
+                counts[:] = saved_counts
+                out_arr = np.empty(out_arr.shape[0] * 2, dtype=np.uint8)
+                continue
+            if out_pos == -2:
+                counts[:] = saved_counts
+                grp_cap *= 2
+                g_ls = np.empty(grp_cap, dtype=np.int64)
+                g_le = np.empty(grp_cap, dtype=np.int64)
+                g_f0e = np.empty(grp_cap, dtype=np.int64)
+                g_f9s = np.empty(grp_cap, dtype=np.int64)
+                g_f9e = np.empty(grp_cap, dtype=np.int64)
+                g_f10s = np.empty(grp_cap, dtype=np.int64)
+                g_f10e = np.empty(grp_cap, dtype=np.int64)
+                g_flag = np.empty(grp_cap, dtype=np.int64)
+                g_mask = np.empty(grp_cap, dtype=np.int64)
+                continue
+            break
+        if out_pos > 0:
+            out_buf.write(memoryview(out_arr)[:out_pos])
+        carry = data_bytes[next_start:] if next_start < len(data_bytes) else b""
+
+    total = int(counts[0])
+    kept = int(counts[1])
+    return {
+        "total_pairs": total,
+        "kept_pairs": kept,
+        "kept_fraction": round(kept / total, 6) if total else 0.0,
+        "reasons": {
+            "unmapped": int(counts[2]),
+            "supplementary": int(counts[3]),
+            "clipped": int(counts[4]),
+            "discordant": int(counts[5]),
+            "indel": int(counts[6]),
+            "high_nm": int(counts[7]),
+            "low_mapq_clip": int(counts[8]),
+        },
+    }
+
+
 def archive_paths(archive_dir, name):
     base = Path(archive_dir) / f"{name}.wra"
     return {
@@ -303,13 +731,14 @@ async def archive_sample(
     archive_feed = None
     try:
         async with budget.reserve(
-            "archive", name, least=min(6, settings.threads), most=min(16, settings.threads), memory_gb=14
+            "archive", name, least=min(6, settings.threads), most=min(28, settings.threads), memory_gb=14
         ) as granted:
-            fastp_t = 2
-            mm2_t = max(2, granted - 4)
+            fastp_t = 3 if granted >= 12 else 2
+            sam_t = 4 if granted >= 16 else 2
+            mm2_t = max(2, granted - fastp_t - 2)
             if isinstance(raw_source, fetch.Streamed):
                 archive_feed = await stream.Feed.open(raw_source.sra, stream.slices_folder(work_dir))
-                first_files = await archive_feed.start(max(2, min(6, granted // 2)))
+                first_files = await archive_feed.start(max(2, min(8, granted // 3)))
                 first_report = scan_dir / "fastp.json"
                 if trim and not first_report.exists():
                     first_report = tmp / "first_fastp.json"
@@ -339,11 +768,11 @@ async def archive_sample(
 
             commands = [
                 fastp_cmd,
-                ["minimap2", "-ax", "sr", "--secondary=no", "-t", mm2_t, "-K", "100M", mm2_index, "-"],
+                ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", mm2_t, "-K", "200M", mm2_index, "-"],
                 [sys.executable, "-m", "wallaby.archive", "_filter", "--stats", stats_path, "--q-mode", q_mode],
-                ["samtools", "sort", "-@", 2, "-m", "512M", "-T", tmp / "sort", "-u", "-"],
+                ["samtools", "sort", "-@", sam_t, "-m", "512M", "-T", tmp / "sort", "-u", "-"],
                 [
-                    "samtools", "view", "-@", 2, "-C", "-T", recipient_prefix,
+                    "samtools", "view", "-@", sam_t, "-C", "-T", recipient_prefix,
                     "--output-fmt-option", f"version={CRAM_VERSION}",
                     "--output-fmt-option", f"level={CRAM_LEVEL}",
                     "-o", tmp_cram, "-",
@@ -359,7 +788,7 @@ async def archive_sample(
                 raise
 
             await run_chain(
-                [["samtools", "index", "-@", 2, tmp_cram]],
+                [["samtools", "index", "-@", sam_t, tmp_cram]],
                 tmp / "index.log",
                 f"CRAM index of {name}",
             )
@@ -433,7 +862,7 @@ async def archive_sample(
 
 
 def _cmd_filter(args):
-    stats = filter_sam_stream(sys.stdin, sys.stdout, q_mode=args.q_mode)
+    stats = filter_sam_binary(sys.stdin.buffer, sys.stdout.buffer, q_mode=args.q_mode)
     if args.stats:
         _write_json_atomic(Path(args.stats), stats)
     return 0
