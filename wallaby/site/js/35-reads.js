@@ -515,7 +515,7 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
     const ah = inside(hm - w * 5, w > 0 ? "end" : "start", mine), ad = inside(dn + w * 5, w > 0 ? "start" : "end", other);
     return { hm, dn, w, mine, other, meet: w > 0 ? ah + 3 > ad : ad + 3 > ah };
   });
-  const twoLine = Boolean((tight && frame.right) || jList.some(j => j.meet)), high = tsd && !pillInline ? (twoLine ? 96 : 82) : 66, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
+  const twoLine = Boolean((tight && frame.right) || jList.some(j => j.meet)), high = tsd && !pillInline ? (twoLine ? 96 : 82) : twoLine ? 72 : 66, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
   const text = (at, high_, words, anchor, name = "") => svg.append(s("text", { x: inside(at, anchor, words), y: high_, "text-anchor": anchor, class: name }, words));
   // human on the left and on the right; hollow where no end was found
   const hTipFn = () => chrHoverLines(reads.chr), dTipFn = () => donorHoverLines(frame.joinDonor ?? reads.donor);

@@ -207,7 +207,7 @@ def test_sites_to_loci_clamps_negative_tsd_microhomology():
         "classification": {"status": "known_match", "top_hit": "VIRAL|X"},
     }
     loc = sites_to_loci("S1", [site])[0]
-    assert all(bp["microhomology"] == 0 for bp in loc["breakpoints"])
+    assert all(bp["microhomology"] is None for bp in loc["breakpoints"])
 
 
 def test_round3_denovo_c1_c2_c3_regressions():
@@ -246,3 +246,20 @@ def test_round3_denovo_c1_c2_c3_regressions():
     edge_site["left_host_len"], edge_site["right_host_len"] = 62, 58
     host_loc = sites_to_loci("S1", [edge_site])[0]
     assert [bp["reach"][0] for bp in host_loc["breakpoints"]] == [62, 58]
+
+    # [C1] Host TSD (e.g. 26 bp) stays in assembly.tsd_bp and never triggers long_homology_cap via microhomology
+    from wallaby.loci import Calling
+    from wallaby.rank import rank_transfers
+    edge_site["tsd_bp"] = 26
+    tsd_loc = sites_to_loci("S1", [edge_site])[0]
+    assert tsd_loc["assembly"]["tsd_bp"] == 26
+    assert all(bp["microhomology"] is None for bp in tsd_loc["breakpoints"])
+    tr = {
+        "id": 1, "chr": "chr1", "start": tsd_loc["start"], "stop": tsd_loc["stop"], "samples": ["S1"], "n_samples": 1,
+        "loci": [tsd_loc["key"]], "reads": tsd_loc["reads"], "fragments": tsd_loc["fragments"], "split": tsd_loc["split"],
+        "discordant": 0, "score": tsd_loc["score"], "confidence": "medium", "donor": tsd_loc["donor"], "virus": "VIRAL|X",
+        "viruses": tsd_loc["viruses"], "breakpoint": tsd_loc["breakpoints"][0], "joins": tsd_loc["breakpoints"],
+        "source": "assembled", "assembly": tsd_loc["assembly"],
+    }
+    rank_transfers([tr], [tsd_loc], Calling(), 1, "VIRAL|X", {"alone": {"S1": 10}, "genome": 3.1e9, "reach": 1000}, {"VIRAL|X": "X"})
+    assert not tr.get("long_homology_cap")

@@ -94,3 +94,16 @@ def test_only_the_library_can_be_checked_against_the_genome(tmp_path):
     report = check_human.check(library, human, human_index=prefix, threads=2, log=lambda *_: None, genome=False)
     assert report["genome_to_library"]["windows"] == 0 and not report["passed"]  # the planted stretch is found from the library's side alone
     assert {each["name"]: each["found"] > 0 for each in report["library_to_genome"]["sequences"]} == {"tn_one": True, "tn_two": False}
+
+
+def test_round5_check_human_regions_uses_span_and_align_uses_score_seed():
+    import ast
+    # [C8a] regions() must use hit["span"] instead of hit["aligned"]
+    out = check_human.regions([{"window": "chr1", "start": 0, "target": "t", "aligned": 150, "span": 160, "score": 100, "at": 100}], 150)
+    assert out[0]["to"] == 260
+    # [C8b] library -> genome align() passes score and seed variables, not hardcoded 30, None
+    src = (Path(__file__).resolve().parent.parent / "tools" / "check_human.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "align" and len(n.args) == 5]
+    assert len(calls) == 2
+    assert all(isinstance(c.args[3], ast.Name) and c.args[3].id == "score" and isinstance(c.args[4], ast.Name) and c.args[4].id == "seed" for c in calls)

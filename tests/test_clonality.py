@@ -39,3 +39,39 @@ def test_archive_cram_depth_returns_none(tmp_path):
     res = allele_fraction(10, None)
     assert res["vaf"] is None
     assert res["clonality"] == "unknown_archive_depth"
+
+
+def test_round5_local_ref_depth_near_chrom_start_and_diversity_chrom_side(tmp_path):
+    from types import SimpleNamespace
+    import pytest
+    from wallaby.clonality import local_ref_depth
+
+    # [C4] Distinct donor chroms or swapped near/far do not collapse in diversity_and_strand
+    mk = lambda chrom, s, e, st: SimpleNamespace(chrom=chrom, start=s, end=e, strand=st, primary=True)
+    ev1 = SimpleNamespace(recipient=((mk("chr1", 100, 200, "+"),), ()), donor=((mk("DONOR_A", 50, 150, "+"),), ()))
+    ev2 = SimpleNamespace(recipient=((mk("chr1", 100, 200, "+"),), ()), donor=((mk("DONOR_B", 50, 150, "+"),), ()))
+    div = diversity_and_strand([ev1, ev2])
+    assert div["distinct_donor_starts"] == 2 and div["dup_ratio"] == 1.0
+    sw1 = [0, "a", [[100, 200, 0, 0, "+"]], [[50, 150, 0, 0, "+"]], 2]
+    sw2 = [0, "b", [[50, 150, 0, 0, "+"]], [[100, 200, 0, 0, "+"]], 2]
+    assert diversity_and_strand([sw1, sw2])["dup_ratio"] == 1.0
+
+    # [C2] local_ref_depth counts reads spanning 1-based `pos` even when pos <= window
+    pysam = pytest.importorskip("pysam")
+    bam_p = tmp_path / "edge.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 200}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        for nm, rstart, rlen in (("at_5", 2, 10), ("at_21_a", 18, 10), ("at_21_b", 19, 10), ("at_21_c", 20, 10)):
+            a = pysam.AlignedSegment(out.header)
+            a.query_name = nm
+            a.reference_id = 0
+            a.reference_start = rstart
+            a.flag = 0
+            a.mapping_quality = 60
+            a.cigar = [(0, rlen)]
+            a.query_sequence = "A" * rlen
+            a.query_qualities = pysam.qualitystring_to_array("I" * rlen)
+            out.write(a)
+    pysam.index(str(bam_p))
+    assert local_ref_depth(bam_p, "chr1", pos=5, window=20) == 1
+    assert local_ref_depth(bam_p, "chr1", pos=1, window=20) == 0

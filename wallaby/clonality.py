@@ -49,24 +49,25 @@ def diversity_and_strand(pairs):
         total += 1
         if isinstance(item, (list, tuple)) and len(item) >= 4:
             # detail row: [kind, name, near, far, flags]
-            near = [(p[0], p[1], p[4]) for p in item[2]]
-            far = [(p[0], p[1], p[4]) for p in item[3]]
+            near = [(None, p[0], p[1], p[4]) for p in item[2]]
+            far = [(None, p[0], p[1], p[4]) for p in item[3]]
+            key = tuple(sorted((side, st, s if st == "+" else e) for side, group in ((0, near), (1, far)) for _, s, e, st in group))
         else:
             # Evidence object
-            near = [(s.start, s.end, s.strand) for mate in item.recipient for s in mate if s.primary]
-            far = [(s.start, s.end, s.strand) for mate in item.donor for s in mate if s.primary]
-        key = tuple(sorted((st, s if st == "+" else e) for s, e, st in (*near, *far)))
+            near = [(s.chrom, s.start, s.end, s.strand) for mate in item.recipient for s in mate if s.primary]
+            far = [(s.chrom, s.start, s.end, s.strand) for mate in item.donor for s in mate if s.primary]
+            key = tuple(sorted((side, c, st, s if st == "+" else e) for side, group in ((0, near), (1, far)) for c, s, e, st in group))
         if key in seen_frag:
             continue
         seen_frag.add(key)
-        for s, e, st in near:
-            h_starts.add((st, s if st == "+" else e))
+        for c, s, e, st in near:
+            h_starts.add((c, st, s if st == "+" else e) if c is not None else (st, s if st == "+" else e))
             if st == "+":
                 h_plus += 1
             elif st == "-":
                 h_minus += 1
-        for s, e, st in far:
-            d_starts.add((st, s if st == "+" else e))
+        for c, s, e, st in far:
+            d_starts.add((c, st, s if st == "+" else e) if c is not None else (st, s if st == "+" else e))
             if st == "+":
                 d_plus += 1
             elif st == "-":
@@ -147,8 +148,9 @@ def local_ref_depth(bam_path, chrom, pos, window=20, reference_fasta=None, allow
     if not allow_archive and is_archive_cram(bam_path):
         return None
     import pysam
-    start = max(0, int(pos) - window - 1)
-    end = int(pos) + window
+    target = max(0, int(pos) - 1)
+    start = max(0, target - window)
+    end = target + window + 1
     is_cram = str(bam_path).lower().endswith(".cram")
     if is_cram and not reference_fasta:
         raise ValueError(f"reference_fasta is required to read CRAM file {bam_path}")
@@ -159,6 +161,6 @@ def local_ref_depth(bam_path, chrom, pos, window=20, reference_fasta=None, allow
         for rec in bam.fetch(chrom, start, end):
             if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.is_duplicate:
                 continue
-            if rec.mapping_quality >= 20 and rec.reference_start <= start + window and (rec.reference_end or 0) >= start + window + 1:
+            if rec.mapping_quality >= 20 and rec.reference_start <= target and (rec.reference_end or 0) >= target + 1:
                 count += 1
     return count

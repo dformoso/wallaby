@@ -26,8 +26,8 @@ _HIPAA_90_RE = re.compile(r"^(?:>=\s*90|>\s*89|>\s*90|90\s*\+|over\s+89|over\s+9
 _COMPOUND_YM_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|yo|y)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\b")
 _COMPOUND_MD_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:days?|d)\b")
 _BARE_ZERO_RE = re.compile(r"^0+(?:\.0+)?\s*(?:years?|yrs?|yo|y)?$")
-_RANGE_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(.*)$")
-_SINGLE_NUM_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*(.*)$")
+_RANGE_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)(\s*.*)$")
+_SINGLE_NUM_RE = re.compile(r"^[~≈]?\s*(\d+(?:\.\d+)?)(\s*.*)$")
 
 
 def _get(url, timeout=30):
@@ -91,16 +91,16 @@ def parse_age_years(val, unit="", allow_zero=False):
 
     def _convert(num, suffix):
         sfx = suffix.strip()
-        if any(tok in sfx for tok in ("year", "yr", "yo")) or re.match(r"^y\b", sfx):
+        if re.search(r"\b(?:years?|yrs?|yo|y)\b", sfx):
             return num
         hint = f"{sfx} {u}".strip()
-        if any(tok in hint for tok in ("month", "mos", "mo")) or re.match(r"^m\b", sfx):
+        if re.search(r"\b(?:months?|mos?|mo)\b", hint) or (sfx and re.match(r"^m\b", sfx) and not suffix.startswith(" ")):
             return num / 12.0
-        if any(tok in hint for tok in ("week", "wks", "wk")) or re.match(r"^w\b", sfx):
+        if re.search(r"\b(?:weeks?|wks?|wk|w)\b", hint) or re.match(r"^w\b", sfx):
             return num / 52.0
-        if any(tok in hint for tok in ("day", "days")) or re.match(r"^d\b", sfx):
+        if re.search(r"\b(?:days?|d)\b", hint) or re.match(r"^d\b", sfx):
             return num / 365.0
-        if any(tok in hint for tok in ("hour", "hrs", "hr")):
+        if re.search(r"\b(?:hours?|hrs?|hr|h)\b", hint):
             return num / 8760.0
         return num
 

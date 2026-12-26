@@ -111,7 +111,7 @@ function viewGenes(route) {
 function noGenes(filter, at) {
   if (!TRANSFERS.length) return h("div", { "data-list": "genes", "data-rows": 0 }, empty("No gene is hit", "This run found no insertion."));
   const found = count(filter), wide = { ...filter, tier: "all" }, whose = filter.donor.length ? ` of ${listOf(filter.donor.map(donorLabel))}` : "", where = filter.sample ? ` in ${filter.sample}` : "";
-  return h("div", { "data-list": "genes", "data-rows": 0 }, empty("No gene is hit", found === 1 ? `The one ${levelled(filter, 1)}${whose}${where} lies between genes.` : found ? `None of the ${number(found)} ${levelled(filter)}${whose}${where} lies in a gene.` : `There is no ${levelled(filter, 1)}${whose}${where}.`,
+  return h("div", { "data-list": "genes", "data-rows": 0 }, empty("No gene is hit", found === 1 ? `The one ${levelled(filter, 1)}${whose}${where} ${select(filter)[0]?.v.where === "intergenic" ? "lies between genes." : "is unannotated."}` : found ? `None of the ${number(found)} ${levelled(filter)}${whose}${where} lies in a gene.` : `There is no ${levelled(filter, 1)}${whose}${where}.`,
     h("p", { class: "ways" }, found ? tally(filter, n => `Show the ${plural(n, "insertion")}`, { class: "btn" }) : null,
       selectGenes(wide).length ? tally(wide, n => `Show ${plural(n, "gene")} at every evidence level`, { list: "genes", at, class: "btn" }) : count(wide) ? tally(wide, n => `Show the ${plural(n, "insertion")} at every evidence level`, { class: "btn" }) : h("a", { class: "btn", href: at({}) }, "Show the genes of every donor and sample"))));
 }

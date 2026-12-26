@@ -689,9 +689,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .hm-col a:hover .hm-rot { color: var(--link); }
 .hm-td { text-align: center; }
 .hm-empty { display: inline-block; width: 28px; height: 24px; border-radius: 4px; background: var(--tint); opacity: 0.55; }
-.hm-cell { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: var(--hm-bg, var(--tint-2)); color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; font-variant-numeric: tabular-nums; }
-.hm-cell.hi { color: #fff; }
-.hm-cell.lo { color: light-dark(var(--ink), #131416); }
+.hm-cell { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: var(--hm-bg, var(--tint-2)); color: var(--hm-fg, var(--ink)); font-size: 12px; font-weight: 600; text-decoration: none; font-variant-numeric: tabular-nums; }
 .hm-cell:hover { outline: 2px solid var(--link); outline-offset: -1px; }
 .hm-muted-n { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: var(--tint); color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hm-rollup th, .hm-rollup td { border-top: 1px dashed var(--line-2); }

@@ -149,8 +149,10 @@ function overviewBlock(filter) {
 // ---------- Tab 1: Genes × Donors heatmap ----------
 
 function geneHeatFill(n, bestTier, maxCount) {
-  const share = clamp(0.24 + 0.76 * Math.log1p(n) / Math.log1p(Math.max(1, maxCount)), 0.24, 1);
-  return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${Math.round(share * 100)}%, var(--tint))`, hi: bestTier >= 1 && bestTier <= 2 && share >= 0.62, lo: bestTier >= 3 && share >= 0.72 };
+  const p = Math.round(clamp(0.24 + 0.76 * Math.log1p(n) / Math.log1p(Math.max(1, maxCount)), 0.24, 1) * 100);
+  const lf = (bestTier === 1 && p >= 60) || (bestTier === 2 && p >= 78) ? "#fff" : "#000";
+  const df = (bestTier === 2 && p >= 83) || (bestTier === 3 && p >= 60) || (bestTier === 4 && p >= 46) ? "#000" : "#fff";
+  return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${p}%, var(--tint))`, fg: `light-dark(${lf},${df})` };
 }
 
 function drawGeneDonorHeatmap(host, filter, rows, redraw) {
@@ -233,11 +235,11 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         const n = count(cellFilter);
         const bt = cell.best % 9, fill = geneHeatFill(n, bt, maxCell);
         const link = h("a", {
-          class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`,
+          class: "hm-cell",
           href: listHref(cellFilter),
           "data-count": n,
           "data-list": "insertions",
-          style: { "--hm-bg": fill.bg },
+          style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg },
           "aria-label": `${row.gene} with ${col.label}: ${plural(n, "insertion")}, best ${tierWord(bt)}`,
         }, number(n));
         tipOn(link, () => [`${row.gene} × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(bt)}`]);
@@ -281,11 +283,11 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         const cellBest = least(select(cellFilter).map(transfer => transfer.v.tier || 9)) % 9;
         const fill = geneHeatFill(n, cellBest, Math.max(maxCell, n));
         const link = h("a", {
-          class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`,
+          class: "hm-cell",
           href: listHref(cellFilter),
           "data-count": n,
           "data-list": "insertions",
-          style: { "--hm-bg": fill.bg },
+          style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg },
           "aria-label": `Between genes with ${col.label}: ${plural(n, "insertion")}`,
         }, number(n));
         tipOn(link, () => [`Between genes × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cellBest)}`]);
@@ -300,7 +302,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         const cellFilter = colFilterOf(filter, col);
         const n = count(cellFilter);
         const fill = geneHeatFill(n, 2, Math.max(1, rows.length));
-        const link = h("a", { class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`, href: listHref(cellFilter), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg } }, number(n));
+        const link = h("a", { class: "hm-cell", href: listHref(cellFilter), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg } }, number(n));
         return h("td", { class: "hm-td", "data-col": ci }, link);
       })));
   }
@@ -320,10 +322,10 @@ function drawFamilyBars(barHost, filter, items, libCounts) {
   const left = clamp(Math.round(maxLbl * 7.2 + 16), 84, narrow ? 136 : 186);
   const fmtVal = r => `${number(r.n)} (${r.samples.size} ${r.samples.size === 1 ? "sample" : "samples"})`;
   const right = Math.max(narrow ? 88 : 118, Math.ceil(top(items.map(r => fmtVal(r).length)) * 6.8 + 18)), barH = 14, rowH = 21, topPad = 4;
-  const plotW = Math.max(60, width - left - right);
+  const plotW = Math.max(60, width - left - right), vw = Math.max(width, left + plotW + right);
   const height = topPad + items.length * rowH + 4;
   const maxN = Math.max(1, top(items.map(each => each.n)));
-  const svg = s("svg", { class: "chart family-bars", width, height, viewBox: `0 0 ${width} ${height}`, role: "group", "aria-label": `Top ${plural(items.length, "donor family", "donor families")} by putative insertions` });
+  const svg = s("svg", { class: "chart family-bars", width: vw, height, viewBox: `0 0 ${vw} ${height}`, role: "group", "aria-label": `Top ${plural(items.length, "donor family", "donor families")} by putative insertions` });
   items.forEach((row, at) => {
     const y = topPad + at * rowH;
     const famFilter = { ...filter, kind: row.kind, family: row.family };
@@ -331,7 +333,7 @@ function drawFamilyBars(barHost, filter, items, libCounts) {
     const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
     const barW = Math.max(3, row.n / maxN * plotW);
     const link = s("a", { href: listHref(famFilter) },
-      s("rect", { x: 0, y: y - 2, width, height: rowH - 2, rx: 4, fill: "transparent" }),
+      s("rect", { x: 0, y: y - 2, width: vw, height: rowH - 2, rx: 4, fill: "transparent" }),
       s("text", { x: left - 10, y: y + 11, "text-anchor": "end", class: "fb-label" }, short(row.family, narrow ? 16 : 24)),
       s("rect", { x: left, y: y + 1, width: plotW, height: barH, rx: 4, fill: "var(--tint)" }),
       s("rect", { x: left, y: y + 1, width: barW, height: barH, rx: 4, fill: KIND_FILL[row.kind] ?? "var(--edge)" }),
@@ -456,14 +458,14 @@ function drawOverviewSignal(host, filter, rows) {
   } else {
     const maxLbl = top(topFlags.map(([code]) => short(upper(cautionWord(code)), 21).length));
     const cFmt = cnt => `${number(cnt)} (${percent(cnt / total)})`;
-    const cLeft = clamp(Math.round(maxLbl * 6.5 + 14), 92, 152), cRight = Math.max(98, Math.ceil(top(topFlags.map(([, cnt]) => cFmt(cnt).length)) * 7.2 + 18)), cRowH = 21, cBarH = 13, cPlotW = Math.max(60, width - cLeft - cRight);
-    const cSvg = s("svg", { class: "chart signal-cautions", width, height: 8 + topFlags.length * cRowH, viewBox: `0 0 ${width} ${8 + topFlags.length * cRowH}`, role: "group", "aria-label": "Top cautions across matching insertions" });
+    const cLeft = clamp(Math.round(maxLbl * 6.5 + 14), 92, 152), cRight = Math.max(98, Math.ceil(top(topFlags.map(([, cnt]) => cFmt(cnt).length)) * 7.2 + 18)), cRowH = 21, cBarH = 13, cPlotW = Math.max(60, width - cLeft - cRight), cW = Math.max(width, cLeft + cPlotW + cRight);
+    const cSvg = s("svg", { class: "chart signal-cautions", width: cW, height: 8 + topFlags.length * cRowH, viewBox: `0 0 ${cW} ${8 + topFlags.length * cRowH}`, role: "group", "aria-label": "Top cautions across matching insertions" });
     topFlags.forEach(([code, cnt], i) => {
       const y = 4 + i * cRowH;
       const barW = Math.max(3, cnt / total * cPlotW);
       const label = upper(cautionWord(code));
       const link = s("a", { href: listHref({ ...filter, caution: code }) },
-        s("rect", { x: 0, y: y - 2, width, height: cRowH - 2, rx: 4, fill: "transparent" }),
+        s("rect", { x: 0, y: y - 2, width: cW, height: cRowH - 2, rx: 4, fill: "transparent" }),
         s("text", { x: cLeft - 10, y: y + 10.5, "text-anchor": "end", class: "fb-label" }, short(label, 21)),
         s("rect", { x: cLeft, y: y + 1, width: cPlotW, height: cBarH, rx: 4, fill: "var(--tint)" }),
         s("rect", { x: cLeft, y: y + 1, width: barW, height: cBarH, rx: 4, fill: "var(--warn)", "fill-opacity": 0.78 }),
@@ -785,7 +787,7 @@ function drawCohortCanvas(host, filter, donors) {
   if (!ctx) { host.append(h("p", { class: "muted" }, "Canvas drawing is unavailable in this browser.")); return; }
   ctx.scale(dpr, dpr);
 
-  const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = !document.documentElement.classList.contains("printing") && (document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches));
   const colText = css("--ink-2") || (dark ? "#b0b4bc" : "#50555e");
   const colInk = css("--ink") || (dark ? "#ecedf0" : "#17181c");
   const colEmpty = dark ? "#1b1c20" : "#f2f3f6";

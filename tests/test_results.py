@@ -348,3 +348,46 @@ def test_round3_rerank_c4_c5_c6():
     # [C6] High-risk species ranks first in sentinel unexpected[:4]
     unexp = doc["samples"][0]["sentinel"]["unexpected"]
     assert len(unexp) == 4 and unexp[0]["sp"] == "mouse" and unexp[0]["risk"] == "high"
+
+
+def test_round5_rerank_extra_loci_preserves_genes_and_where():
+    bp1 = {"recipient": 1000, "flank": "L", "orientation": "+", "donor_chrom": "HIV-1", "donor": 50,
+           "reads": 6, "split": 6, "clipped": 0, "fragments": 6, "microhomology": 2, "reach": [70, 70], "genes": "TP53"}
+    bp2 = {**bp1, "recipient": 1010, "genes": "WRAP53"}
+    bp3 = {**bp1, "recipient": 9000, "genes": "BRCA1"}
+    doc = {
+        "version": 3,
+        "meta": {"calling": {"alpha": 0.05}, "annotated": True, "finished": True},
+        "donor": {"name": "HIV-1", "length": 9181, "circular": False, "genes": [], "contigs": [{"name": "HIV-1", "label": "HIV-1", "kind": "virus", "length": 9181, "circular": False}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000]]},
+        "samples": [{"name": "S1", "stage": "done", "alone": 10}],
+        "transfers": [{
+            "id": 1, "rank": 1, "tier": 1, "tier_label": "Confirmed", "chr": "chr1", "start": 900, "stop": 1200,
+            "samples": ["S1"], "n_samples": 1, "loci": ["S1:1"], "reads": 6, "split": 6, "discordant": 0,
+            "score": 12.0, "confidence": "high", "donor": [1, 100], "virus": "HIV-1", "viruses": {"HIV-1": 6},
+            "genes": "TP53", "where": "exon", "breakpoint_genes": "TP53", "gene_models": [], "breakpoint": bp1, "joins": [bp1],
+        }],
+        "loci": [{
+            "id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 900, "stop": 1200,
+            "reads": 6, "pairs": 6, "fragments": 6, "types": ["split"], "kinds": {"1Md_1Mr": 1},
+            "split": 6, "discordant": 0, "shared": 0, "unique": 6, "score": 12.0, "confidence": "high",
+            "donor": [1, 100], "viruses": {"HIV-1": 6}, "genes": "TP53", "where": "exon", "breakpoints": [bp1], "detail": [],
+        }],
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    extra = [
+        {"id": 2, "key": "S1:rs2", "sample": "S1", "chr": "chr1", "start": 980, "stop": 1050,
+         "reads": 3, "pairs": 3, "fragments": 3, "types": ["split"], "kinds": {"1Md_1Mr": 1},
+         "split": 3, "discordant": 0, "shared": 0, "unique": 3, "score": 6.0, "confidence": "medium",
+         "donor": [1, 80], "viruses": {"HIV-1": 3}, "genes": "WRAP53", "where": "intron", "breakpoints": [bp2], "detail": []},
+        {"id": 3, "key": "S1:rs3", "sample": "S1", "chr": "chr1", "start": 8900, "stop": 9100,
+         "reads": 5, "pairs": 5, "fragments": 5, "types": ["split"], "kinds": {"1Md_1Mr": 1},
+         "split": 5, "discordant": 0, "shared": 0, "unique": 5, "score": 10.0, "confidence": "high",
+         "donor": [1, 80], "viruses": {"HIV-1": 5}, "genes": "BRCA1", "where": "exon", "breakpoints": [bp3], "detail": []},
+    ]
+    rerank(doc, extra_loci=extra)
+    assert len(doc["transfers"]) == 2
+    by_start = sorted(doc["transfers"], key=lambda t: t["start"])
+    assert "TP53" in by_start[0]["genes"] and "WRAP53" in by_start[0]["genes"]
+    assert by_start[0]["breakpoint_genes"] in ("TP53", "WRAP53")
+    assert by_start[1]["genes"] == "BRCA1" and by_start[1]["where"] == "exon" and by_start[1]["breakpoint_genes"] == "BRCA1"

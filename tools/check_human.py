@@ -105,10 +105,10 @@ def regions(hits, size):
         last = joined[-1] if joined else None
         if last and last["window"] == hit["window"] and last["target"] == hit["target"] and hit["start"] - last["end"] <= size:
             last.update(end=hit["start"] + size, windows=last["windows"] + 1, aligned=last["aligned"] + hit["aligned"],
-                        best=max(last["best"], hit["score"]), at=min(last["at"], hit["at"]), to=max(last["to"], hit["at"] + hit["aligned"]))
+                        best=max(last["best"], hit["score"]), at=min(last["at"], hit["at"]), to=max(last["to"], hit["at"] + hit["span"]))
         else:
             joined.append({"window": hit["window"], "start": hit["start"], "end": hit["start"] + size, "target": hit["target"], "windows": 1,
-                           "aligned": hit["aligned"], "best": hit["score"], "at": hit["at"], "to": hit["at"] + hit["aligned"]})
+                           "aligned": hit["aligned"], "best": hit["score"], "at": hit["at"], "to": hit["at"] + hit["span"]})
     return joined
 
 
@@ -182,7 +182,7 @@ def check(library, human, human_index=None, threads=8, size=150, step=150, minim
                 for start, window in windows(sequence, size, max(1, step // 2)):
                     yield name, start, window
 
-        hits, count = align(library_windows(), human_index, threads, 30, None)
+        hits, count = align(library_windows(), human_index, threads, score, seed)
         strong = found(hits, minimum, wrong)
         tested = defaultdict(int)
         for name, sequence in records:

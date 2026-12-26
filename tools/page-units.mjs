@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -3083,6 +3083,83 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       ],
     });
     assert.ok(dom.mStats().medDepth.startsWith("~"), `mixed cohort mStats medDepth should have ~, got ${dom.mStats().medDepth}`);
+  });
+  check("Round 5 regressions: V1 viewPlaces, V2 noGenes, V3 narrow SVG viewBox, V4 genomeHead twoLine, V5 geneHeatFill WCAG AA, V6 print canvas, V7 GPU tile", () => {
+    // [V1] viewPlaces distinguishes intergenic vs unannotated
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, annotated: true },
+      loci: [
+        { id: 1, key: "S1:1", sample: "S1", chr: "chr1", start: 100, stop: 200, pairs: 5, shared: 5, genes: "", where: "", breakpoints: [] },
+        { id: 2, key: "S1:2", sample: "S1", chr: "chr1", start: 300, stop: 400, pairs: 5, shared: 5, genes: "", where: "intergenic", breakpoints: [] },
+      ],
+    });
+    const vpTxt = dom.viewPlaces({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(vpTxt.includes("unannotated") && vpTxt.includes("between genes"), `viewPlaces text: ${vpTxt}`);
+    // [V2] noGenes distinguishes single unannotated call vs intergenic
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), genes: "", where: "" }]),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, annotated: true },
+    });
+    assert.ok(dom.noGenes(dom.tidy({ tier: "all" }), () => "#").textContent.includes("is unannotated."));
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), genes: "", where: "intergenic" }]),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, annotated: true },
+    });
+    assert.ok(dom.noGenes(dom.tidy({ tier: "all" }), () => "#").textContent.includes("lies between genes."));
+    // [V3] drawFamilyBars & drawOverviewSignal expand SVG viewBox cleanly on 300px viewport
+    const fbHost = new FakeNode("div"); fbHost.clientWidth = 300;
+    dom.drawFamilyBars(fbHost, {}, [{ family: "assembled_unknown", kind: "donor", n: 11986, samples: new Set(["a", "b", "c", "d", "e", "f"]), studies: new Set(["s"]), donors: new Set(["d"]), genes: new Map(), best: 1 }], new Map());
+    const fbSvg = fbHost.findAll(n => n.tag === "svg")[0];
+    assert.ok(Number(fbSvg.attrs.width) >= 320, `drawFamilyBars viewBox width=${fbSvg.attrs.width}`);
+    const sigHost = new FakeNode("div"); sigHost.clientWidth = 300;
+    dom.adopt(documentOf(NEW_LEGEND, Array.from({ length: 10 }, (_, i) => engineCall(i + 1, { tier: 1, flags: [flag("long_homology", "long homology at join")] }))));
+    dom.drawOverviewSignal(sigHost, {}, dom.TRANSFERS);
+    const sigSvg = sigHost.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-cautions"))[0];
+    assert.ok(sigSvg && Number(sigSvg.attrs.width) >= 300 && Number(sigSvg.attrs.viewBox.split(" ")[2]) === Number(sigSvg.attrs.width), `signal-cautions width=${sigSvg?.attrs.width}`);
+    // [V4] genomeHead twoLine && !tsd gives height >= 72
+    const frNoTsd = { left: { side: "left", at: 1000, donor: 10, state: "read" }, right: { side: "right", at: 1050, donor: 40, state: "read" }, joinDonor: "d", whole: 31 };
+    const headNoTsd = dom.genomeHead({ x: { from: 0, left: 100, donorL: 100, middle0: 120, middle1: 140, donorR: 140, right: 140, to: 300 }, k: 1, humanL: 100, humanR: 140, has: { hl: true, hr: true }, width: 300, narrow: false, farL: false, farR: false, zone: 34, tsd: null }, frNoTsd, { chr: "chr1", donor: "d" });
+    assert.ok(Number(headNoTsd.attrs.height) >= 72, `twoLine without TSD height=${headNoTsd.attrs.height}`);
+    // [V5] geneHeatFill WCAG AA >= 4.5:1 across all tiers 0..4 and share percents 24..100 in both light & dark modes
+    const hexRgb = hx => (hx.length === 4 ? [1, 2, 3].map(i => parseInt(hx[i] + hx[i], 16)) : [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16)));
+    const mixRgb = (a, b, s) => a.map((v, i) => v * s + b[i] * (1 - s));
+    const lum = rgb => { const f = c => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+    const cr = (a, b) => { const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+    const lightPal = { tint: hexRgb("#f6f7f9"), 0: hexRgb("#b9bcc2"), 1: hexRgb("#3c028a"), 2: hexRgb("#5f37c0"), 3: hexRgb("#7e68d4"), 4: hexRgb("#9d92e1") };
+    const darkPal = { tint: hexRgb("#1b1c20"), 0: hexRgb("#4a4d55"), 1: hexRgb("#6b4ce6"), 2: hexRgb("#8d77e5"), 3: hexRgb("#b3a6fe"), 4: hexRgb("#ddd9fe") };
+    for (const tier of [0, 1, 2, 3, 4]) {
+      for (let step = 0; step <= 200; step++) {
+        const res = dom.geneHeatFill(step, tier, 200);
+        const pct = Number(res.bg.match(/(\d+)%/)[1]);
+        const [, lf, df] = res.fg.match(/light-dark\(([^,]+),([^)]+)\)/);
+        assert.ok(cr(mixRgb(lightPal[tier], lightPal.tint, pct / 100), hexRgb(lf)) >= 4.5, `light contrast fail t${tier} p=${pct}% fg=${lf}`);
+        assert.ok(cr(mixRgb(darkPal[tier], darkPal.tint, pct / 100), hexRgb(df)) >= 4.5, `dark contrast fail t${tier} p=${pct}% fg=${df}`);
+      }
+    }
+    // [V6] drawCohortCanvas forces light palette when html.printing is active
+    const cFills = [];
+    const origCE = domContext.document.createElement, prevTheme = domContext.document.documentElement.dataset.theme;
+    const prevContains = domContext.document.documentElement.classList.contains;
+    domContext.document.documentElement.dataset.theme = "dark";
+    domContext.document.documentElement.classList.contains = c => c === "printing";
+    domContext.document.createElement = tag => {
+      const node = origCE(tag);
+      if (tag === "canvas") node.getContext = () => ({ scale() {}, save() {}, restore() {}, translate() {}, rotate() {}, fillRect() {}, fillText() {}, set fillStyle(v) { cFills.push(String(v)); }, get fillStyle() { return cFills.at(-1) ?? ""; } });
+      return node;
+    };
+    try {
+      dom.adopt({ ...documentOf(NEW_LEGEND, []), samples: [{ name: "S1", stage: "done" }], screen: { donors: [{ name: "d1", label: "D1" }], cells: [] } });
+      dom.drawCohortCanvas(new FakeNode("div"), {}, [{ name: "d1", label: "D1" }]);
+      assert.ok(cFills.includes("#f2f3f6") && !cFills.includes("#1b1c20"), `printing canvas fills: ${JSON.stringify(cFills.slice(0, 5))}`);
+    } finally {
+      domContext.document.createElement = origCE;
+      domContext.document.documentElement.dataset.theme = prevTheme;
+      domContext.document.documentElement.classList.contains = prevContains;
+    }
+    // [V7] usageTiles omits null gpu_peak / gpu_memory_peak_gb
+    const gpuTxt = dom.usageTiles([{ t: 0, gpu: 42 }], { gpu_mean: 42, gpu_peak: null, gpu_memory_peak_gb: null }).textContent;
+    assert.ok(gpuTxt.includes("42%") && !gpuTxt.includes("VRAM") && !gpuTxt.includes("–"), `gpuTile null handling: ${gpuTxt}`);
   });
 }
 

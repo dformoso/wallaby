@@ -181,7 +181,7 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
     [">90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : ""],
     ["Peak RAM", used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB`, memory ? `of ${fixed(memory)} GB` : ""],
     ["Avg GPU", used.gpu_mean != null ? `${fixed(used.gpu_mean)}%` : !readings.some(reading => reading.gpu != null) && "None seen",
-      used.gpu_mean != null ? `peak ${fixed(used.gpu_peak)}% · ${fixed(used.gpu_memory_peak_gb)} GB VRAM` : "no data"],
+      used.gpu_mean != null ? [used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ") : "no data"],
     ["Peak disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""],
     ["Duration", used.seconds != null && clock(used.seconds), used.seconds >= 3600 ? "h:mm:ss" : "mm:ss"],
   ];

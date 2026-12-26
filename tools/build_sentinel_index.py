@@ -93,10 +93,12 @@ SENTINEL_SPECS = {
 
 
 def _parse_fasta(path):
+    import gzip
     recs = []
     name = None
     chunks = []
-    with open(path, encoding="utf-8", errors="replace") as fh:
+    opener = (lambda p: gzip.open(p, "rt", encoding="utf-8", errors="replace")) if str(path).lower().endswith(".gz") else (lambda p: open(p, encoding="utf-8", errors="replace"))
+    with opener(path) as fh:
         for line in fh:
             s = line.strip()
             if not s:

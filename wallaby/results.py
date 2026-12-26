@@ -490,11 +490,32 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                     hit_tr["virus"] = vir.most_common(1)[0][0]
                 hit_tr["breakpoint"] = best_join(joins, calling)
                 hit_tr["joins"] = joins[:4]
+                if any(m.get("genes") for m in members):
+                    g_union = []
+                    for m in members:
+                        for g_name in str(m.get("genes") or "").split(","):
+                            g_name = g_name.strip()
+                            if g_name and g_name not in g_union:
+                                g_union.append(g_name)
+                    hit_tr["genes"] = ", ".join(g_union)
+                if not hit_tr.get("where"):
+                    hit_tr["where"] = next((m.get("where") for m in members if m.get("where")), "")
+                if hit_tr["breakpoint"] and hit_tr["breakpoint"].get("genes") is not None:
+                    hit_tr["breakpoint_genes"] = hit_tr["breakpoint"]["genes"]
             if standalone:
                 added_transfers = merge_samples(standalone, calling)
                 for tr in added_transfers:
-                    tr.setdefault("genes", "")
-                    tr.setdefault("where", "")
+                    members = [by_loc_all[k] for k in tr.get("loci", []) if k in by_loc_all]
+                    g_union = []
+                    for m in members:
+                        for g_name in str(m.get("genes") or "").split(","):
+                            g_name = g_name.strip()
+                            if g_name and g_name not in g_union:
+                                g_union.append(g_name)
+                    tr.setdefault("genes", ", ".join(g_union))
+                    tr.setdefault("where", next((m.get("where") for m in members if m.get("where")), ""))
+                    if tr.get("breakpoint") and tr["breakpoint"].get("genes") is not None:
+                        tr.setdefault("breakpoint_genes", tr["breakpoint"]["genes"])
                     tr.setdefault("gene_models", [])
                 transfers.extend(added_transfers)
             document["transfers"] = transfers

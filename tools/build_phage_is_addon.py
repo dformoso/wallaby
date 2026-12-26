@@ -6,6 +6,7 @@ where `pipeline.auto_seed` shifts to 22 (invalidating `scan_key`).
 """
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -142,7 +143,7 @@ def build_addon_manifest(records, base_screen_v3_bytes=10_400_000):
         addon_bytes += len(seq)
         low = f"{name} {label}".lower()
         is_phage = "phage" in low or "prophage" in low
-        is_composite = "composite" in low or ("phage" in low and "is" in low)
+        is_composite = "composite" in low or ("phage" in low and bool(re.search(r"(?:^|[^a-z0-9])is(?:\d|[^a-z0-9]|$)", low)))
         entry_kind = "virus" if (is_phage and not is_composite) else "bacterial_te"
         feat_kind = "phage" if is_phage and not is_composite else "IS"
         manifest.append({
