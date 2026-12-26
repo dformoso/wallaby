@@ -411,6 +411,166 @@ def command_datasets(arguments):
     return 0
 
 
+def command_denovo_scan(arguments):
+    """Offline library-free breakpoint clustering & overhang assembly over a BAM or `.wra.cram`."""
+    from . import denovo
+    sites = denovo.discover_from_bam(
+        arguments.input,
+        min_clip=arguments.min_clip,
+        min_reads=arguments.min_reads,
+        max_gap=arguments.max_gap,
+        region=arguments.region,
+        reference_fasta=arguments.reference,
+        q_mode=arguments.q_mode,
+        include_mates=not arguments.no_mates,
+    )
+    if arguments.contigs_fa:
+        denovo.write_contigs_fasta(sites, arguments.contigs_fa)
+    if arguments.mmseqs_tsv:
+        hits = denovo.parse_mmseqs_tsv(arguments.mmseqs_tsv)
+        denovo.attach_external_hits(sites, hits)
+    sample_name = arguments.sample or Path(arguments.input).name.split(".", 1)[0]
+    payload = {
+        "sample": sample_name,
+        "input": str(arguments.input),
+        "q_mode": denovo.detect_q_mode(arguments.input, q_mode=arguments.q_mode),
+        "sites": sites,
+        "loci": denovo.sites_to_loci(sample_name, sites),
+    }
+    if arguments.out:
+        out_path = Path(arguments.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {len(sites)} denovo site(s) to {out_path}")
+    else:
+        print(json.dumps(payload, indent=2))
+    return 0
+
+
+def command_sentinel_scan(arguments):
+    """Offline organism-background sentinel scan over unmapped/half-mapped reads of a `.wra.cram` or BAM."""
+    from . import sentinel
+    raw_idx = json.loads(Path(arguments.index).read_text(encoding="utf-8"))
+    index = sentinel.build_index(raw_idx, k=arguments.k)
+    rep = sentinel.scan_cram_unmapped(
+        arguments.input, index, reference_fasta=arguments.reference, k=arguments.k, max_reads=arguments.max_reads
+    )
+    sample_name = arguments.sample or Path(arguments.input).name.split(".", 1)[0]
+    payload = {sample_name: rep}
+    if arguments.out:
+        out_path = Path(arguments.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote sentinel report ({rep['checked']:,} reads) to {out_path}")
+    else:
+        print(json.dumps(payload, indent=2))
+    return 0
+
+
+def command_rescan_archive(arguments):
+    """Offline rescan of a saved `.wra.cram` archive against an add-on donor FASTA (never mutates screen_v3)."""
+    import tempfile
+    from . import denovo, evidence, loci as loci_mod
+    effective_q = denovo.detect_q_mode(arguments.cram, q_mode=arguments.q_mode)
+    sample_name = arguments.sample or Path(arguments.cram).name.split(".", 1)[0]
+    with tempfile.TemporaryDirectory(prefix="wallaby-rescan-") as tmp:
+        td = Path(tmp)
+        r1, r2 = td / "r1.fq", td / "r2.fq"
+        donor_bam = td / "donor.bam"
+        recip_bam = td / "recip.bam"
+        collated = td / "collated.bam"
+        # Sequential read extraction grouped by pair QNAME
+        subprocess.run(
+            ["samtools", "collate", "-@", str(arguments.threads), "-o", str(collated),
+             "--reference", str(arguments.reference), str(arguments.cram)],
+            check=True,
+        )
+        subprocess.run(
+            ["samtools", "fastq", "-@", str(arguments.threads), "-1", str(r1), "-2", str(r2),
+             "-0", "/dev/null", "-s", "/dev/null", "-n", str(collated)],
+            check=True,
+        )
+        with open(donor_bam, "wb") as out_fh:
+            p1 = subprocess.Popen(["bwa", "mem", "-t", str(arguments.threads), "-Y", "-T", "20",
+                                   str(arguments.addon_donor), str(r1), str(r2)], stdout=subprocess.PIPE)
+            p2 = subprocess.Popen(["samtools", "view", "-b", "-o", "-", "-"], stdin=p1.stdout, stdout=out_fh)
+            p1.stdout.close()
+            if p2.wait() != 0 or p1.wait() != 0:
+                raise RuntimeError("addon donor alignment failed")
+        with open(recip_bam, "wb") as out_fh:
+            p1 = subprocess.Popen(["bwa", "mem", "-t", str(arguments.threads), "-Y", "-T", "20",
+                                   str(arguments.reference), str(r1), str(r2)], stdout=subprocess.PIPE)
+            p2 = subprocess.Popen(["samtools", "view", "-b", "-o", "-", "-"], stdin=p1.stdout, stdout=out_fh)
+            p1.stdout.close()
+            if p2.wait() != 0 or p1.wait() != 0:
+                raise RuntimeError("recipient re-alignment failed")
+        ev, totals = evidence.read_evidence(sample_name, donor_bam, recip_bam, q_mode=effective_q)
+        found_loci = loci_mod.find_loci(ev, Calling())
+    for loc in found_loci:
+        loc["sample"] = sample_name
+        loc["key"] = f"{sample_name}:rs{loc['id']}"
+    payload = {"sample": sample_name, "q_mode": effective_q, "totals": totals, "loci": found_loci}
+    out_path = Path(arguments.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {len(found_loci)} rescan loci to {out_path}")
+    return 0
+
+
+def command_longread_scan(arguments):
+    """Aligns/scans HiFi or ONT R10.4.1 long reads for single-molecule host-insert-host + 5mC CpG proof."""
+    from . import longread
+    bam_path = Path(arguments.input)
+    tmp_dir = None
+    if arguments.align:
+        import tempfile
+        tmp_dir = tempfile.TemporaryDirectory(prefix="wallaby-lr-")
+        bam_path = Path(tmp_dir.name) / "aligned.bam"
+        longread.align_long_reads(arguments.input, arguments.recipient, bam_path, platform=arguments.platform, threads=arguments.threads)
+    try:
+        hic_map = json.loads(Path(arguments.hic_json).read_text(encoding="utf-8")) if arguments.hic_json else None
+        out = longread.call_insertions_from_bam(
+            bam_path,
+            min_insert_bp=arguments.min_insert_bp,
+            min_flank_bp=arguments.min_flank_bp,
+            min_mapq=arguments.min_mapq,
+            min_q=arguments.min_q,
+            cpg_islands=longread.load_cpg_islands(arguments.cpg_islands) if arguments.cpg_islands else None,
+            hic_map=hic_map,
+            sample=arguments.sample or Path(arguments.input).stem,
+        )
+        if arguments.roi_bam and out["regions"]:
+            longread.slice_roi_bam(bam_path, arguments.roi_bam, out["regions"], pad=5000)
+    finally:
+        if tmp_dir is not None:
+            tmp_dir.cleanup()
+    out_path = Path(arguments.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {len(out['calls'])} long-read call(s) to {out_path}")
+    return 0
+
+
+def command_rerank(arguments):
+    """Applies additive sentinel, denovo, long-read, and Hi-C sidecars via `results.rerank()` and rebuilds HTML."""
+    doc = json.loads(Path(arguments.results).read_text(encoding="utf-8"))
+    sample_reports = json.loads(Path(arguments.sentinel).read_text(encoding="utf-8")) if arguments.sentinel else None
+    extra_loci = None
+    if arguments.denovo:
+        dn = json.loads(Path(arguments.denovo).read_text(encoding="utf-8"))
+        extra_loci = dn.get("loci") if isinstance(dn, dict) else dn
+    lr_sidecar = json.loads(Path(arguments.longread).read_text(encoding="utf-8")) if arguments.longread else None
+    if isinstance(lr_sidecar, dict) and "by_transfer" in lr_sidecar:
+        lr_sidecar = lr_sidecar["by_transfer"]
+    hic_sidecar = json.loads(Path(arguments.hic).read_text(encoding="utf-8")) if arguments.hic else None
+    results_module.rerank(doc, sample_reports=sample_reports, extra_loci=extra_loci, longread_sidecar=lr_sidecar, hic_sidecar=hic_sidecar)
+    out_dir = Path(arguments.out) if arguments.out else Path(arguments.results).parent
+    results_module.write(doc, out_dir)
+    report.write_page(doc, out_dir / "index.html")
+    print(out_dir / "index.html")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="wallaby")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -504,6 +664,67 @@ def main(argv=None):
     doctor.add_argument("--work", default="/work")
     doctor.set_defaults(handler=command_doctor)
     commands.add_parser("datasets", help="list the datasets of the old pipeline").set_defaults(handler=command_datasets)
+
+    dn_cmd = commands.add_parser("denovo-scan", help="library-free overhang assembly over a BAM or .wra.cram")
+    dn_cmd.add_argument("--input", required=True)
+    dn_cmd.add_argument("--reference", help="recipient FASTA (required for .wra.cram)")
+    dn_cmd.add_argument("--sample", default="")
+    dn_cmd.add_argument("--out", default="")
+    dn_cmd.add_argument("--contigs-fa", default="", help="write candidate contigs FASTA for MMseqs2/BLAST")
+    dn_cmd.add_argument("--mmseqs-tsv", default="", help="attach 6-col MMseqs2/BLAST TSV hits")
+    dn_cmd.add_argument("--min-clip", type=at_least(5), default=15)
+    dn_cmd.add_argument("--min-reads", type=at_least(2), default=3)
+    dn_cmd.add_argument("--max-gap", type=at_least(1), default=30)
+    dn_cmd.add_argument("--region", default=None)
+    dn_cmd.add_argument("--q-mode", choices=["keep", "drop"], default=None)
+    dn_cmd.add_argument("--no-mates", action="store_true")
+    dn_cmd.set_defaults(handler=command_denovo_scan)
+
+    sn_cmd = commands.add_parser("sentinel-scan", help="screen unmapped/half-mapped reads of a .wra.cram or BAM")
+    sn_cmd.add_argument("--input", required=True)
+    sn_cmd.add_argument("--reference", help="recipient FASTA (required for .wra.cram)")
+    sn_cmd.add_argument("--index", required=True, help="JSON {species: [seq, ...]} marker dictionary")
+    sn_cmd.add_argument("--sample", default="")
+    sn_cmd.add_argument("--out", default="")
+    sn_cmd.add_argument("-k", type=at_least(15), default=25)
+    sn_cmd.add_argument("--max-reads", type=at_least(100), default=50_000)
+    sn_cmd.set_defaults(handler=command_sentinel_scan)
+
+    rs_cmd = commands.add_parser("rescan-archive", help="rescan a .wra.cram archive against an add-on donor FASTA")
+    rs_cmd.add_argument("--cram", required=True)
+    rs_cmd.add_argument("--reference", required=True)
+    rs_cmd.add_argument("--addon-donor", required=True)
+    rs_cmd.add_argument("--sample", default="")
+    rs_cmd.add_argument("--out", required=True)
+    rs_cmd.add_argument("--threads", type=at_least(1), default=8)
+    rs_cmd.add_argument("--q-mode", choices=["keep", "drop"], default=None)
+    rs_cmd.set_defaults(handler=command_rescan_archive)
+
+    lr_cmd = commands.add_parser("longread-scan", help="call single-molecule host-insert-host + 5mC CpG from HiFi/ONT")
+    lr_cmd.add_argument("--input", required=True)
+    lr_cmd.add_argument("--platform", choices=["hifi", "ont"], default="ont")
+    lr_cmd.add_argument("--recipient", default="")
+    lr_cmd.add_argument("--sample", default="")
+    lr_cmd.add_argument("--out", required=True)
+    lr_cmd.add_argument("--align", action="store_true")
+    lr_cmd.add_argument("--threads", type=at_least(1), default=8)
+    lr_cmd.add_argument("--roi-bam", default="", help="write ROI-only BAM slice for compact archival")
+    lr_cmd.add_argument("--cpg-islands", default="", help="optional CpG island BED file")
+    lr_cmd.add_argument("--hic-json", default="", help="optional matched cis Hi-C JSON sidecar")
+    lr_cmd.add_argument("--min-insert-bp", type=at_least(20), default=50)
+    lr_cmd.add_argument("--min-flank-bp", type=at_least(50), default=200)
+    lr_cmd.add_argument("--min-mapq", type=at_least(0), default=20)
+    lr_cmd.add_argument("--min-q", type=at_least(0.0, float), default=20.0)
+    lr_cmd.set_defaults(handler=command_longread_scan)
+
+    rr_cmd = commands.add_parser("rerank", help="apply additive sidecars via rerank() and rebuild index.html")
+    rr_cmd.add_argument("results")
+    rr_cmd.add_argument("--out", default="")
+    rr_cmd.add_argument("--sentinel", default="")
+    rr_cmd.add_argument("--denovo", default="")
+    rr_cmd.add_argument("--longread", default="")
+    rr_cmd.add_argument("--hic", default="")
+    rr_cmd.set_defaults(handler=command_rerank)
 
     commands.add_parser("simulate", help="write reads with planted gene transfers", add_help=False)
     commands.add_parser("score", help="compare results with the planted truth", add_help=False)

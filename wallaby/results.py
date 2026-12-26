@@ -204,7 +204,7 @@ def describe(transfers, donor, recipient, samples, loci=(), annotated=True, labe
         headline = f"No confirmed or probable {donor} gene transfers found"
         sentence = (f"{len(transfers):,} place{'s' * (len(transfers) > 1)} {'has' if len(transfers) == 1 else 'have'} weaker "
                     "evidence (possible or weak). ")
-    if top["genes"]:
+    if top.get("genes"):
         place = f"in {top['genes']} on {top['chr']}"
     else:
         place = f"outside any gene, on {top['chr']}" if annotated else f"on {top['chr']}"
@@ -349,7 +349,8 @@ def assemble(found):
         done = found.results.get(name)
         entry = {"name": name, **found.status.get(name, {"stage": "done" if done else "waiting"})}
         sample_info = found.sample_meta.get(name) or {}
-        for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_age_years", "age_unit", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument", "sample_group"):
+        for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_age_years", "age_unit", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument", "sample_group",
+                         "modality", "wga", "tissue_context", "infection", "archive_q_mode"):
             if sample_info.get(meta_key):
                 entry[meta_key] = sample_info[meta_key]
         if not entry.get("sample_group") and sample_info:
@@ -380,7 +381,7 @@ def assemble(found):
         "meta": {
             "title": f"{found.donor_name} into {found.recipient_name}", "headline": headline, "summary": sentence,
             "dataset": found.dataset, "library": found.library, "note": RNA_NOTE if found.library == "rna" else "",
-            **({"dataset_title": found.dataset_title} if found.dataset_title else {}),
+            **({"dataset_title": found.dataset_title} if getattr(found, "dataset_title", "") else {}),
             "warnings": warnings, "calling": asdict(found.calling), "annotated": found.genes is not None,
             "tiers": legend(found.calling),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -423,12 +424,14 @@ class _SavedRepeats:
         return self.by_site.get((chrom, start, stop))
 
 
-def rerank(document, repeats=None):
+def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longread_sidecar=None, hic_sidecar=None):
     """Re-ranks an existing results.json document in place and updates all derived tables, summaries, and kept reads.
 
-    Preserves `gene_info`, sample metadata (`study`, `donor_age`, ...), `cohort_target`, `library`, `failures`, and `run`.
-    When `repeats` is None, any existing `human_repeat` annotations already on transfers are preserved.
-    Returns the same document.
+    Accepts optional additive sidecars:
+      * `sample_reports`: sentinel background reports `{sample: {checked, k, species}}`
+      * `extra_loci`: additional locus dicts (e.g. from `denovo-scan` or `rescan-archive`)
+      * `longread_sidecar`: `{transfer_key_or_id: {"meth": ..., "long_reads": [...], "clonal_pcr_confirmed": bool}}`
+      * `hic_sidecar`: `{transfer_key_or_id: {"cis_confirmed": bool, ...}}`
     """
     meta = document.setdefault("meta", {})
     calling_fields = {each.name for each in fields(Calling)}
@@ -438,6 +441,44 @@ def rerank(document, repeats=None):
     samples = document.get("samples") or []
     transfers = document.get("transfers") or []
     loci = document.get("loci") or []
+    if extra_loci:
+        seen_keys = {each.get("key") for each in loci}
+        new_loci = []
+        for loc in extra_loci:
+            if loc.get("key") in seen_keys:
+                continue
+            loci.append(loc)
+            seen_keys.add(loc.get("key"))
+            new_loci.append(loc)
+        if new_loci:
+            added_transfers = merge_samples(new_loci, calling)
+            for tr in added_transfers:
+                tr.setdefault("genes", "")
+                tr.setdefault("where", "")
+                tr.setdefault("gene_models", [])
+            transfers.extend(added_transfers)
+            document["transfers"] = transfers
+    if longread_sidecar:
+        by_locus = {each["key"]: each for each in loci}
+        for tr in transfers:
+            keys = (str(tr.get("id")), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
+            hit = next((longread_sidecar[k] for k in keys if k in longread_sidecar), None)
+            if not hit:
+                continue
+            if "meth" in hit:
+                tr["meth"] = hit["meth"]
+            if "clonal_pcr_confirmed" in hit:
+                tr["clonal_pcr_confirmed"] = bool(hit["clonal_pcr_confirmed"])
+            if hit.get("long_reads") and tr.get("loci"):
+                target_locus = by_locus.get(tr["loci"][0])
+                if target_locus is not None:
+                    target_locus["long_reads"] = list(hit["long_reads"])[:10]
+    if hic_sidecar:
+        for tr in transfers:
+            keys = (str(tr.get("id")), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
+            hit = next((hic_sidecar[k] for k in keys if k in hic_sidecar), None)
+            if hit:
+                tr["hic"] = hit
     contigs = donor.get("contigs") or []
     labels = {each["name"]: each["label"] for each in contigs if "name" in each and "label" in each}
     contig_genes = {}
@@ -449,6 +490,7 @@ def rerank(document, repeats=None):
                      "info": each.get("info") or lib_info.get(each["name"]) or {}}
                     for each in contigs]
     sample_studies = {each["name"]: each.get("study") or each["name"] for each in samples}
+    sample_meta = {each["name"]: each for each in samples}
 
     alone = {each["name"]: each["alone"] for each in samples if each.get("alone") is not None}
     strong = {each["name"]: {c["name"]: c.get("strong", c["reads"]) for c in (each.get("donor_depth") or {}).get("contigs") or []}
@@ -463,7 +505,8 @@ def rerank(document, repeats=None):
         effective_repeats = _SavedRepeats(transfers)
 
     rank_transfers(transfers, loci, calling, len(samples), donor.get("name", "donor"), noise, labels or None,
-                   contigs=rank_contigs or None, sample_studies=sample_studies, repeats=effective_repeats)
+                   contigs=rank_contigs or None, sample_studies=sample_studies, repeats=effective_repeats,
+                   sample_reports=sample_reports, sample_meta=sample_meta)
     keep_reads(loci, transfers)
 
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}

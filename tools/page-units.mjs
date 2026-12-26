@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2212,6 +2212,52 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(pList.findAll(n => n.textContent === "CORO1C" && /coronin 1C/.test(readTip(n))).length >= 1, "viewPlaces Gene carries hover tip");
     assert.ok(pList.findAll(n => n.textContent === "chr12" && /133,275,309 bp/.test(readTip(n))).length >= 1, "viewPlaces Chr carries hover tip");
     assert.ok(pList.findAll(n => n.textContent === "SRR1" && /BC-3/.test(readTip(n))).length >= 1, "viewPlaces Sample carries hover tip");
+  });
+  check("cross-species TE upgrade UI: source/comp filters, extraTags without statusTag collision, orthogonal modality/context, long_reads/5mC, and Methods #m-addons/#m-longread", () => {
+    const bpL = { flank: "L", recipient: 1000, donor: 50, donor_chrom: "hiv1", orientation: "+", fragments: 6, split: 6, clipped: 0, reach: [70, 70] };
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 900, stop: 1100, samples: ["S_ONT"], n_samples: 1, grade: "publication_proven", meth: { n_span: 3, n_simplex_q20: 2, n_duplex: 1, host_pct: 78, ins_pct: 72, n_cpg: 28, ok: true, cgi_masked: false }, breakpoint: bpL, joins: [bpL], loci: ["S_ONT:1"] },
+        { ...engineCall(2, { tier: 2 }), virus: "is_x", chr: "chrM", start: 200, stop: 400, samples: ["S_CL"], n_samples: 1, source: "assembled", compartment: "mitochondrial", breakpoint: bpL, joins: [bpL], loci: ["S_CL:2"] },
+      ]),
+      donor: { name: "panel", length: 12000, genes: [{ contig: "is_x", name: "IS_cass", start: 1, end: 500, strand: "+", kind: "IS" }, { contig: "is_x", name: "phage_arm", start: 501, end: 1500, strand: "+", kind: "phage" }], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }, { name: "is_x", label: "IS_Phage", kind: "bacterial_te", length: 1500 }] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 100000], ["chrM", 16569]] },
+      samples: [
+        { name: "S_ONT", stage: "done", modality: "ont", tissue: "colon biopsy", tissue_context: "mucosal" },
+        { name: "S_CL", stage: "done", modality: "clonal", wga: true, tissue: "saliva", disease: "Chlamydia" },
+      ],
+      loci: [
+        { key: "S_ONT:1", id: 1, chr: "chr1", start: 900, stop: 1100, sample: "S_ONT", pairs: 7, fragments: 7, split: 6, discordant: 1, shared: 0, breakpoints: [bpL], detail: [[0, "S_ONT.1", [[930, 1000, 0, 70, "+"]], [[50, 119, 70, 0, "+", "hiv1"]], 3]], long_reads: [["ont_r1", 4000, [0, 1500, "+"], [1500, 2500, "+", 0], [2500, 4000, "+"], 1, "789" + ".".repeat(26) + "678"]] },
+        { key: "S_CL:2", id: 2, chr: "chrM", start: 200, stop: 400, sample: "S_CL", pairs: 5, fragments: 5, split: 5, discordant: 0, shared: 0, breakpoints: [bpL], detail: [], source: "assembled" },
+      ],
+    });
+    // Source & comp filters + 90-check parity
+    assert.equal(dom.count({ source: "assembled", tier: "all" }), 1);
+    assert.equal(dom.count({ comp: "mitochondrial", tier: "all" }), 1);
+    assert.equal(dom.count({ source: "library", comp: "nuclear", tier: "all" }), 1);
+    const t1 = dom.TRANSFERS.find(t => t.id === 1), t2 = dom.TRANSFERS.find(t => t.id === 2);
+    // extraTags keeps statusTag untouched while emitting Proven, 5mC ✓, Assembled
+    const ex1 = dom.extraTags(t1).map(n => n.textContent);
+    assert.ok(ex1.includes("Proven") && ex1.includes("5mC ✓"), `extraTags t1: ${JSON.stringify(ex1)}`);
+    assert.ok(dom.extraTags(t2).map(n => n.textContent).includes("Assembled"));
+    // Modality & context orthogonal to 5 MECE SAMPLE_GROUPS
+    same(api.SAMPLE_GROUPS.map(g => g.key), ["control_cell_line", "control_primary", "primary_blood", "primary_solid", "primary_tumor"]);
+    assert.equal(dom.sampleModalityTag("S_ONT").textContent, "ONT");
+    assert.equal(dom.sampleModalityTag("S_CL").textContent, "WGA");
+    assert.equal(dom.sampleContextTag("S_ONT").textContent, "Mucosal");
+    assert.equal(dom.sampleContextTag("S_CL").textContent, "Intracellular");
+    // chrM badge in insertionsTable and single-molecule long_reads row in drawAcross
+    const insNode = dom.viewInsertions({ query: new URLSearchParams("tier=all") }).node;
+    assert.ok(insNode.textContent.includes("chrM"), "chrM badge shown in insertions table");
+    const r1 = dom.readsOf(t1, "S_ONT");
+    assert.equal(r1.longReads.length, 1);
+    const lrHost = domContext.document.createElement("div");
+    dom.drawAcross(lrHost, r1, r1.pairs, r1.pairs);
+    assert.ok(lrHost.textContent.includes("Single-molecule long reads") && lrHost.findAll(n => (n.attrs.class ?? "") === "lr-cpg").length > 0, "drawAcross renders long_reads with CpG ticks");
+    // Methods page includes #m-addons and #m-longread with SVGs
+    const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    assert.ok(help.findAll(n => n.attrs.id === "m-addons").length === 1 && help.findAll(n => n.attrs.id === "m-longread").length === 1, "Methods includes #m-addons and #m-longread");
+    assert.ok(help.textContent.includes("3,844 GB") && help.textContent.includes("Publication-grade Proven") && help.textContent.includes("bacterial 6mA/4mC"));
   });
 }
 

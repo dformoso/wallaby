@@ -25,3 +25,17 @@ def test_diversity_and_strand_balance():
 
 def test_balanced_strands_not_flagged():
     assert binomial_two_sided_p(5, 10) > 0.9
+
+
+def test_archive_cram_depth_returns_none(tmp_path):
+    import json
+    from wallaby.clonality import is_archive_cram, local_ref_depth
+
+    cram = tmp_path / "SRR_TEST.wra.cram"
+    cram.write_bytes(b"")
+    cram.with_name("SRR_TEST.wra.json").write_text(json.dumps({"schema": 1, "reasons": {}}), encoding="utf-8")
+    assert is_archive_cram(cram) is True
+    assert local_ref_depth(cram, "chr1", 100) is None
+    res = allele_fraction(10, None)
+    assert res["vaf"] is None
+    assert res["clonality"] == "unknown_archive_depth"

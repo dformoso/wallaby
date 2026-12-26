@@ -116,9 +116,18 @@ def summarize(chrom, start, stop, indexes, usable, calling):
         and any(s.length >= EXACT_MIN_MATE for mate in each.donor for s in mate)
     )
     div = diversity_and_strand(pairs)
-    bq_vals = [each.baseq_mean for each in pairs if each.baseq_mean > 0]
-    mm_vals = [each.mismatch_rate for each in pairs if each.baseq_mean > 0 or each.mismatch_rate > 0]
-    jqual = {"baseq_mean": round(sum(bq_vals) / len(bq_vals), 1), "mismatch_rate": round(sum(mm_vals) / len(mm_vals), 4)} if bq_vals else None
+    bq_vals = [each.baseq_mean for each in pairs if each.baseq_mean is not None and each.baseq_mean > 0]
+    dropped_q = bool(pairs) and all(each.baseq_mean is None for each in pairs)
+    mm_vals = [each.mismatch_rate for each in pairs if (each.baseq_mean is not None and each.baseq_mean > 0) or each.mismatch_rate > 0 or dropped_q]
+    oh_vals = [each.overhang_mismatch_rate for each in pairs if getattr(each, "overhang_mismatch_rate", None) is not None]
+    jqual = None
+    if bq_vals or dropped_q:
+        jqual = {
+            "baseq_mean": None if dropped_q else round(sum(bq_vals) / len(bq_vals), 1),
+            "mismatch_rate": round(sum(mm_vals) / len(mm_vals), 4) if mm_vals else 0.0,
+        }
+        if oh_vals:
+            jqual["overhang_mismatch_rate"] = round(sum(oh_vals) / len(oh_vals), 4)
     out = {
         "chr": chrom, "start": start, "stop": stop, "reads": reads, "pairs": len(pairs),
         "fragments": len(fragments), "types": types, "kinds": dict(kinds),
@@ -131,6 +140,8 @@ def summarize(chrom, start, stop, indexes, usable, calling):
         "confidence": confidence(best, discordant, split, calling),
         "detail": detail(pairs, chrom, calling, start, stop),
     }
+    if dropped_q:
+        out["q_mode"] = "drop"
     if jqual:
         out["junction_quality"] = jqual
     return out

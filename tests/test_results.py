@@ -247,3 +247,47 @@ def test_classify_sample_group_and_assemble_propagation(tmp_path):
     doc = assemble(found)
     groups = {s["name"]: s["sample_group"] for s in doc["samples"]}
     assert groups == {"S1": "control_cell_line", "S2": "primary_blood", "S3": "primary_tumor"}
+
+
+def test_rerank_accepts_additive_sidecars():
+    from wallaby import pack
+    bp = {"recipient": 1000, "flank": "L", "orientation": "+", "donor_chrom": "HIV-1", "donor": 50,
+          "reads": 6, "split": 6, "clipped": 0, "fragments": 6, "microhomology": 2, "reach": [70, 70]}
+    doc = {
+        "version": 3,
+        "meta": {"calling": {"alpha": 0.05}, "annotated": False, "finished": True},
+        "donor": {"name": "HIV-1", "length": 9181, "circular": False, "genes": [], "contigs": [{"name": "HIV-1", "label": "HIV-1", "kind": "virus", "length": 9181, "circular": False}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000]]},
+        "samples": [{"name": "S1", "stage": "done", "tissue": "colon", "modality": "ont", "alone": 10}],
+        "transfers": [{
+            "id": 1, "rank": 1, "tier": 1, "tier_label": "Confirmed", "chr": "chr1", "start": 900, "stop": 1200,
+            "samples": ["S1"], "n_samples": 1, "loci": ["S1:1"], "reads": 7, "split": 6, "discordant": 1,
+            "score": 13.0, "confidence": "high", "donor": [1, 100], "virus": "HIV-1", "viruses": {"HIV-1": 7},
+            "genes": "", "where": "", "breakpoint": bp, "joins": [bp],
+        }],
+        "loci": [{
+            "id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 900, "stop": 1200,
+            "reads": 7, "pairs": 7, "fragments": 7, "types": ["split"], "kinds": {"1Md_1Mr": 1},
+            "split": 6, "discordant": 1, "shared": 0, "unique": 7, "score": 13.0, "confidence": "high",
+            "donor": [1, 100], "viruses": {"HIV-1": 7}, "breakpoints": [bp], "detail": [],
+        }],
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    lr_sidecar = {
+        "1": {
+            "meth": {"n_span": 3, "n_simplex_q20": 2, "n_duplex": 1, "host_pct": 78.0, "ins_pct": 71.0, "n_cpg": 25, "ok": True, "cgi_masked": False},
+            "long_reads": [["r1", 5000, [0, 2000, "+"], [2000, 3000, "+", 0], [3000, 5000, "+"], 1, "789" * 10 + "78"]],
+        }
+    }
+    hic_sidecar = {"1": {"cis_confirmed": True, "cis_contacts": 9, "trans_contacts": 1, "ratio": 9.0}}
+    rerank(doc, longread_sidecar=lr_sidecar, hic_sidecar=hic_sidecar)
+    tr = doc["transfers"][0]
+    assert tr["grade"] == "publication_proven"
+    assert tr["meth"]["n_duplex"] == 1
+    assert len(doc["loci"][0]["long_reads"]) == 1
+    # Ensure FORMAT=1 pack/unpack preserves transfer.meth and locus.long_reads verbatim
+    packed = pack.pack(doc)
+    assert packed["pack"]["v"] == 1
+    unpacked = pack.unpack(packed)
+    assert unpacked["transfers"][0]["meth"] == tr["meth"]
+    assert unpacked["loci"][0]["long_reads"] == doc["loci"][0]["long_reads"]

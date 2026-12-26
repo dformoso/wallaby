@@ -1,26 +1,41 @@
 """Organism-flank contamination sentinel.
 
 Screens unmapped or background reads against species-diagnostic marker sequences (e.g., mouse,
-rat, yeast, E. coli, Mycoplasma, plasmid backbones/UniVec). Real cross-species horizontal transfer
-places a foreign element inside human DNA without bulk DNA from the donor organism; contamination
-shows bulk reads from the donor organism across unrelated markers.
+rat, yeast, Mycoplasma, reagent kitome bacteria, intracellular/mucosal/oral flora, and plasmid
+backbones/UniVec). Real cross-species horizontal transfer places a foreign element inside human
+DNA without bulk DNA from an unexpected donor organism; expected sample flora (e.g. oral bacteria
+in saliva, gut anaerobes in colon) are flagged as elevated chimera risk rather than auto-demoted.
 """
 import re
 
 _BASE_CODE = {ord("A"): 0, ord("C"): 1, ord("G"): 2, ord("T"): 3,
               ord("a"): 0, ord("c"): 1, ord("g"): 2, ord("t"): 3}
 
+# Ordered most-specific first so pathogen/niche markers beat generic IS/Tn patterns.
 _SPECIES_PATTERNS = [
     (r"\bmus musculus\b|\bmouse\b|\biap\b|\bmusd\b|\betn\b|\bb1[_ ]mm\b|\bb2[_ ]mm\b|\bl1md\b", "mouse"),
     (r"\brattus\b|\brat\b", "rat"),
     (r"\bsaccharomyces\b|\bschizosaccharomyces\b|\byeast\b|\bty[1-5]\b|\btf[12]\b", "yeast"),
-    (r"\bescherichia\b|\be\.? ?coli\b|\bsalmonella\b|\bshigella\b|\bproteus\b|\btn[0-9]+\b|\bis[0-9]+\b", "bacteria"),
     (r"\bmycoplasma\b", "mycoplasma"),
+    (r"\bbradyrhizobium\b|\bralstonia\b|\bsphingomonas\b|\bmethylobacterium\b|\bburkholderia\b|\bcutibacterium\b|\bacinetobacter\b|\bstenotrophomonas\b|\bpseudomonas\b", "kitome_reagent"),
+    (r"\bchlamydia\b|\bmycobacterium\b|\brickettsia\b|\bcoxiella\b|\blegionella\b|\blisteria\b|\bbartonella\b|\bbrucella\b|\bis6110\b", "intracellular"),
+    (r"\bhelicobacter\b|\bh\.? ?pylori\b|\bbacteroides\b|\bclostridioides\b|\bclostridium\b|\blactobacillus\b|\benterococcus\b|\bakkermansia\b|\bctndot\b|\btn916\b|\btn5397\b|\btn4351\b", "mucosal_gut"),
+    (r"\bstreptococcus\b|\bprevotella\b|\bveillonella\b|\bfusobacterium\b|\bporphyromonas\b|\brothia\b|\bactinomyces\b|\bhaemophilus\b|\bneisseria\b|\btreponema\b", "oral_flora"),
+    (r"\bescherichia\b|\be\.? ?coli\b|\bsalmonella\b|\bshigella\b|\bklebsiella\b|\bproteus\b|\benterobacter\b|\btn[0-9]+\b|\bis[0-9]+\b", "enterobacterales"),
     (r"\bdrosophila\b|\bfly\b|\bmos1\b|\bminos\b|\bhobo\b|\bhermes\b|\bcopia\b|\bgypsy\b|\bp[_ ]dmel\b", "insect"),
     (r"\bzea mays\b|\bmaize\b|\btobacco\b|\bbarley\b|\barabidopsis\b|\bbare-?1\b|\btnt1\b|\bhelitron\b", "plant"),
     (r"\bpuc\d|\bplasmid\b|\bvector\b|\bunivec\b|\bpegfp|\bplko|\blenticrispr|\bpcdna", "vector"),
 ]
 _COMPILED_SPECIES = [(re.compile(pat, re.IGNORECASE), sp) for pat, sp in _SPECIES_PATTERNS]
+
+_ORAL_RE = re.compile(r"\b(?:saliva|buccal|oral|periodont\w*|gingiv\w*|plaque|tongue|pharyn\w*|tonsil)\b", re.I)
+_GUT_RE = re.compile(r"\b(?:colon|colorectal|rectum|rectal|gut|intestin\w*|ileum|cecum|stool|fecal|ibd|crohn|ulcerative colitis|crc)\b", re.I)
+_GASTRIC_RE = re.compile(r"\b(?:gastric|stomach|pylori|antrum|fundus|duoden\w*)\b", re.I)
+_LUNG_RE = re.compile(r"\b(?:cystic fibrosis|\bcf\b|sputum|bronch\w*|airway|lung)\b", re.I)
+_INTRA_RE = re.compile(r"\b(?:chlamydia|salmonella|mycobacterium|tuberculosis|rickettsia|coxiella|legionella|listeria|bartonella|brucella|intracellular)\b", re.I)
+_CONTROL_RE = re.compile(r"\b(?:control_cell_line|control_primary|cell line|hela|hek293|293t|blood|pbmc|buffy|marrow)\b", re.I)
+
+LEGACY_BACTERIA_BUCKETS = frozenset({"kitome_reagent", "intracellular", "mucosal_gut", "oral_flora", "enterobacterales"})
 
 
 def canonical_kmers(seq, k=25):
@@ -43,9 +58,9 @@ def canonical_kmers(seq, k=25):
 
 
 def build_index(species_sequences, k=25, stride=1):
-    """Builds {canonical_kmer: set_of_species} from {species: [seq1, seq2, ...]}.
+    """Builds {canonical_kmer: species} from {species: [seq1, seq2, ...]}.
 
-    Drop k-mers shared by multiple species so each retained k-mer is diagnostic of one organism.
+    Drops k-mers shared by multiple species so each retained k-mer is diagnostic of one organism.
     """
     owner = {}
     for species, seqs in species_sequences.items():
@@ -84,19 +99,80 @@ def scan_reads(reads, index, k=25, max_reads=50_000):
     return {"checked": checked, "k": k, "species": report}
 
 
+def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=50_000):
+    """Streams unmapped and half-mapped reads sequentially from a `.wra.cram` or BAM into `scan_reads()`."""
+    import pysam
+
+    is_cram = str(cram_path).lower().endswith(".cram")
+    if is_cram and not reference_fasta:
+        raise ValueError(f"reference_fasta is required to read CRAM archive {cram_path}")
+    open_mode = "rc" if is_cram else "rb"
+    open_kwargs = {"reference_filename": str(reference_fasta)} if is_cram else {}
+
+    def iter_reads():
+        with pysam.AlignmentFile(str(cram_path), open_mode, **open_kwargs) as bam:
+            for rec in bam.fetch(until_eof=True):
+                if rec.is_secondary or rec.is_supplementary:
+                    continue
+                if rec.is_unmapped or rec.mate_is_unmapped:
+                    seq = rec.query_sequence
+                    if seq:
+                        yield seq
+
+    return scan_reads(iter_reads(), index, k=k, max_reads=max_reads)
+
+
 def species_of_donor(donor_label, info=None):
     """Maps a donor element (label + info dict) to its sentinel organism bucket, or None."""
     info = info or {}
-    text = " ".join(str(x) for x in (donor_label, info.get("Organism", ""), info.get("Class", ""), info.get("Notes", "")) if x)
+    text = " ".join(
+        str(x) for x in (donor_label, info.get("Organism", ""), info.get("Family", ""), info.get("Class", ""), info.get("Notes", ""))
+        if x
+    )
     for pat, sp in _COMPILED_SPECIES:
         if pat.search(text):
             return sp
     return None
 
 
-def annotate_contamination(transfers, sample_reports, contigs):
-    """Flags transfers whose sample has moderate/high bulk DNA from the donor element's source organism."""
+def expected_flora_for_sample(sample_meta):
+    """Returns the set of taxon buckets considered expected endogenous/infection flora for a sample."""
+    if not sample_meta:
+        return set()
+    blob = " ".join(
+        str(sample_meta.get(k) or "")
+        for k in ("tissue", "tissue_context", "disease", "infection", "sample_title", "description")
+    )
+    grp = str(sample_meta.get("sample_group") or "")
+    expected = set()
+    if _ORAL_RE.search(blob):
+        expected.add("oral_flora")
+    if _GUT_RE.search(blob):
+        expected.update(("mucosal_gut", "enterobacterales"))
+    if _GASTRIC_RE.search(blob):
+        expected.add("mucosal_gut")
+    if _LUNG_RE.search(blob):
+        expected.update(("oral_flora", "kitome_reagent"))
+    if _INTRA_RE.search(blob):
+        expected.update(("intracellular", "enterobacterales"))
+    if not expected and _CONTROL_RE.search(f"{grp} {blob}"):
+        return set()
+    return expected
+
+
+def is_expected_flora(species, sample_meta):
+    """Returns True when `species` is expected flora for the sample's tissue/infection metadata."""
+    return species in expected_flora_for_sample(sample_meta)
+
+
+def annotate_contamination(transfers, sample_reports, contigs, sample_meta=None):
+    """Flags transfers whose sample has moderate/high bulk DNA from the donor element's source organism.
+
+    Unexpected kitome/contaminants emit `organism_background` (which caps tier in `rank.py`);
+    expected matched-tissue flora emit `flora_chimera_risk` (flag only, no automatic tier cap).
+    """
     by_name = {c["name"]: c for c in contigs}
+    meta_map = sample_meta or {}
     flagged = 0
     for transfer in transfers:
         contig = by_name.get(transfer.get("virus") or "")
@@ -107,19 +183,39 @@ def annotate_contamination(transfers, sample_reports, contigs):
             continue
         hits = []
         for s_name in transfer.get("samples") or []:
-            rep = (sample_reports.get(s_name) or {}).get("species", {}).get(sp)
+            sp_map = (sample_reports.get(s_name) or {}).get("species", {})
+            rep = sp_map.get(sp)
+            if rep is None and sp in LEGACY_BACTERIA_BUCKETS:
+                rep = sp_map.get("bacteria")
             if rep and rep["risk"] in ("moderate", "high"):
-                hits.append({"sample": s_name, "species": sp, **rep})
-        if hits:
-            transfer["contamination"] = hits
-            flags = transfer.setdefault("flags", [])
+                role = "expected_flora" if is_expected_flora(sp, meta_map.get(s_name)) else "unexpected_kitome"
+                hits.append({"sample": s_name, "species": sp, "role": role, **rep})
+        if not hits:
+            continue
+        transfer["contamination"] = hits
+        flags = transfer.setdefault("flags", [])
+        unexpected = [h for h in hits if h["role"] != "expected_flora"]
+        if unexpected:
             if not any(f.get("code") == "organism_background" for f in flags):
-                top_hit = max(hits, key=lambda h: h["fraction"])
+                top_hit = max(unexpected, key=lambda h: h["fraction"])
                 flags.append({
                     "code": "organism_background",
-                    "text": (f"Bulk {sp} DNA detected in {len(hits)} sample(s) (up to {top_hit['reads']:,} of "
-                             f"{top_hit['checked']:,} sampled background reads, {top_hit['fraction']*100:.2f}%): "
-                             f"likely organism/vector contamination rather than horizontal transfer."),
+                    "text": (
+                        f"Bulk {sp} DNA detected in {len(unexpected)} sample(s) (up to {top_hit['reads']:,} of "
+                        f"{top_hit['checked']:,} sampled background reads, {top_hit['fraction']*100:.2f}%): "
+                        f"unexpected organism/kitome contamination rather than horizontal transfer."
+                    ),
                 })
-            flagged += 1
+        else:
+            if not any(f.get("code") == "flora_chimera_risk" for f in flags):
+                top_hit = max(hits, key=lambda h: h["fraction"])
+                flags.append({
+                    "code": "flora_chimera_risk",
+                    "text": (
+                        f"Expected {sp} sample flora detected in {len(hits)} sample(s) (up to {top_hit['reads']:,} of "
+                        f"{top_hit['checked']:,} background reads, {top_hit['fraction']*100:.2f}%): "
+                        f"elevated ligation-chimera risk; verify with single-molecule host-insert-host proof."
+                    ),
+                })
+        flagged += 1
     return flagged

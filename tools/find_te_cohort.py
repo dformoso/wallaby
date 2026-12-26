@@ -164,7 +164,15 @@ EXCLUDE_REGEX = re.compile(r"\b(?:lcl|ipsc|pdx|adna|wga|mda|pta|na\d{5}|hg\d{5}|
 TUMOR_WORDS = ("tumor", "tumour", "cancer", "carcinoma", "leukemia", "leukaemia", "lymphoma", "melanoma", "glioma", "glioblastoma", "sarcoma", "myeloma", "neoplasm", "metastatic", "adenocarcinoma")
 
 
-def exclusion_reason(ena_row, bs_row=None):
+def is_wga_record(ena_row, bs_row=None):
+    parts = [ena_row.get(k) or "" for k in ("study_title", "sample_title", "sample_description", "description")]
+    if bs_row:
+        parts.extend(bs_row.get(k) or "" for k in ("biosample_title", "comment"))
+    blob = " ".join(str(x) for x in parts if x).lower()
+    return bool(re.search(r"\b(?:wga|mda|pta|malbac|whole[- ]genome amplification)\b", blob))
+
+
+def exclusion_reason(ena_row, bs_row=None, include_clonal=False):
     """Returns a short rejection reason string if a candidate should be excluded, else None."""
     if (ena_row.get("cell_line") or "").strip():
         return "ena_cell_line"
@@ -177,7 +185,10 @@ def exclusion_reason(ena_row, bs_row=None):
     if bs_row:
         parts.extend(bs_row.get(k) or "" for k in ("biosample_title", "comment", "tissue", "cell_line", "cell_type", "disease"))
     blob = " ".join(str(x) for x in parts if x).lower()
+    clonal_allowed = {"organoid", "colony of", "clonal line"} if include_clonal else set()
     for pat in EXCLUDE_SUBSTRINGS:
+        if pat in clonal_allowed:
+            continue
         if pat in blob:
             return f"kw:{pat}"
     m = EXCLUDE_REGEX.search(blob)
@@ -298,6 +309,7 @@ def main(argv=None):
     parser.add_argument("--max-per-study-age", type=int, default=2, help="Max runs sharing (study, rounded age) in age-stratified mode")
     parser.add_argument("--pool-per-study", type=int, default=15, help="Max candidates per BioProject sent to BioSample fetch")
     parser.add_argument("--samn-only", action="store_true", help="Restrict ENA candidate search to SAMN* BioSamples")
+    parser.add_argument("--include-clonal", action="store_true", help="Allow natural clonal expansions (organoid, colony of, clonal line); WGA/MDA/PTA remain excluded/flagged")
     args = parser.parse_args(argv)
 
     out_dir = Path(args.out)

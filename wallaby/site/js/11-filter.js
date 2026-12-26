@@ -45,7 +45,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", chr: "", where: "", gene: "", region: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
+const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
 const FIELDS = Object.keys(NO_FILTER);
 
 // Canonical filter shape for equality comparison
@@ -67,6 +67,8 @@ function tidy(filter = {}) {
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
   f.group = cleanGroupFilter(f.group);
   f.age = cleanAgeFilter(f.age);
+  f.source = f.source === "assembled" || f.source === "library" ? f.source : "";
+  f.comp = f.comp === "mitochondrial" || f.comp === "nuclear" ? f.comp : "";
   f.shared = Boolean(f.shared);
   f.q = (f.q ?? "").trim();
   f.order = f.order === "engine" ? "engine" : "";
@@ -77,7 +79,7 @@ function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
     tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
-    sample: get("sample"), group: get("group"), age: get("age"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
+    sample: get("sample"), group: get("group"), age: get("age"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
   });
 }
 // The filter as the parts of an address, without what is not asked
@@ -106,6 +108,8 @@ const TESTS = {
   where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
   gene: f => { const wanted = f.gene.toUpperCase(); return wanted ? transfer => transfer.v.genes.some(name => name.toUpperCase() === wanted) : null; },
   region: f => { if (!f.region) return null; const area = parseRegion(f.region); return transfer => Boolean(area) && overlaps(transfer, area); },
+  source: f => (!f.source ? null : transfer => transfer.v.source === f.source),
+  comp: f => (!f.comp ? null : transfer => transfer.v.comp === f.comp),
   caution: f => (!f.caution ? null : f.caution === "any" ? transfer => transfer.v.flagCodes.length > 0 : f.caution === "none" ? transfer => !transfer.v.flagCodes.length : transfer => transfer.v.flagCodes.includes(f.caution)),
   shared: f => (f.shared ? transfer => transfer.v.nsamples >= 2 : null),
   q: f => wordTest(f.q),
@@ -147,9 +151,9 @@ function selectPlaces(filter) {
   if (!kept.has(key)) {
     const area = f.region ? parseRegion(f.region) : null, word = wordTest(f.q), wanted = f.where.split(",").filter(Boolean), gene = f.gene.toUpperCase();
     kept.set(key, LOCI.filter(locus => {
-      const ld = donorOfLocus(locus), lk = CONTIG.get(ld)?.kind;
+      const ld = donorOfLocus(locus), lk = CONTIG.get(ld)?.kind, ls = locus.source === "assembled" ? "assembled" : "library", lc = MITOCHONDRIAL.test(locus.chr ?? "") ? "mitochondrial" : "nuclear";
       return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.group || sampleGroupMatches(SAMPLE_GROUP.get(locus.sample) ?? "", f.group)) && (!f.age || ageMatches(SAMPLE_AGE.get(locus.sample) ?? null, f.age)) && (!f.donor.length || f.donor.includes(ld))
-        && kindMatches(lk, f.kind)
+        && kindMatches(lk, f.kind) && (!f.source || ls === f.source) && (!f.comp || lc === f.comp)
         && (!f.family || donorFamily(ld).toLowerCase() === f.family.toLowerCase())
         && (!f.chr || locus.chr === f.chr)
         && (!wanted.length || wanted.includes(locus.where || "unknown")) && (!gene || geneNames(locus.genes).some(name => name.toUpperCase() === gene)) && (!f.region || (area && overlaps(locus, area))) && (!word || word(locus));
@@ -167,7 +171,8 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "bulk donor organism DNA",
   known_human_te_site: "known human TE site", negative_control: "negative control",
   mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "masked donor repeat patch",
-  clipped_mates: "double-clipped host mates",
+  clipped_mates: "double-clipped host mates", flora_chimera_risk: "expected flora chimera risk",
+  contig_unverified: "unverified ref-free contig", long_homology_cap: "excessive homology (>20 bp)",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {
@@ -194,6 +199,8 @@ function conditions(filter) {
   if (f.gene) put("gene", `gene ${f.gene}`);
   if (f.where) put("where", f.where.split(",").map(where => WHERE[where] ?? where).join(" or "));
   if (f.region) { const area = parseRegion(f.region); put("region", area ? region(area.chr, area.start, area.stop) : f.region); }
+  if (f.source) put("source", f.source === "assembled" ? "ref-free assembled" : "library match");
+  if (f.comp) put("comp", f.comp === "mitochondrial" ? "chrM (mitochondrial)" : "nuclear");
   if (f.caution) put("caution", f.caution === "any" ? "with a caution" : f.caution === "none" ? "without cautions" : cautionWord(f.caution));
   if (f.shared) put("shared", "in 2 or more samples");
   if (f.q) put("q", `“${f.q}”`);
@@ -209,7 +216,7 @@ function tierChoices(filter) {
   return choices;
 }
 // Single-pass exact counts for a facet menu on the insertions list: matches count({ ...filter, [field]: value })
-const FACET_FIELDS = new Set(["sample", "chr", "where", "shared", "caution"]);
+const FACET_FIELDS = new Set(["sample", "chr", "where", "source", "comp", "shared", "caution"]);
 function facetCounts(filter, field) {
   const base = select(without(filter, field)), counts = new Map();
   const bump = k => counts.set(k, (counts.get(k) ?? 0) + 1);
@@ -217,6 +224,8 @@ function facetCounts(filter, field) {
     if (field === "sample") for (const sName of unique(t.v.samples)) bump(sName);
     else if (field === "chr") bump(t.chr);
     else if (field === "where") bump(t.v.where || "unknown");
+    else if (field === "source") bump(t.v.source);
+    else if (field === "comp") bump(t.v.comp);
     else if (field === "shared") { if (t.v.nsamples >= 2) bump("true"); }
     else if (field === "caution") {
       const codes = unique(t.v.flagCodes);

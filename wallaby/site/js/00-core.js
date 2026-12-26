@@ -184,6 +184,10 @@ const GLOSSARY = {
   duplication: ["Duplication", "The share of reads that are copies of the same DNA fragment."],
   q30: ["Bases at quality 30", "The share of bases that the sequencer calls with less than 1 error in 1,000."],
   insert: ["Fragment length", "The most common length of the DNA fragments, as far as the read pairs show it. Also called the insert size."],
+  assembled: ["Ref-free contig", "An insertion discovered directly from opposing soft-clip overhangs in saved .wra.cram archives without pre-selecting a donor reference, then classified with MMseqs2/BLAST."],
+  five_mc: ["5mC CpG", "Mammalian DNA methylation on CG dinucleotides measured by native PacBio HiFi or ONT reads. Real integrated DNA adopts flanking host methylation; bacterial 6mA/4mC are excluded."],
+  proven: ["Publication-grade Proven", "Highest badge above Tier 1: requires ≥2–3 uninterrupted single-molecule host–insert–host long reads plus clonal PCR+Sanger or matched cis Hi-C confirmation."],
+  wra: ["Profile B .wra.cram", "Wallaby-lossless cleaned CRAM archive storing both primary mates of unmapped, split, discordant, clipped (≥8 bp; ≥5 bp at MAPQ=0), indel (≥3 bp), or high-NM (>3.5%) pairs. Drops Q-scores (fake Q40 'I') and clean ref-spanning pairs."],
 };
 // A word with its explanation: a button, so that touch and the keyboard get it as the pointer does. The text opens in place, below.
 function term(key, label) {

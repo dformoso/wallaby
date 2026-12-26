@@ -38,6 +38,9 @@ const HELD_CAUSES = [
   ["known_human_te_site", "it lies inside a known human reference transposon"],
   ["masked_patch", "reads span only a short host segment enclosed by donor matches with no flanking host pairs"],
   ["clipped_mates", "most human-side matches of its unresolved pairs are clipped on both ends (embedded short match, not a full human mate)"],
+  ["contig_unverified", "its reference-free assembled contig lacks full support (≥5 fragments, both flanks, consensus ≥0.90, MMseqs2/BLAST hit)"],
+  ["long_homology_cap", "shared microhomology at the join exceeds 20 bp"],
+  ["organism_background", "unexpected bulk kitome/organism DNA was detected in the sample"],
 ];
 const heldText = v => {
   const causes = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([, text]) => text);
@@ -190,11 +193,13 @@ const evOut = (f = [], a = [], note = "", block = false) => ({ forText: f.filter
 const EVIDENCE_FACTORS = [
   {
     id: "junction", label: "Junction proof",
-    codes: ["unresolved", "single_fragment", "short_overhang", "short_donor_overhang", "short_host_overhang", "few_split_reads", "long_homology"],
+    codes: ["unresolved", "single_fragment", "short_overhang", "short_donor_overhang", "short_host_overhang", "few_split_reads", "long_homology", "long_homology_cap", "contig_unverified"],
     eval(t, v, c) {
       const a = [], f = [], p = v.point;
       let b = false;
       if (!c.res || c.has("unresolved")) { a.push(`No split read crosses the join (position known only within ${number(Math.max(1, (t.stop ?? 0) - (t.start ?? 0) + 1))} bp)`); b = true; }
+      if (c.has("contig_unverified")) { a.push("Ref-free assembled contig lacks full support (needs ≥5 frags, 2 flanks, ≥0.90 consensus, MMseqs2/BLAST hit)"); b = true; }
+      if (c.has("long_homology_cap")) { a.push("Excessive shared microhomology (>20 bp) caps tier at Possible"); b = true; }
       if (c.has("single_fragment") || (c.res && (p?.split ?? 0) === 1)) a.push("Only 1 split fragment crosses the best join");
       if (c.has("short_overhang")) { a.push("Split reach stops short of 35 bp (or <30 unique bp past shared bases) — join not proven"); b = true; }
       else {
@@ -208,6 +213,8 @@ const EVIDENCE_FACTORS = [
         const sh = v.fragments && v.chimeric / v.fragments >= SPLIT_SHARE ? `, ${shareText(v.chimeric / v.fragments)} split` : "";
         f.push(`Exact join read through by ${plural(p.split, "split fragment")}${r}${sh}`);
       }
+      if (t.meth?.n_span >= 2) f.push(`Long-read span: ${number(t.meth.n_span)} uninterrupted read(s)${t.meth.n_duplex ? ` (${number(t.meth.n_duplex)} duplex)` : ""}`);
+      if (t.grade === "publication_proven") f.push("Publication-grade Proven (long reads + orthogonal confirmation)");
       return evOut(f, a, "", b);
     },
   },
@@ -264,7 +271,7 @@ const EVIDENCE_FACTORS = [
   },
   {
     id: "donor", label: "Donor validity",
-    codes: ["donor_absent", "lab_vector", "negative_control", "other_species", "shared_donor_end", "organism_background"],
+    codes: ["donor_absent", "lab_vector", "negative_control", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
     eval(t, _, c) {
       const a = [], f = [], k = c.contig?.kind;
       let b = false;
@@ -272,7 +279,8 @@ const EVIDENCE_FACTORS = [
       if (c.has("lab_vector") || k === "vector") { a.push("Matches a lab vector or plasmid-backbone decoy"); b = true; }
       if (c.has("negative_control") || k === "control") { a.push("Matches a non-human negative-control element"); b = true; }
       if (c.has("other_species")) a.push(`Element of ${c.contig?.info?.Organism ?? "another species"} not marked as a human-cell tool`);
-      if (c.has("organism_background")) a.push("Bulk DNA from the donor organism detected in sample");
+      if (c.has("organism_background")) { a.push("Unexpected bulk kitome/organism DNA detected in sample"); b = true; }
+      if (c.has("flora_chimera_risk")) a.push("Expected sample flora present (elevated chimera risk; verify with single-molecule read)");
       if (c.has("shared_donor_end")) a.push(`Same donor base joins ${t.shared_end?.places ?? "multiple"} other host sites in this sample`);
       if (!b && !c.has("other_species")) {
         const kw = KIND_WORD[k] ?? "donor";

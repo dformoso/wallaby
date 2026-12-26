@@ -43,7 +43,8 @@ class Evidence:
     passes: bool  # some mate meets the read filters
     fragment: tuple  # equal for pairs that start at the same places, which are copies of one molecule
     mismatch_rate: float = 0.0  # approximate mismatches per aligned base across primary recipient alignments
-    baseq_mean: float = 0.0  # mean PHRED base quality across primary mates (0 when missing)
+    baseq_mean: float | None = 0.0  # mean PHRED base quality across primary mates (None when q_mode='drop', 0 when missing)
+    overhang_mismatch_rate: float | None = None  # approximate mismatches per aligned base across primary donor alignments
 
 
 def mate_status(first, second, legacy_flags=False, min_mapped=0):
@@ -74,7 +75,7 @@ def start_of(segment):
     return (segment.chrom, segment.strand, segment.start if segment.strand == "+" else segment.end)
 
 
-def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None, mismatch_rate=0.0, baseq_mean=0.0):
+def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None, mismatch_rate=0.0, baseq_mean=0.0, overhang_mismatch_rate=None):
     """Evidence for one pair, or None when it neither crosses nor contains a junction.
 
     `donor` and `recipient` each hold the segments of mate 1 and mate 2. `kind` fixes the pair's kind
@@ -100,7 +101,7 @@ def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None, m
         sample, name, kind, found, donor, recipient,
         any(each.mapq >= rules.unique_mapq for each in (*recipient[0], *recipient[1]) if each.primary),
         passed, tuple(sorted(start_of(each) for each in primary)),
-        mismatch_rate, baseq_mean,
+        mismatch_rate, baseq_mean, overhang_mismatch_rate,
     )
 
 
@@ -136,11 +137,12 @@ def mates_of(group):
     return (tuple(segments[0]), tuple(segments[1])), primaries
 
 
-def read_evidence(sample, donor_bam, recipient_bam, rules=Rules()):
+def read_evidence(sample, donor_bam, recipient_bam, rules=Rules(), q_mode="keep"):
     """Evidence for every crossing pair, reading the two BAM files together.
 
     Both files list the same pairs in the same order: the recipient was aligned from reads taken
-    in order from the donor file.
+    in order from the donor file. Set `q_mode="drop"` when rescanning Profile B `.wra.cram`
+    archives so synthetic Q40 `'I'` qualities are recorded as `baseq_mean=None`.
     """
     recipient_groups = read_groups(recipient_bam)
     totals = {"pairs": 0, "crossing": 0, "split": 0}
@@ -164,9 +166,23 @@ def read_evidence(sample, donor_bam, recipient_bam, rules=Rules()):
                 nm_total += rec.get_tag("NM")
                 aln_total += rec.query_alignment_length
         mm_rate = round(nm_total / aln_total, 4) if aln_total else 0.0
-        quals = [q for rec in primaries if rec is not None and rec.query_qualities for q in rec.query_qualities]
-        bq_mean = round(sum(quals) / len(quals), 1) if quals else 0.0
-        evidence = classify(sample, name, donor, recipient, passed, rules, mismatch_rate=mm_rate, baseq_mean=bq_mean)
+        d_nm = d_aln = 0
+        for rec in group:
+            if rec.is_unmapped or rec.is_secondary or rec.is_supplementary:
+                continue
+            if rec.has_tag("NM") and rec.query_alignment_length:
+                d_nm += rec.get_tag("NM")
+                d_aln += rec.query_alignment_length
+        donor_mm_rate = round(d_nm / d_aln, 4) if d_aln else None
+        if q_mode == "drop":
+            bq_mean = None
+        else:
+            quals = [q for rec in primaries if rec is not None and rec.query_qualities for q in rec.query_qualities]
+            bq_mean = round(sum(quals) / len(quals), 1) if quals else 0.0
+        evidence = classify(
+            sample, name, donor, recipient, passed, rules,
+            mismatch_rate=mm_rate, baseq_mean=bq_mean, overhang_mismatch_rate=donor_mm_rate,
+        )
         if evidence:
             found.append(evidence)
             totals["crossing"] += bool(evidence.kind)

@@ -875,3 +875,55 @@ def test_clipped_mates_demotes_unresolved_double_clipped_island_and_keeps_genuin
     ]
     loc = summarize("chr5", 1000, 1149, [0, 1, 2], ev, CALLING)
     assert loc["discordant"] == 3 and loc["counted_pairs_exact"] == 2
+
+
+def test_publication_proven_assembled_caps_kitome_vs_flora_and_mmej():
+    # 1. Publication-grade Proven badge on T1 (requires long-read span >= 2 + PCR or cis Hi-C; trans-only Hi-C does not upgrade)
+    bp = {**point(1000, 6, donor=50), "reach": [70, 70], "microhomology": 2}
+    m1 = [locus("s1", 1, [bp], chr="chr1", start=900, stop=1200, fragments=7, unique=7, split=6, discordant=1)]
+    t_trans = transfer(m1, chr="chr1", virus="HIV-1", split=6, discordant=1, meth={"n_span": 3, "n_simplex_q20": 2, "n_duplex": 1, "host_pct": 70.0, "ins_pct": 65.0, "n_cpg": 20, "ok": True, "cgi_masked": False}, hic={"cis_confirmed": False, "trans_contacts": 10})
+    r_trans = rank_transfers([t_trans], m1, CALLING, 1, "panel")[0]
+    assert r_trans["tier"] == 1 and "grade" not in r_trans
+
+    t_proven = transfer(m1, chr="chr1", virus="HIV-1", split=6, discordant=1, meth={"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "host_pct": None, "ins_pct": None, "n_cpg": 0, "ok": None, "cgi_masked": True}, clonal_pcr_confirmed=True)
+    r_proven = rank_transfers([t_proven], m1, CALLING, 1, "panel")[0]
+    assert r_proven["tier"] == 1 and r_proven["grade"] == "publication_proven"
+
+    # 2. Assembled contigs: supported caps at T2; unsupported caps at T3
+    t_asm_ok = transfer(m1, chr="chr1", virus="IS26", split=6, discordant=0, source="assembled",
+                        assembly={"consensus_ok": True, "classification": {"status": "known_match"}})
+    m_both = [locus("s1", 2, [bp, {**point(1004, 5, donor=500, flank="R", orientation="+"), "reach": [70, 70]}], chr="chr1", start=900, stop=1200, fragments=7, unique=7, split=6, discordant=0)]
+    t_asm_ok["loci"] = ["s1:2"]
+    t_asm_ok["joins"] = m_both[0]["breakpoints"]
+    r_asm_ok = rank_transfers([t_asm_ok], m_both, CALLING, 1, "panel")[0]
+    assert r_asm_ok["tier"] == 2 and "contig_unverified" not in r_asm_ok
+
+    t_asm_bad = transfer(m1, chr="chr1", virus="assembled_unknown", split=6, discordant=0, source="assembled",
+                         assembly={"consensus_ok": True, "classification": {"status": "novel_or_unclassified"}})
+    r_asm_bad = rank_transfers([t_asm_bad], m1, CALLING, 1, "panel")[0]
+    assert r_asm_bad["tier"] == 3 and r_asm_bad["contig_unverified"] is True
+
+    # 3. MMEJ: |mh| = 15 survives as T1; |mh| = 24 caps at T3 in rank_transfers (tier_of unchanged)
+    bp_mmej = {**point(1000, 6, donor=50), "reach": [80, 80], "microhomology": 15}
+    m_mmej = [locus("s1", 3, [bp_mmej], chr="chr2", start=900, stop=1200, fragments=7, unique=7, split=6, discordant=1)]
+    r_mmej = rank_transfers([transfer(m_mmej, chr="chr2", split=6, discordant=1)], m_mmej, CALLING, 1, "panel")[0]
+    assert r_mmej["tier"] == 1 and "long_homology_cap" not in r_mmej
+
+    bp_long = {**point(1000, 6, donor=50), "reach": [90, 90], "microhomology": 24}
+    m_long = [locus("s1", 4, [bp_long], chr="chr3", start=900, stop=1200, fragments=7, unique=7, split=6, discordant=1)]
+    r_long = rank_transfers([transfer(m_long, chr="chr3", split=6, discordant=1)], m_long, CALLING, 1, "panel")[0]
+    assert r_long["tier"] == 3 and r_long["long_homology_cap"] is True
+
+    # 4. Unexpected kitome >= 0.5% demotes to T4; expected flora stays T1 with flora_chimera_risk flag
+    contigs = [{"name": "ISFn1", "label": "ISFn1", "kind": "bacterial_te", "length": 1200, "info": {"Organism": "Fusobacterium nucleatum"}}]
+    rep = {"checked": 1000, "k": 21, "species": {"oral_flora": {"reads": 10, "checked": 1000, "fraction": 0.01, "risk": "high"}}}
+    r_kit = rank_transfers([transfer(m1, chr="chr4", virus="ISFn1", split=6, discordant=1)], m1, CALLING, 1, "panel",
+                           contigs=contigs, sample_reports={"s1": rep}, sample_meta={"s1": {"tissue": "whole blood"}})[0]
+    assert r_kit["tier"] == 4 and r_kit["kitome_demoted"] == 4
+    r_flora = rank_transfers([transfer(m1, chr="chr4", virus="ISFn1", split=6, discordant=1)], m1, CALLING, 1, "panel",
+                             contigs=contigs, sample_reports={"s1": rep}, sample_meta={"s1": {"tissue": "saliva"}})[0]
+    assert r_flora["tier"] == 1 and "flora_chimera_risk" in {f["code"] for f in r_flora["flags"]}
+
+    # 5. chrM sets compartment="mitochondrial" while staying tier=3
+    r_mito = rank_transfers([transfer(m1, chr="chrM", virus="HIV-1", split=6, discordant=1)], m1, CALLING, 1, "panel")[0]
+    assert r_mito["tier"] == 3 and r_mito["compartment"] == "mitochondrial"

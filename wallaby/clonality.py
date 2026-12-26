@@ -90,6 +90,8 @@ def diversity_and_strand(pairs):
 def allele_fraction(alt_fragments, ref_depth):
     """Estimates variant allele fraction (VAF) and clonality class from alt fragments vs ref depth."""
     alt = max(0, int(alt_fragments))
+    if ref_depth is None:
+        return {"vaf": None, "ci_low": None, "ci_high": None, "alt": alt, "ref": None, "clonality": "unknown_archive_depth"}
     ref = max(0, int(ref_depth))
     total = alt + ref
     if total == 0:
@@ -114,13 +116,46 @@ def allele_fraction(alt_fragments, ref_depth):
     }
 
 
-def local_ref_depth(bam_path, chrom, pos, window=20):
-    """Counts properly aligned reference-spanning reads across [pos-window, pos+window] in a coordinate-sorted BAM."""
+def is_archive_cram(bam_path):
+    """Returns True for Wallaby-lossless `.wra.cram` archives that drop clean ref-spanning pairs."""
+    import json
+    from pathlib import Path
+    path = Path(bam_path)
+    name = path.name
+    if name.lower().endswith(".wra.cram"):
+        return True
+    sidecars = [path.with_suffix(".wra.json")]
+    if name.lower().endswith(".cram"):
+        sidecars.insert(0, path.with_name(name[:-len(".cram")] + ".wra.json"))
+    for sc in sidecars:
+        if sc.exists():
+            try:
+                meta = json.loads(sc.read_text(encoding="utf-8"))
+                if "schema" in meta and "reasons" in meta:
+                    return True
+            except (OSError, ValueError):
+                pass
+    return False
+
+
+def local_ref_depth(bam_path, chrom, pos, window=20, reference_fasta=None, allow_archive=False):
+    """Counts properly aligned reference-spanning reads across [pos-window, pos+window].
+
+    Returns `None` on Wallaby Profile B `.wra.cram` archives unless `allow_archive=True`, because
+    clean reference-spanning pairs were stripped during archiving.
+    """
+    if not allow_archive and is_archive_cram(bam_path):
+        return None
     import pysam
     start = max(0, int(pos) - window - 1)
     end = int(pos) + window
+    is_cram = str(bam_path).lower().endswith(".cram")
+    if is_cram and not reference_fasta:
+        raise ValueError(f"reference_fasta is required to read CRAM file {bam_path}")
+    open_mode = "rc" if is_cram else "rb"
+    open_kwargs = {"reference_filename": str(reference_fasta)} if is_cram else {}
     count = 0
-    with pysam.AlignmentFile(str(bam_path), "rb") as bam:
+    with pysam.AlignmentFile(str(bam_path), open_mode, **open_kwargs) as bam:
         for rec in bam.fetch(chrom, start, end):
             if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.is_duplicate:
                 continue

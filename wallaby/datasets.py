@@ -24,6 +24,9 @@ class Sample:
     pairs: int = 0  # read pairs, when known
     study: str = ""  # the project it belongs to
     note: str = ""  # what the sample is
+    modality: str = "bulk"  # bulk, clonal, hifi, ont
+    wga: bool = False  # True when MDA/PTA/MALBAC whole-genome amplification was used
+    tissue_context: str = ""  # mucosal, intracellular, oral, inflamed, etc.
 
 
 @dataclass(frozen=True)
@@ -158,10 +161,14 @@ def from_toml(file):
 
     samples = [Sample(each, accession=each) for each in values.get("srrs", [])]
     samples += [Sample(each["name"], fastq=tuple(path(name) for name in each["fastq"]), bytes=int(each.get("bytes", 0)),
-                       pairs=int(each.get("pairs", 0)), study=each.get("study", ""), note=each.get("note", ""))
+                       pairs=int(each.get("pairs", 0)), study=each.get("study", ""), note=each.get("note", ""),
+                       modality=each.get("modality", "bulk"), wga=bool(each.get("wga", False)),
+                       tissue_context=each.get("tissue_context", ""))
                 for each in values.get("samples", [])]  # files that are already here: said what they are, they are never deleted
     samples += [Sample(each.get("name") or each["accession"], accession=each["accession"], bytes=int(each.get("bytes", 0)),
-                       pairs=int(each.get("pairs", 0)), study=each.get("study", ""), note=each.get("note", ""))
+                       pairs=int(each.get("pairs", 0)), study=each.get("study", ""), note=each.get("note", ""),
+                       modality=each.get("modality", "bulk"), wga=bool(each.get("wga", False)),
+                       tissue_context=each.get("tissue_context", ""))
                 for each in values.get("runs", [])]  # in the order given, which is the order of the downloads
     names = [each.name for each in samples]
     if len(set(names)) != len(names):

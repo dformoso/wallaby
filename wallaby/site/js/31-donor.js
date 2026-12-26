@@ -133,8 +133,8 @@ function donorTrack(host, o = {}) {
     if (lane < 0) lane = taken.length;
     if (lane >= limit) { hidden++; continue; }
     taken[lane] = inside ? x0 + span : x0 + span + label;
-    const top1 = geneTop + lane * 22, isLtr = gene.kind === "LTR";
-    const style = isLtr ? { fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1 } : { fill: "var(--quiet)" };
+    const top1 = geneTop + lane * 22, isLtr = gene.kind === "LTR", isIs = gene.kind === "IS", isPhage = gene.kind === "phage";
+    const style = isLtr ? { fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1 } : isIs ? { fill: "color-mix(in srgb, var(--k-bact) 22%, var(--bg))", stroke: "var(--k-bact)", "stroke-width": 1 } : isPhage ? { fill: "color-mix(in srgb, var(--k-virus) 22%, var(--bg))", stroke: "var(--k-virus)", "stroke-width": 1 } : { fill: "var(--quiet)" };
     const part = (a, b) => svg.append(s("rect", { x: x(a), y: top1, width: Math.max(2, x(b + 1) - x(a)), height: 18, rx: 4, ...style }));
     if (pieces.length > 1) svg.append(s("line", { x1: x(pieces[0][1] + 1), x2: x(pieces.at(-1)[0]), y1: top1 + 9, y2: top1 + 9, stroke: "var(--ink-3)", "stroke-width": 1.2 }));
     pieces.forEach(([a, b]) => part(a, b));
@@ -148,7 +148,7 @@ function donorTrack(host, o = {}) {
     if (inside || fits) svg.append(s("text", { x: centre, y: top1 + 13, "text-anchor": "middle", class: "strong" }, text));
     else if (x1 + label <= width) svg.append(s("text", { x: x1 + 4, y: top1 + 13 }, text));
     const area = s("rect", { x: x0, y: top1, width: span, height: 18, fill: "transparent" });
-    tipOn(area, () => [gene.name, `${isLtr ? "long terminal repeat" : "gene"}, bases ${number(gene.start)}–${number(gene.end)}${gene.wraps ? ", wraps end→1" : ""}${gene.spliced ? `, in ${gene.parts.length} parts` : ""}`]);
+    tipOn(area, () => [gene.name, `${isLtr ? "long terminal repeat" : isIs ? "IS / transposon cassette" : isPhage ? "phage / prophage" : "gene"}, bases ${number(gene.start)}–${number(gene.end)}${gene.wraps ? ", wraps end→1" : ""}${gene.spliced ? `, in ${gene.parts.length} parts` : ""}`]);
     over.append(area);
   }
   y = geneTop + Math.max(1, taken.length) * 22 + 6;

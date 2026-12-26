@@ -38,7 +38,12 @@ _FAMILY_PROFILES = [
     (r"\bis66\b", {"family": "IS66", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
     (r"\bis110\b", {"family": "IS110", "class": "bacterial IS", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
     (r"\bis186\b", {"family": "IS4 (IS186)", "class": "bacterial IS", "terminal": "TIR", "tsd": (10, 12), "tsd_motif": "", "vector_risk": False}),
-    (r"\bis200\b|\bis605\b", {"family": "IS200/IS605", "class": "bacterial IS", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis605\b|\bis607\b|\bis608\b|\bcagpai\b", {"family": "IS605/IS607 (H. pylori)", "class": "bacterial IS", "terminal": "TIR", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bis200\b", {"family": "IS200/IS605", "class": "bacterial IS", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bispg\d*\b", {"family": "ISPg (P. gingivalis)", "class": "bacterial IS", "terminal": "TIR", "tsd": (4, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bisfn\d*\b|\bfusobacterium\b", {"family": "Fusobacterium IS", "class": "bacterial IS", "terminal": "TIR", "tsd": (4, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bisct\w*\b|\bchlamydia\b", {"family": "Chlamydia element", "class": "intracellular bacterial TE", "terminal": "TIR", "tsd": (4, 8), "tsd_motif": "", "vector_risk": False}),
+    (r"\bris\w*\b|\brickettsia\b", {"family": "Rickettsia IS", "class": "intracellular bacterial TE", "terminal": "TIR", "tsd": (4, 9), "tsd_motif": "", "vector_risk": False}),
     (r"\bis256\b", {"family": "IS256", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 9), "tsd_motif": "", "vector_risk": False}),
     (r"\bis481\b", {"family": "IS481", "class": "bacterial IS", "terminal": "TIR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
     (r"\bis982\b", {"family": "IS982", "class": "bacterial IS", "terminal": "TIR", "tsd": (5, 9), "tsd_motif": "", "vector_risk": False}),
@@ -51,6 +56,11 @@ _FAMILY_PROFILES = [
     (r"\btn916\b|\btn5397\b|\bctndot\b", {"family": "conjugative transposon (ICE)", "class": "bacterial transposon", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
     (r"\bgroup ii intron\b|\bll\.ltrb\b|\brmint1\b", {"family": "Group II intron", "class": "bacterial retroelement", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
     (r"\bphage[_ ]mu\b|\bnc_000929\b", {"family": "phage Mu", "class": "transposable phage", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
+    (r"\bphage[_ ]is[_ ]composite\b|\bprophage[_ ]is\b", {"family": "phage+IS composite", "class": "phage-IS cassette", "terminal": "TIR", "tsd": (4, 9), "tsd_motif": "", "vector_risk": False}),
+    (r"\bphage[_ ]p1\b|\bnc_005856\b", {"family": "phage P1", "class": "transducing phage", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bphage[_ ]lambda\b|\bnc_001416\b", {"family": "phage lambda", "class": "transducing phage", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bphage[_ ]p22\b|\bp22\b", {"family": "phage P22", "class": "transducing phage", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
+    (r"\bcrassphage\b|\bnc_024711\b", {"family": "crAssphage", "class": "gut bacteriophage", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}),
     (r"\bhiv-?1\b|\bk03455\b|\baf033819\b", {"family": "HIV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
     (r"\bhtlv-?1\b|\bnc_001436\b", {"family": "HTLV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
     (r"\biap\b|\bmusd\b|\betn\b", {"family": "ERVK-like (IAP/MusD/ETn)", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
@@ -83,13 +93,32 @@ _KNOWN_LTR_EDGES = {
 }
 
 
+_PLASMID_BACKBONE_RE = re.compile(
+    r"\b(?:puc\d*|pbr322|pbluescript|pcdna|pegfp|plko|lenticrispr|univec|ampr|kanr|tetr|cmr|cole1|oric|ori[_ -]?pbr|plasmid|backbone)\b",
+    re.IGNORECASE,
+)
+
+
+def has_plasmid_backbone_markers(contig):
+    """Returns True if a donor contig carries plasmid-backbone, ori, or antibiotic-resistance markers."""
+    if not contig:
+        return False
+    if contig.get("kind") == "control":
+        return False
+    if contig.get("kind") == "vector":
+        return True
+    info = contig.get("info") or {}
+    hay = " ".join(str(x) for x in (contig.get("name", ""), contig.get("label", ""), info.get("Description", ""), info.get("Notes", ""), info.get("Family", ""), info.get("Markers", "")) if x)
+    return bool(_PLASMID_BACKBONE_RE.search(hay))
+
+
 def _ltr_edges(contig):
-    """Outer and inner LTR boundary coordinates for a donor contig (handles both proviral and RNA-form retroviruses)."""
+    """Outer and inner LTR/IS/TIR/phage boundary coordinates for a donor contig."""
     length = (contig or {}).get("length") or 0
     edges = {1, length} if length else set()
     has_ltr = False
     for gene in (contig or {}).get("genes") or []:
-        if gene.get("kind") == "LTR":
+        if gene.get("kind") in ("LTR", "IS", "TIR", "phage"):
             has_ltr = True
             for coord in (gene.get("start"), gene.get("end")):
                 if isinstance(coord, int) and coord > 0:

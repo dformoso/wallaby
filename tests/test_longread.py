@@ -1,0 +1,143 @@
+"""Tests for wallaby.longread (MM/ML 5mC CpG forward/reverse orientation, real minimap2 -y round-trip, Hi-C hook, ROI slice)."""
+import array
+import shutil
+import subprocess
+
+import pytest
+
+from wallaby.longread import (
+    align_long_reads,
+    build_align_cmd,
+    call_insertions_from_bam,
+    encode_cpg_bins,
+    extract_5mc_cpg_positions,
+    is_cpg_island,
+    score_hic_cis_support,
+)
+
+
+def _revcomp(s):
+    return s.translate(str.maketrans("ACGTNacgtn", "TGCANtgcan"))[::-1]
+
+
+def test_extract_5mc_cpg_excludes_bacterial_6ma_and_4mc_and_handles_reverse_strand():
+    # Original 5'->3' read contains two CpG Cs (idx 0 and idx 6) and a non-CpG C (idx 4) and an A (idx 2)
+    orig = "CGATCTCGGTAA"
+    # MM entries: A+a (6mA bacterial - skip), C+21839 (4mC bacterial - skip), C+m (5mC - keep CpG only)
+    mm = "A+a.,0;C+21839.,0;C+m.,0,0,0;"
+    # ML: A+a=250, C+21839=240, C+m=[230 (CpG@0), 200 (non-CpG@4), 210 (CpG@6)]
+    ml = [250, 240, 230, 200, 210]
+
+    fwd_hits = extract_5mc_cpg_positions(orig, mm, ml, is_reverse=False)
+    assert [p for p, _ in fwd_hits] == [0, 6]
+    assert round(fwd_hits[0][1], 2) == round(230 / 255.0, 2)
+    assert round(fwd_hits[1][1], 2) == round(210 / 255.0, 2)
+
+    rev_seq = _revcomp(orig)
+    rev_hits = extract_5mc_cpg_positions(rev_seq, mm, ml, is_reverse=True)
+    # Mapped back onto aligned reverse-complement coordinates: n - 1 - orig_pos
+    n = len(orig)
+    assert [p for p, _ in rev_hits] == sorted([n - 1 - 0, n - 1 - 6])
+    # Each mapped base on aligned rev_seq is the G of a forward-strand CG dinucleotide
+    for pos, _ in rev_hits:
+        assert rev_seq[pos - 1:pos + 1] == "CG"
+
+
+def test_cpg_bins_and_cgi_heuristic_and_hic_hook():
+    bins = encode_cpg_bins([(10, 0.92), (50, 0.15)], read_len=100, n_bins=32)
+    assert len(bins) == 32
+    assert "9" in bins and "1" in bins and "." in bins
+
+    cgi_seq = "CG" * 120  # 240 bp, 100% GC, high Obs/Exp CpG
+    non_cgi = "AT" * 120
+    assert is_cpg_island(cgi_seq) is True
+    assert is_cpg_island(non_cgi) is False
+
+    # Low-VAF somatic insert skips Hi-C
+    low = score_hic_cis_support(cis_contacts=10, trans_contacts=0, expected_cis_bg=0.5, vaf=0.05)
+    assert low["skipped_low_vaf"] is True and low["cis_confirmed"] is False
+    # Trans-only never confirms
+    tr_only = score_hic_cis_support(cis_contacts=0, trans_contacts=20, expected_cis_bg=0.5, vaf=0.4)
+    assert tr_only["cis_confirmed"] is False
+    # Strong cis confirms
+    ok = score_hic_cis_support(cis_contacts=8, trans_contacts=1, expected_cis_bg=0.5, vaf=0.45)
+    assert ok["cis_confirmed"] is True
+
+
+def test_align_cmd_uses_lowercase_y_and_uppercase_Y():
+    fq, mm = build_align_cmd("reads.ubam", "hg38.fa", platform="ont", threads=4)
+    assert fq == ["samtools", "fastq", "-T", "MM,ML,Mm,Ml,dx", "reads.ubam"]
+    assert "-Y" in mm and "-y" in mm and "map-ont" in mm
+
+
+@pytest.mark.skipif(not (shutil.which("samtools") and shutil.which("minimap2")), reason="samtools/minimap2 not installed")
+def test_real_samtools_minimap2_mm_ml_orientation_roundtrip(tmp_path):
+    """Verifies real `samtools fastq -T MM,ML,Mm,Ml,dx | minimap2 -ax map-ont -Y -y` preserves MM/ML/dx on both strands."""
+    pysam = pytest.importorskip("pysam")
+    # Deterministic non-repetitive 1,800 bp synthetic chromosome with inserted 80 bp block
+    bases = "ACGT"
+    ref_list = []
+    seed = 1234567
+    for _ in range(1800):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        ref_list.append(bases[(seed >> 16) & 3])
+    # Plant clear CpGs in host flanks so both forward and reverse reads hit known CpG positions
+    ref = "".join(ref_list)
+    ref = ref[:300] + "CG" + ref[302:1500] + "CG" + ref[1502:]
+    ref_fa = tmp_path / "chr_syn.fa"
+    ref_fa.write_text(f">chr1\n{ref}\n", encoding="utf-8")
+    pysam.faidx(str(ref_fa))
+
+    insert_seq = "GCTAGCGATCGTACGA" * 5  # 80 bp synthetic insert (contains CGs)
+    read_fwd = ref[200:900] + insert_seq + ref[900:1600]
+    read_rev = _revcomp(read_fwd)
+
+    # Mark first CpG on read_fwd and first CpG on read_rev with high 5mC (ML=240)
+    def first_cpg_mm(seq):
+        c_positions = [i for i, ch in enumerate(seq) if ch == "C"]
+        cpg_idx = next(idx for idx, pos in enumerate(c_positions) if pos + 1 < len(seq) and seq[pos + 1] == "G")
+        return f"C+m.,{cpg_idx};", [240]
+
+    ubam = tmp_path / "unaligned.bam"
+    header = {"HD": {"VN": "1.6", "SO": "unsorted"}, "SQ": [{"SN": "chr1", "LN": len(ref)}]}
+    with pysam.AlignmentFile(str(ubam), "wb", header=header) as out:
+        for name, seq, dx in (("fwd_dx1", read_fwd, 1), ("rev_dx0", read_rev, 0)):
+            mm_s, ml_a = first_cpg_mm(seq)
+            r = pysam.AlignedSegment(out.header)
+            r.query_name = name
+            r.flag = 0x4
+            r.query_sequence = seq
+            r.query_qualities = pysam.qualitystring_to_array("?" * len(seq))  # Q30
+            r.set_tag("MM", mm_s)
+            r.set_tag("ML", array.array("B", ml_a))
+            r.set_tag("dx", dx)
+            out.write(r)
+
+    aln_bam = tmp_path / "aligned.bam"
+    align_long_reads(ubam, ref_fa, aln_bam, platform="ont", threads=2)
+
+    # Confirm MM/ML/dx survived intact on BOTH forward and reverse alignments
+    with pysam.AlignmentFile(str(aln_bam), "rb") as bam:
+        recs = {r.query_name: r for r in bam.fetch(until_eof=True) if not r.is_secondary and not r.is_supplementary}
+    assert set(recs) == {"fwd_dx1", "rev_dx0"}
+    assert recs["fwd_dx1"].is_reverse is False and recs["fwd_dx1"].get_tag("dx") == 1
+    assert recs["rev_dx0"].is_reverse is True and recs["rev_dx0"].get_tag("dx") == 0
+    for nm, r in recs.items():
+        assert r.has_tag("MM") and r.has_tag("ML"), f"{nm} missing MM/ML after minimap2 -y"
+        hits = extract_5mc_cpg_positions(r.query_sequence, r.get_tag("MM"), r.get_tag("ML"), is_reverse=r.is_reverse)
+        assert len(hits) == 1
+        pos, prob = hits[0]
+        assert prob > 0.9
+        if r.is_reverse:
+            assert r.query_sequence[pos - 1:pos + 1] == "CG"
+        else:
+            assert r.query_sequence[pos:pos + 2] == "CG"
+
+    out = call_insertions_from_bam(aln_bam, min_insert_bp=50, min_flank_bp=200, sample="ONT1")
+    assert len(out["calls"]) == 1
+    call = out["calls"][0]
+    assert call["meth"]["n_span"] == 2
+    assert call["meth"]["n_duplex"] == 1
+    assert call["meth"]["n_simplex_q20"] == 1
+    assert len(call["long_reads"]) == 2
+    assert len(call["long_reads"][0][6]) == 32

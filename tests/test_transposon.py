@@ -138,3 +138,37 @@ def test_non_terminal_virus_and_element_do_not_emit_tir_ltr_note():
     tr_is = {"virus": "IS110", "breakpoint": {"recipient": 500, "donor": 700, "flank": "L", "orientation": "+", "donor_chrom": "IS110", "split": 5}, "joins": []}
     fp_is = fingerprint_transfer(tr_is, is110)
     assert fp_is["termini_ok"] is None and fp_is["verdict"] == "non_terminal" and fp_is["notes"] == []
+
+
+def test_phage_is_composite_edges_and_plasmid_backbone_markers():
+    from wallaby.transposon import has_plasmid_backbone_markers
+
+    composite = {
+        "name": "Salm_phage_IS_composite",
+        "label": "phage_IS_composite",
+        "kind": "bacterial_te",
+        "length": 12000,
+        "genes": [
+            {"name": "IS_L", "kind": "IS", "start": 100, "end": 900},
+            {"name": "prophage", "kind": "phage", "start": 901, "end": 11000},
+            {"name": "IS_R", "kind": "IS", "start": 11001, "end": 11800},
+        ],
+        "info": {},
+    }
+    tr = {
+        "virus": "Salm_phage_IS_composite",
+        "breakpoint": {"recipient": 5000, "donor": 100, "flank": "L", "orientation": "+", "donor_chrom": "Salm_phage_IS_composite", "split": 6},
+        "joins": [
+            {"recipient": 5000, "donor": 100, "flank": "L", "orientation": "+", "donor_chrom": "Salm_phage_IS_composite", "split": 6},
+            {"recipient": 4996, "donor": 11800, "flank": "R", "orientation": "+", "donor_chrom": "Salm_phage_IS_composite", "split": 5},
+        ],
+    }
+    fp = fingerprint_transfer(tr, composite)
+    assert fp["termini_ok"] is True
+    assert fp["observed_tsd_bp"] == 5
+    assert has_plasmid_backbone_markers(composite) is False
+
+    plasmid_phage = {"name": "phage_p1_ampR", "label": "p1_colE1_kanR", "kind": "bacterial_te", "info": {"Description": "ori ColE1 backbone"}}
+    assert has_plasmid_backbone_markers(plasmid_phage) is True
+    ctrl = {"name": "ctrl_Ac_plasmid", "label": "Ac", "kind": "control", "info": {}}
+    assert has_plasmid_backbone_markers(ctrl) is False

@@ -241,6 +241,34 @@ function sampleGroupTag(s, { quietNormal = false } = {}) {
   const c = typeof s === "string" ? SAMPLE_GROUP.get(s) ?? "" : SAMPLE_GROUP.get(s?.name) ?? classifySampleGroup(s), g = sampleGroupInfo(c);
   return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : tipOn(h("small", { class: `dtag ${g.cls}`, tabindex: "0" }, quietNormal ? g.short : g.label), () => [g.label, SG_TIPS[c] || ""].filter(Boolean));
 }
+// Orthogonal modality & barrier/tissue/infection context (keeps the 5 MECE SAMPLE_GROUPS intact)
+const MOD_INFO = { clonal: ["Clonal", "ctx-clonal", "Natural clonal expansion / organoid / crypt"], hifi: ["HiFi", "info", "PacBio HiFi long-read WGS"], ont: ["ONT", "info", "Oxford Nanopore R10.4.1 WGS"], wga: ["WGA", "warn", "MDA/PTA/MALBAC amplified (chimera & dropout risk)"] };
+const CTX_RE = [["intracellular", "Intracellular", "ctx-infect", /\b(?:chlamydia|salmonella|mycobacterium|tuberculosis|rickettsia|coxiella|legionella|listeria|intracellular)\b/i], ["mucosal", "Mucosal", "ctx-mucosal", /\b(?:colon|colorectal|rectum|gastric|stomach|pylori|ibd|crohn|ulcerative colitis|cf\b|cystic fibrosis|airway|bronch|mucosal)\b/i], ["oral", "Oral", "ctx-mucosal", /\b(?:saliva|buccal|oral|periodont|gingiv|plaque)\b/i], ["inflamed", "Inflamed", "ctx-mucosal", /\b(?:inflam|colitis|gastritis|ulcer)\b/i]];
+function sampleModality(s) {
+  if (!s) return "";
+  if (s.wga) return "wga";
+  const m = String(s.modality ?? "").toLowerCase();
+  if (MOD_INFO[m]) return m;
+  const inst = String(s.instrument ?? "").toLowerCase();
+  if (/nanopore|promethion|minion|gridion/.test(inst)) return "ont";
+  if (/pacbio|revio|sequel/.test(inst)) return "hifi";
+  return "";
+}
+function sampleModalityTag(s) {
+  const rec = typeof s === "string" ? BY_SAMPLE.get(s) : s, k = sampleModality(rec), info = MOD_INFO[k];
+  return info ? tipOn(h("small", { class: `dtag ${info[1]}`, tabindex: "0" }, info[0]), info[2]) : null;
+}
+function sampleContext(s) {
+  if (!s) return "";
+  const explicit = String(s.tissue_context ?? "").toLowerCase();
+  if (CTX_RE.some(([k]) => k === explicit)) return explicit;
+  const blob = `${s.tissue ?? ""} ${s.disease ?? ""} ${s.infection ?? ""} ${s.sample_title ?? ""}`;
+  return CTX_RE.find(([,,, re]) => re.test(blob))?.[0] ?? "";
+}
+function sampleContextTag(s) {
+  const rec = typeof s === "string" ? BY_SAMPLE.get(s) : s, k = sampleContext(rec), hit = CTX_RE.find(([id]) => id === k);
+  return hit ? tipOn(h("small", { class: `dtag ${hit[2]}`, tabindex: "0" }, hit[1]), `Barrier / infection context: ${hit[1]}`) : null;
+}
 function sampleDepthX(s) {
   if (!s || META?.library === "rna") return null;
   if (Number.isFinite(s.depth_x) && s.depth_x > 0) return { x: s.depth_x, exact: true };
@@ -587,6 +615,8 @@ function sampleDonorFacts(sample) {
     sample.cell_line ? `Cell line ${sample.cell_line}` : "",
     sample.tissue ? `Tissue: ${sample.tissue}` : "",
     sample.disease ? `Disease: ${sample.disease}` : "",
+    sampleModality(sample) ? `Modality: ${MOD_INFO[sampleModality(sample)][0]}` : "",
+    sampleContext(sample) ? `Context: ${sampleContext(sample)}` : "",
     sample.ethnicity ? `Ancestry: ${sample.ethnicity}` : "",
   ].filter(Boolean).join(" · ");
 }
@@ -766,6 +796,10 @@ function prepare(transfer, index) {
     reads: transfer.reads ?? sum(loci, "reads"),
     orientation: transfer.orientation ?? point?.orientation ?? null,
     where: transfer.where ?? lead?.where ?? "", nearest: lead?.nearest ?? "", distance: lead?.distance,
+    source: transfer.source === "assembled" ? "assembled" : "library",
+    comp: transfer.compartment === "mitochondrial" || MITOCHONDRIAL.test(transfer.chr ?? "") ? "mitochondrial" : "nuclear",
+    grade: transfer.grade || "",
+    meth: transfer.meth ?? null,
     name: genes.length ? genes[0] : locusText, // the shortest name: its gene, or its place
     position: (CHROM.get(transfer.chr)?.index ?? 999) * 1e10 + at,
     joinText: donorPlace(point, donor),

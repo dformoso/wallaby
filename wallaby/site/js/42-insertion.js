@@ -181,6 +181,7 @@ function readsLegend(reads, view, { weak = false, farOther = false, farAway = fa
     farHuman ? item(h("i", { class: "k far" }), `${reads.chr}: >${number(REACH)} bp`, `A match on ${reads.chr} reaches more than ${number(REACH)} bases from the join`) : null,
     view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `mate on ${view === "human" ? donorShortLabel(reads.donor, 14) : human}`) : null,
     copies ? item(h("i", { class: "k copies" }, "×N"), "copies", "Click ×N to expand identical PCR copies") : null,
+    reads.longReads?.length ? item(h("i", { class: "k cpg" }), "5mC CpG", "Single-molecule mammalian 5mC methylation decile ticks (0–9)") : null,
     weak ? item(h("i", { class: "k unsure" }), "weak", "Faint bars are weak evidence") : null,
     h("li", { class: "say" }, "arrows = strand"));
 }
@@ -404,10 +405,10 @@ function viewInsertion(route) {
   const sample = v.samples.includes(route.query.get("sample")) ? route.query.get("sample") : (v.rows.find(keeps) ?? v.rows[0])?.sample ?? v.samples[0] ?? "";
   const view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "", at = more => insertionHref(transfer, { sample: route.query.get("sample"), view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more });
   lastInsertion = transfer.id;
-  const tag = statusTag(transfer), sampleDepth = sample ? formatDepthX(sample) : "";
+  const tag = statusTag(transfer), exTags = extraTags(transfer), sampleDepth = sample ? formatDepthX(sample) : "";
   root.append(stepper(transfer),
     h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, hTip(shortLabel, () => donorHoverLines(v.donor)), " in ", v.genes.length ? [tipOn(h("a", { class: "h-tip", href: geneHref(v.genes[0], { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, v.genes[0]), () => geneHoverLines(v.genes[0])), ", "] : null, hTip(transfer.chr, () => chrHoverLines(transfer.chr)), watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null),
-      h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? hTip(donorCommonName(v.donor), () => donorHoverLines(v.donor)) : null, `Putative insertion ${transfer.id}`, sample ? [tipOn(h("a", { class: "h-tip", href: sampleHref(sample) }, sample), () => sampleHoverLines(sample)), sampleDepth ? ` (${sampleDepth})` : ""] : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), HAS_SAMPLE_GROUPS && sample ? [" ", sampleGroupTag(BY_SAMPLE.get(sample))] : null, tag ? [" ", tag] : null)),
+      h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? hTip(donorCommonName(v.donor), () => donorHoverLines(v.donor)) : null, `Putative insertion ${transfer.id}`, sample ? [tipOn(h("a", { class: "h-tip", href: sampleHref(sample) }, sample), () => sampleHoverLines(sample)), sampleDepth ? ` (${sampleDepth})` : ""] : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), HAS_SAMPLE_GROUPS && sample ? [" ", sampleGroupTag(BY_SAMPLE.get(sample))] : null, sample ? [" ", sampleModalityTag(sample), " ", sampleContextTag(sample)] : null, tag || exTags.length ? [" ", tag, ...exTags] : null)),
     verdict(transfer));
   if (META.note) root.append(notice("warn", h("p", null, META.note)));
 
@@ -429,6 +430,9 @@ function viewInsertion(route) {
     SAMPLES.length > 1 ? { label: "Samples", value: `${number(v.nsamples)} / ${number(SAMPLES.length)}` } : null,
     transfer.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
       : transfer.human_repeat ? { label: "Repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `${number(transfer.human_repeat.distance)} bp from`} ${transfer.human_repeat.family}`, note: transfer.human_repeat.name } : null,
+    transfer.source === "assembled" ? { label: "Source", value: "Ref-free assembled", note: transfer.assembly?.classification?.top_hit ? `MMseqs2/k-mer: ${transfer.assembly.classification.top_hit}` : "Unclassified contig" } : null,
+    transfer.meth ? { label: "Long reads / 5mC", value: `${number(transfer.meth.n_span ?? 0)} span (${number(transfer.meth.n_duplex ?? 0)} duplex, ${number(transfer.meth.n_simplex_q20 ?? 0)} Q20+)`, note: transfer.meth.cgi_masked ? `CGI-masked · ${number(transfer.meth.n_cpg ?? 0)} CpG` : `5mC host ${transfer.meth.host_pct ?? "–"}% vs ins ${transfer.meth.ins_pct ?? "–"}% · ${number(transfer.meth.n_cpg ?? 0)} CpG${transfer.meth.ok === true ? " ✓" : transfer.meth.ok === false ? " (discordant)" : ""}` } : null,
+    transfer.grade === "publication_proven" || transfer.hic?.cis_confirmed ? { label: "Orthogonal proof", value: transfer.grade === "publication_proven" ? "Publication-grade Proven" : "cis Hi-C confirmed", note: transfer.hic?.cis_confirmed ? `cis ${number(transfer.hic.cis_contacts)} vs trans ${number(transfer.hic.trans_contacts)} (${transfer.hic.ratio}×)` : "clonal PCR + Sanger" } : null,
   ])));
 
   const jmp = (href, txt, tip) => h("li", null, tipOn(h("a", { class: "pill", href }, txt), tip));

@@ -539,6 +539,9 @@ function drawOverviewScatter(host, filter, rows) {
       t.is_control ? "Negative control" : "",
       t.human_repeat?.inside ? "Known human TE site" : t.outside_known_human_te ? "Outside known human TE" : "",
       t.te_fingerprint?.verdict === "canonical_te_insertion" ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok ? "TIR/LTR end matched" : "",
+      t.source === "assembled" ? "Ref-free assembled" : "",
+      t.grade === "publication_proven" ? "Publication-grade Proven" : "",
+      t.meth?.n_span ? `${t.meth.n_span} long read${t.meth.n_span === 1 ? "" : "s"}${t.meth.cgi_masked ? " · CGI-masked" : t.meth.ok === true ? " · 5mC ✓" : t.meth.ok === false ? " · 5mC ✕" : ""}` : "",
     ].filter(Boolean).join(" · ");
     return [
       `${donorCommonName(t.v.donor)} at ${t.v.locusText}`,
@@ -696,10 +699,12 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
       const ages = unique(group.samples.map(s => s.donor_age).filter(Boolean));
       const sexes = unique(group.samples.map(s => s.donor_sex).filter(Boolean));
       const lines = unique(group.samples.map(s => s.cell_line).filter(Boolean));
+      const mods = unique(group.samples.map(s => sampleModality(s)).filter(Boolean));
+      const ctxs = unique(group.samples.map(s => sampleContext(s)).filter(Boolean));
       tipOn(toggleBtn, () => [
         group.label,
         group.samples[0]?.study_title ? short(group.samples[0].study_title, 90) : (group.sub || ""),
-        `${plural(group.samples.length, "sample")}${lines.length ? ` · ${listOf(lines, 3)}` : ""}${sexes.length ? ` · ${sexes.join("/")}` : ""}${ages.length ? ` · Age ${listOf(ages, 4)}` : ""}`,
+        `${plural(group.samples.length, "sample")}${mods.length ? ` · ${mods.join("/")}` : ""}${ctxs.length ? ` · ${ctxs.join("/")}` : ""}${lines.length ? ` · ${listOf(lines, 3)}` : ""}${sexes.length ? ` · ${sexes.join("/")}` : ""}${ages.length ? ` · Age ${listOf(ages, 4)}` : ""}`,
       ].filter(Boolean));
       bodyRows.push(h("tr", { class: "cm-group" },
         h("th", { scope: "row", class: "cm-row" },

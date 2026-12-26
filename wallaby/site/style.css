@@ -614,6 +614,14 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .dtag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .dtag.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .dtag.muted { background: var(--tint-2); color: var(--ink-3); }
+.dtag.info { background: color-mix(in srgb, var(--human) 16%, transparent); color: var(--human); }
+.dtag.ctx-mucosal { background: color-mix(in srgb, var(--donor) 16%, transparent); color: var(--donor); }
+.dtag.ctx-infect { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.dtag.ctx-clonal { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.d-tags { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 4px; vertical-align: middle; }
+.d-tags .dtag { margin-top: 0; }
+.legend .k.cpg { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.lr-cpg { stroke: var(--bg); stroke-width: 0.6; }
 .stag { display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--t2) 14%, transparent); color: light-dark(var(--t1), var(--t3)); font-size: 11px; font-weight: 600; line-height: 1.4; }
 .s-top { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 5px; white-space: nowrap; }
 .s-dx, .s-more { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }

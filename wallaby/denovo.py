@@ -1,16 +1,22 @@
 """Library-free de novo insertion-first discovery.
 
 Instead of aligning reads to a pre-chosen donor library, discovers candidate insertions directly
-from opposing soft-clip breakpoints in a recipient BAM, checks for target-site duplications (TSDs),
-locally assembles the overhanging inserted sequence via greedy overlap-layout-consensus, and
-classifies assembled contigs against any donor / vector / Dfam / contaminant k-mer index.
+from opposing soft-clip breakpoints in a recipient BAM or Wallaby-lossless `.wra.cram`, allows
+both small host deletions (-25 bp) and target-site duplications (+30 bp), locally assembles
+the overhanging inserted sequence via consensus + mate-anchored greedy OLC extension, and
+classifies assembled contigs against a k-mer index or external MMseqs2 / BLAST TSV hits.
 
 Core clustering, assembly, and classification use the standard library only; `discover_from_bam`
 imports `pysam` lazily.
 """
+import json
+import math
 from collections import Counter, defaultdict
+from pathlib import Path
 
 from .sentinel import canonical_kmers
+
+_CRAM_SUFFIXES = (".cram", ".wra.cram")
 
 
 def _revcomp(seq):
@@ -29,12 +35,66 @@ def _best_overlap(left, right, min_overlap=12, max_mismatches=1):
     return 0
 
 
-def consensus_sequence(seqs):
-    """Column-wise majority consensus for pre-aligned equal-offset overhang strings (from a shared breakpoint)."""
+def _is_low_complexity(seq, max_homopolymer=8, min_entropy=1.2):
+    """Returns True for homopolymer runs, dinucleotide tandem repeats, or low Shannon entropy."""
+    clean = [b for b in seq.upper() if b in "ACGT"]
+    n = len(clean)
+    if n < 12:
+        return n > 0 and len(set(clean)) <= 1
+    run = 1
+    for i in range(1, n):
+        if clean[i] == clean[i - 1]:
+            run += 1
+            if run >= max_homopolymer:
+                return True
+        else:
+            run = 1
+    if n >= 16:
+        dinucs = Counter("".join(clean[i:i + 2]) for i in range(0, n - 1, 2))
+        if dinucs.most_common(1)[0][1] / max(1, sum(dinucs.values())) >= 0.80:
+            return True
+        dinucs_shift = Counter("".join(clean[i:i + 2]) for i in range(1, n - 1, 2))
+        if dinucs_shift and dinucs_shift.most_common(1)[0][1] / max(1, sum(dinucs_shift.values())) >= 0.80:
+            return True
+    counts = Counter(clean)
+    entropy = -sum((c / n) * math.log2(c / n) for c in counts.values() if c > 0)
+    return entropy < min_entropy
+
+
+def _overhang_matches_ref(overhang, ref_slice, max_mm_rate=0.15):
+    """Returns True if an overhang's prefix or suffix matches a deleted host reference slice."""
+    oh = overhang.upper()
+    ref = (ref_slice or "").upper()
+    if len(ref) < 6 or len(oh) < 6:
+        return False
+    check_len = min(len(oh), len(ref))
+    for window in (oh[:check_len], oh[-check_len:]):
+        if len(window) < 6:
+            continue
+        mm = sum(1 for a, b in zip(window, ref[:check_len]) if a != b and b in "ACGT")
+        if mm / check_len <= max_mm_rate:
+            return True
+        mm_end = sum(1 for a, b in zip(window, ref[-check_len:]) if a != b and b in "ACGT")
+        if mm_end / check_len <= max_mm_rate:
+            return True
+    return False
+
+
+def consensus_sequence(seqs, min_agree=0.85, deep_agree=0.95, deep_depth=20, return_stats=False):
+    """Column-wise majority consensus for pre-aligned equal-offset overhang strings.
+
+    Uses `min_agree` (0.85) below `deep_depth` (20) so a single sequencing error at 5-19x does not
+    mask k=21 k-mers, and tightens to `deep_agree` (0.95) at depth >= `deep_depth`.
+    When `return_stats=True`, returns `(contig, mean_agreement, max_depth, overhang_mismatch_rate)`.
+    """
     if not seqs:
-        return ""
+        return ("", 0.0, 0, 0.0) if return_stats else ""
     max_len = max(len(s) for s in seqs)
     out = []
+    agreements = []
+    max_depth = 0
+    mismatches = 0
+    total_bases = 0
     for i in range(max_len):
         col = Counter(s[i] for s in seqs if i < len(s) and s[i] in "ACGT")
         if not col:
@@ -42,63 +102,199 @@ def consensus_sequence(seqs):
             continue
         base, cnt = col.most_common(1)[0]
         total = sum(col.values())
-        out.append(base if cnt / total >= 0.6 or total == 1 else "N")
-    return "".join(out)
+        max_depth = max(max_depth, total)
+        frac = cnt / total
+        agreements.append(frac)
+        mismatches += total - cnt
+        total_bases += total
+        thresh = deep_agree if total >= deep_depth else min_agree
+        out.append(base if total == 1 or frac >= thresh else "N")
+    contig = "".join(out)
+    if not return_stats:
+        return contig
+    mean_agree = round(sum(agreements) / len(agreements), 4) if agreements else 0.0
+    mm_rate = round(mismatches / total_bases, 4) if total_bases else 0.0
+    return contig, mean_agree, max_depth, mm_rate
 
 
-def assemble_flanks(left_seqs, right_seqs, min_overlap=12):
+def _extend_with_mates(left_contig, right_contig, mate_seqs, min_overlap=15, max_rounds=6):
+    """Bounded greedy OLC extension bridging stub contigs >~200 bp via mate-anchored sequences."""
+    pool = [s.upper() for s in (mate_seqs or ()) if s and len(s) >= min_overlap and not _is_low_complexity(s)]
+    pool = list(dict.fromkeys(pool))[:64]
+    if not pool:
+        return left_contig, right_contig
+    used = set()
+    left = left_contig
+    right = right_contig
+    for _ in range(max_rounds):
+        extended = False
+        if left:
+            best = (0, -1, "")
+            for idx, cand in enumerate(pool):
+                if idx in used:
+                    continue
+                for oriented in (cand, _revcomp(cand)):
+                    ov = _best_overlap(left, oriented, min_overlap=min_overlap)
+                    if ov > best[0] and len(oriented) > ov:
+                        best = (ov, idx, oriented)
+            if best[0] > 0:
+                left = left + best[2][best[0]:]
+                used.add(best[1])
+                extended = True
+        if right:
+            best = (0, -1, "")
+            for idx, cand in enumerate(pool):
+                if idx in used:
+                    continue
+                for oriented in (cand, _revcomp(cand)):
+                    ov = _best_overlap(oriented, right, min_overlap=min_overlap)
+                    if ov > best[0] and len(oriented) > ov:
+                        best = (ov, idx, oriented)
+            if best[0] > 0:
+                right = best[2][:len(best[2]) - best[0]] + right
+                used.add(best[1])
+                extended = True
+        if left and right and _best_overlap(left, right, min_overlap=min_overlap):
+            break
+        if not extended:
+            break
+    return left, right
+
+
+def assemble_flanks(
+    left_seqs,
+    right_seqs,
+    min_overlap=12,
+    min_agree=0.85,
+    deep_agree=0.95,
+    deep_depth=20,
+    min_mean_agree=0.90,
+    mate_seqs=None,
+):
     """Builds consensus contigs from left-breakpoint (3' overhang) and right-breakpoint (5' overhang) clips.
 
     Note: `right_seqs` are stored 5'->3' pointing leftward into the insertion (suffix ends at breakpoint),
-    so their consensus runs from insertion end leftward; if a left overhang overlaps the right overhang,
-    the two join into one full-length inserted sequence.
+    so their consensus runs from insertion end leftward; if a left overhang overlaps the right overhang
+    (directly or via bounded mate-anchored extension), the two join into one inserted contig.
     """
-    left_cons = consensus_sequence([s.upper() for s in left_seqs if s])
-    # Align right overhangs anchored at their 3' breakpoint end
-    rev_rights = [s.upper()[::-1] for s in right_seqs if s]
-    right_cons = consensus_sequence(rev_rights)[::-1] if rev_rights else ""
+    clean_left = [s.upper() for s in left_seqs if s]
+    clean_right = [s.upper() for s in right_seqs if s]
+    left_cons, l_agree, l_depth, l_mm = consensus_sequence(
+        clean_left, min_agree=min_agree, deep_agree=deep_agree, deep_depth=deep_depth, return_stats=True
+    )
+    rev_rights = [s[::-1] for s in clean_right]
+    right_rev, r_agree, r_depth, r_mm = consensus_sequence(
+        rev_rights, min_agree=min_agree, deep_agree=deep_agree, deep_depth=deep_depth, return_stats=True
+    )
+    right_cons = right_rev[::-1] if right_rev else ""
+
     merged = ""
     overlap = 0
+    mode = "two_flank_stubs"
     if left_cons and right_cons:
         overlap = _best_overlap(left_cons, right_cons, min_overlap=min_overlap)
         if overlap:
             merged = left_cons + right_cons[overlap:]
+            mode = "merged"
         else:
-            # Also try if assembler received already-oriented sequences or single-strand overlap
             ov2 = _best_overlap(right_cons, left_cons, min_overlap=min_overlap)
             if ov2:
                 merged = right_cons + left_cons[ov2:]
                 overlap = ov2
+                mode = "merged"
+    if not merged and mate_seqs and (left_cons or right_cons):
+        ext_l, ext_r = _extend_with_mates(left_cons, right_cons, mate_seqs, min_overlap=max(12, min_overlap))
+        if ext_l and ext_r:
+            ov = _best_overlap(ext_l, ext_r, min_overlap=min_overlap)
+            if ov:
+                merged = ext_l + ext_r[ov:]
+                overlap = ov
+                mode = "mate_bridged"
+            else:
+                ov2 = _best_overlap(ext_r, ext_l, min_overlap=min_overlap)
+                if ov2:
+                    merged = ext_r + ext_l[ov2:]
+                    overlap = ov2
+                    mode = "mate_bridged"
+        if not merged and (len(ext_l) > len(left_cons) or len(ext_r) > len(right_cons)):
+            left_cons, right_cons = ext_l, ext_r
+
+    agree_parts = [a for a, c in ((l_agree, left_cons), (r_agree, right_cons)) if c]
+    mean_agree = round(sum(agree_parts) / len(agree_parts), 4) if agree_parts else 0.0
+    mm_parts = [m for m, c in ((l_mm, left_cons), (r_mm, right_cons)) if c]
+    mm_rate = round(sum(mm_parts) / len(mm_parts), 4) if mm_parts else 0.0
+    probe = merged or (left_cons + "N" + right_cons if left_cons and right_cons else left_cons or right_cons)
+    low_comp = _is_low_complexity(probe) if probe else True
+    consensus_ok = bool(mean_agree >= min_mean_agree and not low_comp)
     return {
         "left_contig": left_cons,
         "right_contig": right_cons,
         "merged_contig": merged,
         "merged": bool(merged),
         "overlap_bp": overlap,
+        "assembly_mode": mode,
+        "mean_agreement": mean_agree,
+        "max_depth": max(l_depth, r_depth),
+        "overhang_mismatch_rate": mm_rate,
+        "low_complexity": low_comp,
+        "consensus_ok": consensus_ok,
     }
 
 
-def pair_break_clusters(left_clips, right_clips, min_reads=3, max_gap=30, tol=3):
-    """Pairs opposing soft-clip breakpoints into candidate insertion sites with TSD estimates.
+def _dedup_cluster_clips(items):
+    """Deduplicates identical (read_start, seq) clips when 4-tuples are supplied; keeps 3-tuples intact."""
+    has_starts = any(len(it) >= 4 and it[3] is not None for it in items)
+    if not has_starts:
+        return [it[2] for it in items], len(items)
+    seen_pairs = set()
+    distinct_starts = set()
+    kept_seqs = []
+    for it in items:
+        seq = it[2]
+        start = it[3] if len(it) >= 4 else None
+        key = (start, seq.upper())
+        if key in seen_pairs:
+            continue
+        seen_pairs.add(key)
+        distinct_starts.add(start)
+        kept_seqs.append(seq)
+    return kept_seqs, len(distinct_starts)
 
-    `left_clips` / `right_clips`: list of (chrom, pos_1based, overhang_seq).
-    Returns candidates sorted by total supporting clips descending.
+
+def pair_break_clusters(
+    left_clips,
+    right_clips,
+    min_reads=3,
+    max_gap=30,
+    tol=3,
+    min_tsd=-25,
+    max_tsd=30,
+    ref_getter=None,
+    mate_anchors=None,
+    min_mean_agree=0.90,
+):
+    """Pairs opposing soft-clip breakpoints into candidate insertion sites with TSD / deletion estimates.
+
+    `left_clips` / `right_clips`: list of `(chrom, pos_1based, overhang_seq)` or
+    `(chrom, pos_1based, overhang_seq, read_start)`.
+    Allows `-25 <= tsd_bp <= 30` (capturing 1-25 bp NHEJ/MMEJ deletions when overhangs do not match
+    the deleted host reference slice via `ref_getter`).
     """
     def group(clips):
         by_chr = defaultdict(list)
-        for chrom, pos, seq in clips:
-            by_chr[chrom].append((pos, seq))
+        for item in clips:
+            by_chr[item[0]].append(item)
         clusters = defaultdict(list)
         for chrom, items in by_chr.items():
-            items.sort(key=lambda x: x[0])
+            items.sort(key=lambda x: x[1])
             run = [items[0]]
             for item in items[1:] + [None]:
-                if item is not None and item[0] - run[-1][0] <= tol:
+                if item is not None and item[1] - run[-1][1] <= tol:
                     run.append(item)
                     continue
-                pos = Counter(p for p, _ in run).most_common(1)[0][0]
-                seqs = [s for _, s in run]
-                clusters[chrom].append({"pos": pos, "count": len(seqs), "seqs": seqs})
+                pos = Counter(it[1] for it in run).most_common(1)[0][0]
+                seqs, n_starts = _dedup_cluster_clips(run)
+                clusters[chrom].append({"pos": pos, "count": len(seqs), "distinct_starts": n_starts, "seqs": seqs})
                 run = [item] if item is not None else []
         return clusters
 
@@ -116,7 +312,36 @@ def pair_break_clusters(left_clips, right_clips, min_reads=3, max_gap=30, tol=3)
                 if gap > max_gap:
                     continue
                 tsd_bp = l_cl["pos"] - r_cl["pos"] + 1
-                asm = assemble_flanks(l_cl["seqs"], r_cl["seqs"])
+                if tsd_bp < min_tsd or tsd_bp > max_tsd:
+                    continue
+                mate_seqs = None
+                if mate_anchors:
+                    b0 = l_cl["pos"] // 1000
+                    mate_seqs = []
+                    for bk in (b0 - 1, b0, b0 + 1):
+                        mate_seqs.extend(mate_anchors.get((chrom, bk), ()))
+                asm = assemble_flanks(l_cl["seqs"], r_cl["seqs"], min_mean_agree=min_mean_agree, mate_seqs=mate_seqs)
+                if tsd_bp < 0 and ref_getter is not None:
+                    del_start = l_cl["pos"] + 1
+                    del_end = r_cl["pos"] - 1
+                    if del_end >= del_start:
+                        try:
+                            ref_slice = ref_getter(chrom, del_start, del_end)
+                        except Exception:
+                            ref_slice = ""
+                        if ref_slice and (
+                            _overhang_matches_ref(asm["left_contig"], ref_slice)
+                            or _overhang_matches_ref(asm["right_contig"], ref_slice)
+                        ):
+                            continue
+                total_clips = l_cl["count"] + r_cl["count"]
+                distinct_starts = l_cl["distinct_starts"] + r_cl["distinct_starts"]
+                supported = bool(
+                    asm["consensus_ok"]
+                    and total_clips >= 5
+                    and l_cl["count"] >= min_reads
+                    and r_cl["count"] >= min_reads
+                )
                 candidates.append({
                     "chr": chrom,
                     "left_pos": l_cl["pos"],
@@ -124,7 +349,10 @@ def pair_break_clusters(left_clips, right_clips, min_reads=3, max_gap=30, tol=3)
                     "tsd_bp": tsd_bp,
                     "left_clips": l_cl["count"],
                     "right_clips": r_cl["count"],
-                    "total_clips": l_cl["count"] + r_cl["count"],
+                    "total_clips": total_clips,
+                    "distinct_starts": distinct_starts,
+                    "source": "assembled",
+                    "supported_contig": supported,
                     **asm,
                 })
     candidates.sort(key=lambda c: (-int(c["merged"]), -c["total_clips"], c["chr"], c["left_pos"]))
@@ -159,27 +387,283 @@ def classify_contig(seq, index, k=21, min_hits=3):
     return {"status": status, "top_hit": top["label"], "hits": top["hits"], "kmer_fraction": top["kmer_fraction"], "matches": matches}
 
 
-def discover_from_bam(bam_path, classifier_index=None, min_clip=15, min_reads=3, max_gap=30, k=21, mapq_min=20, region=None):
-    """Scans a coordinate-sorted BAM for opposing soft-clip breakpoints, assembles overhangs, and classifies contigs."""
+def detect_q_mode(bam_path, q_mode=None):
+    """Detects `q_mode` ('drop' or 'keep') from explicit override or sibling `.wra.json` sidecar."""
+    if q_mode in ("drop", "keep"):
+        return q_mode
+    path = Path(bam_path)
+    name = path.name
+    candidates = []
+    if name.endswith(".wra.cram"):
+        candidates.append(path.with_name(name[:-len(".wra.cram")] + ".wra.json"))
+    candidates.append(path.with_suffix(".wra.json"))
+    for sidecar in candidates:
+        if sidecar.exists():
+            try:
+                data = json.loads(sidecar.read_text(encoding="utf-8"))
+                qm = data.get("q_mode")
+                if qm in ("drop", "keep"):
+                    return qm
+            except (OSError, ValueError):
+                pass
+    return "keep"
+
+
+def _is_cram_path(bam_path):
+    return str(bam_path).lower().endswith(_CRAM_SUFFIXES)
+
+
+def discover_from_bam(
+    bam_path,
+    classifier_index=None,
+    min_clip=15,
+    min_reads=3,
+    max_gap=30,
+    k=21,
+    mapq_min=20,
+    region=None,
+    reference_fasta=None,
+    q_mode=None,
+    include_mates=True,
+    max_mates_per_bin=40,
+    drop_failed_consensus=True,
+    min_mean_agree=0.90,
+):
+    """Scans a coordinate-sorted BAM or `.wra.cram` sequentially with per-chromosome flushing."""
     import pysam
-    left_clips, right_clips = [], []
-    with pysam.AlignmentFile(str(bam_path), "rb") as bam:
-        it = bam.fetch(region=region) if region else bam.fetch(until_eof=True)
-        for rec in it:
-            if rec.is_unmapped or rec.is_secondary or rec.is_duplicate or rec.mapping_quality < mapq_min:
-                continue
-            ops = rec.cigartuples
-            seq = rec.query_sequence
-            if not ops or not seq:
-                continue
-            chrom = rec.reference_name
-            if ops[0][0] == 4 and ops[0][1] >= min_clip:
-                right_clips.append((chrom, rec.reference_start + 1, seq[:ops[0][1]]))
-            if ops[-1][0] == 4 and ops[-1][1] >= min_clip:
-                left_clips.append((chrom, rec.reference_end, seq[-ops[-1][1]:]))
-    sites = pair_break_clusters(left_clips, right_clips, min_reads=min_reads, max_gap=max_gap)
-    if classifier_index is not None:
-        for site in sites:
+
+    is_cram = _is_cram_path(bam_path)
+    if is_cram and not reference_fasta:
+        raise ValueError(f"reference_fasta is required to read CRAM archive {bam_path}")
+    effective_q = detect_q_mode(bam_path, q_mode=q_mode)
+    open_mode = "rc" if is_cram else "rb"
+    open_kwargs = {"reference_filename": str(reference_fasta)} if is_cram else {}
+
+    fasta = pysam.FastaFile(str(reference_fasta)) if reference_fasta and Path(reference_fasta).exists() else None
+    ref_getter = None
+    if fasta is not None:
+        def ref_getter(chrom, start_1, end_1):
+            return fasta.fetch(chrom, max(0, start_1 - 1), end_1)
+
+    sites = []
+
+    def flush(cur_left, cur_right, cur_mates):
+        if cur_left and cur_right:
+            found = pair_break_clusters(
+                cur_left,
+                cur_right,
+                min_reads=min_reads,
+                max_gap=max_gap,
+                ref_getter=ref_getter,
+                mate_anchors=cur_mates if include_mates else None,
+                min_mean_agree=min_mean_agree,
+            )
+            sites.extend(found)
+
+    try:
+        with pysam.AlignmentFile(str(bam_path), open_mode, **open_kwargs) as bam:
+            it = bam.fetch(region=region) if region else bam.fetch(until_eof=True)
+            cur_chrom = None
+            cur_left, cur_right = [], []
+            cur_mates = defaultdict(list)
+            for rec in it:
+                if rec.is_unmapped or rec.is_secondary or rec.is_duplicate:
+                    continue
+                chrom = rec.reference_name
+                if chrom is None:
+                    continue
+                if cur_chrom is not None and chrom != cur_chrom:
+                    flush(cur_left, cur_right, cur_mates)
+                    cur_left, cur_right = [], []
+                    cur_mates = defaultdict(list)
+                cur_chrom = chrom
+                seq = rec.query_sequence
+                if not seq:
+                    continue
+                if include_mates and rec.mate_is_unmapped:
+                    bk = (chrom, rec.reference_start // 1000)
+                    bucket = cur_mates[bk]
+                    if len(bucket) < max_mates_per_bin:
+                        bucket.append(seq)
+                if rec.mapping_quality < mapq_min:
+                    continue
+                ops = rec.cigartuples
+                if not ops:
+                    continue
+                if ops[0][0] == 4 and ops[0][1] >= min_clip:
+                    cur_right.append((chrom, rec.reference_start + 1, seq[:ops[0][1]], rec.reference_end))
+                if ops[-1][0] == 4 and ops[-1][1] >= min_clip:
+                    cur_left.append((chrom, rec.reference_end, seq[-ops[-1][1]:], rec.reference_start))
+            flush(cur_left, cur_right, cur_mates)
+    finally:
+        if fasta is not None:
+            fasta.close()
+
+    if drop_failed_consensus:
+        sites = [s for s in sites if s.get("consensus_ok", True)]
+    for site in sites:
+        site["q_mode"] = effective_q
+        site["baseq_mean"] = None if effective_q == "drop" else site.get("baseq_mean")
+        if classifier_index is not None:
             probe = site["merged_contig"] or (site["left_contig"] + "N" + site["right_contig"])
             site["classification"] = classify_contig(probe, classifier_index, k=k)
+    sites.sort(key=lambda c: (-int(c["merged"]), -c["total_clips"], c["chr"], c["left_pos"]))
     return sites
+
+
+def write_contigs_fasta(sites, fasta_path):
+    """Writes assembled candidate contigs to FASTA for offline MMseqs2 / BLAST classification."""
+    path = Path(fasta_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        for i, site in enumerate(sites, 1):
+            contig_id = site.get("contig_id") or f"{site['chr']}:{site['left_pos']}-{site['right_pos']}#{i}"
+            site["contig_id"] = contig_id
+            seq = site.get("merged_contig") or (site.get("left_contig", "") + "N" + site.get("right_contig", ""))
+            if seq:
+                fh.write(f">{contig_id}\n{seq}\n")
+    return path
+
+
+def parse_mmseqs_tsv(tsv_path, min_pident=80.0, min_alnlen=25):
+    """Parses standard 6+ column MMseqs2/BLAST tabular output (`query target pident alnlen evalue bits`)."""
+    hits = {}
+    path = Path(tsv_path)
+    if not path.exists():
+        return hits
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            if len(cols) < 6:
+                continue
+            qid, target = cols[0], cols[1]
+            try:
+                pident = float(cols[2])
+                alnlen = int(float(cols[3]))
+                evalue = float(cols[4])
+                bits = float(cols[5])
+            except ValueError:
+                continue
+            if pident < min_pident or alnlen < min_alnlen:
+                continue
+            prev = hits.get(qid)
+            if prev is None or bits > prev["bits"]:
+                hits[qid] = {
+                    "target": target,
+                    "pident": pident,
+                    "alnlen": alnlen,
+                    "evalue": evalue,
+                    "bits": bits,
+                }
+    return hits
+
+
+def attach_external_hits(sites, hits):
+    """Attaches parsed MMseqs2/BLAST hits to candidate sites using `contig_id`."""
+    matched = 0
+    for site in sites:
+        cid = site.get("contig_id") or f"{site['chr']}:{site['left_pos']}-{site['right_pos']}"
+        hit = hits.get(cid)
+        if hit:
+            site["classification"] = {
+                "status": "known_match",
+                "top_hit": hit["target"],
+                "hits": hit["alnlen"],
+                "pident": hit["pident"],
+                "evalue": hit["evalue"],
+                "bits": hit["bits"],
+                "source": "mmseqs2",
+            }
+            matched += 1
+        elif "classification" not in site:
+            site["classification"] = {"status": "novel_or_unclassified", "top_hit": None, "hits": 0, "kmer_fraction": 0.0, "matches": []}
+    return matched
+
+
+def sites_to_loci(sample_name, sites, start_id=1):
+    """Converts assembled denovo sites into `loci.py`-compatible dicts for `results.rerank()`."""
+    loci = []
+    for offset, site in enumerate(sites):
+        lid = start_id + offset
+        cls = site.get("classification") or {}
+        donor_name = cls.get("top_hit") or "assembled_unknown"
+        l_len = len(site.get("left_contig") or "")
+        r_len = len(site.get("right_contig") or "")
+        merged_len = len(site.get("merged_contig") or "")
+        bp_left = {
+            "recipient": site["left_pos"],
+            "flank": "L",
+            "orientation": "+",
+            "donor_chrom": donor_name,
+            "donor": 1 if cls.get("top_hit") else None,
+            "reads": site["left_clips"],
+            "split": site["left_clips"],
+            "clipped": site["left_clips"],
+            "fragments": site["left_clips"],
+            "microhomology": max(0, site["tsd_bp"]) if site.get("tsd_bp", 0) > 0 else site.get("tsd_bp", 0),
+            "reach": [min(150, l_len), max(l_len, merged_len // 2)],
+        }
+        bp_right = {
+            "recipient": site["right_pos"],
+            "flank": "R",
+            "orientation": "+",
+            "donor_chrom": donor_name,
+            "donor": max(1, merged_len or r_len) if cls.get("top_hit") else None,
+            "reads": site["right_clips"],
+            "split": site["right_clips"],
+            "clipped": site["right_clips"],
+            "fragments": site["right_clips"],
+            "microhomology": max(0, site["tsd_bp"]) if site.get("tsd_bp", 0) > 0 else site.get("tsd_bp", 0),
+            "reach": [min(150, r_len), max(r_len, merged_len // 2)],
+        }
+        q_mode = site.get("q_mode") or "keep"
+        loci.append({
+            "id": lid,
+            "sample": sample_name,
+            "key": f"{sample_name}:dn{lid}",
+            "chr": site["chr"],
+            "start": min(site["left_pos"], site["right_pos"]) - 50,
+            "stop": max(site["left_pos"], site["right_pos"]) + 50,
+            "reads": site["total_clips"],
+            "pairs": site["total_clips"],
+            "fragments": site["total_clips"],
+            "types": ["split"],
+            "kinds": {"assembled": site["total_clips"]},
+            "split": site["total_clips"],
+            "discordant": 0,
+            "shared": 0,
+            "unique": site["total_clips"],
+            "viruses": {donor_name: site["total_clips"]},
+            "donor": [1, max(1, merged_len or max(l_len, r_len))],
+            "score": float(2 * site["total_clips"]),
+            "confidence": "medium" if site.get("supported_contig") else "low",
+            "breakpoints": [bp_left, bp_right] if site["left_clips"] >= site["right_clips"] else [bp_right, bp_left],
+            "detail": [],
+            "source": "assembled",
+            "q_mode": q_mode,
+            "diversity": {
+                "distinct_human_starts": site.get("distinct_starts", site["total_clips"]),
+                "strand_biased": False,
+                "dup_ratio": 1.0,
+            },
+            "junction_quality": {
+                "baseq_mean": None if q_mode == "drop" else site.get("baseq_mean"),
+                "mismatch_rate": site.get("overhang_mismatch_rate", 0.0),
+                "overhang_mismatch_rate": site.get("overhang_mismatch_rate", 0.0),
+            },
+            "assembly": {
+                "assembly_mode": site.get("assembly_mode", "two_flank_stubs"),
+                "merged": site.get("merged", False),
+                "mean_agreement": site.get("mean_agreement", 0.0),
+                "max_depth": site.get("max_depth", 0),
+                "low_complexity": site.get("low_complexity", False),
+                "consensus_ok": site.get("consensus_ok", False),
+                "supported_contig": site.get("supported_contig", False),
+                "tsd_bp": site.get("tsd_bp", 0),
+                "classification": cls,
+            },
+        })
+    return loci
