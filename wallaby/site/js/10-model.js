@@ -180,7 +180,7 @@ function parseAgeYears(raw, unit = "") {
     if (/(?:month|mos|mo)/.test(h) || /^m\b/.test(sh)) return num / 12;
     if (/(?:week|wks|wk)/.test(h) || /^w\b/.test(sh)) return num / 52;
     if (/(?:day|days)/.test(h) || /^d\b/.test(sh)) return num / 365;
-    if (/(?:hour|hrs|hr)/.test(h)) return num / 8760;
+    if (/(?:hour|hrs|hr)/.test(h) || /^h\b/.test(sh)) return num / 8760;
     return num;
   };
   let y = null;

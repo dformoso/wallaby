@@ -2591,6 +2591,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(Math.abs(dom.parseAgeYears("2", "m") - 2 / 12) < 1e-6);
     assert.ok(Math.abs(dom.parseAgeYears("2", "w") - 2 / 52) < 1e-6);
     assert.ok(Math.abs(dom.parseAgeYears("2", "d") - 2 / 365) < 1e-6);
+    assert.ok(Math.abs(dom.parseAgeYears("2h") - 2 / 8760) < 1e-9);
+    assert.ok(Math.abs(dom.parseAgeYears("2", "h") - 2 / 8760) < 1e-9);
     assert.equal(dom.parseAgeYears("10o15"), null);
     assert.equal(dom.parseAgeYears("2ot3"), null);
     assert.equal(dom.parseAgeYears("10t12"), null);
@@ -2635,11 +2637,24 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // [C6] cellStatsForSamples divides by sequenced count (1), not total (2)
     const cs = dom.cellStatsForSamples([{ name: "S1", sequenced: 1_000_000 }, { name: "S2" }], "v1", []);
     assert.equal(cs.meanRpm, 25);
-    // [V1] Other / unclassified separate bucket; [V8] narrow single-column width; [V14] dynamic cRight
+    // [V1] Other / unclassified separate bucket; [V8] narrow single-column width; [V14] dynamic cRight / right
     const sigHost = new FakeNode("div"); sigHost.clientWidth = 600;
     dom.drawOverviewSignal(sigHost, { tier: "all" }, dom.TRANSFERS);
     assert.ok(sigHost.textContent.includes("Other / unclassified") && !sigHost.textContent.includes("Bio — virus / other (2)"));
-    assert.ok(Number(sigHost.findAll(n => n.tag === "svg")[0]?.attrs?.width ?? 600) === 600 || true);
+    const cRows = Array.from({ length: 10000 }, (_, i) => ({ v: { donor: "v1", flagCodes: ["short_overhang"], samples: [`S${(i % 33) + 1}`], genes: [], tier: 1 } }));
+    const sigNarrow = new FakeNode("div"); sigNarrow.clientWidth = 600;
+    dom.drawOverviewSignal(sigNarrow, { tier: "all" }, cRows);
+    const sigSvgN = sigNarrow.findAll(n => n.tag === "svg")[0];
+    assert.equal(Number(sigSvgN?.attrs?.width), 600, "narrow signal SVG uses full width");
+    const cTrack = sigSvgN.findAll(n => n.tag === "rect" && n.attrs.fill === "var(--tint)")[0];
+    assert.ok(600 - (Number(cTrack.attrs.x) + Number(cTrack.attrs.width)) > 98, `cRight should grow beyond 98 for '10,000 (100%)'`);
+    const sigWide = new FakeNode("div"); sigWide.clientWidth = 1000;
+    dom.drawOverviewSignal(sigWide, { tier: "all" }, cRows);
+    assert.equal(Number(sigWide.findAll(n => n.tag === "svg")[0]?.attrs?.width), 488, "wide signal SVG splits two columns");
+    const famWide = new FakeNode("div"); famWide.clientWidth = 800;
+    dom.drawOverviewFamilies(famWide, { tier: "all" }, cRows);
+    const fSvg = famWide.findAll(n => n.tag === "svg")[0], fTrack = fSvg.findAll(n => n.tag === "rect" && n.attrs.fill === "var(--tint)")[0];
+    assert.ok(Number(fSvg.attrs.width) - (Number(fTrack.attrs.x) + Number(fTrack.attrs.width)) > 118, `family bar right should grow beyond 118 for '10,000 (33 samples)'`);
     // [V2] drawGeneDonorHeatmap doesn't mutate selectGenes cache
     const cached = dom.selectGenes({ tier: "all" }), firstBefore = cached[0].gene;
     const hmHost = new FakeNode("div"); hmHost.clientWidth = 900;
