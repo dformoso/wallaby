@@ -295,7 +295,6 @@ function rankInside(transfer) {
   const list = [...rows, ...(bonus ? [bonus] : [])], held = count(HELD_ALL);
   const links = [
     h("a", { href: address("help", { part: "m-chk" }) }, "Full ranking rules (Methods) →"),
-    h("a", { href: listHref({ order: "engine" }) }, "Sort list by engine rank"),
     held ? tally(HELD_ALL, n => `Show ${number(n)} held-back ${n === 1 ? "call" : "calls"}`) : null,
   ].filter(Boolean).flatMap((el, i) => (i ? [" · ", el] : [el]));
   return h("div", { class: "stack-s" },

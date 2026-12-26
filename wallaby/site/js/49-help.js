@@ -412,7 +412,7 @@ function mChecks() {
   const list = activeChecks();
   return mSec("m-chk", `11. Page ranking order & live ${list.length}-check checklist`, "Engine tiers never change; default sorting puts the best-evidenced calls first.",
     h("div", { class: "m-card" },
-      h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "tier", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), ". ", h("a", { href: listHref({ order: "engine" }) }, "Switch to engine order"), "."),
+      h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "tier", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), "."),
       h("ul", { class: "ev-bullets" },
         h("li", null, bold("N/A checks excluded: "), "checks that do not apply (such as gap when only one end was found, or donor presence on unjudged calls) are omitted from the passed/total count."),
         h("li", null, bold("Engine checks count too: "), "when the engine flags weak join proof, too few valid pairs, or missing donor DNA, that check fails alongside page-level checks."),

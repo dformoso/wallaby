@@ -117,7 +117,6 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
       return tipFn && typeof pill?.addEventListener === "function" ? tipOn(pill, tipFn) : pill;
     }),
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
-    found ? tipOn(h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Sort: engine · switch to checks" : "Sort: checks · switch to engine"), f.order ? "Currently sorted by engine tier/rank — click to sort by checks" : "Currently sorted by fewest failed checks — click to sort by engine tier") : null,
     found ? h("div", { class: "row end" },
       tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track"),
       tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);

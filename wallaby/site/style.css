@@ -478,7 +478,6 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .fp .fpc.na { fill: var(--ink-3); stroke: none; }
 .check { display: inline-flex; align-items: center; }
 .check.no { color: var(--ink); } .check.na { color: var(--ink-3); }
-.listhead .order { margin-left: auto; }
 .c-checks { padding-inline: var(--s-2); }
 .c-reads { padding-inline-start: var(--s-2); }
 .rgroup.weakband { padding-top: var(--s-3); }
