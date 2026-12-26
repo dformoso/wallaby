@@ -70,7 +70,7 @@ button, select, input { font: inherit; color: inherit; }
 .small { font-size: var(--f-1); }
 .mono { font: 14px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .ico { width: 16px; height: 16px; flex: none; }
-.wrap { width: 100%; max-width: calc(1216px + 2 * var(--pad)); margin-inline: auto; padding-inline: var(--pad); }
+.wrap { width: 100%; max-width: calc(1680px + 2 * var(--pad)); margin-inline: auto; padding-inline: var(--pad); }
 .stack { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); }
 .stack-s { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
@@ -332,11 +332,14 @@ i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{backgrou
 .jb-left { background: var(--t1); }
 .jb-right { background: var(--t3); }
 .c-start, .c-end, .c-id, .c-reads { white-space: nowrap; }
-.sheet.cards .c-chr { width: 92px; }
-.sheet.cards .c-pairs { min-width: 98px; }
-.sheet.cards .c-gene { min-width: 120px; }
+.sheet.cards th, .sheet.cards td { padding: 7px 7px; }
+.sheet.cards th:last-child, .sheet.cards td:last-child { padding-right: var(--s-2); }
+.sheet.cards .c-chr { min-width: 64px; max-width: 112px; }
+.sheet.cards .c-pairs { min-width: 58px; }
+.sheet.cards .c-gene { min-width: 110px; }
 .sheet.cards .c-donor { min-width: 84px; }
-.sheet.cards .c-evidence { min-width: 190px; }
+.sheet.cards .c-evidence { min-width: 156px; }
+.sheet.cards .c-reads { text-align: right; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding-top: var(--s-4); color: var(--ink-2); }
 .after { display: grid; gap: var(--s-2); color: var(--ink-2); }
 .after p { max-width: 96ch; }
