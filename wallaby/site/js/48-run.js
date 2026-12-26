@@ -187,18 +187,18 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const { width, x } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null);
     const memory = Math.max(1, META.machine?.memory_gb ?? RUN.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
     const panels = [
-      { title: `CPU (${threads} threads)`, unit: "%", value: reading => reading.cpu, max: 100, height: 134, line: 90 },
-      { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 94 },
-      ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 94 },
-        { title: "VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 84 }] : []),
+      { title: `CPU (${threads} threads)`, unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
+      { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
+      ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
+        { title: "VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),
     ];
-    const total = panels.reduce((all, panel) => all + panel.height + 12, 0);
+    const total = panels.reduce((all, panel) => all + panel.height + 8, 0);
     lines.setAttribute("height", total);
     grid(lines, 0, total);
     let at = 0;
     for (const panel of panels) {
-      const base = at + panel.height - 4, ceiling = at + 30, y = value => base - clamp(value / panel.max, 0, 1) * (base - ceiling);
-      lines.append(s("text", { x: GUTTER, y: at + 18, class: "strong" }, `${panel.title} (${panel.unit})`));
+      const base = at + panel.height - 4, ceiling = at + 26, y = value => base - clamp(value / panel.max, 0, 1) * (base - ceiling);
+      lines.append(s("text", { x: GUTTER, y: at + 16, class: "strong" }, `${panel.title} (${panel.unit})`));
       for (const tick of [0, panel.max / 2, panel.max]) {
         lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(tick), y2: y(tick), stroke: tick ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": tick ? "2 4" : "none" }), s("text", { x: GUTTER - 8, y: y(tick) + 4, "text-anchor": "end", class: "num" }, number(Number(fixed(tick)))));
       }
@@ -217,7 +217,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
         }
       }
       if (panel.line) lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(panel.line), y2: y(panel.line), stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end", class: "halo" }, `${panel.line}%`));
-      at += panel.height + 12;
+      at += panel.height + 8;
     }
   };
 
@@ -239,16 +239,16 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       row.jobs.push(...own.jobs);
       row.end = own.end;
     }
-    gantt.setAttribute("height", 30 + rows.length * 26);
-    grid(gantt, 0, 30 + rows.length * 26);
+    gantt.setAttribute("height", 28 + rows.length * 22);
+    grid(gantt, 0, 28 + rows.length * 22);
     gantt.append(s("text", { x: GUTTER, y: 18, class: "strong" }, `Jobs (${plural(rows.length, "row")})`));
     rows.forEach((row, index) => {
       for (const job of row.jobs) {
         const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), wait = job.threads === 0;
-        const bar = s("rect", { x: from, y: 28 + index * 26, width: to - from, height: 20, rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
+        const bar = s("rect", { x: from, y: 26 + index * 22, width: to - from, height: 17, rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
         tipOn(bar, () => [`${job.job}${job.sample ? ` ${job.sample}` : ""}`, `${clock(job.start)}–${clock(job.end)}, ${wait ? "0 threads (network-bound)" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean));
         gantt.append(bar);
-        if (jobKind(job) === "scan" && job.sample && to - from > job.sample.length * 7 + 16) gantt.append(s("text", { x: from + 8, y: 43 + index * 26, style: { fill: "#191919" }, class: "strong" }, job.sample));
+        if (jobKind(job) === "scan" && job.sample && to - from > job.sample.length * 7 + 16) gantt.append(s("text", { x: from + 8, y: 38 + index * 22, style: { fill: "#191919" }, class: "strong" }, job.sample));
       }
     });
     legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => h("li", null, h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind))));

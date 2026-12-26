@@ -87,6 +87,10 @@ function unjoinedNote(contig) {
   if (/(tool|vector).*(yes|true|known|works)|(yes|true).*(tool|vector)/i.test(words)) return "likely lab vector";
   return "unjoined DNA";
 }
+function unjoinedTag(contig) {
+  const note = unjoinedNote(contig);
+  return tipOn(h("small", { class: "hm-pill" }, note.startsWith("look-alike") ? "telomere" : note.includes("vector") ? "vector" : "unjoined"), note);
+}
 function viewMatrix(route) {
   const ask = donorAskFrom(route.query), at = more => address("donors/samples", donorAsk({ ...ask, ...more })), rank = new Map((SCREEN?.by_donor ?? []).map((each, i) => [each.donor, i]));
   const donorCounts = new Map(), pairCounts = new Map();
@@ -125,7 +129,7 @@ function viewMatrix(route) {
   const limit = matrixAll ? rows.length : 60;
   root.append(rows.length ? h("div", { class: "tablewrap" }, h("table", { class: `squares${SAMPLES.length > 24 ? " many" : ""}`, "aria-label": "Each donor in each sample" },
     h("thead", null, h("tr", null, h("th", { scope: "col" }, "Donor"), SAMPLES.map(sample => h("th", { class: "turned", scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th", { class: "r", scope: "col" }, "Samples"), h("th", { class: "r", scope: "col" }, "Insertions"))),
-    h("tbody", null, rows.slice(0, limit).map(row => h("tr", null, h("th", { scope: "row" }, tipOn(h("a", { class: "main", href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? h("small", null, unjoinedNote(row.contig)) : null),
+    h("tbody", null, rows.slice(0, limit).map(row => h("tr", null, h("th", { scope: "row" }, h("span", { class: "hm-r" }, tipOn(h("a", { class: "main", href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? [" ", unjoinedTag(row.contig)] : null)),
       SAMPLES.map(sample => h("td", { class: "sq" }, square(row.contig, sample))), h("td", { class: "r" }, row.samples ? number(row.samples) : "–"), h("td", { class: "r" }, tally({ tier: ask.tier, donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p", { class: "ways" }, h("a", { class: "btn", href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
   if (rows.length > limit) root.append(h("div", { class: "pager" }, h("span", null, `${number(limit)} of ${number(rows.length)} shown`), h("button", { class: "btn", type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
   root.append(h("div", { class: "legend" }, h("span", null, "RPM:"), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": shadeOf(rate) } }), rate < 1 ? "<1" : number(rate)))));
@@ -229,15 +233,15 @@ function viewDonor(route) {
 // Each sample's depth as a small strip on the scale of the map
 function depthStrips(host, contig, rows, chosen) {
   host.replaceChildren();
-  const width = widthOf(host), left = width < 560 ? 84 : 128, right = 12, plot = width - left - right, line = 42, length = contig.length, height = rows.length * line + 28, x = base => left + (base - 0.5) / length * plot;
+  const width = widthOf(host), left = width < 560 ? 84 : 128, right = 12, plot = width - left - right, line = 34, length = contig.length, height = rows.length * line + 24, x = base => left + (base - 0.5) / length * plot;
   const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": `The depth of the reads along ${contig.label} in each of ${plural(rows.length, "sample")}.` });
   rows.forEach((row, at) => {
-    const { mean, bin } = depthOfDonor(contig.name, row.sample), peak = top(mean) || 1, y0 = at * line + 4, tall = line - 12, link = s("a", { href: sampleHref(row.sample) }), points = mean.map((value, i) => `${x(i * bin + bin / 2)} ${y0 + tall - clamp(value / peak, 0, 1) * (tall - 2)}`);
+    const { mean, bin } = depthOfDonor(contig.name, row.sample), peak = top(mean) || 1, y0 = at * line + 4, tall = line - 10, link = s("a", { href: sampleHref(row.sample) }), points = mean.map((value, i) => `${x(i * bin + bin / 2)} ${y0 + tall - clamp(value / peak, 0, 1) * (tall - 2)}`);
     if (row.sample === chosen) link.append(s("rect", { x: 0, y: y0 - 3, width, height: line - 4, rx: 4, fill: "var(--tint-2)" }));
-    link.append(s("text", { x: 4, y: y0 + 18, class: "strong" }, short(row.sample, width < 560 ? 11 : 16)), s("path", { d: `M${x(bin / 2)} ${y0 + tall}L${points.join("L")}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y0 + tall}Z`, class: "depth donor" }), s("path", { d: `M${points.join("L")}`, class: "depthline donor" }),
-      s("line", { class: "axis", x1: left, x2: width - right, y1: y0 + tall, y2: y0 + tall }), s("text", { x: width - right, y: y0 + 10, "text-anchor": "end", class: "num halo" }, `${compact(peak)}×`));
+    link.append(s("text", { x: 4, y: y0 + 15, class: "strong" }, short(row.sample, width < 560 ? 11 : 16)), s("path", { d: `M${x(bin / 2)} ${y0 + tall}L${points.join("L")}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y0 + tall}Z`, class: "depth donor" }), s("path", { d: `M${points.join("L")}`, class: "depthline donor" }),
+      s("line", { class: "axis", x1: left, x2: width - right, y1: y0 + tall, y2: y0 + tall }), s("text", { x: width - right, y: y0 + 9, "text-anchor": "end", class: "num halo" }, `${compact(peak)}×`));
     svg.append(link);
   });
-  for (const tick of ticks(0, length, plot, 90)) svg.append(s("line", { class: "axis", x1: x(tick || 1), x2: x(tick || 1), y1: height - 24, y2: height - 20 }), s("text", { x: x(tick || 1), y: height - 8, "text-anchor": tick ? "middle" : "start", class: "num" }, tick ? number(tick) : "1"));
+  for (const tick of ticks(0, length, plot, 90)) svg.append(s("line", { class: "axis", x1: x(tick || 1), x2: x(tick || 1), y1: height - 20, y2: height - 16 }), s("text", { x: x(tick || 1), y: height - 6, "text-anchor": tick ? "middle" : "start", class: "num" }, tick ? number(tick) : "1"));
   host.append(svg);
 }

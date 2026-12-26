@@ -2049,6 +2049,65 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       assert.equal(h.findAll(n => (n.attrs.class ?? "") === "genome tsd").length, 0);
     }
   });
+  check("compact matrices use inline .hm-r/.hm-pill rows across Genes×Donors, Groups×Donors, and Donors×Samples", () => {
+    const contigs = [
+      { name: "hpv18", label: "HPV18", kind: "virus", length: 7857, circular: true },
+      { name: "hhv6b", label: "HHV-6B", kind: "virus", length: 162114, circular: false },
+      { name: "vec1", label: "pUC19", kind: "vector", length: 2686, circular: true, info: { Vector: "yes" } },
+      { name: "bact1", label: "IS1", kind: "bacterial_te", length: 768, circular: false },
+    ];
+    const samples = [
+      { name: "S1", stage: "done", study: "PRJNA1", description: "Cohort A", sequenced: 340_000_000, read_length: 150 },
+      { name: "S2", stage: "done", study: "PRJNA1", description: "Cohort A", sequenced: 300_000_000, read_length: 150 },
+    ];
+    const call = {
+      ...engineCall(1, { tier: 1 }), virus: "hpv18", genes: "PCAT1", where: "intron", chr: "chr8",
+      start: 127000000, stop: 127000300, samples: ["S1", "S2", "S3", "S4"], n_samples: 4,
+      breakpoint: joinFor(127000100, { donor_chrom: "hpv18" }), joins: [joinFor(127000100, { donor_chrom: "hpv18" })],
+    };
+    const cells = [
+      { donor: "hpv18", sample: "S1", reads: 100, weak: 0, per_million: 100, insertions: 1 },
+      { donor: "hhv6b", sample: "S1", reads: 20, weak: 0, per_million: 20, insertions: 0 },
+      { donor: "vec1", sample: "S1", reads: 50, weak: 0, per_million: 50, insertions: 0 },
+      { donor: "bact1", sample: "S1", reads: 10, weak: 0, per_million: 10, insertions: 0 },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [call]),
+      donor: { name: "screen_v3", length: 173325, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr8", 145138636]] },
+      samples,
+      screen: { donors: contigs, cells, by_donor: [] },
+    });
+    // Genes × Donors
+    dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
+    const hm = dom.overviewBlock({});
+    const pcatTh = hm.findAll(n => n.tag === "th" && n.attrs.class === "hm-row" && n.textContent.includes("PCAT1"))[0];
+    assert.ok(pcatTh, "PCAT1 row exists");
+    assert.ok(pcatTh.textContent.includes("PCAT1 4 samples"), `expected "PCAT1 4 samples", got ${JSON.stringify(pcatTh.textContent)}`);
+    assert.equal(pcatTh.findAll(n => (n.attrs.class ?? "") === "hm-r").length, 1, "PCAT1 row uses .hm-r");
+    assert.equal(pcatTh.findAll(n => (n.attrs.class ?? "") === "hm-pill").length, 1, "PCAT1 row uses .hm-pill");
+
+    // Groups × Donors
+    dom.overviewState.tab = "cohort"; dom.overviewState.groupBy = "study"; dom.overviewState.expanded = new Set(["PRJNA1"]);
+    const cm = dom.overviewBlock({});
+    const grpPill = cm.findAll(n => n.tag === "tr" && n.attrs.class === "cm-group")[0]?.findAll(n => (n.attrs.class ?? "") === "hm-pill")[0];
+    assert.ok(grpPill && grpPill.textContent === "2 samples", `expected group .hm-pill "2 samples", got ${grpPill?.textContent}`);
+    const s1Depth = cm.findAll(n => n.tag === "tr" && n.attrs.class === "cm-child").flatMap(r => r.findAll(n => (n.attrs.class ?? "") === "hm-pill")).map(p => p.textContent);
+    assert.ok(s1Depth.some(t => /^~?3[234]×$/.test(t)), `expected sample depth pill (~33-34×), got ${JSON.stringify(s1Depth)}`);
+
+    // All Donors × Samples (viewMatrix)
+    const mx = dom.viewDonors({ args: ["samples"], query: new URLSearchParams() }).node;
+    const tags = mx.findAll(n => n.tag === "tbody")[0].findAll(n => (n.attrs.class ?? "") === "hm-pill").map(n => n.textContent);
+    assert.ok(tags.includes("telomere") && tags.includes("vector") && tags.includes("unjoined"), `expected unjoined pills, got ${JSON.stringify(tags)}`);
+    assert.ok(mx.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "a" && (n.attrs.class ?? "") === "main").length === 4, "donor links remain intact");
+
+    // CSS guardrails
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.doesNotMatch(css, /\.heatmap thead th\.hm-col[^{]*\{[^}]*height:\s*96px/, "rotated headers must not clip at 96px");
+    assert.doesNotMatch(css, /\.heatmap,\s*\.cohort-matrix\s*\{[^}]*min-width:\s*min\(100%,\s*420px\)/, "heatmap must not force 420px dead gap");
+    assert.match(css, /\.hm-r\s*\{/, "defines .hm-r");
+    assert.match(css, /\.hm-pill\s*\{/, "defines .hm-pill");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

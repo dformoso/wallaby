@@ -190,7 +190,7 @@ function readsLegend(reads, view, { weak = false, farOther = false, farAway = fa
 function evidenceVisuals(transfer, bal) {
   const v = transfer.v, seen = v.detail.pairs, res = v.checks.resolved, X = 178, W = 352, H = 16;
   const tot = Math.max(1, bal.rows.length), els = [];
-  let y = 16;
+  let y = 14;
   // Row 1: MECE balance strip
   els.push(s("text", { x: X - 10, y: y + 12, "text-anchor": "end", class: "strong" }, "MECE balance"));
   let cx = X;
@@ -202,18 +202,18 @@ function evidenceVisuals(transfer, bal) {
   }
   const bLbl = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neut` : ""}`;
   els.push(s("text", { x: X + W + 10, y: y + 12, class: "num" }, bLbl));
-  y += 30;
+  y += 26;
   const barRow = (label, val, max, thr, thrLbl, ok, valLbl) => {
     const bw = clamp(max > 0 ? (val / max) * W : 0, 0, W), tx = X + clamp(max > 0 ? (thr / max) * W : 0, 0, W);
     els.push(
       s("text", { x: X - 10, y: y + 12, "text-anchor": "end" }, label),
       s("rect", { x: X, y: y + 2, width: W, height: 12, rx: 3, fill: "var(--tint)" }),
       s("rect", { x: X, y: y + 2, width: bw.toFixed(1), height: 12, rx: 3, fill: ok ? "var(--ok)" : "var(--warn)" }),
-      s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 2, y2: y + 18, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
-      s("text", { x: tx.toFixed(1), y: y - 4, "text-anchor": "middle", class: "ev-thr" }, thrLbl),
+      s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 1, y2: y + 16, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
+      s("text", { x: tx.toFixed(1), y: y - 3, "text-anchor": "middle", class: "ev-thr" }, thrLbl),
       s("text", { x: X + W + 10, y: y + 12, class: "num" }, valLbl),
     );
-    y += 30;
+    y += 25;
   };
   if (res && v.point?.reach) {
     const [hr, dr] = v.point.reach, mx = Math.max(120, hr, dr);
