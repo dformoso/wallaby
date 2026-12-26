@@ -177,10 +177,10 @@ h1 .h-tip { color: inherit; }
 .fold > summary .t { order: 0; }
 .fold > summary::after { order: 1; }
 .fold > summary .hint { order: 2; margin-left: 4px; }
-.exp-ico, .fold > summary::after, .chr-unplaced > summary::after, .m-fold > summary::after { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--tint); color: var(--ink-2); font: 600 12px/1 system-ui, sans-serif; }
-.fold > summary::after, .chr-unplaced > summary::after, .m-fold > summary::after { content: "+"; }
-.fold[open] > summary::after, .chr-unplaced[open] > summary::after, .m-fold[open] > summary::after { content: "−"; border-color: var(--edge); background: var(--tint-2); color: var(--ink); }
-.cm-expand:hover .exp-ico, .cm-expand[aria-expanded="true"] .exp-ico, .fold > summary:hover::after, .chr-unplaced > summary:hover::after, .m-fold > summary:hover::after { border-color: var(--edge); background: var(--tint-2); color: var(--ink); }
+.exp-ico, .fold > summary::after, .chr-unplaced > summary::after, .m-fold > summary::after { display: inline-block; flex: none; width: 16px; height: 16px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--ink-2); font-size: 0; line-height: 0; background-color: var(--tint); background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor); background-position: center; background-repeat: no-repeat; background-size: 8px 1.5px, 1.5px 8px; }
+.fold > summary::after, .chr-unplaced > summary::after, .m-fold > summary::after { content: ""; }
+.cm-expand[aria-expanded="true"] .exp-ico, .fold[open] > summary::after, .chr-unplaced[open] > summary::after, .m-fold[open] > summary::after { border-color: var(--edge); color: var(--ink); background-color: var(--tint-2); background-image: linear-gradient(currentColor, currentColor); background-size: 8px 1.5px; }
+.cm-expand:hover .exp-ico, .fold > summary:hover::after, .chr-unplaced > summary:hover::after, .m-fold > summary:hover::after { border-color: var(--edge); color: var(--ink); background-color: var(--tint-2); }
 .fold .t { flex: none; font-weight: 600; }
 .fold .hint { color: var(--ink-3); font-size: var(--f-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fold > summary:hover .t { text-decoration: underline; text-underline-offset: 3px; }
