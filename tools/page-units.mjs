@@ -20,7 +20,7 @@ context.globalThis = context;
 vm.createContext(context);
 vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
-globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
+globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, tsdOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
   adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, get PROVEN() { return PROVEN_BY_ENGINE; },
   parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES,
   SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag, sampleDepthX, formatDepthX, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel };`, context, { filename: "page.js" });
@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2000,6 +2000,54 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const gView = dom.viewGenes({ query: new URLSearchParams() }).node;
     const gHadv = gView.findAll(n => (n.attrs.class ?? "") === "tipq" && n.textContent === "HAdV-5")[0];
     assert.ok(gHadv && /HEK293/.test(readTip(gHadv)), "Genes Donors column shows virus hover popup");
+  });
+  check("TSD renders on dual-sided 1-30 bp overlaps (Across join, Host pile-up, legend) and stays hidden otherwise", () => {
+    const bpL = { flank: "L", recipient: 211274647, donor: 1, donor_chrom: "hiv1", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [65, 70] };
+    const bpR = { flank: "R", recipient: 211274643, donor: 635, donor_chrom: "hiv1", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [65, 70] };
+    const delL = { flank: "L", recipient: 43193132, donor: 4344, donor_chrom: "hadv5", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [65, 70] };
+    const delR = { flank: "R", recipient: 43193152, donor: 1, donor_chrom: "hadv5", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [65, 70] };
+    const ovL = { flank: "L", recipient: 140035979, donor: 100, donor_chrom: "kshv", orientation: "+", fragments: 5, split: 5, clipped: 0, reach: [50, 50] };
+    const ovR = { flank: "R", recipient: 140035891, donor: 500, donor_chrom: "kshv", orientation: "+", fragments: 5, split: 5, clipped: 0, reach: [50, 50] };
+    const mkDetail = (h0, h1, d0, d1, c) => [[0, "S1.t1", [[h0, h1, 0, 50, "+"]], [[d0, d1, 50, 0, "+", c]], 3]];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 211274600, stop: 211274700, samples: ["S1"], n_samples: 1, both_flanks: true, breakpoint: bpL, joins: [bpL, bpR], loci: ["S1:1"], te_fingerprint: { family: "HIV-1", expected_tsd: [5, 5], observed_tsd_bp: 5, tsd_seq: "ACGTA", tsd_match: true } },
+        { ...engineCall(2, { tier: 1 }), virus: "hadv5", chr: "chr19", start: 43193100, stop: 43193200, samples: ["S1"], n_samples: 1, both_flanks: true, breakpoint: delL, joins: [delL, delR], loci: ["S1:2"] },
+        { ...engineCall(3, { tier: 1 }), virus: "kshv", chr: "chr12", start: 108689300, stop: 108689400, samples: ["S1"], n_samples: 1, both_flanks: false, breakpoint: bpL, joins: [bpL], loci: ["S1:3"] },
+        { ...engineCall(4, { tier: 3 }), virus: "kshv", chr: "chr7", start: 140035850, stop: 140036000, samples: ["S1"], n_samples: 1, both_flanks: true, breakpoint: ovL, joins: [ovL, ovR], loci: ["S1:4"] },
+      ]),
+      donor: { name: "screen_v3", length: 200000, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9719 }, { name: "hadv5", label: "HAdV-5", kind: "virus", length: 35938 }, { name: "kshv", label: "KSHV", kind: "virus", length: 137969 }] },
+      loci: [
+        { key: "S1:1", id: 1, chr: "chr1", start: 211274600, stop: 211274700, sample: "S1", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, breakpoints: [bpL, bpR], detail: mkDetail(211274597, 211274647, 1, 50, "hiv1") },
+        { key: "S1:2", id: 2, chr: "chr19", start: 43193100, stop: 43193200, sample: "S1", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, breakpoints: [delL, delR], detail: mkDetail(43193082, 43193132, 4344, 4393, "hadv5") },
+        { key: "S1:3", id: 3, chr: "chr12", start: 108689300, stop: 108689400, sample: "S1", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, breakpoints: [bpL], detail: mkDetail(211274597, 211274647, 1, 50, "kshv") },
+        { key: "S1:4", id: 4, chr: "chr7", start: 140035850, stop: 140036000, sample: "S1", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, breakpoints: [ovL, ovR], detail: mkDetail(140035929, 140035979, 100, 149, "kshv") },
+      ],
+    });
+    // HIV-1 5 bp TSD
+    const r1 = dom.readsOf(dom.TRANSFERS.find(t => t.id === 1), "S1"), f1 = dom.frameOf(r1), t1 = dom.tsdOf(f1, r1);
+    assert.ok(t1 && t1.bp === 5 && t1.start === 211274643 && t1.end === 211274647 && t1.seq === "ACGTA" && t1.match === true);
+    const l1 = dom.layoutOf(r1.pairs, f1, 800); l1.tsd = t1;
+    const h1 = dom.genomeHead(l1, f1, r1);
+    assert.equal(h1.findAll(n => (n.attrs.class ?? "") === "genome tsd").length, 2, "renders 2 green TSD caps");
+    const pill = h1.findAll(n => (n.attrs.class ?? "") === "tsd-pill")[0];
+    assert.ok(pill && pill.textContent.includes("TSD 5 bp (ACGTA) ✓"), `unexpected pill: ${pill?.textContent}`);
+    assert.match(readTip(pill), /Target site duplication: 5 bp \(ACGTA\)/);
+    const pileHost = domContext.document.createElement("div");
+    dom.drawPile(pileHost, r1, r1.pairs, "human", { whole: r1.pairs });
+    assert.equal(pileHost.findAll(n => (n.attrs.class ?? "") === "tsd-band").length, 1, "Host pile-up renders .tsd-band");
+    dom.clearDraws();
+    const rb1 = dom.readsBlock(r1, { view: "", at: () => "#/x", href: () => "#/x", key: "tsd1", title: "Reads", genes: [] });
+    rb1.isConnected = true; dom.redrawAll(); rb1.isConnected = false;
+    assert.ok(rb1.textContent.includes("TSD (5 bp)"), "legend shows TSD (5 bp)");
+
+    // Deletion (-19 bp), single-sided, and large >30 bp overlap (89 bp) stay clean
+    for (const id of [2, 3, 4]) {
+      const r = dom.readsOf(dom.TRANSFERS.find(t => t.id === id), "S1"), f = dom.frameOf(r);
+      assert.equal(dom.tsdOf(f, r), null, `call #${id} must not render TSD`);
+      const h = dom.genomeHead(dom.layoutOf(r.pairs, f, 800), f, r);
+      assert.equal(h.findAll(n => (n.attrs.class ?? "") === "genome tsd").length, 0);
+    }
   });
 }
 

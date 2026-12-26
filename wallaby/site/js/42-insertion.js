@@ -162,19 +162,20 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
       reads.others.length ? `Also matches ${listOf(reads.others.map(donorLabel), 3)}${hasPartContigs ? " (each match names its sequence)" : "; the results do not say which"}` : null,
       view === "table" ? null : tipQ("Notes", `${view ? "Each bar is a read. " : "One row per pair (exact copies merged). "}${faintPairs ? `Weak reads fit other ${human} places, match <35 bp, or disagree with the join. ` : ""}Results do not distinguish R1 vs R2 or tie extra matches to a specific mate.`),
     ].filter(Boolean);
-    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farOther: Boolean(layout?.farOther), farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farGuess: Boolean(layout?.farGuess), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole }),
+    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farOther: Boolean(layout?.farOther), farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farGuess: Boolean(layout?.farGuess), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole, tsd: layout?.tsd ?? null }),
       metaParts.length ? h("p", { class: "note" }, metaParts.flatMap((part, i) => (i ? [" · ", part] : [part]))) : null].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
 }
-function readsLegend(reads, view, { weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false } = {}) {
+function readsLegend(reads, view, { weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null } = {}) {
   const human = HOST(), label = donorLabel(reads.donor), item = (mark, text, tip) => h("li", null, mark, tip ? tipOn(h("span", { class: "tipq", tabindex: "0" }, text), tip) : h("span", null, text)), sample = name => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }), fill = arrows(svg, 12, 11); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: name, fill: fill(true) }); return svg; };
   return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
     item(sample("human"), human), item(sample("donor"), donorShortLabel(reads.donor, 18)),
     item(h("i", { class: "k mates" }), "pair link"),
     view === "sketch" ? null : item(h("i", { class: "k rest" }), "unmapped"),
     item(h("i", { class: "k join" }), "join"),
+    tsd ? item(h("i", { class: "k tsd" }), `TSD (${number(tsd.bp)} bp)`, () => tsdTip(tsd, reads.chr)) : null,
     pale ? item(h("i", { class: "k pale" }), "unseen body") : null,
     farAway || farPast || farOther ? item(h("i", { class: "k far" }), `${donorShortLabel(reads.donor, 14)} off-scale`, `A match on ${farOther && !farAway && !farPast ? "another donor sequence" : label}: ${[farOther ? "homologous donor contig" : "", farAway ? "away from join" : "", farPast ? `past the ${farGuess ? "estimated " : ""}insertion end` : ""].filter(Boolean).join(", or ")}`) : null,
     farHuman ? item(h("i", { class: "k far" }), `${reads.chr}: >${number(REACH)} bp`, `A match on ${reads.chr} reaches more than ${number(REACH)} bases from the join`) : null,

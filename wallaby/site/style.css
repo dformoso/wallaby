@@ -479,6 +479,12 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .genome.donor, .read.donor, .mark.donor, .cut.donor { fill: var(--donor); }
 .genome.gap { opacity: 0.35; }
 .genome.none { fill: none; stroke: var(--edge); stroke-dasharray: 4 3; }
+.genome.tsd { fill: var(--ok); stroke: var(--bg); stroke-width: 1; cursor: help; }
+.tsd-pill { cursor: help; }
+.tsd-pill rect { fill: color-mix(in srgb, var(--ok) 15%, var(--bg)); stroke: var(--ok); stroke-width: 1; }
+.tsd-pill text, .tsd-lbl { fill: var(--ok); font-size: 11px; font-weight: 680; }
+.tsd-band { fill: var(--ok); opacity: 0.24; cursor: help; }
+.legend .k.tsd { width: 14px; height: 11px; background: var(--ok); border-radius: 2px; }
 .notch { stroke: var(--bg); stroke-width: 1.5; }
 .read.hollow { fill: var(--bg); stroke: var(--donor); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .read.human.hollow { stroke: var(--human); }

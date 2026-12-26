@@ -127,7 +127,18 @@ function readsFrom(loci, { best = null, donor } = {}) {
 }
 function readsOf(transfer, sample) {
   const loci = transfer.v.loci.filter(locus => locus.sample === sample);
-  return readsFrom(loci.length ? loci : transfer.v.lead ? [transfer.v.lead] : [], { best: transfer.v.point, donor: transfer.v.donor });
+  return { ...readsFrom(loci.length ? loci : transfer.v.lead ? [transfer.v.lead] : [], { best: transfer.v.point, donor: transfer.v.donor }), teFp: transfer.te_fingerprint ?? null };
+}
+function tsdOf(frame, reads) {
+  if (frame?.left?.state !== "read" || frame?.right?.state !== "read") return null;
+  const bp = frame.left.at - frame.right.at + 1;
+  if (bp < 1 || bp > 30) return null;
+  const fp = reads?.teFp;
+  return { bp, start: frame.right.at, end: frame.left.at, seq: fp?.tsd_seq || "", match: fp?.tsd_match ?? null, expected: fp?.expected_tsd ?? null, family: fp?.family || "" };
+}
+function tsdTip(tsd, chr) {
+  const exp = tsd.expected?.[1] ? `Expected for ${tsd.family || "family"}: ${tsd.expected[0] === tsd.expected[1] ? `${tsd.expected[0]} bp` : `${tsd.expected[0]}–${tsd.expected[1]} bp`}${tsd.match === true ? " ✓ matches" : tsd.match === false ? " (outside range)" : ""}` : "";
+  return [`Target site duplication: ${number(tsd.bp)} bp${tsd.seq ? ` (${tsd.seq})` : ""}`, `${chr}:${number(tsd.start)}–${number(tsd.end)} · duplicated at both insertion ends`, ...(exp ? [exp] : [])];
 }
 
 // ---------- Where the two ends of the insertion lie ----------
@@ -406,6 +417,7 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
   host.replaceChildren();
   const full = Math.max(280, Math.floor(host.clientWidth || 800)), { width } = copiesColumn(pairs, full); // `width`: the picture's; the rows' drawings are `full` wide, with the badges in the column right of it
   const frame = frameOf(reads), layout = layoutOf(pairs, frame, width), { row, bar } = rowHeight(pairs.length);
+  layout.tsd = tsdOf(frame, reads);
   const strong = layout.placed.filter(each => !each.pair.weak), weak = layout.placed.filter(each => each.pair.weak).sort((a, b) => byStrength(a.pair, b.pair) || a.parts[0].x0 - b.parts[0].x0);
   const groups = groupedRows({ placed: strong }), strongWhole = whole.filter(pair => !pair.weak);
   const graph = h("div", { class: "rgraph", tabindex: "0", role: "group", "aria-label": `The read pairs of ${reads.sample} at this place, one row each: ${groups.map(group => `${group.rows.length} ${GROUPS[group.name].many}`).join(", ")}${band?.count ? `; ${plural(band.count, "weak pair")} ${band.open ? "below" : "not drawn"}` : ""}. Arrow keys go through them. The table view lists the same.` });
@@ -462,17 +474,28 @@ function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
   for (const [end, at] of [[frame.left, x.left], [frame.right, x.right]]) if (end && end.state !== "near") graph.append(h("i", { class: "joinline", style: { left: `${at}px` } }));
 }
 // The two genomes above the rows, with the bases where they meet
-function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone, farDonor }, frame, reads) {
-  const high = 66, y = 24, bar = 12, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
-  // a number that would run past an edge of the picture is moved in (about 6.6 px for each character), so that it can be read on a phone
+function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone, farDonor, tsd: preTsd }, frame, reads) {
+  const tsd = preTsd ?? tsdOf(frame, reads);
+  const y = 24, bar = 12, low = y + bar + 16, tight = frame.left && frame.right && x.right - x.left < 150;
   const wide = words => words.length * 6.6 + 2, inside = (at, anchor, words) => (anchor === "end" ? Math.max(at, wide(words)) : anchor === "start" ? Math.min(at, width - wide(words)) : at);
-  const label = donorLabel(frame.joinDonor ?? reads.donor), text = (at, high_, words, anchor, name = "") => svg.append(s("text", { x: inside(at, anchor, words), y: high_, "text-anchor": anchor, class: name }, words));
-  const from = farL ? zone : 0, to = farR ? width - zone : width;
+  const label = donorLabel(frame.joinDonor ?? reads.donor), from = farL ? zone : 0, to = farR ? width - zone : width;
+  const pillText = tsd ? `TSD ${number(tsd.bp)} bp${tsd.seq && !narrow ? ` (${tsd.seq})` : ""}${tsd.match === true ? " ✓" : ""}` : "", pw = tsd ? pillText.length * 6.4 + 14 : 0;
+  const leftOther = frame.left ? (frame.left.donor != null ? number(frame.left.donor) : "unknown") : "", rightOther = frame.right ? (frame.right.donor != null ? number(frame.right.donor) : "unknown") : "";
+  const leftEndX = frame.left ? inside(x.donorL + 5, "start", leftOther) + wide(leftOther) : 0, rightStartX = frame.right ? inside(x.donorR - 5, "end", rightOther) - wide(rightOther) : width;
+  const pillInline = Boolean(tsd && !tight && rightStartX - leftEndX >= pw + 10);
+  const high = tsd && !pillInline ? 82 : 66, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
+  const text = (at, high_, words, anchor, name = "") => svg.append(s("text", { x: inside(at, anchor, words), y: high_, "text-anchor": anchor, class: name }, words));
   // human on the left and on the right; hollow where no end was found
-  for (const [on, a, b, side] of [[has.hl, from, humanL, "left"], [has.hr, humanR, to, "right"]]) {
+  for (const [on, a, b] of [[has.hl, from, humanL], [has.hr, humanR, to]]) {
     svg.append(s("rect", { x: a, y, width: Math.max(0, b - a), height: bar, class: on ? "genome human" : "genome none" }));
     if (on && b - a > 60) text((a + b) / 2, 15, narrow ? upper(HOST()) : `${upper(HOST())}, ${reads.chr}`, "middle", "strong");
     else if (!on) { text((a + b) / 2, 15, narrow ? "?" : upper(HOST()), "middle"); if (!narrow) text((a + b) / 2, y + bar + 16, "end not found", "middle"); }
+  }
+  if (tsd) {
+    const tw = Math.max(8, Math.min(26, tsd.bp * k));
+    const cap = (cx, cw) => tipOn(s("rect", { x: cx, y, width: cw, height: bar, rx: 1, class: "genome tsd" }), () => tsdTip(tsd, reads.chr));
+    if (has.hl && humanL > from) svg.append(cap(Math.max(from, humanL - tw), Math.min(tw, humanL - from)));
+    if (has.hr && to > humanR) svg.append(cap(humanR, Math.min(tw, to - humanR)));
   }
   for (const [on, at] of [[farL, zone / 2 - 3], [farR, width - zone / 2 + 3]]) if (on) text(at, y + bar - 1, narrow ? "…" : "elsewhere", "middle");
   const stretch = (a, b, name = "") => { if (b > a) svg.append(s("rect", { x: a, y, width: b - a, height: bar, class: `genome donor ${name}`.trim() })); };
@@ -489,7 +512,6 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
   if (has.hr) notch(humanR, 1, (to - humanR) / k);
   if (frame.whole) notch(x.donorL, 1, frame.whole); else { if (frame.left) notch(x.donorL, 1, (x.middle0 - x.donorL) / k); if (frame.right) notch(x.donorR, -1, (x.donorR - x.middle1) / k); }
   // the join in numbers: the last human base and the first donor base, or the other way round
-  const low = y + bar + 16, tight = frame.left && frame.right && x.right - x.left < 150;
   for (const [end, human, donor, way] of [[frame.left, humanL, x.donorL, 1], [frame.right, humanR, x.donorR, -1]]) {
     if (!end) continue;
     const mine = `${end.state === "near" ? (narrow ? "~" : "near ") : ""}${number(end.at)}`, other = end.donor != null ? number(end.donor) : "unknown";
@@ -497,11 +519,17 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
     text(human - way * 5, low, mine, way > 0 ? "end" : "start", "num");
     text(donor + way * 5, (tight && way < 0) || meet ? low + 13 : low, other, way > 0 ? "start" : "end", "num");
   }
+  if (tsd) {
+    const cx = clamp((x.left + x.right) / 2, pw / 2 + 4, width - pw / 2 - 4), py = pillInline ? low - 11 : low + 5;
+    svg.append(tipOn(s("g", { class: "tsd-pill", role: "note" },
+      s("rect", { x: (cx - pw / 2).toFixed(1), y: py, width: pw.toFixed(1), height: 16, rx: 8 }),
+      s("text", { x: cx.toFixed(1), y: py + 11.5, "text-anchor": "middle" }, pillText)), () => tsdTip(tsd, reads.chr)));
+  }
   return svg;
 }
 function headWords(frame, reads) {
-  const label = donorLabel(frame.joinDonor ?? reads.donor), side = (end, name) => (!end ? `the ${name} end was not found` : `at the ${name} end ${HOST()} base ${number(end.at)}${end.state === "near" ? ", about," : ""} meets ${end.donor != null ? `${label} base ${number(end.donor)}` : `${label} at a base that is not known`}`);
-  return `${upper(HOST())} ${reads.chr}, ${label}, ${HOST()} again: ${side(frame.left, "left")}, ${side(frame.right, "right")}.`;
+  const label = donorLabel(frame.joinDonor ?? reads.donor), tsd = tsdOf(frame, reads), side = (end, name) => (!end ? `the ${name} end was not found` : `at the ${name} end ${HOST()} base ${number(end.at)}${end.state === "near" ? ", about," : ""} meets ${end.donor != null ? `${label} base ${number(end.donor)}` : `${label} at a base that is not known`}`);
+  return `${upper(HOST())} ${reads.chr}, ${label}, ${HOST()} again: ${side(frame.left, "left")}, ${side(frame.right, "right")}${tsd ? `, with a ${number(tsd.bp)} bp target site duplication${tsd.seq ? ` (${tsd.seq})` : ""}` : ""}.`;
 }
 
 // Read depth: the number of reads over each base from one position to another
@@ -583,6 +611,15 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
     head.append(dCursor, dHit);
   });
   head.append(s("text", { x: width, y: 14, "text-anchor": "end" }, `max ${number(deepest)}×${reads.kept < reads.crossing ? ` (${number(everyone.length)} kept)` : ""}`));
+  const pileTsd = own ? tsdOf(frame, reads) : null;
+  if (pileTsd) {
+    const on = stretches.find(each => pileTsd.end >= each.from && pileTsd.start <= each.to);
+    if (on) {
+      const tx0 = on.x(pileTsd.start), tx1 = on.x(pileTsd.end + 1), bw = Math.max(4, tx1 - tx0), cx = (tx0 + tx1) / 2;
+      head.append(tipOn(s("rect", { x: (cx - bw / 2).toFixed(1), y: 22, width: bw.toFixed(1), height: floor - 22, class: "tsd-band" }), () => tsdTip(pileTsd, reads.chr)));
+      head.append(tipOn(s("text", { x: clamp(cx, 28, width - 28).toFixed(1), y: 14, "text-anchor": "middle", class: "tsd-lbl" }, `TSD ${number(pileTsd.bp)} bp`), () => tsdTip(pileTsd, reads.chr)));
+    }
+  }
   for (const { words, px, half, x, y } of names) {
     graph.append(h("i", { class: "joinline", style: { left: `${px}px` } }));
     head.append(s("rect", { x: x - half, y: floor + y - 13, width: 2 * half, height: 18, class: "plate" }), s("text", { x, y: floor + y, "text-anchor": "middle", class: "strong num" }, words));
