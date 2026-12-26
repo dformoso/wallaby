@@ -749,3 +749,14 @@ def test_the_screen_scene_is_mostly_empty_and_has_the_cases_that_matter(made):
 
 def names_of(label, names):
     return next(name for name, each in names.items() if each["label"] == label)
+
+
+def test_donors_line_handles_synthesized_contigs_and_library():
+    doc = {
+        "donor": {"contigs": [{"name": "NC_001", "label": "HPV16"}]},
+        "library": [{"name": "assembled_1", "label": "Asm1"}],
+        "screen": {"donors": [{"name": "SCR_1", "label": "Scr1"}]},
+    }
+    html_out = report.donors_line(doc, [{"virus": "assembled_1"}, {"virus": "unknown_syn"}])
+    assert "Asm1" in html_out and "unknown_syn" in html_out
+    assert "donor=Asm1" in html_out and "donor=unknown_syn" in html_out

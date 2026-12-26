@@ -19,7 +19,8 @@ _SPECIES_PATTERNS = [
     (r"\bmycoplasma\b", "mycoplasma"),
     (r"\bbradyrhizobium\b|\bralstonia\b|\bsphingomonas\b|\bmethylobacterium\b|\bburkholderia\b|\bcutibacterium\b|\bacinetobacter\b|\bstenotrophomonas\b|\bpseudomonas\b", "kitome_reagent"),
     (r"\bchlamydia\b|\bmycobacterium\b|\brickettsia\b|\bcoxiella\b|\blegionella\b|\blisteria\b|\bbartonella\b|\bbrucella\b|\bis6110\b", "intracellular"),
-    (r"\bhelicobacter\b|\bh\.? ?pylori\b|\bbacteroides\b|\bclostridioides\b|\bclostridium\b|\blactobacillus\b|\benterococcus\b|\bakkermansia\b|\bctndot\b|\btn916\b|\btn5397\b|\btn4351\b", "mucosal_gut"),
+    (r"\bhelicobacter\b|\bh\.? ?pylori\b|\bbacteroides\b|\bclostridioides\b|\bclostridium\b|\blactobacillus\b|\benterococcus\b|\bakkermansia\b|\bctndot\b|\btn916\b|\btn5397\b|\btn4351\b|\bis605\b|\bis607\b|\bis608\b|\bis200\b|\bis4351\b|\btn1546\b", "mucosal_gut"),
+    (r"\bstaphylococcus\b|\bs\.\s*aureus\b|\btn551\b|\btn554\b|\bis1595\b", "gram_pos"),
     (r"\bstreptococcus\b|\bprevotella\b|\bveillonella\b|\bfusobacterium\b|\bporphyromonas\b|\brothia\b|\bactinomyces\b|\bhaemophilus\b|\bneisseria\b|\btreponema\b", "oral_flora"),
     (r"\bescherichia\b|\be\.? ?coli\b|\bsalmonella\b|\bshigella\b|\bklebsiella\b|\bproteus\b|\benterobacter\b|\btn[0-9]+\b|\bis[0-9]+\b", "enterobacterales"),
     (r"\bdrosophila\b|\bfly\b|\bmos1\b|\bminos\b|\bhobo\b|\bhermes\b|\bcopia\b|\bgypsy\b|\bp[_ ]dmel\b", "insect"),
@@ -35,7 +36,7 @@ _LUNG_RE = re.compile(r"\b(?:cystic fibrosis|\bcf\b|sputum|bronch\w*|airway|lung
 _INTRA_RE = re.compile(r"\b(?:chlamydia|salmonella|mycobacterium|tuberculosis|rickettsia|coxiella|legionella|listeria|bartonella|brucella|intracellular)\b", re.I)
 _CONTROL_RE = re.compile(r"\b(?:control_cell_line|control_primary|cell line|hela|hek293|293t|blood|pbmc|buffy|marrow)\b", re.I)
 
-LEGACY_BACTERIA_BUCKETS = frozenset({"kitome_reagent", "intracellular", "mucosal_gut", "oral_flora", "enterobacterales"})
+LEGACY_BACTERIA_BUCKETS = frozenset({"kitome_reagent", "intracellular", "mucosal_gut", "oral_flora", "gram_pos", "enterobacterales"})
 
 
 def canonical_kmers(seq, k=25):

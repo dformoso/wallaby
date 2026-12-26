@@ -208,3 +208,38 @@ def test_sites_to_loci_clamps_negative_tsd_microhomology():
     }
     loc = sites_to_loci("S1", [site])[0]
     assert all(bp["microhomology"] == 0 for bp in loc["breakpoints"])
+
+
+def test_round3_denovo_c1_c2_c3_regressions():
+    from wallaby.denovo import _overhang_matches_ref, assemble_flanks, pair_break_clusters
+
+    # [C3] All-N reference must never match an overhang
+    assert _overhang_matches_ref("ACGTACGTACGT", "NNNNNNNNNNNN") is False
+    assert _overhang_matches_ref("ACGTACGTACGT", "ACGTACGTACGT") is True
+
+    # [C2a] High-N consensus fails consensus_ok even when read agreement is 1.0
+    left_clips = ["A" * 10 + "N" * 15] * 4
+    right_clips = ["N" * 15 + "C" * 10] * 4
+    asm = assemble_flanks(left_clips, right_clips, min_overlap=8)
+    assert asm["consensus_ok"] is False
+
+    # [C2b] Duplicate clip start positions must not bypass min_reads or supported_contig
+    dup_l = [{"pos": 500, "start": 460, "overhang": "ACGTT", "seq": "ACGTACGTAGCTAGCTAGCTAACGTTGCA", "baseq": 30} for _ in range(4)]
+    dup_r = [{"pos": 500, "start": 500, "overhang": "TCGAA", "seq": "TCGAAGCTAGCTAGCTAGCTACGTACGTA", "baseq": 30} for _ in range(4)]
+    assert pair_break_clusters({"chr1": dup_l}, {"chr1": dup_r}, min_reads=3) == []
+
+    # [C1a-b] Start is clamped >= 1 and reach is None when host-aligned lengths are absent
+    edge_site = {
+        "chr": "chr1", "left_pos": 10, "right_pos": 15, "tsd_bp": 0,
+        "left_clips": 4, "right_clips": 4, "total_clips": 8, "distinct_starts": 8,
+        "left_contig": "A" * 40, "right_contig": "C" * 40, "merged_contig": "G" * 60,
+        "merged": True, "overlap_bp": 12, "assembly_mode": "merged", "mean_agreement": 0.99,
+        "max_depth": 4, "overhang_mismatch_rate": 0.0, "low_complexity": False, "consensus_ok": True,
+        "classification": {"status": "known_match", "top_hit": "VIRAL|X"},
+    }
+    edge_loc = sites_to_loci("S1", [edge_site])[0]
+    assert edge_loc["start"] == 1
+    assert all(bp["reach"] is None for bp in edge_loc["breakpoints"])
+    edge_site["left_host_len"], edge_site["right_host_len"] = 62, 58
+    host_loc = sites_to_loci("S1", [edge_site])[0]
+    assert [bp["reach"][0] for bp in host_loc["breakpoints"]] == [62, 58]

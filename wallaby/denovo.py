@@ -68,15 +68,16 @@ def _overhang_matches_ref(overhang, ref_slice, max_mm_rate=0.15):
     if len(ref) < 6 or len(oh) < 6:
         return False
     check_len = min(len(oh), len(ref))
-    for window in (oh[:check_len], oh[-check_len:]):
-        if len(window) < 6:
+    for target in (ref[:check_len], ref[-check_len:]):
+        compared = sum(1 for b in target if b in "ACGT")
+        if compared < 6:
             continue
-        mm = sum(1 for a, b in zip(window, ref[:check_len]) if a != b and b in "ACGT")
-        if mm / check_len <= max_mm_rate:
-            return True
-        mm_end = sum(1 for a, b in zip(window, ref[-check_len:]) if a != b and b in "ACGT")
-        if mm_end / check_len <= max_mm_rate:
-            return True
+        for window in (oh[:check_len], oh[-check_len:]):
+            if len(window) < 6:
+                continue
+            mm = sum(1 for a, b in zip(window, target) if a != b and b in "ACGT")
+            if mm / compared <= max_mm_rate:
+                return True
     return False
 
 
@@ -224,8 +225,10 @@ def assemble_flanks(
     mm_parts = [m for m, c in ((l_mm, left_cons), (r_mm, right_cons)) if c]
     mm_rate = round(sum(mm_parts) / len(mm_parts), 4) if mm_parts else 0.0
     probe = merged or (left_cons + "N" + right_cons if left_cons and right_cons else left_cons or right_cons)
+    acgt_src = merged or (left_cons + right_cons)
+    non_n = (sum(1 for ch in acgt_src if ch in "ACGT") / len(acgt_src)) if acgt_src else 0.0
     low_comp = _is_low_complexity(probe) if probe else True
-    consensus_ok = bool(mean_agree >= min_mean_agree and not low_comp)
+    consensus_ok = bool(mean_agree >= min_mean_agree and not low_comp and non_n >= 0.80)
     return {
         "left_contig": left_cons,
         "right_contig": right_cons,
@@ -303,10 +306,10 @@ def pair_break_clusters(
     candidates = []
     for chrom in sorted(set(lefts) & set(rights)):
         for l_cl in lefts[chrom]:
-            if l_cl["count"] < min_reads:
+            if l_cl["distinct_starts"] < min_reads:
                 continue
             for r_cl in rights[chrom]:
-                if r_cl["count"] < min_reads:
+                if r_cl["distinct_starts"] < min_reads:
                     continue
                 gap = abs(l_cl["pos"] - r_cl["pos"])
                 if gap > max_gap:
@@ -338,9 +341,9 @@ def pair_break_clusters(
                 distinct_starts = l_cl["distinct_starts"] + r_cl["distinct_starts"]
                 supported = bool(
                     asm["consensus_ok"]
-                    and total_clips >= 5
-                    and l_cl["count"] >= min_reads
-                    and r_cl["count"] >= min_reads
+                    and distinct_starts >= 5
+                    and l_cl["distinct_starts"] >= min_reads
+                    and r_cl["distinct_starts"] >= min_reads
                 )
                 candidates.append({
                     "chr": chrom,
@@ -604,7 +607,7 @@ def sites_to_loci(sample_name, sites, start_id=1):
             "clipped": site["left_clips"],
             "fragments": site["left_clips"],
             "microhomology": max(0, site.get("tsd_bp", 0)),
-            "reach": [min(150, l_len), max(l_len, merged_len // 2)],
+            "reach": [site["left_host_len"], min(150, l_len)] if site.get("left_host_len") else None,
         }
         bp_right = {
             "recipient": site["right_pos"],
@@ -617,7 +620,7 @@ def sites_to_loci(sample_name, sites, start_id=1):
             "clipped": site["right_clips"],
             "fragments": site["right_clips"],
             "microhomology": max(0, site.get("tsd_bp", 0)),
-            "reach": [min(150, r_len), max(r_len, merged_len // 2)],
+            "reach": [site["right_host_len"], min(150, r_len)] if site.get("right_host_len") else None,
         }
         q_mode = site.get("q_mode") or "keep"
         loci.append({
@@ -625,7 +628,7 @@ def sites_to_loci(sample_name, sites, start_id=1):
             "sample": sample_name,
             "key": f"{sample_name}:dn{lid}",
             "chr": site["chr"],
-            "start": min(site["left_pos"], site["right_pos"]) - 50,
+            "start": max(1, min(site["left_pos"], site["right_pos"]) - 50),
             "stop": max(site["left_pos"], site["right_pos"]) + 50,
             "reads": site["total_clips"],
             "pairs": site["total_clips"],

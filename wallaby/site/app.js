@@ -363,7 +363,9 @@ function pollAddons() {
   if (!served) return;
   const tick = async () => {
     try {
-      const r = await fetch("addons_status.json", { cache: "no-store" });
+      const en = /\/out_enriched(\/|$)/.test(String(location.pathname ?? "")), url = en ? "../out/addons_status.json" : "addons_status.json";
+      let r = await fetch(url, { cache: "no-store" });
+      if (!r.ok && en) r = await fetch("addons_status.json", { cache: "no-store" });
       if (r.ok) { liveAddons = await r.json(); if (route.name === "run" && typeof updateRunAddons === "function") updateRunAddons(); }
     } catch { /* optional file */ }
     setTimeout(tick, 15000);

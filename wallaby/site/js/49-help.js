@@ -86,7 +86,7 @@ const mArr = id => ({ "stroke-width": 1.6, "marker-end": `url(#${id})` });
 const mDash = { "stroke-dasharray": "3 2" };
 
 function mStats() {
-  const done = SAMPLES.filter(sp => (sp.stage ?? "done") === "done"), byKind = new Map(), gc = new Map(SAMPLE_GROUPS.map(g => [g.key, 0]));
+  const done = SAMPLES.filter(sp => stageOf(sp) === "done"), byKind = new Map(), gc = new Map(SAMPLE_GROUPS.map(g => [g.key, 0]));
   for (const c of CONTIGS) byKind.set(c.kind || "donor", (byKind.get(c.kind || "donor") ?? 0) + 1);
   let ungrp = 0;
   for (const sp of SAMPLES) { const k = SAMPLE_GROUP.get(sp.name) ?? ""; if (gc.has(k)) gc.set(k, gc.get(k) + 1); else ungrp++; }

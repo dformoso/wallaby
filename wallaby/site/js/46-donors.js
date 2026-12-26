@@ -191,8 +191,7 @@ function viewDonor(route) {
   // where along it the joins lie, and how deep the reads
   let viewer = null;
   const joins = joinsAlong(name, listed), unread = select(listed).filter(transfer => !transfer.v.joins.some(join => join.donor != null)).length, genesHit = ANNOTATED ? selectGenes(ofMap(listed)).length : 0, whose = [["sum", "All samples"], ["none", "None"], ...SAMPLES.filter(each => depthOfDonor(name, each.name)).map(each => [each.name, each.name])];
-  if (sample) donorState.depth = sample;
-  if (!whose.some(([key]) => key === donorState.depth)) donorState.depth = "sum";
+  let depthPick = sample && whose.some(([k]) => k === sample) ? sample : whose.some(([k]) => k === donorState.depth) ? donorState.depth : "sum";
   const ltrs = contig.genes.filter(gene => gene.kind === "LTR");
   const balance = joins.length >= 2 ? joinBalanceStrip(joins) : null;
   if (balance) root.append(balance);
@@ -202,9 +201,9 @@ function viewDonor(route) {
   if (contig.genes.length) noteParts.push("boxes = genes, tinted = LTR");
   if (ltrs.length >= 2 && ltrs[0].start <= 10 && ltrs.at(-1).end >= contig.length - 10) noteParts.push(tipQ("RNA-form ref", `Reference spans ${ltrs[0].name}–${ltrs.at(-1).name}; proviral joins cluster near ${number(ltrs.at(-1).start)} and ${number(ltrs[0].end)}.`));
   const map = chart("donor-map", `${shortLabel}: genes, joins & depth`, { hint: contig.sequence ? "Click map for sequence." : "",
-    actions: h("div", { class: "menus" }, joins.length ? choose("Joins", [["none", "Combined"], ["flank", "By end (L/R)"], ["orientation", "By strand (+/−)"]], donorState.split, value => { donorState.split = value; map.redraw(); }) : null, whose.length > 2 ? choose("Reads of", whose, donorState.depth, value => { donorState.depth = value; map.redraw(); }) : null),
+    actions: h("div", { class: "menus" }, joins.length ? choose("Joins", [["none", "Combined"], ["flank", "By end (L/R)"], ["orientation", "By strand (+/−)"]], donorState.split, value => { donorState.split = value; map.redraw(); }) : null, whose.length > 2 ? choose("Reads of", whose, depthPick, value => { donorState.depth = depthPick = value; map.redraw(); }) : null),
     legend: joins.length ? levelLegend() : undefined,
-    draw: host => donorTrack(host, { junctions: joins.length ? joins : null, split: donorState.split, depth: depthOfDonor(name, donorState.depth), depthLabel: donorState.depth === "sum" ? "summed depth" : "mean depth", lanes: 8, contig, arrows: true, onPick: contig.sequence ? base => viewer?.jump(base) : null,
+    draw: host => donorTrack(host, { junctions: joins.length ? joins : null, split: donorState.split, depth: depthOfDonor(name, depthPick), depthLabel: depthPick === "sum" ? "summed depth" : "mean depth", lanes: 8, contig, arrows: true, onPick: contig.sequence ? base => viewer?.jump(base) : null,
       aria: `${shortLabel} (${plural(contig.length, "base")}) with genes, ${plural(joins.length, "join")} and read depth. See Table view for joins.` }),
     table: () => donorTable(joins),
     note: noteParts.length ? noteParts.flatMap((part, i) => (i ? [" · ", part] : [part])) : "" });
@@ -234,6 +233,7 @@ function viewDonor(route) {
 // Each sample's depth as a small strip on the scale of the map
 function depthStrips(host, contig, rows, chosen) {
   host.replaceChildren();
+  if (!contig.length) return;
   const width = widthOf(host), left = width < 560 ? 84 : 128, right = 12, plot = width - left - right, line = 34, length = contig.length, height = rows.length * line + 24, x = base => left + (base - 0.5) / length * plot;
   const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": `The depth of the reads along ${contig.label} in each of ${plural(rows.length, "sample")}.` });
   rows.forEach((row, at) => {

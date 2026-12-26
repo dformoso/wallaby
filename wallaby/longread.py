@@ -124,7 +124,7 @@ def extract_5mc_cpg_positions(seq, mm_tag, ml_tag, is_reverse=False, prob_thresh
                 if orig_pos <= 0 or orig[orig_pos - 1] != "C":
                     continue
             prob = max(0.0, min(1.0, raw_p / 255.0))
-            if prob_threshold is not None and prob < 0.0:
+            if prob_threshold is not None and prob < prob_threshold:
                 continue
             aligned_pos = (n - 1 - orig_pos) if is_reverse else orig_pos
             hits.append((aligned_pos, prob))
@@ -197,8 +197,8 @@ def encode_cpg_bins(cpg_hits, read_len, n_bins=32):
 
 def _mean_phred(rec):
     quals = rec.query_qualities
-    if not quals:
-        return 0.0
+    if quals is None or len(quals) == 0:
+        return None
     return sum(quals) / len(quals)
 
 
@@ -274,7 +274,7 @@ def call_insertions_from_bam(
     """Scans an aligned HiFi/ONT BAM for uninterrupted `host-insert-host` reads and 5mC CpG concordance."""
     import pysam
 
-    clusters = defaultdict(list)
+    raw_events = defaultdict(list)
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
         for rec in bam.fetch(until_eof=True):
             if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.mapping_quality < min_mapq:
@@ -284,7 +284,7 @@ def call_insertions_from_bam(
                 continue
             mean_q = _mean_phred(rec)
             mm, ml, dx = _extract_tags(rec)
-            if not dx and mean_q < min_q:
+            if not dx and mean_q is not None and mean_q < min_q:
                 continue
             events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
             if not events:
@@ -296,8 +296,7 @@ def call_insertions_from_bam(
                 host_probs = [p for pos, p in cpg_hits if pos < ins_q0 or pos >= ins_q1]
                 ins_probs = [p for pos, p in cpg_hits if ins_q0 <= pos < ins_q1]
                 cgi_masked = _overlaps_cgi(rec.reference_name, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])
-                bin_key = (rec.reference_name, ref_1 // cluster_gap)
-                clusters[bin_key].append({
+                raw_events[rec.reference_name].append({
                     "name": rec.query_name,
                     "chr": rec.reference_name,
                     "pos": ref_1,
@@ -313,10 +312,21 @@ def call_insertions_from_bam(
                     "cpg_bins": cpg_bins,
                 })
 
+    clusters = []
+    for chrom in sorted(raw_events):
+        evs = sorted(raw_events[chrom], key=lambda it: it["pos"])
+        run = [evs[0]]
+        for ev in evs[1:] + [None]:
+            if ev is not None and ev["pos"] - run[-1]["pos"] <= cluster_gap:
+                run.append(ev)
+                continue
+            clusters.append((chrom, run))
+            run = [ev] if ev is not None else []
+
     calls = []
     by_transfer = {}
     regions = []
-    for (chrom, _), items in sorted(clusters.items()):
+    for chrom, items in clusters:
         mid_pos = sorted(it["pos"] for it in items)[len(items) // 2]
         n_duplex = sum(it["dx"] for it in items)
         n_simplex_q20 = len(items) - n_duplex
@@ -358,7 +368,7 @@ def call_insertions_from_bam(
         if hic_map and key in hic_map:
             entry["hic"] = score_hic_cis_support(**hic_map[key])
         calls.append(entry)
-        by_transfer[key] = {"meth": meth, "long_reads": long_reads}
+        by_transfer[key] = {"meth": meth, "long_reads": long_reads, **({"hic": entry["hic"]} if "hic" in entry else {})}
         regions.append([chrom, max(1, mid_pos - 500), mid_pos + 500])
     return {"sample": sample, "calls": calls, "by_transfer": by_transfer, "regions": regions}
 

@@ -83,3 +83,11 @@ def test_scan_cram_unmapped(tmp_path):
     rep = scan_cram_unmapped(cram, idx, reference_fasta=ref, k=21, max_reads=100)
     assert rep["checked"] == 30
     assert rep["species"]["oral_flora"]["risk"] == "high"
+
+
+def test_round3_sentinel_specific_elements_before_catchall():
+    for name in ("IS605", "IS4351", "Tn1546"):
+        assert species_of_donor(name, {}) == "mucosal_gut", name
+    for name in ("Tn551", "Tn554", "IS1595"):
+        assert species_of_donor(name, {}) == "gram_pos", name
+    assert species_of_donor("Tn10", {}) == "enterobacterales"

@@ -23,7 +23,7 @@ _FAMILY_PROFILES = [
     (r"\bp[_ ]dmel\b|\bp element\b", {"family": "P element", "class": "DNA transposon", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
     (r"\bmudr\b|\bmutator\b", {"family": "Mutator (MULE)", "class": "DNA transposon", "terminal": "TIR", "tsd": (9, 11), "tsd_motif": "", "vector_risk": False}),
     (r"\benspm\b|\bcacta\b", {"family": "CACTA (En/Spm)", "class": "DNA transposon", "terminal": "TIR", "tsd": (3, 3), "tsd_motif": "", "vector_risk": False}),
-    (r"\bhel\w*\b|\bhelitron\b", {"family": "Helitron", "class": "Helitron", "terminal": "rolling-circle", "tsd": (0, 0), "tsd_motif": "AT", "vector_risk": False}),
+    (r"\bhelitron\b", {"family": "Helitron", "class": "Helitron", "terminal": "rolling-circle", "tsd": (0, 0), "tsd_motif": "AT", "vector_risk": False}),
     (r"\btn3\b|\btn1000\b", {"family": "Tn3", "class": "bacterial transposon", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": True}),
     (r"\btn5\b", {"family": "Tn5", "class": "bacterial transposon", "terminal": "TIR", "tsd": (9, 9), "tsd_motif": "", "vector_risk": True}),
     (r"\btn7\b", {"family": "Tn7", "class": "bacterial transposon", "terminal": "TIR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": True}),
@@ -64,13 +64,13 @@ _FAMILY_PROFILES = [
     (r"\bhiv-?1\b|\bk03455\b|\baf033819\b", {"family": "HIV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
     (r"\bhtlv-?1\b|\bnc_001436\b", {"family": "HTLV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
     (r"\biap\b|\bmusd\b|\betn\b", {"family": "ERVK-like (IAP/MusD/ETn)", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
-    (r"\bty1\b|\bty3\b|\bty4\b|\bty5\b|\btf1\b|\btf2\b|\bbare-?1\b|\btnt1\b|\btto1\b|\bcopia\b|\bgypsy\b|\bmdg1\b|\be?412\b|\b17\.6\b|\be?297\b|\broo\b|\bblood\b|\bzam\b|\bcer1\b|\bsushi\b|\bathila\b|\bidefix\b",
+    (r"\bpuc\d|\bpegfp|\bplko|\blenticrispr|\bpbluescript|\bpcdna|\bunivec|\bvector\b|\bplasmid\b",
+     {"family": "lab vector", "class": "vector", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": True}),
+    (r"\bty1\b|\bty3\b|\bty4\b|\bty5\b|\btf1\b|\btf2\b|\bbare-?1\b|\btnt1\b|\btto1\b|\bcopia\b|\bgypsy\b|\bmdg1\b|\be?412\b|\b17\.6\b|\be?297\b|\broo\b|\bzam\b|\bcer1\b|\bsushi\b|\bathila\b|\bidefix\b",
      {"family": "LTR retrotransposon", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (4, 6), "tsd_motif": "", "vector_risk": False}),
     (r"\br2bm\b|\br2\b", {"family": "R2 (28S rDNA)", "class": "LINE", "terminal": "polyA", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False, "target_note": "28S rDNA"}),
     (r"\bl1\b|\bl2\b|\bcr1\b|\bjockey\b|\bi[_ ]dm\b|\bi element\b|\bbovb\b", {"family": "LINE", "class": "LINE", "terminal": "polyA", "tsd": (7, 20), "tsd_motif": "", "vector_risk": False}),
     (r"\bb1[_ ]|\bb2[_ ]|\bid[_ ]b1\b|\bsine\b", {"family": "SINE", "class": "SINE", "terminal": "polyA", "tsd": (7, 20), "tsd_motif": "", "vector_risk": False}),
-    (r"\bpuc\d|\bpegfp|\bplko|\blenticrispr|\bpbluescript|\bpcdna|\bunivec|\bvector\b|\bplasmid\b",
-     {"family": "lab vector", "class": "vector", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": True}),
 ]
 _COMPILED = [(re.compile(pattern, re.IGNORECASE), profile) for pattern, profile in _FAMILY_PROFILES]
 
@@ -78,7 +78,9 @@ _COMPILED = [(re.compile(pattern, re.IGNORECASE), profile) for pattern, profile 
 def family_of(name, label="", info=None):
     """Returns the mechanistic profile dict for a donor sequence, or None when not a recognized TE/retrovirus/vector."""
     info = info or {}
-    hay = " ".join(str(x) for x in (name, label, info.get("Virus", ""), info.get("Superfamily", ""), info.get("Class", ""), info.get("Description", "")) if x)
+    clean_name = re.sub(r":\d+-\d+$", "", str(name or ""))
+    clean_label = re.sub(r":\d+-\d+$", "", str(label or ""))
+    hay = " ".join(str(x) for x in (clean_name, clean_label, info.get("Virus", ""), info.get("Superfamily", ""), info.get("Class", ""), info.get("Description", "")) if x)
     for pattern, profile in _COMPILED:
         if pattern.search(hay):
             return dict(profile)

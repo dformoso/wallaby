@@ -384,3 +384,11 @@ def test_reserve_metadata_and_mocked_ena_and_default_target(tmp_path, monkeypatc
     )
     assert [r["accession"] for r in summary["replacements"]] == ["SRR_ENA1"]
     assert summary["replacements"][0]["sample_group"] == "primary_solid"
+
+
+def test_round3_backfill_min_base_count_and_age_range_bounds():
+    bf = _load_backfill()
+    assert bf.MIN_BASE_COUNT == 62_000_000_000
+    assert bf.parse_age_years({"donor_age": "10-90 years"}) is None
+    assert bf.parse_age_years({"donor_age": "100-50 years"}) is None
+    assert bf.parse_age_years({"donor_age": "40-48 years"}) == 44.0

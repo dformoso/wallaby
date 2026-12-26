@@ -291,3 +291,60 @@ def test_rerank_accepts_additive_sidecars():
     unpacked = pack.unpack(packed)
     assert unpacked["transfers"][0]["meth"] == tr["meth"]
     assert unpacked["loci"][0]["long_reads"] == doc["loci"][0]["long_reads"]
+
+
+def test_round3_rerank_c4_c5_c6():
+    bp = {"recipient": 1000, "flank": "L", "orientation": "+", "donor_chrom": "HIV-1", "donor": 50,
+          "reads": 6, "split": 6, "clipped": 0, "fragments": 6, "microhomology": 2, "reach": [70, 70]}
+    doc = {
+        "version": 3,
+        "meta": {"calling": {"alpha": 0.05}, "annotated": True, "finished": True},
+        "donor": {"name": "HIV-1", "length": 9181, "circular": False, "genes": [], "contigs": [{"name": "HIV-1", "label": "HIV-1", "kind": "virus", "length": 9181, "circular": False}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000]]},
+        "samples": [{"name": "S1", "stage": "done", "tissue": "whole blood", "alone": 10}, {"name": "S2", "stage": "done", "tissue": "whole blood", "alone": 10}],
+        "transfers": [{
+            "id": 1, "rank": 1, "tier": 1, "tier_label": "Confirmed", "chr": "chr1", "start": 900, "stop": 1200,
+            "samples": ["S1"], "n_samples": 1, "loci": ["S1:1"], "reads": 7, "split": 6, "discordant": 1,
+            "score": 13.0, "confidence": "high", "donor": [1, 100], "virus": "HIV-1", "viruses": {"HIV-1": 7},
+            "genes": "GENE1", "where": "intron", "gene_models": [{"name": "GENE1"}], "breakpoint": bp, "joins": [bp],
+        }],
+        "loci": [{
+            "id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 900, "stop": 1200,
+            "reads": 7, "pairs": 7, "fragments": 7, "types": ["split"], "kinds": {"1Md_1Mr": 1},
+            "split": 6, "discordant": 1, "shared": 0, "unique": 7, "score": 13.0, "confidence": "high",
+            "donor": [1, 100], "viruses": {"HIV-1": 7}, "breakpoints": [bp], "detail": [],
+        }],
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    extra = [{
+        "id": 2, "key": "S2:dn1", "sample": "S2", "chr": "chr1", "start": 980, "stop": 1050,
+        "reads": 5, "pairs": 5, "fragments": 5, "types": ["split"], "kinds": {"assembled": 5},
+        "split": 5, "discordant": 0, "shared": 0, "unique": 5, "score": 10.0, "confidence": "medium",
+        "donor": [1, 80], "viruses": {"HIV-1": 5}, "breakpoints": [bp], "detail": [],
+    }]
+    # [C5] Offset by +35 bp (within +-50 bp tolerance), carrying hic inside longread_sidecar
+    lr_sidecar = {
+        "chr1:1035": {
+            "meth": {"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "host_pct": 60.0, "ins_pct": 58.0, "n_cpg": 10, "ok": True, "cgi_masked": False},
+            "hic": {"cis_confirmed": True, "cis_contacts": 7, "trans_contacts": 1, "ratio": 7.0},
+        }
+    }
+    # [C6] 4 low-risk species before 1 high-risk species in insertion order
+    sr = {"S1": {"checked": 1000, "species": {
+        "low1": {"risk": "low", "reads": 50},
+        "low2": {"risk": "low", "reads": 40},
+        "low3": {"risk": "low", "reads": 30},
+        "low4": {"risk": "low", "reads": 20},
+        "mouse": {"risk": "high", "reads": 15},
+    }}}
+    rerank(doc, sample_reports=sr, extra_loci=extra, longread_sidecar=lr_sidecar)
+    # [C4] Merged into the existing transfer, keeping genes/where/gene_models and updating samples/n_samples
+    assert len(doc["transfers"]) == 1
+    tr = doc["transfers"][0]
+    assert tr["samples"] == ["S1", "S2"] and tr["n_samples"] == 2
+    assert tr["genes"] == "GENE1" and tr["where"] == "intron" and tr["gene_models"] == [{"name": "GENE1"}]
+    # [C5] ±50 bp match applied meth and hic from longread_sidecar
+    assert tr["meth"]["n_cpg"] == 10 and tr["hic"]["cis_confirmed"] is True
+    # [C6] High-risk species ranks first in sentinel unexpected[:4]
+    unexp = doc["samples"][0]["sentinel"]["unexpected"]
+    assert len(unexp) == 4 and unexp[0]["sp"] == "mouse" and unexp[0]["risk"] == "high"

@@ -172,3 +172,11 @@ def test_phage_is_composite_edges_and_plasmid_backbone_markers():
     assert has_plasmid_backbone_markers(plasmid_phage) is True
     ctrl = {"name": "ctrl_Ac_plasmid", "label": "Ac", "kind": "control", "info": {}}
     assert has_plasmid_backbone_markers(ctrl) is False
+
+
+def test_round3_family_of_avoids_false_te_matches():
+    vec = family_of("gnl|uv|X52327.1:412-508", "pBluescript II KS(+) vector DNA")
+    assert vec is not None and vec["family"] == "lab vector" and vec["vector_risk"] is True
+    assert family_of("custom_412", "seq:412-508") is None
+    assert family_of("HeLa_helicase", "HeLa helicase fragment") is None
+    assert family_of("sample_1", "human blood DNA") is None

@@ -143,7 +143,7 @@ def strip_js_comments(text):
         if state == "code":
             if ch == "\n":
                 indent = ""
-                if not (line_start and not brace_stack):
+                if not (line_start and not brace_stack) and not (not brace_stack and _last_char(out) == ";"):
                     out.append("\n")
                 line_start = True
                 i += 1
@@ -398,8 +398,12 @@ def levels_line(transfers):
 
 def donor_labels(results):
     """What to call each donor sequence, when there is more than one."""
-    contigs = [each for each in (results.get("donor") or {}).get("contigs") or [] if isinstance(each, dict)]
-    return {each.get("name"): str(each.get("label") or each.get("name")) for each in contigs} if len(contigs) > 1 else {}
+    out = {}
+    for src in ((results.get("donor") or {}).get("contigs"), results.get("library"), (results.get("screen") or {}).get("donors")):
+        for each in src or []:
+            if isinstance(each, dict) and each.get("name") and each["name"] not in out:
+                out[each["name"]] = str(each.get("label") or each["name"])
+    return out if len(out) > 1 else {}
 
 
 def donors_line(results, shown):
@@ -407,12 +411,15 @@ def donors_line(results, shown):
     labels, counts = donor_labels(results), {}
     for each in shown:
         counts[each.get("virus")] = counts.get(each.get("virus"), 0) + 1
-    if not labels or not all(name in labels for name in counts):
+    if not labels or not counts:
         return ""
     label_counts = Counter(labels.values())
     repeated = {label for label, n in label_counts.items() if n > 1}  # an address then says the name of the sequence
-    items = [f"<li><b data-plain=\"{html.escape('donor=' + quote(name if labels[name] in repeated else labels[name], safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(labels[name], labels[name]))}</li>"
-             for name, count in sorted(counts.items(), key=lambda each: -each[1])]
+    items = []
+    for name, count in sorted(counts.items(), key=lambda each: -each[1]):
+        lbl = labels.get(name, str(name or "unknown"))
+        key = name if name not in labels or labels[name] in repeated else lbl
+        items.append(f"<li><b data-plain=\"{html.escape('donor=' + quote(str(key), safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
     return "<ul class=\"levels\">" + "".join(items) + "</ul>"
 
 

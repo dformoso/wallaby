@@ -96,7 +96,7 @@ function jobsBlock(jobs) {
 function updateRunLive() {
   if (!runLive || runLive.root.isConnected === false) return false;
   const r = effectiveRunReadings(), u = effectiveRunUsage(r), j = effectiveRunJobs(r);
-  if (!r.length) return false;
+  if (!r.length || !runLive.charts) return false;
   if (runLive.sub) runLive.sub.textContent = runSub(u, liveTelemetry.length > 0 && r.length > (RUN.telemetry?.length ?? 0));
   patchFacts(runLive.tiles, usageTiles(r, u));
   runLive.charts.update(r, j, u);
@@ -162,7 +162,7 @@ function viewRun() {
   }
   const [jb, sig] = jobsBlock(jobs);
   if (jb) root.append(jb);
-  runLive = charts ? { root, sub: head.querySelector?.(".sub") ?? head.children?.[0]?.children?.[1], tiles, charts, pace, addonsHost, jobs: jb, sig } : null;
+  runLive = { root, sub: head.querySelector?.(".sub") ?? head.children?.[0]?.children?.[1], tiles, charts, pace, addonsHost, jobs: jb, sig };
   return finish("The run", root, "run");
 }
 
@@ -183,7 +183,7 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
     ["Avg GPU", used.gpu_mean != null ? `${fixed(used.gpu_mean)}%` : !readings.some(reading => reading.gpu != null) && "None seen",
       used.gpu_mean != null ? `peak ${fixed(used.gpu_peak)}% · ${fixed(used.gpu_memory_peak_gb)} GB VRAM` : "no data"],
     ["Peak disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""],
-    ["Duration", used.seconds != null && clock(used.seconds), "mm:ss"],
+    ["Duration", used.seconds != null && clock(used.seconds), used.seconds >= 3600 ? "h:mm:ss" : "mm:ss"],
   ];
   return facts(tiles.map(([label, value, note]) => ({ label, value: value || null, note })));
 }
@@ -356,7 +356,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     context.font = "600 13px system-ui, sans-serif";
     context.fillStyle = ink;
     context.textAlign = "left";
-    context.fillText(`Per-thread CPU (${threads})`, GUTTER, 16);
+    context.fillText(width < 380 ? `CPU (${threads})` : `Per-thread CPU (${threads})`, GUTTER, 16);
     context.font = "12px system-ui, sans-serif";
     context.fillStyle = quiet;
     context.textAlign = "right";
@@ -385,7 +385,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     for (const moment of moments(frame.end, frame.width - GUTTER - EDGE)) {
       axis.append(s("line", { class: "axis", x1: frame.x(moment), x2: frame.x(moment), y1: 0, y2: 6 }), s("text", { x: Math.min(frame.x(moment), frame.width - 14), y: 22, "text-anchor": moment ? "middle" : "start", class: "num" }, clock(moment)));
     }
-    axis.append(s("text", { x: GUTTER, y: 40 }, "Elapsed time (mm:ss)"));
+    axis.append(s("text", { x: GUTTER, y: 40 }, `Elapsed time (${frame.end >= 3600 ? "h:mm:ss" : "mm:ss"})`));
   };
 
   // what the charts say at one moment, from a pointer or the arrow keys

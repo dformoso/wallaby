@@ -777,6 +777,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .sheet.cards .c-reads { grid-column: 4; grid-row: 1; }
   .sheet.cards .c-pairs { grid-column: 4; grid-row: 2; }
   .sheet.cards .c-id { grid-column: 4; grid-row: 3; }
+  .sheet.cards .c-checks { grid-column: 1 / -1; grid-row: 4; }
 }
 @media (max-width: 760px) {
   :root { --f-5: 23px; --f-4: 20px; --f-3: 16px; }
@@ -808,6 +809,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .sheet.cards .c-id { order: 8; grid-column: 2; }
   .sheet.cards .c-end { order: 9; grid-column: 1; }
   .sheet.cards tr > .c-sample { order: 10; grid-column: 2; text-align: right; }
+  .sheet.cards .c-checks { order: 11; grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
   .btn, .chip, .seg button { min-height: 38px; }

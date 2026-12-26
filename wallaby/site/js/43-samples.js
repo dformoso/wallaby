@@ -6,13 +6,13 @@ function sampleGroupBar(f, at) {
   if (!HAS_SAMPLE_GROUPS) return null;
   f = tidy(f); const rest = without(f, "group"), cur = curOf(f.group, "cohort", "control"), p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || cur.includes(g.key));
   const c = (t, k, tgt, on, n, m = null, tip = null) => { const el = h("a", { class: "chip", href: at({ ...rest, group: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, m, t, h("small", null, number(n))); return tip ? tipOn(el, tip) : el; };
-  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Group"), c("All", "", "", !f.group, SAMPLES.length), p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? c("Cohort only", "cohort", "cohort", f.group === "cohort", SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "cohort")).length, null, SG_TIPS.cohort) : null, p.map(g => c(g.label, g.key, toggleIn(cur, g.key).join(","), cur.includes(g.key), SAMPLES.filter(s => SAMPLE_GROUP.get(s.name) === g.key).length, h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), SG_TIPS[g.key])));
+  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Group"), c("All", "", "", !f.group, SAMPLES.length), p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? c("Cohort only", "cohort", "cohort", f.group === "cohort", SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "cohort")).length, null, SG_TIPS.cohort) : null, f.group === "control" ? c("Controls only", "control", "", true, SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "control")).length) : null, p.map(g => c(g.label, g.key, toggleIn(cur, g.key).join(","), cur.includes(g.key), SAMPLES.filter(s => SAMPLE_GROUP.get(s.name) === g.key).length, h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), SG_TIPS[g.key])));
 }
 function sampleAgeChips(f, at) {
   if (!HAS_AGES) return null;
   f = tidy(f); const rest = without(f, "age"), cur = curOf(f.age, "known"), std = [...AGE_GROUPS.map(g => g.key), ...(SAMPLES.some(s => SAMPLE_AGE.get(s.name) == null) ? ["unknown"] : [])], keys = unique([...std, ...cur]);
   const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`), c = (t, k, tgt, on, n) => h("a", { class: "chip", href: at({ ...rest, age: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, t, h("small", null, number(n)));
-  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Age"), c("All", "", "", !f.age, SAMPLES.length), keys.map(k => { const nx = toggleIn(cur, k); return c(lbl(k), k, nx.length === std.length && std.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, k)).length); }));
+  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Age"), c("All", "", "", !f.age, SAMPLES.length), f.age === "known" ? c(lbl("known"), "known", "", true, SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, "known")).length) : null, keys.map(k => { const nx = toggleIn(cur, k); return c(lbl(k), k, nx.length === std.length && std.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, k)).length); }));
 }
 function sampleFacetBar(on, label, fld, order, labels, tips, f, at, getVal, keysFn) {
   if (!on) return null;
@@ -210,8 +210,8 @@ const matrixState = { top: 40, columns: "rank", rows: "dataset" };
 function matrixBlock(filter) {
   const shown = select(filter);
   if (!shown.length) return h("div");
-  const sizes = [20, 40, 80, 150].filter(size_ => size_ < shown.length), sites = () => {
-    const list = shown.slice(0, matrixState.top);
+  const sizes = [20, 40, 80, 150].filter(size_ => size_ < shown.length), effTop = sizes.length ? (sizes.includes(matrixState.top) ? matrixState.top : shown.length <= matrixState.top ? shown.length : sizes.at(-1)) : shown.length, sites = () => {
+    const list = shown.slice(0, effTop);
     return matrixState.columns === "shared" ? list.sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank) : matrixState.columns === "position" ? list.sort((a, b) => a.v.position - b.v.position) : list;
   };
   const lines = () => {
@@ -221,14 +221,14 @@ function matrixBlock(filter) {
   const again = (key, value) => { matrixState[key] = value; box.redraw(); };
   const siteName = transfer => `${donorShortLabel(transfer.v.donor, 16)} ${transfer.v.genes[0] ?? `${chromosomeLabel(transfer.chr)}:${fixed(transfer.v.at / 1e6, 1)}M`}`;
   const box = chart("matrix", "Which sample has which insertion", {
-    hint: shown.length > matrixState.top ? `The best ${number(matrixState.top)} of ${number(shown.length)}.` : "",
+    hint: shown.length > effTop ? `The best ${number(effTop)} of ${number(shown.length)}.` : "",
     legend: levelLegend(h("span", null, "each square in the level of that sample alone")),
     draw: host => matrixChart(host, { rows: lines(), cols: sites(), size: 16, fit: true, rowLabel: sample => sample.name, colLabel: siteName, rowHref: sample => sampleHref(sample.name), colHref: transfer => insertionHref(transfer),
       cellHref: (sample, transfer) => insertionHref(transfer, { sample: sample.name }), cell: (sample, transfer) => { const row = transfer.v.own.get(sample.name); return row ? { tier: row.tier ?? transfer.v.tier } : null; },
       tip: (sample, transfer, value) => [`${donorCommonName(transfer.v.donor)} in ${sample.name}`, value ? `${tierInfo(value.tier).label} from this sample alone, ${plural(transfer.v.own.get(sample.name).fragments, "fragment")}` : "not found in this sample", transfer.v.locusText],
       ariaLabel: `Which of ${plural(SAMPLES.length, "sample")} has each of ${plural(sites().length, "insertion")}. Arrow keys move over the squares and Enter opens the insertion. The table view lists the same.` }),
     table: () => ({ head: ["Insertion", "Place", "Evidence", "Samples that have it, each with its own level"], rows: sites().map(transfer => [h("a", { href: insertionHref(transfer) }, siteName(transfer)), transfer.v.locusText, tierInfo(transfer.v.tier).label, h("span", { class: "wrapok" }, transfer.v.rows.map(row => `${row.sample} (${tierWord(row.tier)})`).join(", "))]) }),
-    actions: h("div", { class: "menus" }, sizes.length ? choose("Show", [...sizes.map(size_ => [String(size_), `The best ${size_}`]), [String(shown.length), `All ${number(shown.length)}`]], String(sizes.includes(matrixState.top) ? matrixState.top : shown.length <= matrixState.top ? shown.length : sizes.at(-1)), value => again("top", Number(value))) : null,
+    actions: h("div", { class: "menus" }, sizes.length ? choose("Show", [...sizes.map(size_ => [String(size_), `The best ${size_}`]), [String(shown.length), `All ${number(shown.length)}`]], String(effTop), value => again("top", Number(value))) : null,
       choose("Columns by", [["rank", "Evidence"], ["shared", "Samples that have it"], ["position", "Position"]], matrixState.columns, value => again("columns", value)), choose("Rows by", [["dataset", "Order of the run"], ["found", "Most of these"], ["name", "Name"]], matrixState.rows, value => again("rows", value))) });
   return box;
 }

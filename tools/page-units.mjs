@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2858,6 +2858,114 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       domContext.later = prevLater;
       domContext.document.createElement = origSeqCE;
     }
+  });
+  check("Round 3 regressions: V1-V12 quality, css cards, runLive/labels, donorState/depthStrips, mStats, samples chips/matrix, pollAddons", () => {
+    // [V1] & [V4] viewQuality uses strong RPM when SCREEN.cells exists, viewQualityOf relabels All donor pairs, qcSummaryFacts exact follows samples
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000 }, { name: "d2", label: "D2", kind: "virus", length: 1000 }] },
+      samples: [
+        { name: "S1", stage: "done", sequenced: 1_000_000, donor_pairs: 10000, viral_fraction: 0.01, q30: 0.92, duplication: 0.1, alone: 5, read_length: 150, estimated_depth_x: 30, donor_age: "30", sample_group: "primary_solid" },
+        { name: "S2", stage: "done", sequenced: 1_000_000, donor_pairs: 20000, viral_fraction: 0.02, q30: 0.90, duplication: 0.12, alone: 6, read_length: 150, estimated_depth_x: 32, donor_age: "40", sample_group: "control_cell_line" },
+      ],
+      screen: { donors: [{ name: "d1", label: "D1", kind: "virus", length: 1000 }], cells: [{ sample: "S1", donor: "d1", reads: 25, per_million: 25 }] },
+    });
+    const qv = dom.viewQuality({ args: [], query: new URLSearchParams() }).node;
+    assert.ok(qv.textContent.includes("25") && !qv.textContent.includes("10,000"), `viewQuality should show strong RPM 25, not all-pair 10,000: ${qv.textContent.slice(0, 400)}`);
+    const qo = dom.viewQualityOf({ args: ["S1"], query: new URLSearchParams() }).node;
+    assert.ok(qo.textContent.includes("All donor pairs"), "viewQualityOf relabels viral_fraction as All donor pairs");
+    const qcs = dom.qcSummaryFacts([{ name: "S1", sequenced: 1e6, estimated_depth_x: 30 }, { name: "S2", sequenced: 1e6, estimated_depth_x: 32 }], []);
+    assert.ok(qcs.textContent.includes("~"), `qcSummaryFacts should mark estimated depth with ~: ${qcs.textContent}`);
+    // [V3] drawCurve skips empty points and scales pointer X by width / box.width
+    const curHost = new FakeNode("div"); curHost.clientWidth = 400;
+    dom.drawCurve(curHost, 1, [{ trimmed: false, points: [] }], false);
+    assert.equal(curHost.children.length, 0, "empty points must not throw or draw");
+    let curveTip = "";
+    const prevShowTip = domContext.showTip;
+    domContext.showTip = (_x, _y, lines) => { curveTip = lines.join(" | "); };
+    try {
+      dom.drawCurve(curHost, 1, [{ trimmed: false, points: [[1, 30], [100, 38]] }], false);
+      const cSvg = curHost.findAll(n => n.tag === "svg")[0];
+      cSvg.getBoundingClientRect = () => ({ left: 0, width: 200 });
+      for (const fn of cSvg.listeners.pointermove ?? []) fn({ clientX: 197, clientY: 10 });
+      assert.ok(curveTip.includes("base 100"), `scaled pointerMove should hit base 100, got: ${curveTip}`);
+    } finally {
+      domContext.showTip = prevShowTip;
+    }
+    // [V2] tablet & phone .c-checks rules exist in style.css
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.ok(css.includes(".sheet.cards .c-checks { grid-column: 1 / -1; grid-row: 4; }"));
+    assert.ok(css.includes(".sheet.cards .c-checks { order: 11; grid-column: 1 / -1; }"));
+    // [V5/V6/V7] drawHeat short title, >=3600s h:mm:ss label, runLive kept when !charts so updateRunAddons works
+    const prevRun = domContext.RUN;
+    try {
+      dom.adopt({ ...documentOf(NEW_LEGEND, []), samples: [{ name: "S1", stage: "done" }], run: { telemetry: [], jobs: [], usage: { seconds: 3700 } } });
+      dom.setLiveTelemetry([]); dom.setLiveAddons({ longread: { done: 1, target: 50, hifi: 1, ont: 0, running: true }, archive: { crams: 2, cram_gb: 3.1, disk_total_gb: 1000, screened: 1 } });
+      const vr = dom.viewRun().node;
+      vr.isConnected = true;
+      assert.equal(dom.updateRunAddons(), true, "updateRunAddons works before telemetry arrives");
+      assert.equal(dom.updateRunLive(), false, "updateRunLive returns false when !charts");
+      assert.ok(dom.usageTiles([{ t: 0, cores: [10] }], { seconds: 3700 }).textContent.includes("h:mm:ss"));
+      const heatTexts = [];
+      const origCE = domContext.document.createElement;
+      domContext.document.createElement = tag => {
+        const node = origCE(tag);
+        if (tag === "canvas") node.getContext = () => ({ setTransform() {}, scale() {}, clearRect() {}, fillRect() {}, fillText(t) { heatTexts.push(String(t)); } });
+        return node;
+      };
+      try {
+        const rc = dom.runCharts([{ t: 0, cpu: 20, memory_gb: 4, cores: [20, 40] }, { t: 4000, cpu: 30, memory_gb: 5, cores: [30, 50] }], [], { seconds: 4000 });
+        rc.clientWidth = 340;
+        const rg = rc.findAll(n => n.attrs.class === "rungraph")[0];
+        rg.clientWidth = 340;
+        rc.update([{ t: 0, cpu: 20, memory_gb: 4, cores: [20, 40] }, { t: 4000, cpu: 30, memory_gb: 5, cores: [30, 50] }], [], { seconds: 4000 });
+        assert.ok(heatTexts.includes("CPU (2)") && !heatTexts.includes("Per-thread CPU (2)"), `narrow heat title: ${JSON.stringify(heatTexts)}`);
+        assert.ok(rc.textContent.includes("Elapsed time (h:mm:ss)"), "axis uses h:mm:ss when >= 3600s");
+      } finally { domContext.document.createElement = origCE; }
+    } finally {
+      dom.setLiveAddons(null);
+      if (prevRun !== undefined) domContext.RUN = prevRun;
+    }
+    // [V8] viewDonor does not mutate donorState.depth from ?sample=, depthStrips guards length 0
+    dom.donorState.depth = "sum";
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000, genes: [] }, { name: "d2", label: "D2", kind: "virus", length: 0, genes: [] }] },
+      samples: [{ name: "S1", stage: "done", donor_depth: { bin: 500, contigs: [{ name: "d1", mean: [1, 2] }] } }, { name: "S2", stage: "done", donor_depth: { bin: 500, contigs: [{ name: "d1", mean: [3, 4] }] } }],
+    });
+    dom.viewDonor({ args: ["d1"], query: new URLSearchParams("sample=S2") });
+    assert.equal(dom.donorState.depth, "sum", "?sample= must not leak into global donorState.depth");
+    const dsHost = new FakeNode("div");
+    dom.depthStrips(dsHost, { name: "d2", label: "D2", length: 0 }, [{ sample: "S1" }], "");
+    assert.equal(dsHost.children.length, 0, "depthStrips returns cleanly when contig.length is 0");
+    // [V9] mStats uses stageOf(sp), respecting liveStages
+    dom.setLiveStages(new Map([["S1", { stage: "scanning" }]]));
+    assert.equal(dom.mStats().done.length, 1, "mStats counts live-scanning sample as not done");
+    dom.setLiveStages(new Map());
+    // [V10] sampleGroupBar(?group=control) & sampleAgeChips(?age=known) emit aria-current="true"
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
+      samples: [
+        { name: "S1", stage: "done", donor_age: "30", sample_group: "primary_solid" },
+        { name: "S2", stage: "done", donor_age: "40", sample_group: "control_cell_line" },
+      ],
+    });
+    const sgCtl = dom.sampleGroupBar({ group: "control" }, f => `#/samples?group=${f.group ?? ""}`);
+    assert.ok(sgCtl.findAll(n => n.attrs["aria-current"] === "true" && n.attrs["data-val"] === "control").length === 1, "control chip active");
+    const saKnown = dom.sampleAgeChips({ age: "known" }, f => `#/samples?age=${f.age ?? ""}`);
+    assert.ok(saKnown.findAll(n => n.attrs["aria-current"] === "true" && n.attrs["data-val"] === "known").length === 1, "known age chip active");
+    // [V11] matrixBlock snaps effective top to selected option (150, not 100)
+    dom.matrixState.top = 100;
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, Array.from({ length: 151 }, (_, i) => engineCall(i + 1, { tier: 1 }))),
+      samples: [{ name: "S1", stage: "done" }],
+    });
+    const mb = dom.matrixBlock({ tier: "all" });
+    assert.ok(mb.textContent.includes("The best 150 of 151"), `matrixBlock hint should snap 100->150: ${mb.textContent}`);
+    dom.matrixState.top = 40;
+    // [V12] app.js pollAddons prefers ../out/addons_status.json on /out_enriched/ with fallback
+    const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
+    assert.ok(appSrc.includes("../out/addons_status.json") && appSrc.includes('fetch("addons_status.json"') && appSrc.includes("out_enriched"));
   });
 }
 

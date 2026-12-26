@@ -31,7 +31,7 @@ COHORT_GROUP_MAP = {
     "Solid tissue": "primary_solid",
 }
 MIN_DEPTH_X = 20.0
-MIN_BASE_COUNT = 60_000_000_000
+MIN_BASE_COUNT = 62_000_000_000
 BASES_PER_1X = 3_100_000_000.0
 SAMPLE_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 NON_SAMPLE_KEYS = {"recipient index", "donor index", "__init__"}
@@ -273,9 +273,10 @@ def parse_age_years(record, note=""):
                 m = AGE_RANGE_RE.match(text)
                 if m:
                     lo, hi = float(m.group(1)), float(m.group(2))
-                    mid = (lo + hi) / 2.0
-                    if math.isfinite(mid) and 0.0 <= mid <= 120.0:
-                        return mid
+                    if hi >= lo and hi - lo <= 10:
+                        mid = (lo + hi) / 2.0
+                        if math.isfinite(mid) and 0.0 <= mid <= 120.0:
+                            return mid
     if note:
         m = NOTE_AGE_RE.search(note)
         if m:

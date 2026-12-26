@@ -451,32 +451,99 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             seen_keys.add(loc.get("key"))
             new_loci.append(loc)
         if new_loci:
-            added_transfers = merge_samples(new_loci, calling)
-            for tr in added_transfers:
-                tr.setdefault("genes", "")
-                tr.setdefault("where", "")
-                tr.setdefault("gene_models", [])
-            transfers.extend(added_transfers)
+            from .loci import best_join, dedup_sample_counts, pool_breakpoints
+            by_loc_all = {each.get("key"): each for each in loci}
+            rank_conf = {"low": 0, "medium": 1, "high": 2}
+            standalone = []
+            for loc in new_loci:
+                hit_tr = next(
+                    (tr for tr in transfers if tr.get("chr") == loc.get("chr")
+                     and loc["start"] <= tr["stop"] + calling.merge_gap
+                     and loc["stop"] >= tr["start"] - calling.merge_gap),
+                    None,
+                )
+                if hit_tr is None:
+                    standalone.append(loc)
+                    continue
+                hit_tr["start"] = min(hit_tr["start"], loc["start"])
+                hit_tr["stop"] = max(hit_tr["stop"], loc["stop"])
+                hit_tr["loci"].append(loc["key"])
+                members = [by_loc_all[k] for k in hit_tr["loci"] if k in by_loc_all]
+                by_s = {}
+                for m in members:
+                    by_s.setdefault(m["sample"], []).append(m)
+                sc = [dedup_sample_counts(sl) for sl in by_s.values()]
+                joins = pool_breakpoints(members, calling.tolerance)
+                vir = Counter()
+                for m in members:
+                    vir.update(m.get("viruses", {}))
+                hit_tr["samples"] = sorted(by_s)
+                hit_tr["n_samples"] = len(by_s)
+                hit_tr["reads"] = sum(c["reads"] for c in sc)
+                hit_tr["split"] = sum(c["split"] for c in sc)
+                hit_tr["discordant"] = sum(c["discordant"] for c in sc)
+                hit_tr["score"] = sum(m.get("score", 0.0) for m in members)
+                hit_tr["confidence"] = max((m.get("confidence", "low") for m in members), key=rank_conf.get)
+                hit_tr["donor"] = [min(m["donor"][0] for m in members), max(m["donor"][1] for m in members)]
+                hit_tr["viruses"] = dict(vir.most_common())
+                if not hit_tr.get("virus") and vir:
+                    hit_tr["virus"] = vir.most_common(1)[0][0]
+                hit_tr["breakpoint"] = best_join(joins, calling)
+                hit_tr["joins"] = joins[:4]
+            if standalone:
+                added_transfers = merge_samples(standalone, calling)
+                for tr in added_transfers:
+                    tr.setdefault("genes", "")
+                    tr.setdefault("where", "")
+                    tr.setdefault("gene_models", [])
+                transfers.extend(added_transfers)
             document["transfers"] = transfers
+    def _find_sidecar(sc, tr, tol=50):
+        keys = (str(tr.get("id")), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
+        hit = next((sc[k] for k in keys if k in sc), None)
+        if hit is not None:
+            return hit
+        chrom = tr.get("chr")
+        if not chrom:
+            return None
+        prefix = f"{chrom}:"
+        anchor = (tr.get("breakpoint") or {}).get("recipient")
+        lo = (anchor if anchor is not None else tr.get("start", 0)) - tol
+        hi = (anchor if anchor is not None else tr.get("stop", 0)) + tol
+        if anchor is None:
+            lo, hi = tr.get("start", 0) - tol, tr.get("stop", 0) + tol
+        best = None
+        for k, val in sc.items():
+            if not k.startswith(prefix):
+                continue
+            try:
+                pos = int(k[len(prefix):])
+            except ValueError:
+                continue
+            if lo <= pos <= hi:
+                dist = abs(pos - (anchor if anchor is not None else (tr.get("start", 0) + tr.get("stop", 0)) // 2))
+                if best is None or dist < best[0]:
+                    best = (dist, val)
+        return best[1] if best else None
     if longread_sidecar:
         by_locus = {each["key"]: each for each in loci}
         for tr in transfers:
-            keys = (str(tr.get("id")), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
-            hit = next((longread_sidecar[k] for k in keys if k in longread_sidecar), None)
+            hit = _find_sidecar(longread_sidecar, tr)
             if not hit:
                 continue
             if "meth" in hit:
                 tr["meth"] = hit["meth"]
             if "clonal_pcr_confirmed" in hit:
                 tr["clonal_pcr_confirmed"] = bool(hit["clonal_pcr_confirmed"])
+            if "hic" in hit and "hic" not in tr:
+                tr["hic"] = hit["hic"]
             if hit.get("long_reads") and tr.get("loci"):
                 target_locus = by_locus.get(tr["loci"][0])
                 if target_locus is not None:
                     target_locus["long_reads"] = list(hit["long_reads"])[:10]
     if hic_sidecar:
         for tr in transfers:
-            keys = (str(tr.get("id")), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
-            hit = next((hic_sidecar[k] for k in keys if k in hic_sidecar), None)
+            hit = _find_sidecar(hic_sidecar, tr)
             if hit:
                 tr["hic"] = hit
     contigs = donor.get("contigs") or []
@@ -538,6 +605,8 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             mu = max((ord_.get(x["risk"], 0) for x in unexpected), default=0)
             me = max((ord_.get(x["risk"], 0) for x in expected), default=0)
             status = "kitome_high" if mu >= 2 else "kitome_mod" if mu == 1 else "flora" if me >= 1 else "clean"
+            expected.sort(key=lambda x: (-ord_.get(x["risk"], 0), -x["reads"]))
+            unexpected.sort(key=lambda x: (-ord_.get(x["risk"], 0), -x["reads"]))
             sample["sentinel"] = {"checked": rep.get("checked", 0), "status": status, "expected": expected[:4], "unexpected": unexpected[:4]}
     if sample_reports or extra_loci or longread_sidecar or hic_sidecar:
         meta["enriched"] = True
