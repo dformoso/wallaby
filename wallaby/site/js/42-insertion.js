@@ -406,7 +406,7 @@ function viewInsertion(route) {
   lastInsertion = transfer.id;
   const tag = statusTag(transfer), sampleDepth = sample ? formatDepthX(sample) : "";
   root.append(stepper(transfer),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, `${shortLabel} in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? donorCommonName(v.donor) : "", `Putative insertion ${transfer.id}`, sampleDepth ? `${sample} (${sampleDepth})` : ""].filter(Boolean).join(" · "), HAS_SAMPLE_GROUPS && sample ? [" ", sampleGroupTag(BY_SAMPLE.get(sample))] : null, tag ? [" ", tag] : null)),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, tipOn(h("span", null, shortLabel), () => donorHoverLines(v.donor)), ` in ${v.genes.length ? `${v.genes[0]}, ${transfer.chr}` : transfer.chr}`, watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null), h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? donorCommonName(v.donor) : "", `Putative insertion ${transfer.id}`, sampleDepth ? `${sample} (${sampleDepth})` : ""].filter(Boolean).join(" · "), HAS_SAMPLE_GROUPS && sample ? [" ", sampleGroupTag(BY_SAMPLE.get(sample))] : null, tag ? [" ", tag] : null)),
     verdict(transfer));
   if (META.note) root.append(notice("warn", h("p", null, META.note)));
 
@@ -434,7 +434,7 @@ function viewInsertion(route) {
   root.append(h("div", { class: "goon" }, h("h2", null, "Jump to"), h("ul", null,
     jmp(sampleHref(sample), sample, `All insertions and donors in ${sample}`),
     jmp(qualityHref(sample), "QC", `Quality control of ${sample}`),
-    jmp(donorHref(v.donor, { at: v.point?.donor, site: transfer.id }), shortLabel, v.point?.donor != null ? "Donor map opened at this join" : "Donor map, genes & sequence"),
+    jmp(donorHref(v.donor, { at: v.point?.donor, site: transfer.id }), shortLabel, () => [...donorHoverLines(v.donor), v.point?.donor != null ? "Click: donor map at this join" : "Click: donor map, genes & sequence"]),
     v.genes.slice(0, 4).map(name => jmp(geneHref(name, { tier: MAIN?.includes(v.tier) ? "" : "all" }), name, () => geneHoverLines(name))),
     h("li", null, tipOn(h("button", { class: "pill", type: "button", onclick: () => copyText(igvLocus(transfer), "Copied for IGV") }, "Copy IGV"), `Copy ${igvLocus(transfer)} for IGV`)))));
 
@@ -460,7 +460,7 @@ function viewInsertion(route) {
     several || SAMPLES.length > 1 ? fold("The samples that have it", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: several }) : null,
     ANNOTATED || transfer.gene_models?.length ? fold("The genes around it", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,
     CONTIGS.length ? fold(`Where on ${shortLabel}`, () => donorInside(transfer), { id: "donor", hint: v.joinText ? v.joinText.split(":").at(-1) : "" }) : null,
-    v.donors.length > 1 ? fold("Other donors among its reads", () => h("ul", { class: "plain" }, v.donors.map(([name, fragments]) => h("li", null, h("a", { href: donorHref(name) }, donorShortLabel(name, 36)), `: ${plural(fragments, "fragment")}`))), { id: "donors-here", hint: plural(v.donors.length, "donor") }) : null,
+    v.donors.length > 1 ? fold("Other donors among its reads", () => h("ul", { class: "plain" }, v.donors.map(([name, fragments]) => h("li", null, tipOn(h("a", { href: donorHref(name) }, donorShortLabel(name, 36)), () => donorHoverLines(name)), `: ${plural(fragments, "fragment")}`))), { id: "donors-here", hint: plural(v.donors.length, "donor") }) : null,
     near.length ? fold("Other insertions nearby", () => nearbyInside(transfer, near), { id: "near", hint: `${number(near.length)} within 50 kb` }) : null));
   return finish(`${shortLabel} in ${v.name}, insertion ${transfer.id}`, root, "reads");
 }
@@ -473,7 +473,7 @@ function viewPlace(route) {
   const transfer = BY_LOCUS_KEY.get(locus.key), root = h("div", { class: "stack" }), view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "";
   const reads = readsFrom([locus], { donor: transfer?.v.donor ?? donorOfLocus(locus) }), shortLabel = donorShortLabel(reads.donor, 40);
   root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: placesHref({}) }, icon("left"), "All places that do not count")),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `${shortLabel} reads at ${region(locus.chr, locus.start, locus.stop)}`), h("p", { class: "sub" }, `In ${locus.sample}${locus.genes ? `, in ${short(locus.genes, 60)}` : locus.nearest ? `, near ${locus.nearest}` : ""}`)),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, tipOn(h("span", null, shortLabel), () => donorHoverLines(reads.donor)), ` reads at ${region(locus.chr, locus.start, locus.stop)}`), h("p", { class: "sub" }, `In ${locus.sample}${locus.genes ? `, in ${short(locus.genes, 60)}` : locus.nearest ? `, near ${locus.nearest}` : ""}`)),
     transfer ? h("p", null, h("a", { href: insertionHref(transfer) }, `This place is part of insertion ${transfer.id}`)) : h("p", { class: "sentence" }, `Excluded: reads align to multiple ${HOST()} loci.`),
     readsBlock(reads, { view, at: name => address(`place/${encodeURIComponent(locus.key)}`, { view: name, copies: route.query.get("copies"), weak: route.query.get("weak") }), href: more => address(`place/${encodeURIComponent(locus.key)}`, { view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more }),
       copies: route.query.get("copies") === "1", weak: route.query.get("weak") ?? "", key: locus.key, title: `The reads in ${locus.sample}` }),

@@ -395,20 +395,51 @@ const COMMON_NAMES = {
   "Ll.LtrB": "Lactococcus lactis Group II intron Ll.LtrB",
   RmInt1: "Sinorhizobium meliloti Group II intron RmInt1",
 };
+const normKey = s => String(s ?? "").toLowerCase().replace(/[\s_-]+/g, "");
+const COMMON_NORM = new Map(Object.entries(COMMON_NAMES).map(([k, v]) => [normKey(k), v]));
+const DONOR_BLURBS = {
+  kshv: "Oncogenic gammaherpesvirus causing Kaposi sarcoma & primary effusion lymphoma",
+  hiv1: "Human lentivirus (retrovirus) integrating proviral DNA via LTRs (5 bp TSD)",
+  hpv16: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
+  hpv18: "High-risk papillomavirus linked to cervical cancer (integrated in HeLa)",
+  hpv31: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
+  hpv33: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
+  hpv45: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
+  hpv52: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
+  hpv58: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
+  hhv6a: "Human roseolovirus; can integrate into chromosome telomeres (iciHHV-6)",
+  hhv6b: "Human roseolovirus; can integrate into chromosome telomeres (iciHHV-6)",
+  hadv5: "Respiratory DNA adenovirus; E1 region is integrated in HEK293 cell lines",
+  ebv: "Human gammaherpesvirus causing mononucleosis; episomal in B-cell lines",
+  hbv: "Hepatitis B DNA virus; integrates into hepatocyte genomes",
+  htlv1: "Human deltaretrovirus causing adult T-cell leukemia (6 bp TSD)",
+  mcpyv: "Polyomavirus driving Merkel cell carcinoma",
+  sv40: "Simian polyomavirus (T-antigen used in lab-immortalized cell lines)",
+  aav2: "Adeno-associated parvovirus (gene-therapy vector & natural integrant)",
+  bkpyv: "Ubiquitous human polyomavirus (kidney)",
+  jcpyv: "Ubiquitous human polyomavirus (CNS)",
+  b19v: "Human erythrovirus (fifth disease)",
+  phagemu: "Transposable bacteriophage inserting randomly via MuA transposase",
+  crassphage: "Abundant human gut bacteriophage infecting Bacteroides",
+  is1595: "Bacterial insertion-sequence (IS1595/IS1016) transposon family",
+};
+const donorBlurb = name => DONOR_BLURBS[normKey(name)] ?? "";
 function donorCommonName(name) {
   const c = CONTIG.get(name);
-  if (!c) return COMMON_NAMES[name] ?? COMMON_NAMES[String(name ?? "").toLowerCase()] ?? String(name ?? "");
+  if (!c) return COMMON_NAMES[name] ?? COMMON_NORM.get(normKey(name)) ?? String(name ?? "");
   const infoName = c.info?.Virus || c.info?.Vector;
   if (infoName) return `${infoName}${c.label && !infoName.includes(c.label) ? ` (${c.label})` : ""}`;
-  return COMMON_NAMES[c.id] ?? COMMON_NAMES[c.label] ?? COMMON_NAMES[String(c.id ?? "").toLowerCase()] ?? COMMON_NAMES[String(c.label ?? "").toLowerCase()] ?? COMMON_NAMES[String(c.name ?? "").toLowerCase()] ?? c.label;
+  return COMMON_NAMES[c.id] ?? COMMON_NAMES[c.label] ?? COMMON_NORM.get(normKey(c.id)) ?? COMMON_NORM.get(normKey(c.label)) ?? COMMON_NORM.get(normKey(c.name)) ?? c.label;
 }
 function donorHoverLines(name) {
   const c = CONTIG.get(name);
-  if (!c) return [donorCommonName(name)];
+  if (!c) { const b = donorBlurb(name); return [donorCommonName(name), ...(b ? [b] : [])]; }
   const lines = [donorCommonName(name)];
+  const blurb = donorBlurb(c.id) || donorBlurb(c.label) || donorBlurb(c.name);
+  if (blurb) lines.push(blurb);
   lines.push([KIND_WORD[c.kind] ?? c.kind, c.length ? plural(c.length, "base") : "", c.circular ? "circular" : "linear", c.name !== c.label ? c.name : ""].filter(Boolean).join(" · "));
   if (c.info?.Organism || c.info?.Class || c.info?.Superfamily) lines.push([c.info.Organism, c.info.Superfamily || c.info.Class].filter(Boolean).join(" · "));
-  else if (c.info?.Description) lines.push(short(String(c.info.Description), 100));
+  else if (!blurb && c.info?.Description) lines.push(short(String(c.info.Description), 100));
   if (c.kind === "bacterial_te") lines.push("Bacterial-only (not in human genome)");
   else if (c.kind === "shared_te") lines.push("Shared bacterial & human TE (scored outside known human TE sites)");
   else if (c.kind === "control") lines.push("Negative control (non-human eukaryote; expected absent in human DNA)");
@@ -417,6 +448,24 @@ function donorHoverLines(name) {
   if (String(c.info?.["Vector risk"] ?? "").toLowerCase() === "true") lines.push("Lab vector / plasmid-backbone risk");
   else if (c.kind === "transposon" && String(c.info?.["Tool in human cells"] ?? "").toLowerCase() === "true") lines.push("Used in human-cell assays or engineering");
   return lines;
+}
+function familyHoverLines(family, kind = "", memberNames = [], extra = []) {
+  const members = (memberNames.length ? memberNames.map(n => CONTIG.get(n)).filter(Boolean) : CONTIGS.filter(c => donorFamily(c.name) === family && (!kind || c.kind === kind)));
+  if (members.length === 1) return [...donorHoverLines(members[0].name), ...extra.filter(Boolean)];
+  const cn = donorCommonName(family), fk = kind || members[0]?.kind || "donor";
+  const lines = [cn !== family ? cn : `${family} · ${kindName(fk)}`];
+  const blurb = donorBlurb(family) || KIND_TIPS[fk];
+  if (blurb) lines.push(blurb);
+  if (members.length) lines.push(`Includes: ${listOf(members.map(c => donorShortLabel(c.name, 20)), 4)}`);
+  return [...lines, ...extra.filter(Boolean)];
+}
+function donorNameList(names, max = 3) {
+  const uniq = unique((names ?? []).filter(Boolean));
+  if (!uniq.length) return "–";
+  const shown = uniq.slice(0, max), rest = uniq.slice(max);
+  const parts = shown.flatMap((n, i) => [i ? ", " : "", tipOn(h("span", { class: "tipq", tabindex: "0" }, donorShortLabel(n, 20)), () => donorHoverLines(n))]);
+  if (rest.length) parts.push(", ", tipOn(h("span", { class: "tipq", tabindex: "0" }, `+${number(rest.length)} more`), () => rest.map(donorCommonName)));
+  return h("span", null, parts);
 }
 function donorShortLabel(name, max = 24) {
   const raw = String(donorLabel(name) ?? "").trim();

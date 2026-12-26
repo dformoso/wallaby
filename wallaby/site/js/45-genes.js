@@ -6,7 +6,7 @@ function selectGenes(filter) {
   if (!kept.has(key)) {
     const table = new Map();
     for (const transfer of select(f)) for (const gene of transfer.v.genes) { const row = table.get(gene); if (row) row.rows.push(transfer); else table.set(gene, { gene, rows: [transfer] }); }
-    kept.set(key, [...table.values()].map(row => ({ ...row, samples: unique(row.rows.flatMap(transfer => transfer.v.samples)).length, donors: unique(row.rows.map(transfer => donorShortLabel(transfer.v.donor, 20))), best: least(row.rows.map(transfer => transfer.v.tier || 9)) }))
+    kept.set(key, [...table.values()].map(row => ({ ...row, samples: unique(row.rows.flatMap(transfer => transfer.v.samples)).length, donors: unique(row.rows.map(transfer => donorShortLabel(transfer.v.donor, 20))), donorIds: unique(row.rows.map(transfer => transfer.v.donor)), best: least(row.rows.map(transfer => transfer.v.tier || 9)) }))
       .sort((a, b) => a.best - b.best || b.samples - a.samples || b.rows.length - a.rows.length || a.gene.localeCompare(b.gene)));
   }
   return kept.get(key);
@@ -82,7 +82,7 @@ function viewGenes(route) {
       { key: "gene", label: "Gene", render: row => tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },
       { key: "found", label: "Calls", numeric: true, render: row => tally({ ...filter, gene: row.gene }), value: row => row.rows.length },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
-      ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => listOf(row.donors, 3), value: row => row.donors.join() }] : []),
+      ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => donorNameList(row.donorIds, 3), value: row => row.donors.join() }] : []),
       { key: "best", label: "Best", render: row => evidence(row.best % 9), value: row => row.best },
       { key: "place", label: "Place", render: row => `${row.rows[0].v.locusText}${row.rows.length > 1 ? ` and ${number(row.rows.length - 1)} more` : ""}`, value: row => row.rows[0].v.position },
     ], genes, { id: "genes", list: "genes", rowHref: row => geneHref(row.gene, askOf(filter)), label: "Genes hit" }));

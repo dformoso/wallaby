@@ -208,7 +208,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
     const n = count(cellFilter);
     const link = h("a", { href: listHref(cellFilter), "data-count": n, "data-list": "insertions" },
       h("span", { class: "hm-rot" }, short(col.label, 16)), h("small", { class: "hm-tot" }, number(n)));
-    tipOn(link, () => (col.isFamily ? [col.label, `${plural(col.members.size, "donor")}`, `${plural(n, "insertion")}`] : [...donorHoverLines(col.contig.name), `${plural(n, "insertion")}`]));
+    tipOn(link, () => (col.isFamily ? familyHoverLines(col.label, "", [...col.members], [plural(n, "insertion")]) : [...donorHoverLines(col.contig.name), `${plural(n, "insertion")}`]));
     return h("th", { scope: "col", class: "hm-col", "data-col": ci }, link);
   });
 
@@ -234,7 +234,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
           style: { "--hm-bg": fill.bg },
           "aria-label": `${row.gene} with ${col.label}: ${plural(n, "insertion")}, best ${tierWord(cell.best)}`,
         }, number(n));
-        tipOn(link, () => [`${row.gene} × ${col.isFamily ? col.label : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cell.best)}`]);
+        tipOn(link, () => [`${row.gene} × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cell.best)}`]);
         return h("td", { class: "hm-td", "data-col": ci }, link);
       })));
   }
@@ -277,7 +277,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
           style: { "--hm-bg": fill.bg },
           "aria-label": `Between genes with ${col.label}: ${plural(n, "insertion")}`,
         }, number(n));
-        tipOn(link, () => [`Between genes × ${col.isFamily ? col.label : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cellBest)}`]);
+        tipOn(link, () => [`Between genes × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cellBest)}`]);
         return h("td", { class: "hm-td", "data-col": ci }, link);
       })));
   }
@@ -322,12 +322,11 @@ function drawFamilyBars(barHost, filter, items, libCounts) {
       s("rect", { x: left, y: y + 1, width: plotW, height: barH - 2, rx: 4, fill: "var(--tint)" }),
       s("rect", { x: left, y: y + 1, width: barW, height: barH - 2, rx: 4, fill: KIND_FILL[row.kind] ?? "var(--edge)" }),
       s("text", { x: left + plotW + 10, y: y + 13, class: "num fb-val" }, `${number(row.n)} (${row.samples.size} ${row.samples.size === 1 ? "sample" : "samples"})`));
-    tipOn(link, () => [
-      `${row.family} · ${kindName(row.kind)}`,
+    tipOn(link, () => familyHoverLines(row.family, row.kind, [...row.donors], [
       `${plural(row.n, "insertion")} across ${plural(row.samples.size, "sample")} (${plural(row.studies.size, "study", "studies")})`,
       `${number(row.donors.size)} of ${number(totalInLib)} library donors hit · best ${tierWord(row.best % 9)}`,
       topGenes.length ? `Top genes: ${topGenes.join(", ")}` : "",
-    ].filter(Boolean));
+    ]));
     svg.append(link);
   });
   const kindsShown = unique(items.map(each => each.kind));
@@ -377,7 +376,7 @@ function drawOverviewFamilies(host, filter, rows) {
         const totalInLib = libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size;
         const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
         return [
-          h("a", { class: "main", href: listHref(famFilter) }, row.family),
+          tipOn(h("a", { class: "main", href: listHref(famFilter) }, row.family), () => familyHoverLines(row.family, row.kind, [...row.donors], [`${plural(row.n, "insertion")} · ${plural(row.samples.size, "sample")}`])),
           kindName(row.kind),
           `${number(row.donors.size)} / ${number(totalInLib)}`,
           row.samples.size,
@@ -533,7 +532,7 @@ function drawOverviewScatter(host, filter, rows) {
       t.te_fingerprint?.verdict === "canonical_te_insertion" ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok ? "TIR/LTR end matched" : "",
     ].filter(Boolean).join(" · ");
     return [
-      `${donorShortLabel(t.v.donor, 28)} at ${t.v.locusText}`,
+      `${donorCommonName(t.v.donor)} at ${t.v.locusText}`,
       `${tierInfo(t.v.tier).label} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
       [t.chance ? tidyChance(t.chance) : "", t.v.genes.length ? t.v.genes[0] : ""].filter(Boolean).join(" · "),
       status,

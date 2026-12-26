@@ -131,7 +131,7 @@ function viewSamples(route) {
       bucket.push(transfer);
     }
   }
-  const donorsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => donorShortLabel(transfer.v.donor, 20)));
+  const donorIdsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => transfer.v.donor));
   const shownSamples = SAMPLES.filter(sample => (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)));
   const groupBar = sampleGroupBar(filter, at);
   if (groupBar) root.append(groupBar);
@@ -145,7 +145,7 @@ function viewSamples(route) {
     ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: sample => formatAgeShort(SAMPLE_AGE.get(sample.name) ?? null), value: sample => SAMPLE_AGE.get(sample.name) ?? -1 }] : []),
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => sample.study || "–", value: sample => sample.study || "" }] : []),
     { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
-    ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => listOf(donorsOf(sample), 3) || "–", value: sample => donorsOf(sample).length }] : []),
+    ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
     { key: "reach", label: "Donor RPM", numeric: true, tip: ["Reads reaching a donor", "Per million sequenced read pairs"], render: sample => (sample.viral_fraction == null ? "–" : perMillion(sample.viral_fraction * 1e6)), value: sample => sample.viral_fraction ?? -1 },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     { key: "pairs", label: "Pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => number(sample.sequenced), value: sample => sample.sequenced ?? -1 },

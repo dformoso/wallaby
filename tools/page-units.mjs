@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -1957,6 +1957,49 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(b5.rows.find(r => r.id === "other")?.againstText, "Custom warning text");
     assert.equal(b5.rows.find(r => r.id === "scar")?.forText, "");
     assert.equal(b5.rows.find(r => r.id === "scar")?.note, "19 bp host deletion at join");
+  });
+  check("virus/family hover popups resolve hyphenated IDs, include plain-English blurbs, and attach on By family, Samples, and Genes", () => {
+    const contigs = [
+      { name: "NC_009333.1", label: "KSHV", kind: "virus", length: 137969, circular: true },
+      { name: "AC_000008.1", label: "HAdV-5", kind: "virus", length: 35938, circular: false },
+      { name: "NC_000898.1", label: "HHV-6B", kind: "virus", length: 162114, circular: false },
+      { name: "is_a", label: "ISNme4", kind: "bacterial_te", length: 1200, circular: false, info: { Family: "IS1595" } },
+      { name: "is_b", label: "ISEco2", kind: "bacterial_te", length: 1180, circular: false, info: { Family: "IS1595" } },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "NC_009333.1", genes: "MYC", where: "intron", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 1 }), virus: "AC_000008.1", genes: "MYC", where: "intron", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(3, { tier: 2 }), virus: "NC_000898.1", genes: "TERT", where: "intron", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(4, { tier: 1 }), virus: "is_a", genes: "TP53", where: "intron", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(5, { tier: 1 }), virus: "is_b", genes: "TP53", where: "intron", samples: ["S1"], n_samples: 1 },
+      ]),
+      donor: { name: "screen_v3", length: 338401, genes: [], contigs },
+      samples: [{ name: "S1", stage: "done", sequenced: 1000 }],
+    });
+    assert.match(dom.donorCommonName("HHV-6B"), /Human betaherpesvirus 6B/);
+    assert.match(dom.donorCommonName("HAdV-5"), /Human adenovirus 5/);
+    assert.match(dom.donorCommonName("KSHV"), /Kaposi's sarcoma-associated herpesvirus/);
+    assert.match(dom.donorHoverLines("NC_009333.1").join("\n"), /gammaherpesvirus.*Kaposi sarcoma/i);
+    assert.match(dom.donorHoverLines("AC_000008.1").join("\n"), /HEK293/);
+    assert.match(dom.familyHoverLines("IS1595", "bacterial_te", ["is_a", "is_b"]).join("\n"), /IS1595\/IS1016.*Includes: ISNme4 and ISEco2/s);
+
+    // By family table links and SVG bars show full virus names & blurbs on hover
+    dom.overviewState.tab = "families"; dom.overviewState.collapsed = false;
+    const ov = dom.overviewBlock({});
+    const kshvLinks = ov.findAll(n => n.tag === "a" && n.textContent === "KSHV");
+    assert.equal(kshvLinks.length, 1);
+    assert.match(readTip(kshvLinks[0]), /Kaposi's sarcoma-associated herpesvirus.*Kaposi sarcoma/i);
+    const barLinks = ov.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("family=KSHV"));
+    assert.ok(barLinks.some(el => /Kaposi's sarcoma-associated herpesvirus/.test(readTip(el))), "By family SVG bar hover shows full virus name");
+
+    // Samples & Genes Donors columns attach hover tips
+    const sView = dom.viewSamples({ query: new URLSearchParams() }).node;
+    const sKshv = sView.findAll(n => (n.attrs.class ?? "") === "tipq" && n.textContent === "KSHV")[0];
+    assert.ok(sKshv && /Kaposi sarcoma/i.test(readTip(sKshv)), "Samples Donors column shows virus hover popup");
+    const gView = dom.viewGenes({ query: new URLSearchParams() }).node;
+    const gHadv = gView.findAll(n => (n.attrs.class ?? "") === "tipq" && n.textContent === "HAdV-5")[0];
+    assert.ok(gHadv && /HEK293/.test(readTip(gHadv)), "Genes Donors column shows virus hover popup");
   });
 }
 
