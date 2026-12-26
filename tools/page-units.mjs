@@ -2259,6 +2259,32 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(help.findAll(n => n.attrs.id === "m-addons").length === 1 && help.findAll(n => n.attrs.id === "m-longread").length === 1, "Methods includes #m-addons and #m-longread");
     assert.ok(help.textContent.includes("3,844 GB") && help.textContent.includes("Publication-grade Proven") && help.textContent.includes("bacterial 6mA/4mC"));
   });
+  check("Chromosomes dense binning, unplaced contig folding, and .chr-bar space separation (no '122' gluing in #/check)", () => {
+    const denseTransfers = [];
+    for (let i = 1; i <= 260; i++) {
+      const chr = i === 260 ? "chrUn_KI270438v1" : (i % 2 === 0 ? "chr12" : "chr1");
+      denseTransfers.push({ ...engineCall(i, { tier: i <= 5 ? 1 : 3 }), virus: "hiv1", chr, start: 1000 * i, stop: 1000 * i + 200, genes: i === 1 ? "MYC" : "", samples: ["S1"], n_samples: 1, loci: [] });
+    }
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, denseTransfers),
+      donor: { name: "panel", length: 12000, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 300000], ["chr12", 300000], ["chrUn_KI270438v1", 300000]] },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
+      loci: [],
+    });
+    const ov = dom.overviewBlock({ tier: "all" });
+    ov.findAll(n => n.tag === "button" && n.textContent === "Chromosomes")[0].click();
+    const bars = ov.findAll(n => n.attrs.class === "chr-bar");
+    const chr12Bar = bars.find(n => (n.findAll(c => c.attrs.class === "chr-name")[0]?.textContent ?? "") === "12");
+    assert.ok(chr12Bar && /\b12\s+129\b/.test(chr12Bar.textContent), `chr-bar must separate label & count: ${chr12Bar?.textContent}`);
+    assert.ok(ov.findAll(n => n.tag === "details" && n.attrs.class === "chr-unplaced").length === 1, "unplaced contigs fold into <details class='chr-unplaced'>");
+    const mainBars = ov.findAll(n => n.attrs.class === "chr-bars")[0].findAll(n => n.attrs.class === "chr-bar");
+    assert.equal(mainBars.length, 2, "only canonical chr1 and chr12 stay in primary .chr-bars");
+    assert.ok(ov.findAll(n => (n.attrs.class ?? "").includes("dense-bin")).length > 0, "band mode draws dense-bin histogram bars above 250 insertions");
+    const trkHost = domContext.document.createElement("div");
+    dom.genomeStrip(trkHost, dom.TRANSFERS, "tracks");
+    assert.ok(trkHost.findAll(n => (n.attrs.class ?? "").includes("dense-bin")).length > 0, "tracks mode draws dense-bin histogram bars above 250 insertions");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

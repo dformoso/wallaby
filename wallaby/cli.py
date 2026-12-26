@@ -497,15 +497,49 @@ def command_rescan_archive(arguments):
             p1.stdout.close()
             if p2.wait() != 0 or p1.wait() != 0:
                 raise RuntimeError("addon donor alignment failed")
-        with open(recip_bam, "wb") as out_fh:
-            p1 = subprocess.Popen(["bwa", "mem", "-t", str(arguments.threads), "-Y", "-T", "20",
-                                   str(arguments.reference), str(r1), str(r2)], stdout=subprocess.PIPE)
-            p2 = subprocess.Popen(["samtools", "view", "-b", "-o", "-", "-"], stdin=p1.stdout, stdout=out_fh)
-            p1.stdout.close()
-            if p2.wait() != 0 or p1.wait() != 0:
-                raise RuntimeError("recipient re-alignment failed")
-        ev, totals = evidence.read_evidence(sample_name, donor_bam, recip_bam, q_mode=effective_q)
-        found_loci = loci_mod.find_loci(ev, Calling())
+        # Donor-first filter: only align hitting read pairs to hg38 (cuts zero-hit scans from ~25 min to ~30 s)
+        import pysam
+        hit_qnames = set()
+        with pysam.AlignmentFile(str(donor_bam), "rb") as dbam:
+            for rec in dbam.fetch(until_eof=True):
+                if not rec.is_unmapped and not rec.is_secondary:
+                    hit_qnames.add(rec.query_name)
+        if not hit_qnames:
+            found_loci = []
+            totals = {"donor_pairs": 0, "crossing": 0, "split": 0, "alone": 0}
+        else:
+            r1_hit, r2_hit = td / "r1_hit.fq", td / "r2_hit.fq"
+            for src_fq, dst_fq in ((r1, r1_hit), (r2, r2_hit)):
+                with open(src_fq, encoding="utf-8", errors="replace") as inp, open(dst_fq, "w", encoding="utf-8", newline="\n") as out:
+                    while True:
+                        h = inp.readline()
+                        if not h:
+                            break
+                        seq_l = inp.readline()
+                        plus_l = inp.readline()
+                        qual_l = inp.readline()
+                        qn = h[1:].strip().split()[0]
+                        if qn.endswith(("/1", "/2")):
+                            qn = qn[:-2]
+                        if qn in hit_qnames:
+                            out.write(h + seq_l + plus_l + qual_l)
+            donor_hit_bam = td / "donor_hit.bam"
+            with open(donor_hit_bam, "wb") as out_fh:
+                p1 = subprocess.Popen(["bwa", "mem", "-t", str(arguments.threads), "-Y", "-T", "20",
+                                       str(arguments.addon_donor), str(r1_hit), str(r2_hit)], stdout=subprocess.PIPE)
+                p2 = subprocess.Popen(["samtools", "view", "-b", "-o", "-", "-"], stdin=p1.stdout, stdout=out_fh)
+                p1.stdout.close()
+                if p2.wait() != 0 or p1.wait() != 0:
+                    raise RuntimeError("addon donor filtered re-alignment failed")
+            with open(recip_bam, "wb") as out_fh:
+                p1 = subprocess.Popen(["bwa", "mem", "-t", str(arguments.threads), "-Y", "-T", "20",
+                                       str(arguments.reference), str(r1_hit), str(r2_hit)], stdout=subprocess.PIPE)
+                p2 = subprocess.Popen(["samtools", "view", "-b", "-o", "-", "-"], stdin=p1.stdout, stdout=out_fh)
+                p1.stdout.close()
+                if p2.wait() != 0 or p1.wait() != 0:
+                    raise RuntimeError("recipient re-alignment failed")
+            ev, totals = evidence.read_evidence(sample_name, donor_hit_bam, recip_bam, q_mode=effective_q)
+            found_loci = loci_mod.find_loci(ev, Calling())
     for loc in found_loci:
         loc["sample"] = sample_name
         loc["key"] = f"{sample_name}:rs{loc['id']}"

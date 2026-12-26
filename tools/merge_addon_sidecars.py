@@ -1,0 +1,109 @@
+"""Merges per-sample addon sidecars into rerank-ready JSON files for `wallaby rerank`.
+
+Scans:
+  * `<out-root>/addons/*/sentinel.json` -> `<out-root>/addons/merged_sentinel.json`
+  * `<out-root>/addons/*/denovo.json` (+ optional `mmseqs.tsv`) -> writes `denovo.classified.json`
+    and promotes ONLY non-human foreign MMseqs2 hits (`top_hit` not starting with `HUMAN_SELF|`)
+  * `<out-root>/addons/*/rescan_v4.json` -> all loci added into `merged_extra_loci.json`
+  * `<longread-root>/*/longread.json` -> `<out-root>/addons/merged_longread.json` (`by_transfer`)
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from wallaby import denovo  # noqa: E402
+
+
+def _write_json_atomic(path: Path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def merge_sidecars(out_root: Path, longread_root: Path | None = None):
+    addons_dir = out_root / "addons"
+    addons_dir.mkdir(parents=True, exist_ok=True)
+
+    merged_sentinel = {}
+    extra_loci = []
+    denovo_total_sites = 0
+    denovo_foreign_loci = 0
+    rescan_v4_loci = 0
+
+    for sdir in sorted(p for p in addons_dir.iterdir() if p.is_dir()):
+        sample = sdir.name
+        sent_fp = sdir / "sentinel.json"
+        if sent_fp.exists():
+            data = json.loads(sent_fp.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                merged_sentinel.update(data)
+
+        dn_fp = sdir / "denovo.json"
+        if dn_fp.exists():
+            dn = json.loads(dn_fp.read_text(encoding="utf-8"))
+            sites = dn.get("sites") or []
+            denovo_total_sites += len(sites)
+            tsv_fp = sdir / "mmseqs.tsv"
+            if tsv_fp.exists() and tsv_fp.stat().st_size > 0:
+                hits = denovo.parse_mmseqs_tsv(tsv_fp)
+                denovo.attach_external_hits(sites, hits)
+            dn_class = {**dn, "sites": sites, "loci": denovo.sites_to_loci(sample, sites)}
+            _write_json_atomic(sdir / "denovo.classified.json", dn_class)
+            for loc in dn_class["loci"]:
+                viruses = loc.get("viruses") or {}
+                foreign = {k: v for k, v in viruses.items() if k and not str(k).startswith("HUMAN_SELF|")}
+                if foreign:
+                    loc["viruses"] = foreign
+                    extra_loci.append(loc)
+                    denovo_foreign_loci += 1
+
+        rs_fp = sdir / "rescan_v4.json"
+        if rs_fp.exists():
+            rs = json.loads(rs_fp.read_text(encoding="utf-8"))
+            for loc in rs.get("loci") or []:
+                extra_loci.append(loc)
+                rescan_v4_loci += 1
+
+    merged_longread = {}
+    longread_calls = 0
+    if longread_root and longread_root.exists():
+        for ldir in sorted(p for p in longread_root.iterdir() if p.is_dir() and not p.name.startswith("_")):
+            lr_fp = ldir / "longread.json"
+            if not lr_fp.exists():
+                continue
+            lr = json.loads(lr_fp.read_text(encoding="utf-8"))
+            longread_calls += len(lr.get("calls") or [])
+            by_t = lr.get("by_transfer") or {}
+            if isinstance(by_t, dict):
+                merged_longread.update(by_t)
+
+    _write_json_atomic(addons_dir / "merged_sentinel.json", merged_sentinel)
+    _write_json_atomic(addons_dir / "merged_extra_loci.json", {"loci": extra_loci})
+    _write_json_atomic(addons_dir / "merged_longread.json", {"by_transfer": merged_longread})
+
+    return {
+        "samples_sentinel": len(merged_sentinel),
+        "denovo_total_sites": denovo_total_sites,
+        "denovo_foreign_loci": denovo_foreign_loci,
+        "rescan_v4_loci": rescan_v4_loci,
+        "longread_calls": longread_calls,
+        "longread_transfer_keys": len(merged_longread),
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="merge_addon_sidecars")
+    parser.add_argument("--out-root", default="outputs/transposon_hgt_300")
+    parser.add_argument("--longread-root", default="outputs/longread_addon")
+    args = parser.parse_args(argv)
+    summary = merge_sidecars(ROOT / args.out_root, ROOT / args.longread_root)
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

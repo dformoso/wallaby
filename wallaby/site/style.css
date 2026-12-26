@@ -699,10 +699,14 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .chr-bars { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px var(--s-3); }
 .chr-bar { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: var(--s-2); padding: 2px 6px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: var(--f-1); font-variant-numeric: tabular-nums; }
 .chr-bar:hover { background: var(--tint); }
-.chr-name { color: var(--ink-2); font-weight: 600; }
+.chr-name { color: var(--ink-2); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chr-track { display: block; height: 8px; border-radius: 4px; background: var(--tint-2); overflow: hidden; }
 .chr-track i { display: block; height: 100%; border-radius: 4px; background: var(--human); }
 .chr-n { color: var(--ink-3); min-width: 22px; text-align: right; }
+.chr-unplaced { margin-top: var(--s-2); border-top: 1px solid var(--line); padding-top: var(--s-2); }
+.chr-unplaced summary { cursor: pointer; font-size: var(--f-1); color: var(--ink-2); padding: 2px 0; }
+.chr-bars-extra { margin-top: var(--s-2); grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.chr-bars-extra .chr-bar { grid-template-columns: minmax(84px, 132px) 1fr auto; }
 
 /* ---------- How it works summary card ---------- */
 .how-card { padding: var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }

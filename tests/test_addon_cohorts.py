@@ -60,3 +60,46 @@ def test_prune_archive_safety_guards(tmp_path):
     assert mod.is_prunable(c_ok, {"tissue": "blood", "sample_group": "primary_blood"}, False, True, False)[0] is False
     assert mod.is_prunable(c_ok, {"tissue": "blood", "sample_group": "primary_blood"}, True, True, True)[0] is False
     assert mod.is_prunable(c_ok, {"tissue": "blood", "sample_group": "primary_blood"}, False, True, True)[0] is True
+
+
+def test_build_sentinel_index_skip_mask_and_merge_addon_sidecars(tmp_path):
+    smod = _load("tools/build_sentinel_index.py")
+    summary = smod.build_sentinel_bundle(
+        [("kitome_reagent", "K1", "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTG"), ("vector", "V1", "GGCCAATTGCTAGCGATCGTACGTTAGCGCTTAGC")],
+        tmp_path / "sent",
+        skip_mask=True,
+    )
+    assert summary["buckets"] == 2 and summary["total_markers"] == 2
+    assert (tmp_path / "sent" / "sentinel_index.json").exists()
+    assert ">SENTINEL_kitome_reagent|K1" in (tmp_path / "sent" / "sentinel_markers.fa").read_text(encoding="utf-8")
+
+    mmod = _load("tools/merge_addon_sidecars.py")
+    out_root = tmp_path / "run"
+    sdir = out_root / "addons" / "S1"
+    sdir.mkdir(parents=True)
+    (sdir / "sentinel.json").write_text(json.dumps({"S1": {"checked": 100, "species": {}}}), encoding="utf-8")
+    site_foreign = {
+        "chr": "chr1", "left_pos": 1004, "right_pos": 1001, "tsd_bp": 4,
+        "left_clips": 4, "right_clips": 4, "total_clips": 8, "distinct_starts": 8,
+        "left_contig": "ACGTTAGCGCTTAGCTAGGCTAGC", "right_contig": "GCTTAGCTAGGCTAGCATGGCCAA",
+        "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAA", "merged": True, "overlap_bp": 16,
+        "assembly_mode": "merged", "mean_agreement": 0.99, "max_depth": 4,
+        "overhang_mismatch_rate": 0.01, "low_complexity": False, "consensus_ok": True,
+        "supported_contig": True, "q_mode": "drop", "baseq_mean": None, "contig_id": "c_foreign",
+    }
+    site_chrm = {**site_foreign, "left_pos": 2004, "right_pos": 2001, "contig_id": "c_chrm"}
+    (sdir / "denovo.json").write_text(json.dumps({"sample": "S1", "sites": [site_foreign, site_chrm], "loci": []}), encoding="utf-8")
+    (sdir / "mmseqs.tsv").write_text("c_foreign\tVIRAL|NC_001\t99.0\t32\t1e-12\t64\nc_chrm\tHUMAN_SELF|chrM\t100.0\t32\t1e-15\t70\n", encoding="utf-8")
+    (sdir / "rescan_v4.json").write_text(json.dumps({"sample": "S1", "loci": [{"key": "S1:rs1", "sample": "S1", "id": 1}]}), encoding="utf-8")
+    lr_root = tmp_path / "lr"
+    (lr_root / "LR1").mkdir(parents=True)
+    (lr_root / "LR1" / "longread.json").write_text(json.dumps({"calls": [{"id": 1}], "by_transfer": {"chr1:1000": {"meth": {"ok": True}}}}), encoding="utf-8")
+
+    rep = mmod.merge_sidecars(out_root, lr_root)
+    assert rep["samples_sentinel"] == 1
+    assert rep["denovo_total_sites"] == 2
+    assert rep["denovo_foreign_loci"] == 1  # HUMAN_SELF|chrM excluded!
+    assert rep["rescan_v4_loci"] == 1
+    assert rep["longread_calls"] == 1
+    extra = json.loads((out_root / "addons" / "merged_extra_loci.json").read_text(encoding="utf-8"))
+    assert len(extra["loci"]) == 2

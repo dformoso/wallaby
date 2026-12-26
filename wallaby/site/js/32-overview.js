@@ -878,6 +878,7 @@ function drawCohortCanvas(host, filter, donors) {
 
 // ---------- Tab 3: Chromosomes ----------
 
+const CANON_CHR = /^(?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M|MT)$/i;
 function drawOverviewChromosomes(host, filter, rows) {
   const stripHost = h("div");
   host.append(stripHost);
@@ -886,19 +887,26 @@ function drawOverviewChromosomes(host, filter, rows) {
   for (const transfer of rows) counts.set(transfer.chr, (counts.get(transfer.chr) ?? 0) + 1);
   const ordered = [...counts.entries()].sort((a, b) => (CHROM.get(a[0])?.index ?? 999) - (CHROM.get(b[0])?.index ?? 999));
   const peak = Math.max(1, top(ordered.map(([, n]) => n)));
-  if (ordered.length) {
-    host.append(h("div", { class: "chr-bars", "aria-label": "Insertions per chromosome" },
-      ordered.map(([chr, n]) => {
-        const chrFilter = { ...filter, chr };
-        const link = h("a", { class: "chr-bar", href: listHref(chrFilter), "data-count": n, "data-list": "insertions" },
-          h("span", { class: "chr-name" }, chromosomeLabel(chr)),
-          h("span", { class: "chr-track" }, h("i", { style: { width: `${Math.max(4, Math.round(n / peak * 100))}%` } })),
-          h("span", { class: "chr-n" }, number(n)));
-        tipOn(link, () => [`${chr}`, `${plural(n, "insertion")}`]);
-        return link;
-      })));
+  const makeBar = ([chr, n]) => {
+    const chrFilter = { ...filter, chr };
+    const link = h("a", { class: "chr-bar", href: listHref(chrFilter), "data-count": n, "data-list": "insertions" },
+      h("span", { class: "chr-name" }, chromosomeLabel(chr)), " ",
+      h("span", { class: "chr-track" }, h("i", { style: { width: `${Math.max(4, Math.round(n / peak * 100))}%` } })), " ",
+      h("span", { class: "chr-n" }, number(n)));
+    tipOn(link, () => [`${chr}`, `${plural(n, "insertion")}`]);
+    return link;
+  };
+  const main = ordered.filter(([chr]) => CANON_CHR.test(chr));
+  const extra = ordered.filter(([chr]) => !CANON_CHR.test(chr));
+  if (main.length) host.append(h("div", { class: "chr-bars", "aria-label": "Insertions per chromosome" }, main.map(makeBar)));
+  if (extra.length) {
+    const extraTotal = extra.reduce((sum, [, n]) => sum + n, 0);
+    host.append(h("details", { class: "chr-unplaced" },
+      h("summary", null, `Unplaced & alt contigs (${plural(extra.length, "contig")} · ${plural(extraTotal, "insertion")})`),
+      h("div", { class: "chr-bars chr-bars-extra", "aria-label": "Insertions on unplaced and alt contigs" }, extra.map(makeBar))));
   }
-  host.append(h("div", { class: "overview-foot" }, levelLegend(h("span", null, "height = samples"), h("span", null, h("i", { class: "sw hotspot-sw" }), "50 kb hotspot")), h("a", { class: "small", href: address("genome", askOf(filter)) }, "Full chromosome map →")));
+  const heightNote = rows.length > 250 ? "height = log density" : "height = samples";
+  host.append(h("div", { class: "overview-foot" }, levelLegend(h("span", null, heightNote), h("span", null, h("i", { class: "sw hotspot-sw" }), "50 kb hotspot")), h("a", { class: "small", href: address("genome", askOf(filter)) }, "Full chromosome map →")));
 }
 
 // ---------- Tab 4: Recurrence & Hotspots ----------

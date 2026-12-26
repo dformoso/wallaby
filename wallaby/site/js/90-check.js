@@ -17,6 +17,18 @@ function belongs(transfer, f) {
     && (!f.gene || raw.genes.some(gene => gene.toUpperCase() === f.gene.toUpperCase())) && (!f.shared || raw.samples.length > 1) && (!f.caution || (f.caution === "any" ? raw.flags.length > 0 : f.caution === "none" ? !raw.flags.length : raw.flags.includes(f.caution)));
 }
 
+// Joins separate text nodes with a space so adjacent spans (e.g. chr label "12" + count "2") do not glue into "122"
+function nodeWords(node) {
+  const out = [];
+  (function walk(el) {
+    for (const c of el.childNodes ?? []) {
+      if (c.nodeType === 3) { const s = c.nodeValue.trim(); if (s) out.push(s); }
+      else walk(c);
+    }
+  })(node);
+  return out.length ? out.join(" ") : (node.textContent ?? "").trim().replace(/\s+/g, " ");
+}
+
 // Lets the browser breathe between pages. Not a timer: those are slowed to one a second in a window that is not on screen.
 const breathe = () => new Promise(done => { const { port1, port2 } = new MessageChannel(); port1.onmessage = done; port2.postMessage(0); });
 
@@ -74,7 +86,7 @@ async function wallabyCheck({ most = 1500, progress = () => {} } = {}) {
       visited.set(hash, seen);
       // the numbers on it, and where they lead
       for (const node of view.querySelectorAll("[data-count]")) {
-        const target = node.getAttribute("href") ?? node.value, value = Number(node.dataset.count), text = node.textContent.trim().replace(/\s+/g, " ");
+        const target = node.getAttribute("href") ?? node.value, value = Number(node.dataset.count), text = nodeWords(node);
         if (node.offsetParent === null && node.tagName === "A" && !node.closest("details")) continue; // not shown at this width
         numbers++;
         const said = text.match(/\d[\d,]*/g)?.map(found => Number(found.replaceAll(",", ""))) ?? [];

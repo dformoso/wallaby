@@ -1,0 +1,172 @@
+param(
+    [string]$ArchiveDir = "D:\wallaby_archive",
+    [string]$OutRoot = "outputs\transposon_hgt_300",
+    [string]$LongreadRoot = "outputs\longread_addon",
+    [int]$Threads = 4,
+    [int]$PollSeconds = 120,
+    [switch]$Watch,
+    [switch]$Status,
+    [switch]$Stop
+)
+
+$ErrorActionPreference = "Continue"
+$repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+Set-Location $repo
+$addonsDir = Join-Path $repo (Join-Path $OutRoot "addons")
+New-Item -ItemType Directory -Force $addonsDir | Out-Null
+$pidFile = Join-Path $addonsDir "watch-archive.pid"
+$logFile = Join-Path $addonsDir "watch-archive.log"
+$engineImg = "dformoso/wallaby-engine:2026.12"
+$refInContainer = "/work/indexes/hg38-977b85a30d/hg38.analysisSet.noEBV.fa"
+$sentIndex = "/wallaby/data/ref_genomes/sentinel/sentinel_index.json"
+$v4Addon = "/wallaby/data/ref_genomes/screen_v4_addon/donors.fa"
+$mmseqsDb = Join-Path $repo "data\mmseqs2_db\wallaby_nt"
+$outRootRel = $OutRoot.Replace("\", "/")
+$lrRootRel = $LongreadRoot.Replace("\", "/")
+
+function Say($msg) {
+    $line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $msg
+    Add-Content -Path $logFile -Value $line
+    Write-Host $line
+}
+function Alive($id) { [bool]($id -and (Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue)) }
+
+if ($Status) {
+    $alive = (Test-Path $pidFile) -and (Alive (Get-Content $pidFile -ErrorAction SilentlyContinue))
+    $crams = @(Get-ChildItem $ArchiveDir -Filter "*.wra.cram" -File -ErrorAction SilentlyContinue)
+    $done = @(Get-ChildItem $addonsDir -Recurse -Filter "done.json" -File -ErrorAction SilentlyContinue)
+    "watch-archive: $(if ($alive) { 'running (pid ' + (Get-Content $pidFile) + ')' } else { 'NOT running' }) | archives: $($crams.Count) | screened: $($done.Count)"
+    if (Test-Path $logFile) { Get-Content $logFile -Tail 10 }
+    return
+}
+if ($Stop) {
+    if ((Test-Path $pidFile) -and (Alive (Get-Content $pidFile -ErrorAction SilentlyContinue))) {
+        Stop-Process -Id ([int](Get-Content $pidFile)) -Force
+        "stopped watch-archive"
+    } else {
+        "watch-archive was not running"
+    }
+    Remove-Item $pidFile -ErrorAction SilentlyContinue
+    return
+}
+
+if ($Watch) {
+    Set-Content -Path $pidFile -Value $PID -Encoding ascii
+    Say "watch-archive started (pid $PID, archive=$ArchiveDir, threads=$Threads, poll=${PollSeconds}s)"
+}
+
+$repoMount = "${repo}:/wallaby"
+$archMount = "${ArchiveDir}:/archive:ro"
+$workMount = "wallaby_scratch:/work:ro"
+
+function Process-OneSample($cramFile) {
+    $sample = $cramFile.Name -replace "\.wra\.cram$", ""
+    $sidecar = Join-Path $ArchiveDir "$sample.wra.json"
+    if (-not (Test-Path $sidecar)) { return $false }
+    $sdir = Join-Path $addonsDir $sample
+    $doneFile = Join-Path $sdir "done.json"
+    if (Test-Path $doneFile) { return $false }
+    New-Item -ItemType Directory -Force $sdir | Out-Null
+    $cramIn = "/archive/$($cramFile.Name)"
+    $sdirIn = "/wallaby/$outRootRel/addons/$sample"
+
+    $sentOut = Join-Path $sdir "sentinel.json"
+    if (-not (Test-Path $sentOut)) {
+        Say "[$sample] 1/4 sentinel-scan"
+        docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+            -v $repoMount -v $archMount -v $workMount -w /wallaby `
+            --entrypoint python3 $engineImg `
+            -m wallaby sentinel-scan --input $cramIn --reference $refInContainer `
+            --index $sentIndex --sample $sample --out "$sdirIn/sentinel.json"
+        if ($LASTEXITCODE -ne 0) { Say "[$sample] WARN sentinel-scan exit $LASTEXITCODE"; return $false }
+    } else { Say "[$sample] 1/4 sentinel-scan (cached)" }
+
+    $dnOut = Join-Path $sdir "denovo.json"
+    $contigsPath = Join-Path $sdir "contigs.fa"
+    if (-not (Test-Path $dnOut)) {
+        Say "[$sample] 2/4 denovo-scan"
+        docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+            -v $repoMount -v $archMount -v $workMount -w /wallaby `
+            --entrypoint python3 $engineImg `
+            -m wallaby denovo-scan --input $cramIn --reference $refInContainer `
+            --sample $sample --out "$sdirIn/denovo.json" --contigs-fa "$sdirIn/contigs.fa"
+        if ($LASTEXITCODE -ne 0) { Say "[$sample] WARN denovo-scan exit $LASTEXITCODE"; return $false }
+    } else { Say "[$sample] 2/4 denovo-scan (cached)" }
+
+    $mmseqsOut = Join-Path $sdir "mmseqs.tsv"
+    if ((Test-Path $mmseqsOut) -and (Get-Item $mmseqsOut).Length -gt 0) {
+        Say "[$sample] 3/4 mmseqs2 (cached)"
+    } elseif ((Test-Path $contigsPath) -and (Get-Item $contigsPath).Length -gt 0 -and (Test-Path "$mmseqsDb.dbtype")) {
+        Say "[$sample] 3/4 mmseqs2 easy-search"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo "tools\run_mmseqs2.ps1") `
+            -QueryFasta $contigsPath -TargetDb $mmseqsDb -OutTsv $mmseqsOut -Threads $Threads
+        if ($LASTEXITCODE -ne 0) { Say "[$sample] WARN mmseqs2 exit $LASTEXITCODE" }
+    } else {
+        Say "[$sample] 3/4 mmseqs2 skipped (no contigs or DB)"
+    }
+
+    $rsOut = Join-Path $sdir "rescan_v4.json"
+    if (Test-Path $rsOut) {
+        Say "[$sample] 4/4 rescan-archive (cached)"
+    } elseif (Test-Path (Join-Path $repo "data\ref_genomes\screen_v4_addon\donors.fa.bwt")) {
+        Say "[$sample] 4/4 rescan-archive (screen_v4_addon, donor-first)"
+        docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+            -v $repoMount -v $archMount -v $workMount -w /wallaby `
+            --entrypoint python3 $engineImg `
+            -m wallaby rescan-archive --cram $cramIn --reference $refInContainer `
+            --addon-donor $v4Addon --sample $sample --threads $Threads --out "$sdirIn/rescan_v4.json"
+        if ($LASTEXITCODE -ne 0) { Say "[$sample] WARN rescan-archive exit $LASTEXITCODE"; return $false }
+    } else {
+        Say "[$sample] 4/4 rescan-archive skipped (screen_v4_addon index missing)"
+    }
+
+    $stamp = @{ sample = $sample; completed = (Get-Date -Format o); cram = $cramFile.Name } | ConvertTo-Json -Compress
+    $tmpDone = "$doneFile.tmp"
+    Set-Content -Path $tmpDone -Value $stamp -Encoding utf8
+    Move-Item -Force $tmpDone $doneFile
+    Say "[$sample] DONE"
+    return $true
+}
+
+function Rebuild-Enriched {
+    $resPath = Join-Path $repo (Join-Path $OutRoot "out\results.json")
+    if (-not (Test-Path $resPath)) { Say "rerank skipped: $resPath missing"; return }
+    $mergeOut = & python3.14 (Join-Path $repo "tools\merge_addon_sidecars.py") --out-root $OutRoot --longread-root $LongreadRoot
+    Say ("merged sidecars: " + (($mergeOut -join " ") -replace "\s+", " "))
+    $lrFlag = @()
+    $lrMerged = Join-Path $addonsDir "merged_longread.json"
+    if ((Test-Path $lrMerged) -and ((Get-Content $lrMerged -Raw) -match ':\s*\{')) {
+        $lrFlag = @("--longread", "/wallaby/$outRootRel/addons/merged_longread.json")
+    }
+    Say "running wallaby rerank -> out_enriched/index.html"
+    docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+        -v $repoMount -w /wallaby `
+        --entrypoint python3 $engineImg `
+        -m wallaby rerank "/wallaby/$outRootRel/out/results.json" `
+        --sentinel "/wallaby/$outRootRel/addons/merged_sentinel.json" `
+        --denovo "/wallaby/$outRootRel/addons/merged_extra_loci.json" `
+        @lrFlag `
+        --out "/wallaby/$outRootRel/out_enriched"
+    if ($LASTEXITCODE -eq 0) {
+        Say "updated $OutRoot/out_enriched/index.html"
+    } else {
+        Say "WARN rerank exit $LASTEXITCODE"
+    }
+}
+
+$firstPass = $true
+while ($true) {
+    $crams = @(Get-ChildItem $ArchiveDir -Filter "*.wra.cram" -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    $didAny = $false
+    foreach ($cram in $crams) {
+        if (Process-OneSample $cram) { $didAny = $true }
+    }
+    $enrichedIndex = Join-Path $repo (Join-Path $OutRoot "out_enriched\index.html")
+    if ($didAny -or ($firstPass -and -not (Test-Path $enrichedIndex))) {
+        Rebuild-Enriched
+    }
+    $firstPass = $false
+    if (-not $Watch) { break }
+    Start-Sleep -Seconds $PollSeconds
+}
+Remove-Item $pidFile -ErrorAction SilentlyContinue

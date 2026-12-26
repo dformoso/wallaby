@@ -96,57 +96,141 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   const width = widthOf(host), narrow = width < 560;
   const marks = [];
   let svg;
+  const dense = placed.length > 250;
+  const binTip = (chr, b) => {
+    const counts = [1, 2, 3, 4].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${tierInfo(t).label.toLowerCase()}`).join(" · ");
+    const topLine = b.top ? `Top: ${donorShortLabel(b.top.v.donor, 26)}${b.top.v.genes[0] ? ` in ${b.top.v.genes[0]}` : ""}` : "";
+    return [`${chr} · ${plural(b.count, "insertion")}`, ...(counts ? [counts] : []), ...(topLine ? [topLine] : []), "Click to filter this chromosome"];
+  };
+  const makeBin = (x, y, w, h, chr, b) => {
+    const r = s("rect", { class: "chr-hit dense-bin", x, y, width: w, height: h, rx: 1, fill: tierFill(b.bestTier), "fill-opacity": 0.85, "data-chr": chr });
+    tipOn(r, () => binTip(chr, b));
+    r.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr })));
+    return r;
+  };
+  const addIntoBin = (bins, bi, t) => {
+    let b = bins.get(bi);
+    if (!b) { b = { count: 0, bestTier: 4, chr: t.chr, top: t, tiers: [0, 0, 0, 0, 0] }; bins.set(bi, b); }
+    b.count++;
+    const tr = t.v.tier || 4;
+    b.tiers[tr] = (b.tiers[tr] ?? 0) + 1;
+    if (tr < b.bestTier) b.bestTier = tr;
+    if (t.v.rank < b.top.v.rank) { b.top = t; b.chr = t.chr; }
+  };
   if (mode === "tracks") {
-    const names = [...CHROM.keys()].filter(name => CHROM.get(name).length > 1e6 || placed.some(transfer => transfer.chr === name));
+    const canon = [...CHROM.keys()].filter(name => /^(?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M|MT)$/i.test(name));
+    const names = dense && CHROM.size > 28 && canon.length ? canon : [...CHROM.keys()].filter(name => CHROM.get(name).length > 1e6 || placed.some(transfer => transfer.chr === name));
     const row = 21, label = 36, longest = top(names.map(name => CHROM.get(name).length)), scale = (width - label - 10) / longest, height = names.length * row + 10;
     svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     names.forEach((name, at) => {
       const y = 6 + at * row, base = y + 16, chromosome = CHROM.get(name);
-      svg.append(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)), s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", class: "chr-hit", "data-chr": name }));
+      const axis = s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", class: "chr-hit", "data-chr": name });
+      const lbl = s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name));
+      if (dense) {
+        for (const el of [axis, lbl]) { tipOn(el, () => [name, "Click to filter insertions on this chromosome"]); el.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr: name }))); }
+      }
+      svg.append(lbl, axis);
     });
-    for (const spot of activeSpots) {
+    const shownSpots = dense ? [...activeSpots].sort((a, b) => (b.transfers?.length ?? 0) - (a.transfers?.length ?? 0)).slice(0, 12) : activeSpots;
+    for (const spot of shownSpots) {
       const at = names.indexOf(spot.chr);
       if (at < 0) continue;
       const base = 6 + at * row + 16, cx = label + (spot.start + spot.stop) / 2 * scale, w = Math.max(4, (spot.stop - spot.start) * scale);
-      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - 9, width: w, height: 14, rx: 3, fill: "var(--warn)", "fill-opacity": 0.18, "pointer-events": "none" }));
+      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - 9, width: w, height: 14, rx: 3, fill: "var(--warn)", "fill-opacity": dense ? 0.14 : 0.18, "pointer-events": "none" }));
     }
-    for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier)) {
-      const at = names.indexOf(transfer.chr), x = label + transfer.v.at * scale, base = 6 + at * row + 16, lift = 4 + 2.0 * Math.min(transfer.v.nsamples, 5);
-      svg.append(s("line", { x1: x, x2: x, y1: base, y2: base - lift, stroke: tierFill(transfer.v.tier), "stroke-width": 1.5 }));
-      dot(svg, x, base - lift, transfer.v.tier, 3.6);
-      marks.push({ transfer, x, y: base - lift });
+    if (dense) {
+      const binW = 3, byChr = new Map();
+      for (const transfer of placed) {
+        const at = names.indexOf(transfer.chr);
+        if (at < 0) continue;
+        let bins = byChr.get(transfer.chr);
+        if (!bins) { bins = new Map(); byChr.set(transfer.chr, bins); }
+        const bi = Math.max(0, Math.floor(transfer.v.at * scale / binW));
+        addIntoBin(bins, bi, transfer);
+      }
+      let maxRowBin = 1;
+      for (const bins of byChr.values()) for (const b of bins.values()) if (b.count > maxRowBin) maxRowBin = b.count;
+      const denom = Math.log1p(maxRowBin);
+      for (const [name, bins] of byChr) {
+        const base = 6 + names.indexOf(name) * row + 16;
+        for (const [bi, b] of bins) {
+          const h = Math.max(3, Math.round(14 * Math.log1p(b.count) / denom));
+          svg.append(makeBin(label + bi * binW, base - h, binW - 0.5, h, name, b));
+        }
+      }
+    } else {
+      for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier)) {
+        const at = names.indexOf(transfer.chr), x = label + transfer.v.at * scale, base = 6 + at * row + 16, lift = 4 + 2.0 * Math.min(transfer.v.nsamples, 5);
+        svg.append(s("line", { x1: x, x2: x, y1: base, y2: base - lift, stroke: tierFill(transfer.v.tier), "stroke-width": 1.5 }));
+        dot(svg, x, base - lift, transfer.v.tier, 3.6);
+        marks.push({ transfer, x, y: base - lift });
+      }
     }
   } else {
     const left = 8, right = 8, height = narrow ? 124 : 138, base = height - 30, scale = (width - left - right) / GENOME, room = base - 28;
     svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     for (const [name, chromosome] of CHROM) {
       const x = left + chromosome.offset * scale, wide = chromosome.length * scale;
-      svg.append(s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", class: "chr-hit", "data-chr": name }));
-      if (wide >= 13) svg.append(s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)));
+      const axis = s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", class: "chr-hit", "data-chr": name });
+      if (dense) { tipOn(axis, () => [name, "Click to filter insertions on this chromosome"]); axis.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr: name }))); }
+      svg.append(axis);
+      if (wide >= 13) {
+        const lbl = s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name));
+        if (dense) { tipOn(lbl, () => [name, "Click to filter insertions on this chromosome"]); lbl.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr: name }))); }
+        svg.append(lbl);
+      }
     }
-    for (const spot of activeSpots) {
+    const shownSpots = dense ? [...activeSpots].sort((a, b) => (b.transfers?.length ?? 0) - (a.transfers?.length ?? 0)).slice(0, 12) : activeSpots;
+    for (const spot of shownSpots) {
       const offset = CHROM.get(spot.chr).offset, cx = left + (offset + (spot.start + spot.stop) / 2) * scale, w = Math.max(4, (spot.stop - spot.start) * scale);
-      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - room - 8, width: w, height: room + 16, rx: 2, fill: "var(--warn)", "fill-opacity": 0.16, "pointer-events": "none" }));
+      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - room - 8, width: w, height: room + 16, rx: 2, fill: "var(--warn)", "fill-opacity": dense ? 0.14 : 0.16, "pointer-events": "none" }));
     }
-    for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {
-      const x = left + (CHROM.get(transfer.chr).offset + transfer.v.at) * scale, lift = Math.min(room, 16 + 13 * Math.min(transfer.v.nsamples - 1, 4));
-      svg.append(s("line", { x1: x, x2: x, y1: base, y2: base - lift, stroke: tierFill(transfer.v.tier), "stroke-width": 1.5 }));
-      dot(svg, x, base - lift, transfer.v.tier);
-      marks.push({ transfer, x, y: base - lift });
-    }
-    // names above the strongest marks, as many as fit without touching
-    const taken = [];
-    for (const mark of [...marks].sort((a, b) => a.transfer.v.rank - b.transfer.v.rank)) {
-      const name = mark.transfer.v.genes[0];
-      if (!name || taken.length >= (narrow ? 4 : 9)) continue;
-      const half = name.length * 3.4 + 4, x = clamp(mark.x, left + half, width - right - half);
-      if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
-      taken.push({ x, y: mark.y, half });
-      svg.append(s("text", { x, y: mark.y - 12, "text-anchor": "middle", class: "strong halo" }, name));
+    if (dense) {
+      const binW = 3, nBins = Math.max(40, Math.floor((width - left - right) / binW)), bins = new Map();
+      for (const transfer of placed) {
+        const bi = clamp(Math.floor((CHROM.get(transfer.chr).offset + transfer.v.at) * scale / binW), 0, nBins - 1);
+        addIntoBin(bins, bi, transfer);
+      }
+      const maxBin = Math.max(1, top([...bins.values()].map(b => b.count)));
+      const denom = Math.log1p(maxBin);
+      const peakMarks = [];
+      for (const [bi, b] of bins) {
+        const h = Math.max(4, Math.round(room * Math.log1p(b.count) / denom));
+        const x = left + bi * binW;
+        svg.append(makeBin(x, base - h, binW - 0.5, h, b.chr, b));
+        peakMarks.push({ transfer: b.top, x: x + binW / 2, y: base - h });
+      }
+      svg.append(s("text", { x: left, y: 12, class: "num", fill: "var(--ink-3)" }, `${plural(placed.length, "insertion")} · peak ${number(maxBin)}/bin (log)`));
+      const taken = [];
+      for (const mark of [...peakMarks].sort((a, b) => a.transfer.v.rank - b.transfer.v.rank)) {
+        const name = mark.transfer.v.genes[0];
+        if (!name || taken.length >= (narrow ? 4 : 7)) continue;
+        const half = name.length * 3.4 + 4, x = clamp(mark.x, left + half, width - right - half);
+        if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
+        taken.push({ x, y: mark.y, half });
+        svg.append(s("text", { x, y: Math.max(22, mark.y - 6), "text-anchor": "middle", class: "strong halo" }, name));
+      }
+    } else {
+      for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {
+        const x = left + (CHROM.get(transfer.chr).offset + transfer.v.at) * scale, lift = Math.min(room, 16 + 13 * Math.min(transfer.v.nsamples - 1, 4));
+        svg.append(s("line", { x1: x, x2: x, y1: base, y2: base - lift, stroke: tierFill(transfer.v.tier), "stroke-width": 1.5 }));
+        dot(svg, x, base - lift, transfer.v.tier);
+        marks.push({ transfer, x, y: base - lift });
+      }
+      // names above the strongest marks, as many as fit without touching
+      const taken = [];
+      for (const mark of [...marks].sort((a, b) => a.transfer.v.rank - b.transfer.v.rank)) {
+        const name = mark.transfer.v.genes[0];
+        if (!name || taken.length >= (narrow ? 4 : 9)) continue;
+        const half = name.length * 3.4 + 4, x = clamp(mark.x, left + half, width - right - half);
+        if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
+        taken.push({ x, y: mark.y, half });
+        svg.append(s("text", { x, y: mark.y - 12, "text-anchor": "middle", class: "strong halo" }, name));
+      }
     }
   }
   host.append(svg);
-  attachMarks(svg, marks, { filter });
+  if (!dense) attachMarks(svg, marks, { filter });
   if (off) host.append(h("p", { class: "note" }, tipQ(`${plural(off, "insertion")} off map`, "On reference contigs not drawn here; see Table view.")));
 }
 const ariaOf = (placed, off) => `${plural(placed.length, "insertion")} on chromosomes${off ? `, ${off} off map` : ""}. Color: evidence tier; height: samples; shaded: 50 kb hotspots. Click a chromosome to filter; arrow keys step, Enter opens.`;
