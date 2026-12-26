@@ -49,7 +49,7 @@ function verdict(transfer) {
   const agRows = bal.rows.filter(r => r.againstText);
   const neutRow = !agRows.length ? bal.rows.find(r => !r.forText && !r.againstText && r.note) : null;
   const chips = agRows.length
-    ? [...agRows.slice(0, 3).map(r => tipOn(h("span", { class: "ev-chip warn", tabindex: "0" }, r.label), () => [r.label, r.againstText])), agRows.length > 3 ? h("span", { class: "ev-chip neut" }, `+${number(agRows.length - 3)}`) : null]
+    ? [...agRows.slice(0, 3).map(r => tipOn(h("span", { class: "ev-chip warn", tabindex: "0" }, r.label), () => [r.label, r.againstText])), agRows.length > 3 ? h("span", { class: "ev-chip neut" }, `+${number(agRows.length - 3)} more`) : null]
     : neutRow ? [tipOn(h("span", { class: "ev-chip neut", tabindex: "0" }, neutRow.id === "structure" && /Only one end/.test(neutRow.note) ? "1 end only" : neutRow.label), () => [neutRow.label, neutRow.note])] : [];
   return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")), () => { const info = tierInfo(v.tier); return [info.label, info.rule ? upper(info.rule) : ""].filter(Boolean); }),
     h("div", null, h("p", { class: "sentence" }, say_),
@@ -426,7 +426,7 @@ function viewInsertion(route) {
     { label: "Hybrid", term: "hybrid", value: number(v.hybrid), note: "one mate on each genome" },
     { label: "Host join", term: "join", value: joinAt.length ? joinAt.map(join => number(join.recipient)).join(" and ") : "not known", note: joinAt.length ? transfer.chr : "" },
     { label: "Donor join", value: joinAt.some(join => join.donor != null) ? joinAt.filter(join => join.donor != null).map(join => number(join.donor)).join(" and ") : "not known", note: v.orientation ? [v.orientation === "+" ? "forward (" : "reversed (", hTip(shortLabel, () => donorHoverLines(v.donor)), ")"] : "direction unknown" },
-    ANNOTATED ? { label: "Gene", value: v.genes.length ? h("span", null, v.genes.slice(0, 3).flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, g), () => geneHoverLines(g))]), v.genes.length > 3 ? ` +${number(v.genes.length - 3)}` : null) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
+    ANNOTATED ? { label: "Gene", value: v.genes.length ? h("span", null, v.genes.slice(0, 3).flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, g), () => geneHoverLines(g))]), v.genes.length > 3 ? ` +${number(v.genes.length - 3)} more` : null) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
     SAMPLES.length > 1 ? { label: "Samples", value: `${number(v.nsamples)} / ${number(SAMPLES.length)}` } : null,
     transfer.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
       : transfer.human_repeat ? { label: "Repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `${number(transfer.human_repeat.distance)} bp from`} ${transfer.human_repeat.family}`, note: transfer.human_repeat.name } : null,

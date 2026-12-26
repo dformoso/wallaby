@@ -179,7 +179,7 @@ const GLOSSARY = {
   chance: ["Chance", "How often unrelated fragments would pile up like this somewhere in the genome. It rules out chance and nothing else: a stretch of human DNA that resembles the donor piles reads up just as a real insertion does."],
   alone: ["Stray fragments", "Fragments that cross between the genomes but landed alone, with no other near them. They are the sample's background noise: the more there are, the more fragments a place needs before chance can be ruled out."],
   viral: ["Reads that reach a donor", "Read pairs in which at least one read matches a donor sequence, out of all the pairs sequenced."],
-  rpm: ["Donor load (RPM)", "Strong donor reads (AS ≥ 30) per million sequenced pairs, normalizing for sequencing depth. Bright orange with no outlined call means free/unintegrated DNA (episomal virus, flora, or vector); very low RPM beside a call flags donor_absent."],
+  rpm: ["Donor DNA in sample (RPM)", "How much donor DNA is in a sample (reads / million, depth-adjusted). Orange without an outline = free or background DNA; almost no donor DNA beside an insertion is a false-positive red flag."],
   hotspot: ["Hotspot", "A stretch of a chromosome in which insertions of two or more samples lie close together (no more than 50 kb between neighbours)."],
   own: ["This sample alone", "The evidence level that the reads of this one sample would give. The level of an insertion pools the reads of all its samples."],
   duplication: ["Duplication", "The share of reads that are copies of the same DNA fragment."],

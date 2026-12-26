@@ -379,7 +379,7 @@ function mGroups(m) {
     m.ungrp ? h("p", { class: "note" }, `${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
     h("div", { class: "m-two" },
       h("div", { class: "m-card" }, h("h3", null, "WGS depth formula"), h("p", { class: "small" }, bold("Depth = sequenced × (R1 + R2) / genome. "), "Explicit depth_x or raw gate/fastp read-length curves give exact figures (e.g. ", bold("33×"), "); fallbacks (300 bp or description regex) show a tilde (e.g. ", bold("~42×"), "). Hidden on RNA-seq.")),
-      h("div", { class: "m-card" }, h("h3", null, "Donor load (RPM)"), h("p", { class: "small" }, bold("RPM = strong donor reads (AS ≥ 30) / million sequenced pairs. "), "Normalizes donor abundance across depths (30× vs 60×). In heatmaps, bright orange without a border means free/unintegrated DNA (episome, flora, or reagent); an outlined number marks a putative human integration; very low RPM beside a call triggers the donor_absent check."))),
+      h("div", { class: "m-card" }, h("h3", null, "Donor DNA in sample (RPM)"), h("p", { class: "small" }, bold("Matching donor reads per million read pairs. "), "Adjusts for depth (30× vs 60×). Orange without an outline = free DNA (virus, bacteria, or reagent), not inserted; outlined number = putative insertions in human DNA; almost no donor DNA beside one flags a likely false positive."))),
     mFold("Group precedence rules", h("ol", { class: "how small" },
       h("li", null, "Valid sample_group wins; all metadata empty → ungrouped."),
       h("li", null, "No age + cell_line/HeLa/HEK293/293T/BC-3/PEL → Control (cell line); DOID:526/HIV-1/positive control/LV- → Control (primary)."),

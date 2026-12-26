@@ -2,7 +2,11 @@
 
 const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "", ageMetric: "count", expanded: new Set() };
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
-const RPM_TIP = ["Donor load — strong donor reads (AS ≥ 30) per million sequenced pairs (log scale, depth-normalized).", "Orange without an outline = free/unintegrated DNA (episomal virus, flora, or reagent).", "Outlined number = putative human integration; very low RPM beside a call flags donor_absent."];
+const RPM_TIP = [
+  "How much donor DNA is in the sample (matching reads per million, adjusted for depth).",
+  "Orange with no outline: free virus, bacteria, or reagent — not inserted in human DNA.",
+  "Outlined with a number: putative insertions in human DNA. Almost no donor DNA beside one is a false-positive red flag.",
+];
 const KIND_FILL = { virus: "var(--k-virus)", bacterial_te: "var(--k-bact)", transposon: "var(--k-bact)", shared_te: "var(--k-shared)", vector: "var(--k-vec)", control: "var(--k-ctrl)", donor: "var(--edge)" };
 
 function wireCrosshair(table) {
@@ -747,7 +751,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   wireCrosshair(cohortTable);
   host.append(
     h("div", { class: "tablewrap heatmap-wrap" }, cohortTable),
-    h("div", { class: "legend" }, h("span", null, tipQ("Donor load (RPM):", RPM_TIP)), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = calls")));
+    h("div", { class: "legend" }, h("span", null, tipQ("Donor DNA in sample (reads / M):", RPM_TIP)), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = inserted in human DNA")));
 }
 
 function drawCohortCanvas(host, filter, donors) {
@@ -756,9 +760,9 @@ function drawCohortCanvas(host, filter, donors) {
   wrap.append(canvas);
   host.append(wrap,
     h("div", { class: "legend" },
-      h("span", null, tipQ("Donor load (RPM):", RPM_TIP)),
+      h("span", null, tipQ("Donor DNA in sample (reads / M):", RPM_TIP)),
       [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))),
-      h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), tipQ("dot = calls", "Framed dot marks a putative insertion. Click any tile to open."))));
+      h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), tipQ("dot = inserted in human DNA", "Outlined dot marks a putative insertion into human DNA. Click any tile to open."))));
 
   const left = 132, top = 74, cellW = 28, cellH = 12, gap = 2;
   const cssW = left + donors.length * (cellW + gap) + 12;

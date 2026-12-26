@@ -35,8 +35,8 @@ function insertionColumns(fixed = {}) {
       : { key: "sample", label: "Sample", render: transfer => {
         const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : "";
         const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–";
-        const top = h("div", { class: "s-top" }, tag, dx ? h("span", { class: "s-dx" }, dx) : null, v.nsamples > 1 ? tipOn(h("span", { class: "s-more", tabindex: "0" }, `+${number(v.nsamples - 1)}`), () => v.samples.slice(1, 10).map(s => `${s}${formatDepthX(s) ? ` (${formatDepthX(s)})` : ""}`)) : null);
-        const metaItems = [sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, sName ? sampleModalityTag(sName) : null, sName ? sampleContextTag(sName) : null, studies >= 2 ? tipOn(h("small", { class: "stag" }, `${number(studies)} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean))) : null].filter(Boolean);
+        const top = h("div", { class: "s-top" }, tag, dx ? h("span", { class: "s-dx" }, dx) : null);
+        const metaItems = [sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, sName ? sampleModalityTag(sName) : null, sName ? sampleContextTag(sName) : null, v.nsamples > 1 ? tipOn(h("span", { class: "s-more", tabindex: "0" }, `+${plural(v.nsamples - 1, "more sample")}`), () => [`Also found in ${plural(v.nsamples - 1, "more sample")} (${number(v.nsamples)} total)`, ...v.samples.slice(1, 10).map(s => `${s}${formatDepthX(s) ? ` (${formatDepthX(s)})` : ""}`), ...(v.nsamples > 10 ? [`…and ${number(v.nsamples - 10)} more`] : [])]) : null, studies >= 2 ? tipOn(h("small", { class: "stag" }, `${number(studies)} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean))) : null].filter(Boolean);
         return [top, metaItems.length ? h("div", { class: "s-meta" }, metaItems) : null].filter(Boolean);
       }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
