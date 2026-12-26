@@ -1,6 +1,6 @@
 // 32-overview: overview tabs (Genes×Donors, Groups×Donors, Chromosomes, Hotspots).
 
-const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "study", ageMetric: "count", expanded: new Set() };
+const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "", ageMetric: "count", expanded: new Set() };
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
 const KIND_FILL = { virus: "var(--k-virus)", bacterial_te: "var(--k-bact)", transposon: "var(--k-bact)", shared_te: "var(--k-shared)", vector: "var(--k-vec)", control: "var(--k-ctrl)", donor: "var(--edge)" };
 
@@ -80,10 +80,10 @@ function activeDonors(rows, { includeReads = false, limit = overviewState.donorL
 
 function overviewTabs(rows) {
   const tabs = [];
-  if (ANNOTATED || MULTI) tabs.push(["heatmap", ANNOTATED ? (MULTI ? "Genes × Donors" : "Genes") : "Donors"]);
+  if (SAMPLES.length > 1 || MULTI) tabs.push(["cohort", SAMPLES.length > 1 ? "Groups × Donors" : "Donor depth"]);
   if (MULTI) tabs.push(["families", "By family"]);
   if (HAS_AGES) tabs.push(["age", "Age Analysis"]);
-  if (SAMPLES.length > 1 || MULTI) tabs.push(["cohort", SAMPLES.length > 1 ? "Groups × Donors" : "Donor depth"]);
+  if (ANNOTATED || MULTI) tabs.push(["heatmap", ANNOTATED ? (MULTI ? "Genes × Donors" : "Genes") : "Donors"]);
   tabs.push(["signal", "Signal & Cautions"]);
   tabs.push(["scatter", "Evidence Map"]);
   tabs.push(["chroms", "Chromosomes"]);
@@ -93,8 +93,8 @@ function overviewTabs(rows) {
 
 function pickOverviewTab(tabs, rows) {
   if (tabs.some(([key]) => key === overviewState.tab)) return overviewState.tab;
-  if (ANNOTATED && MULTI && rows.length && tabs.some(([key]) => key === "heatmap")) return "heatmap";
   if (SAMPLES.length > 1 && MULTI && tabs.some(([key]) => key === "cohort")) return "cohort";
+  if (ANNOTATED && MULTI && rows.length && tabs.some(([key]) => key === "heatmap")) return "heatmap";
   return tabs[0]?.[0] ?? "chroms";
 }
 
@@ -104,12 +104,12 @@ function overviewBlock(filter) {
   const active = pickOverviewTab(tabs, rows);
   overviewState.tab = active;
   const host = h("div", { class: "overview-body" });
-  const section = h("section", { class: "block overview", id: "overview", "aria-label": "Overview charts" });
+  const section = h("section", { class: "block overview", id: "overview", "aria-label": "Summary charts" });
 
   const redraw = () => {
-    const toggle = h("button", { class: "btn quiet small", type: "button", "data-key": "overview-toggle", onclick: () => { overviewState.collapsed = !overviewState.collapsed; redraw(); } }, overviewState.collapsed ? "Show overview" : "Hide overview");
-    const switcher = overviewState.collapsed ? null : seg("Overview view", tabs, overviewState.tab, key => { overviewState.tab = key; redraw(); });
-    const head = h("header", { class: "overview-head" }, h("h2", null, "Overview"), switcher, h("div", { class: "actions" }, toggle));
+    const toggle = h("button", { class: "btn quiet small", type: "button", "data-key": "overview-toggle", onclick: () => { overviewState.collapsed = !overviewState.collapsed; redraw(); } }, overviewState.collapsed ? "Show charts" : "Hide");
+    const switcher = overviewState.collapsed ? null : seg("Summary chart", tabs, overviewState.tab, key => { overviewState.tab = key; redraw(); });
+    const head = h("header", { class: "overview-head" }, h("h2", null, "Charts"), switcher, h("div", { class: "actions" }, toggle));
     if (overviewState.collapsed) {
       section.replaceChildren(head);
       return;

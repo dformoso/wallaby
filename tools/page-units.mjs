@@ -600,16 +600,24 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     same(groups.map(g => [g.label, g.sub, g.samples.length]), [["PRJNA1", "HeLa cervical carcinoma WGS", 2], ["PRJNA2", "HepG2 liver line", 2]]);
     same(dom.studyGroups(Array.from({ length: 30 }, (_, i) => ({ name: `X${i}` }))).map(g => g.label), ["All samples"]);
 
-    dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = "study"; dom.overviewState.expanded.clear();
+    dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = ""; dom.overviewState.expanded.clear();
     const ov = dom.overviewBlock({});
-    assert.ok(ov && ov.textContent.includes("MYC") && ov.textContent.includes("Between genes"), "default tab is Genes×Donors heatmap");
-    assertCountsMatch(ov);
-
-    // Groups × Donors: study row + expand child row
-    ov.findAll(n => n.tag === "button" && n.textContent === "Groups × Donors")[0].click();
-    assert.ok(ov.textContent.includes("PRJNA1") && !ov.textContent.includes("S1"), "study row collapsed initially");
+    assert.equal(ov.findAll(n => n.tag === "h2")[0].textContent, "Charts", "overview section heading does not repeat Overview");
+    assert.ok(!ov.textContent.includes("Overview"), "no duplicate Overview label inside #overview");
+    assert.ok(ov && ov.textContent.includes("Group / sample") || ov.textContent.includes("Study / sample") || ov.textContent.includes("PRJNA1"), "default tab is Groups×Donors matrix");
+    if (ov.textContent.includes("Study / sample")) {
+      assert.ok(ov.textContent.includes("PRJNA1") && !ov.textContent.includes("S1"), "study row collapsed initially");
+    } else {
+      ov.findAll(n => n.tag === "button" && n.textContent === "By study")[0].click();
+      assert.ok(ov.textContent.includes("PRJNA1") && !ov.textContent.includes("S1"), "study row collapsed initially");
+    }
     ov.findAll(n => n.tag === "button" && n.attrs.class === "cm-expand")[0].click();
     assert.ok(ov.textContent.includes("S1") && ov.textContent.includes("S2"), "study row expands inline");
+    assertCountsMatch(ov);
+
+    // Genes × Donors tab
+    ov.findAll(n => n.tag === "button" && n.textContent === "Genes × Donors")[0].click();
+    assert.ok(ov.textContent.includes("MYC") && ov.textContent.includes("Between genes"), "Genes×Donors tab renders gene rows");
     assertCountsMatch(ov);
 
     // Chromosomes tab
@@ -624,8 +632,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
 
     // Collapse toggle
     ov.findAll(n => n.attrs["data-key"] === "overview-toggle")[0].click();
-    assert.ok(ov.textContent.includes("Show overview") && !ov.textContent.includes("Top recurrent sites"));
+    assert.ok(ov.textContent.includes("Show charts") && !ov.textContent.includes("Top recurrent sites"));
     ov.findAll(n => n.attrs["data-key"] === "overview-toggle")[0].click();
+    assert.ok(ov.findAll(n => n.attrs["data-key"] === "overview-toggle")[0].textContent === "Hide");
+    assert.match(readFileSync(join(root, "wallaby/site/app.js"), "utf8"), /META\.dataset_title \|\| META\.dataset/, "app.js footer uses dataset_title");
 
     // >48 samples in By sample mode uses <canvas>
     dom.adopt(multiDoc(50));
