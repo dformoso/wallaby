@@ -264,10 +264,7 @@ function datasetLine() {
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
   const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${DONOR.name} (${number(CONTIGS.length)} seqs)`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
   const dsName = META.dataset_title || META.dataset;
-  const isHttp = location.protocol === "http:" || location.protocol === "https:";
-  const p = isHttp ? String(location.pathname ?? "") : "", inEnriched = META.enriched || /\/out_enriched(\/|$)/.test(p), inOut = !inEnriched && /\/out(\/|$)/.test(p);
-  const viewSwitch = inEnriched ? part("View", h("span", null, h("small", { class: "dtag info" }, "Enriched"), ...(isHttp && /\/out_enriched(\/|$)/.test(p) ? [" ", h("a", { href: "../out/" }, "Live Illumina →")] : [])))
-    : inOut ? part("View", h("span", null, "Live Illumina · ", h("a", { href: "../out_enriched/" }, "Enriched →"))) : null;
+  const viewSwitch = META.enriched ? part("View", h("small", { class: "dtag info" }, "Enriched")) : null;
   return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, viewSwitch, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
 }
 
