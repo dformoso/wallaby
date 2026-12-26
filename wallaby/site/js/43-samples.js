@@ -158,14 +158,8 @@ function viewSamples(route) {
   }
   const donorIdsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => transfer.v.donor));
   const shownSamples = SAMPLES.filter(sample => (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)) && (!filter.mod || modMatches(SAMPLE_MOD.get(sample.name) ?? "bulk", filter.mod)) && (!filter.ctx || ctxMatches(SAMPLE_CTX.get(sample.name) ?? "other", filter.ctx)));
-  const groupBar = sampleGroupBar(filter, at);
-  if (groupBar) root.append(groupBar);
-  const ageBar = sampleAgeChips(filter, at);
-  if (ageBar) root.append(ageBar);
-  const modBar = sampleModBar(filter, at);
-  if (modBar) root.append(modBar);
-  const ctxBar = sampleCtxBar(filter, at);
-  if (ctxBar) root.append(ctxBar);
+  const bars = [sampleGroupBar(filter, at), sampleAgeChips(filter, at), sampleModBar(filter, at), sampleCtxBar(filter, at)].filter(Boolean);
+  if (bars.length) root.append(h("div", { class: "filters" }, ...bars));
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
   root.append(sortableTable([
