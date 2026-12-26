@@ -289,7 +289,7 @@ def call_insertions_from_bam(
             events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
             if not events:
                 continue
-            cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse)
+            cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse, prob_threshold=None)
             cpg_bins = encode_cpg_bins(cpg_hits, len(seq), n_bins=32)
             strand = "-" if rec.is_reverse else "+"
             for ref_1, ins_q0, ins_q1, ins_len in events:

@@ -223,10 +223,13 @@ def test_round3_denovo_c1_c2_c3_regressions():
     asm = assemble_flanks(left_clips, right_clips, min_overlap=8)
     assert asm["consensus_ok"] is False
 
-    # [C2b] Duplicate clip start positions must not bypass min_reads or supported_contig
-    dup_l = [{"pos": 500, "start": 460, "overhang": "ACGTT", "seq": "ACGTACGTAGCTAGCTAGCTAACGTTGCA", "baseq": 30} for _ in range(4)]
-    dup_r = [{"pos": 500, "start": 500, "overhang": "TCGAA", "seq": "TCGAAGCTAGCTAGCTAGCTACGTACGTA", "baseq": 30} for _ in range(4)]
-    assert pair_break_clusters({"chr1": dup_l}, {"chr1": dup_r}, min_reads=3) == []
+    # [C2b] Duplicate clip start positions (different overhang seqs) must not bypass min_reads; distinct starts succeed
+    dup_l = [("chr1", 500, "ACGTACGTAGCTAGCTAGCTAACGTTGCA" + b, 460) for b in ("A", "C", "G", "T")]
+    dup_r = [("chr1", 500, b + "TCGAAGCTAGCTAGCTAGCTACGTACGTA", 500) for b in ("A", "C", "G", "T")]
+    assert pair_break_clusters(dup_l, dup_r, min_reads=3) == []
+    ok_l = [("chr1", 500, "ACGTACGTAGCTAGCTAGCTAACGTTGCA", 460 + i) for i in range(4)]
+    ok_r = [("chr1", 500, "TCGAAGCTAGCTAGCTAGCTACGTACGTA", 500 + i) for i in range(4)]
+    assert len(pair_break_clusters(ok_l, ok_r, min_reads=3)) == 1
 
     # [C1a-b] Start is clamped >= 1 and reach is None when host-aligned lengths are absent
     edge_site = {

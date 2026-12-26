@@ -157,11 +157,13 @@ def test_round3_longread_c5_c7_regressions(tmp_path):
     assert [p for p, _ in extract_5mc_cpg_positions(orig, mm, ml, prob_threshold=0.5)] == [6]
     assert [p for p, _ in extract_5mc_cpg_positions(orig, mm, ml, prob_threshold=None)] == [0, 6]
 
-    # [C7b/c + C5] missing query_qualities does not drop simplex read; bin boundary 199/201 clusters together; hic preserved
+    # [C7b/c + C5 + C7a-in-caller] missing query_qualities does not drop simplex read; 199/201 cluster together;
+    # prob=0.0 CpGs stay in host_pct (not biased to 100%); hic preserved in by_transfer
     pysam = pytest.importorskip("pysam")
     bam_p = tmp_path / "r3.bam"
     header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 2000}]}
     ins = "ACGT" * 20
+    host_l = ("CGTACG" * 8) + "AA"  # 50 bp, 8 CpG Cs on left flank
     with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
         for nm, pos in (("r_a", 199), ("r_b", 201)):
             a = pysam.AlignedSegment(out.header)
@@ -171,12 +173,24 @@ def test_round3_longread_c5_c7_regressions(tmp_path):
             a.flag = 0
             a.mapping_quality = 60
             a.cigar = [(0, 50), (1, len(ins)), (0, 50)]
-            a.query_sequence = ("A" * 50) + ins + ("C" * 50)
+            a.query_sequence = host_l + ins + ("A" * 50)
             a.query_qualities = None  # absent base qualities
+            if nm == "r_a":
+                # First 4 CpG sites on left flank: ML = [0, 0, 0, 255] => host_pct must be 25.0%, not 100.0%
+                c_pos = [i for i, ch in enumerate(host_l) if ch == "C"]
+                cpg_idx = [i for i, p in enumerate(c_pos) if p + 1 < len(host_l) and host_l[p + 1] == "G"][:4]
+                skips, prev = [], -1
+                for idx in cpg_idx:
+                    skips.append(str(idx - prev - 1))
+                    prev = idx
+                a.set_tag("MM", f"C+m.,{','.join(skips)};")
+                a.set_tag("ML", array.array("B", [0, 0, 0, 255]))
             out.write(a)
     out = call_insertions_from_bam(
         bam_p, min_insert_bp=50, min_flank_bp=40, cluster_gap=200, sample="LR1",
         hic_map={"chr1:202": {"cis_contacts": 8, "trans_contacts": 1, "expected_cis_bg": 0.5, "vaf": 0.4}},
     )
     assert len(out["calls"]) == 1 and out["calls"][0]["meth"]["n_span"] == 2
+    assert out["calls"][0]["meth"]["n_cpg"] == 4
+    assert out["calls"][0]["meth"]["host_pct"] == 25.0
     assert out["by_transfer"]["chr1:202"]["hic"]["cis_confirmed"] is True

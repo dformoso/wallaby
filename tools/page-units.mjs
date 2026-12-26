@@ -2872,6 +2872,27 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     });
     const qv = dom.viewQuality({ args: [], query: new URLSearchParams() }).node;
     assert.ok(qv.textContent.includes("25") && !qv.textContent.includes("10,000"), `viewQuality should show strong RPM 25, not all-pair 10,000: ${qv.textContent.slice(0, 400)}`);
+    // Check outlier tooltip labels all-pair median distinctly when SCREEN.cells is set
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
+      donor: { name: "p", length: 1000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000 }] },
+      samples: [
+        ...Array.from({ length: 6 }, (_, i) => ({ name: `N${i}`, stage: "done", sequenced: 1_000_000, donor_pairs: 1000, viral_fraction: 0.001 + i * 0.00001, q30: 0.92, duplication: 0.1, alone: 5 })),
+        { name: "OUT", stage: "done", sequenced: 1_000_000, donor_pairs: 100000, viral_fraction: 0.1, q30: 0.92, duplication: 0.1, alone: 5 },
+      ],
+      screen: { donors: [{ name: "d1", label: "D1", kind: "virus", length: 1000 }], cells: [{ sample: "OUT", donor: "d1", reads: 25, per_million: 25 }] },
+    });
+    const qOdd = dom.viewQuality({ args: [], query: new URLSearchParams() }).node.findAll(n => n.attrs.class === "oddone" && n.attrs.title?.includes("all-pair median"));
+    assert.ok(qOdd.length === 1, "outlier tooltip labels all-pair median when SCREEN.cells is set");
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000 }, { name: "d2", label: "D2", kind: "virus", length: 1000 }] },
+      samples: [
+        { name: "S1", stage: "done", sequenced: 1_000_000, donor_pairs: 10000, viral_fraction: 0.01, q30: 0.92, duplication: 0.1, alone: 5, read_length: 150, estimated_depth_x: 30, donor_age: "30", sample_group: "primary_solid" },
+        { name: "S2", stage: "done", sequenced: 1_000_000, donor_pairs: 20000, viral_fraction: 0.02, q30: 0.90, duplication: 0.12, alone: 6, read_length: 150, estimated_depth_x: 32, donor_age: "40", sample_group: "control_cell_line" },
+      ],
+      screen: { donors: [{ name: "d1", label: "D1", kind: "virus", length: 1000 }], cells: [{ sample: "S1", donor: "d1", reads: 25, per_million: 25 }] },
+    });
     const qo = dom.viewQualityOf({ args: ["S1"], query: new URLSearchParams() }).node;
     assert.ok(qo.textContent.includes("All donor pairs"), "viewQualityOf relabels viral_fraction as All donor pairs");
     const qcs = dom.qcSummaryFacts([{ name: "S1", sequenced: 1e6, estimated_depth_x: 30 }, { name: "S2", sequenced: 1e6, estimated_depth_x: 32 }], []);

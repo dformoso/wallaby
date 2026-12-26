@@ -508,10 +508,10 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             return None
         prefix = f"{chrom}:"
         anchor = (tr.get("breakpoint") or {}).get("recipient")
-        lo = (anchor if anchor is not None else tr.get("start", 0)) - tol
-        hi = (anchor if anchor is not None else tr.get("stop", 0)) + tol
         if anchor is None:
             lo, hi = tr.get("start", 0) - tol, tr.get("stop", 0) + tol
+        else:
+            lo, hi = anchor - tol, anchor + tol
         best = None
         for k, val in sc.items():
             if not k.startswith(prefix):
