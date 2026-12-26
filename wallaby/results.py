@@ -501,6 +501,10 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 if not hit_tr.get("where"):
                     hit_tr["where"] = next((m.get("where") for m in members if m.get("where")), "")
                 hit_tr["breakpoint_genes"] = (hit_tr["breakpoint"].get("genes") or "") if hit_tr["breakpoint"] else ""
+                if all("counted_pairs_exact" in m for m in members):
+                    hit_tr["counted_pairs_exact"] = max(0, sum(m["counted_pairs_exact"] for m in members) - sum(c["dup_dc"] for c in sc))
+                else:
+                    hit_tr.pop("counted_pairs_exact", None)
             if standalone:
                 added_transfers = merge_samples(standalone, calling)
                 for tr in added_transfers:

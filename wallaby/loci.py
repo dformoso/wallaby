@@ -332,13 +332,14 @@ def dedup_sample_counts(sample_loci):
     totals = {k: sum(l.get(k, l.get("reads", 0) if k == "fragments" else 0) for l in sample_loci) for k in ("reads", "fragments", "split", "discordant")}
     totals["unique"] = sum(l.get("unique", l.get("fragments", l.get("reads", 0))) for l in sample_loci)
     totals["dup_d"] = 0
+    totals["dup_dc"] = 0
     with_det = [l for l in sample_loci if l.get("detail")]
     if len(with_det) < 2:
         return totals
-    seen_r, seen_s, seen_d, seen_u = set(), set(), set(), set()
-    dup_r = dup_s = dup_d = dup_u = 0
+    seen_r, seen_s, seen_d, seen_dc, seen_u = set(), set(), set(), set(), set()
+    dup_r = dup_s = dup_d = dup_dc = dup_u = 0
     for l in with_det:
-        lr, ls, ld, lu = set(), set(), set(), set()
+        lr, ls, ld, ldc, lu = set(), set(), set(), set(), set()
         for row in l["detail"]:
             try:
                 kind, name, flags = row[0], row[1], row[4]
@@ -351,19 +352,24 @@ def dedup_sample_counts(sample_loci):
                 ls.add(name)
             elif kind == 0:
                 ld.add(name)
+                if flags & UNIQUE:
+                    ldc.add(name)
             if flags & UNIQUE:
                 lu.add(name)
         dup_r += len(lr & seen_r)
         dup_s += len(ls & seen_s)
         dup_d += len(ld & seen_d)
+        dup_dc += len(ldc & seen_dc)
         dup_u += len(lu & seen_u)
         seen_r |= lr
         seen_s |= ls
         seen_d |= ld
+        seen_dc |= ldc
         seen_u |= lu
     for key, dup in (("reads", dup_r), ("fragments", dup_r), ("split", dup_s), ("discordant", dup_d), ("unique", dup_u)):
         totals[key] = max(0, totals[key] - dup)
     totals["dup_d"] = dup_d
+    totals["dup_dc"] = dup_dc
     return totals
 
 
@@ -402,7 +408,7 @@ def merge_samples(loci, calling=Calling()):
         for locus in members:
             by_samp.setdefault(locus["sample"], []).append(locus)
         s_counts = [dedup_sample_counts(sl) for sl in by_samp.values()]
-        dup_d = sum(c["dup_d"] for c in s_counts)
+        dup_dc = sum(c["dup_dc"] for c in s_counts)
         item = {
             "virus": viruses.most_common(1)[0][0] if viruses else "", "viruses": dict(viruses.most_common()),
             "chr": each["chr"], "start": each["start"], "stop": each["stop"],
@@ -418,7 +424,7 @@ def merge_samples(loci, calling=Calling()):
             "joins": joins[:4],
         }
         if all("counted_pairs_exact" in locus for locus in members):
-            item["counted_pairs_exact"] = max(0, sum(locus["counted_pairs_exact"] for locus in members) - dup_d)
+            item["counted_pairs_exact"] = max(0, sum(locus["counted_pairs_exact"] for locus in members) - dup_dc)
         merged.append(item)
     merged.sort(key=lambda each: (-each["score"], each["chr"], each["start"]))
     for number, each in enumerate(merged, 1):

@@ -24,6 +24,7 @@ def test_fetch_metadata_parse_age_years_word_boundaries():
     assert fm.parse_age_years("50 birthday") == 50.0
     # Valid units still convert
     assert fm.parse_age_years("24 months") == 2.0
+    assert fm.parse_age_years("6", unit="m") == 0.5
     assert fm.parse_age_years("6m") == 0.5
     assert fm.parse_age_years("52 weeks") == 1.0
     assert fm.parse_age_years("365 days") == 1.0

@@ -3213,6 +3213,21 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(uIf.cpu_p95 > 90, `live tail should update cpu_p95, got ${uIf.cpu_p95}`);
     dom.setLiveTelemetry([]);
   });
+  check("Round 7 regressions: C3b parseAgeYears parity, V1 circular findMotifHits", () => {
+    // [C3b] JS parseAgeYears mirrors Python word-boundary + leading-space 'm' guard
+    assert.equal(dom.parseAgeYears("30 m", ""), 30);
+    assert.equal(dom.parseAgeYears("6", "m"), 0.5);
+    assert.equal(dom.parseAgeYears("6m", ""), 0.5);
+    assert.equal(dom.parseAgeYears("50", "mostly"), 50);
+    assert.equal(dom.parseAgeYears("50", "chronic"), 50);
+    assert.equal(dom.parseAgeYears("50", "birthday"), 50);
+    // [V1] findMotifHits circular origin wrap, non-circular default, and short contig guard
+    const lin = dom.findMotifHits("AAAACCCCGGGGTTTT", "TTTAAA");
+    assert.equal(lin.length, 0, "linear contig misses wrapped motif");
+    const circ = dom.findMotifHits("AAAACCCCGGGGTTTT", "TTTAAA", 500, true);
+    assert.ok(circ.length === 1 && circ[0].pos === 14 && circ[0].end === 19, `circular wrapped hit: ${JSON.stringify(circ)}`);
+    assert.equal(dom.findMotifHits("AT", "ATGC", 500, true).length, 0, "short contig returns empty");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

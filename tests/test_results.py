@@ -405,3 +405,42 @@ def test_round5_rerank_extra_loci_preserves_genes_and_where():
     merged_tr = sorted(doc["transfers"], key=lambda t: t["start"])[0]
     assert merged_tr["breakpoint"]["recipient"] == 1150
     assert merged_tr["breakpoint_genes"] == ""
+
+    # [C2] counted_pairs_exact is popped when an extra locus omits it, and recomputed when all members carry it
+    doc["transfers"][0]["counted_pairs_exact"] = 1
+    doc["loci"][0]["counted_pairs_exact"] = 1
+    rerank(doc, extra_loci=[{
+        "id": 5, "key": "S1:rs5", "sample": "S1", "chr": "chr1", "start": 1000, "stop": 1100,
+        "reads": 5, "pairs": 5, "fragments": 5, "types": ["discordant"], "kinds": {"1Md_1Mr": 1},
+        "split": 0, "discordant": 5, "shared": 0, "unique": 5, "score": 5.0, "confidence": "low",
+        "donor": [1, 80], "viruses": {"HIV-1": 5}, "breakpoints": [], "detail": [],
+    }])
+    assert "counted_pairs_exact" not in sorted(doc["transfers"], key=lambda t: t["start"])[0]
+
+    doc_b = {
+        "version": 3,
+        "meta": {"calling": {"alpha": 0.05}, "annotated": False, "finished": True},
+        "donor": {"name": "HIV-1", "length": 9181, "circular": False, "genes": [], "contigs": [{"name": "HIV-1", "label": "HIV-1", "kind": "virus", "length": 9181, "circular": False}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000]]},
+        "samples": [{"name": "S1", "stage": "done", "alone": 10}],
+        "transfers": [{
+            "id": 1, "rank": 1, "tier": 2, "tier_label": "Probable", "chr": "chr1", "start": 900, "stop": 1200,
+            "samples": ["S1"], "n_samples": 1, "loci": ["S1:1"], "reads": 5, "split": 0, "discordant": 5,
+            "counted_pairs_exact": 1, "score": 5.0, "confidence": "low", "donor": [1, 100], "virus": "HIV-1",
+            "viruses": {"HIV-1": 5}, "genes": "", "where": "", "gene_models": [], "breakpoint": None, "joins": [],
+        }],
+        "loci": [{
+            "id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 900, "stop": 1200,
+            "reads": 5, "pairs": 5, "fragments": 5, "types": ["discordant"], "kinds": {"1Md_1Mr": 1},
+            "split": 0, "discordant": 5, "shared": 0, "unique": 5, "counted_pairs_exact": 1,
+            "score": 5.0, "confidence": "low", "donor": [1, 100], "viruses": {"HIV-1": 5}, "breakpoints": [], "detail": [],
+        }],
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    rerank(doc_b, extra_loci=[{
+        "id": 2, "key": "S1:rs2", "sample": "S1", "chr": "chr1", "start": 1000, "stop": 1100,
+        "reads": 5, "pairs": 5, "fragments": 5, "types": ["discordant"], "kinds": {"1Md_1Mr": 1},
+        "split": 0, "discordant": 5, "shared": 0, "unique": 5, "counted_pairs_exact": 5,
+        "score": 5.0, "confidence": "low", "donor": [1, 80], "viruses": {"HIV-1": 5}, "breakpoints": [], "detail": [],
+    }])
+    assert doc_b["transfers"][0]["counted_pairs_exact"] == 6

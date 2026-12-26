@@ -208,3 +208,24 @@ def test_fragments_that_landed_alone_are_counted_as_the_noise_of_a_sample(tmp_pa
     found, _ = read_evidence("s", donor, recipient)
     assert alone_fragments(found) == 4
     assert sorted(len({found[index].fragment for index in indexes}) for *_, indexes in clusters(found, Calling())) == [1, 1, 1, 1, 3]
+
+
+def test_round7_dup_dc_only_deducts_unique_discordant_pairs():
+    from wallaby.loci import dedup_sample_counts
+    # Shared discordant pair "shared_u0" has flags=0 (not UNIQUE); counted_pairs_exact must NOT subtract it
+    l1 = {
+        "chr": "chr1", "start": 900, "stop": 1000, "sample": "S1", "key": "S1:1",
+        "reads": 3, "fragments": 3, "split": 0, "discordant": 3, "score": 3.0, "confidence": "low",
+        "donor": [1, 50], "counted_pairs_exact": 2, "breakpoints": [],
+        "detail": [[0, "shared_u0", [], [], 0], [0, "u1", [], [], 2], [0, "u2", [], [], 2]],
+    }
+    l2 = {
+        "chr": "chr1", "start": 1050, "stop": 1150, "sample": "S1", "key": "S1:2",
+        "reads": 3, "fragments": 3, "split": 0, "discordant": 3, "score": 3.0, "confidence": "low",
+        "donor": [1, 50], "counted_pairs_exact": 2, "breakpoints": [],
+        "detail": [[0, "shared_u0", [], [], 0], [0, "u3", [], [], 2], [0, "u4", [], [], 2]],
+    }
+    counts = dedup_sample_counts([l1, l2])
+    assert counts["dup_d"] == 1 and counts["dup_dc"] == 0
+    (tr,) = merge_samples([l1, l2])
+    assert tr["discordant"] == 5 and tr["counted_pairs_exact"] == 4

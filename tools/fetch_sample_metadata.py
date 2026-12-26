@@ -94,7 +94,7 @@ def parse_age_years(val, unit="", allow_zero=False):
         if re.search(r"\b(?:years?|yrs?|yo|y)\b", sfx):
             return num
         hint = f"{sfx} {u}".strip()
-        if re.search(r"\b(?:months?|mos?|mo)\b", hint) or (sfx and re.match(r"^m\b", sfx) and not suffix.startswith(" ")):
+        if re.search(r"\b(?:months?|mos?|mo)\b", hint) or (sfx and re.match(r"^m\b", sfx) and not suffix.startswith(" ")) or (not sfx and re.match(r"^m\b", u)):
             return num / 12.0
         if re.search(r"\b(?:weeks?|wks?|wk|w)\b", hint) or re.match(r"^w\b", sfx):
             return num / 52.0

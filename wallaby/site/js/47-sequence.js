@@ -18,17 +18,18 @@ function gcPercent(seq) {
   }
   return total ? gc / total * 100 : null;
 }
-function findMotifHits(sequence, motif, maxHits = 500) {
+function findMotifHits(sequence, motif, maxHits = 500, circular = false) {
   const clean = String(motif ?? "").toUpperCase().replace(/[^ACGTU]/g, "").replaceAll("U", "T");
   if (clean.length < 3) return [];
   const hay = String(sequence ?? "").toUpperCase().replaceAll("U", "T");
+  const src = circular && hay.length >= clean.length ? hay + hay.slice(0, clean.length - 1) : hay;
   const rc = reverseComplement(clean);
   const hits = [];
   const scan = (needle, strand) => {
-    let idx = hay.indexOf(needle);
-    while (idx >= 0 && hits.length < maxHits) {
+    let idx = src.indexOf(needle);
+    while (idx >= 0 && idx < hay.length && hits.length < maxHits) {
       hits.push({ pos: idx + 1, end: idx + needle.length, strand });
-      idx = hay.indexOf(needle, idx + 1);
+      idx = src.indexOf(needle, idx + 1);
     }
   };
   scan(clean, "+");
@@ -173,12 +174,13 @@ function sequenceBlock(contig, o, ready) {
     if (!motifHits.length) return;
     motifIdx = (motifIdx + delta + motifHits.length) % motifHits.length;
     const hit = motifHits[motifIdx];
-    setRegion(hit.pos, hit.end);
+    if (hit.end > length) { state.region = null; state.mark = hit.pos; redraw(); syncInputs(); }
+    else setRegion(hit.pos, hit.end);
     jump(hit.pos);
     say(motifStatus, `Hit ${number(motifIdx + 1)} of ${number(motifHits.length)} (${hit.strand} strand, base ${number(hit.pos)})`);
   };
   const runMotif = () => {
-    motifHits = findMotifHits(sequence, motifInput.value);
+    motifHits = findMotifHits(sequence, motifInput.value, 500, Boolean(contig.circular));
     motifIdx = -1;
     if (!motifInput.value.trim()) { say(motifStatus, ""); return; }
     if (motifInput.value.replace(/[^ACGTUacgtu]/g, "").length < 3) { say(motifStatus, "Enter ≥3 bases (A/C/G/T)"); return; }

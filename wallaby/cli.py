@@ -73,7 +73,11 @@ def memory_after_shm(work, memory_gb, recipient, in_flight):
     """Scratch files kept in memory (/dev/shm) use memory that the schedule would hand to jobs: a guess at them comes off."""
     if not str(Path(work).resolve()).startswith("/dev/shm"):
         return memory_gb
-    ballast = 3 * (in_flight or 3) + 2.7 * Path(recipient).stat().st_size / 1e9  # reads in flight, and the genome with its index
+    rec_path = Path(recipient)
+    if not rec_path.exists():
+        return memory_gb
+    from .pipeline import estimated_bases
+    ballast = 3 * (in_flight or 3) + 2.7 * estimated_bases(rec_path) / 1e9  # reads in flight, and the genome with its index
     return round(max(memory_gb - ballast, memory_gb * 0.4), 1)
 
 

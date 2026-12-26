@@ -161,8 +161,8 @@ const AGE_90_RE = /^(?:>=\s*90|>\s*89|>\s*90|90\s*\+|over\s+89|over\s+90|90\s+or
 const AGE_YM_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|yo|y)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\b/i;
 const AGE_MD_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:days?|d)\b/i;
 const AGE_ZERO_RE = /^0+(?:\.0+)?\s*(?:years?|yrs?|yo|y)?$/i;
-const AGE_RANGE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:[-–]|\bto\b)\s*(\d+(?:\.\d+)?)\s*(.*)$/i;
-const AGE_ONE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(.*)$/i;
+const AGE_RANGE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:[-–]|\bto\b)\s*(\d+(?:\.\d+)?)(\s*.*)$/i;
+const AGE_ONE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)(\s*.*)$/i;
 
 function parseAgeYears(raw, unit = "") {
   if (raw == null || raw === "") return null;
@@ -174,13 +174,13 @@ function parseAgeYears(raw, unit = "") {
   if (AGE_ZERO_RE.test(s)) return null;
   if (/^[<>≥≤]/.test(s) || /^(?:over|under|older than|younger than)\s/.test(s)) return null;
   const convert = (num, sfx) => {
-    const t = sfx.trim();
-    if (/(?:year|yr|yo)/.test(t) || /^y\b/.test(t)) return num;
-    const h = `${t} ${u}`.trim(), sh = t || u;
-    if (/(?:month|mos|mo)/.test(h) || /^m\b/.test(sh)) return num / 12;
-    if (/(?:week|wks|wk)/.test(h) || /^w\b/.test(sh)) return num / 52;
-    if (/(?:day|days)/.test(h) || /^d\b/.test(sh)) return num / 365;
-    if (/(?:hour|hrs|hr)/.test(h) || /^h\b/.test(sh)) return num / 8760;
+    const t = sfx.trim(), sp = /^\s/.test(sfx);
+    if (/\b(?:year|yr|yo|y)\b/.test(t)) return num;
+    const h = `${t} ${u}`.trim();
+    if (/\b(?:months?|mos?|mo)\b/.test(h) || (t ? !sp && /^m\b/.test(t) : /^m\b/.test(u))) return num / 12;
+    if (/\b(?:weeks?|wks?|wk|w)\b/.test(h) || /^w\b/.test(t || u)) return num / 52;
+    if (/\b(?:days?|d)\b/.test(h) || /^d\b/.test(t || u)) return num / 365;
+    if (/\b(?:hours?|hrs?|hr|h)\b/.test(h) || /^h\b/.test(t || u)) return num / 8760;
     return num;
   };
   let y = null;

@@ -74,3 +74,17 @@ def test_existing_done_count(tmp_path):
     assert cli._existing_done_count(tmp_path, "ds") == 2
     (tmp_path / "results.json").write_text("{bad json", encoding="utf-8")
     assert cli._existing_done_count(tmp_path, "ds") == 0
+
+
+def test_memory_after_shm_uses_estimated_bases_and_guards_missing(tmp_path, monkeypatch):
+    from pathlib import Path
+    rec_gz = tmp_path / "hg38.fa.gz"
+    rec_gz.write_bytes(b"0" * 1000)
+    monkeypatch.setattr(Path, "resolve", lambda self: Path("/dev/shm/wallaby_work") if self == Path("/dev/shm/w") else self)
+    # Missing recipient does not raise FileNotFoundError
+    assert cli.memory_after_shm("/dev/shm/w", 64.0, tmp_path / "missing.fa.gz", 2) == 64.0
+    # Gzipped recipient uses estimated_bases (*3.3) rather than raw compressed size
+    import wallaby.pipeline as pip_mod
+    monkeypatch.setattr(pip_mod, "estimated_bases", lambda p: 3_300_000_000.0)
+    got = cli.memory_after_shm("/dev/shm/w", 64.0, rec_gz, 2)
+    assert got == round(64.0 - (6.0 + 2.7 * 3.3), 1)
