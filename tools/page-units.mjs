@@ -547,8 +547,9 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(insPage.findAll(n => n.attrs["data-held"] != null || (n.attrs.class ?? "").includes("heldlink")).length, 0, "no [data-held] or .heldlink on Overview");
     assert.ok(!/held back by the checks/i.test(insPage.textContent), "Overview omits held-back banner");
     const panel = dom.rankInside(dom.TRANSFERS.find(t => t.id === 2));
-    assert.match(panel.textContent, /Among calls that fail as many checks, one that the engine's checks held back/);
+    assert.ok(panel.textContent.includes("Check rank") && panel.textContent.includes("held from Confirmed") && panel.textContent.includes("Full ranking rules (Methods)"), "rankInside shows stat strip and Methods link");
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    assert.ok(help.textContent.includes("N/A checks excluded") && help.textContent.includes("held back"), "Methods §11 includes ranking rules");
     assert.match(help.textContent, /The cautions.*Few pairs count.*A sample lacks the donor.*Held back/s);
     const fp9 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: false }).findAll(n => n.tag === "svg")[0];
     const fp10 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: true }).findAll(n => n.tag === "svg")[0];

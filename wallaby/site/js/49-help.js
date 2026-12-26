@@ -398,7 +398,12 @@ function mThresholds() {
 function mChecks() {
   const list = activeChecks();
   return mSec("m-chk", `11. Page ranking order & live ${list.length}-check checklist`, "Engine tiers never change; default sorting puts the best-evidenced calls first.",
-    h("div", { class: "m-card" }, h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "tier", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), ". ", h("a", { href: listHref({ order: "engine" }) }, "Switch to engine order"), ".")),
+    h("div", { class: "m-card" },
+      h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "tier", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), ". ", h("a", { href: listHref({ order: "engine" }) }, "Switch to engine order"), "."),
+      h("ul", { class: "ev-bullets" },
+        h("li", null, bold("N/A checks excluded: "), "checks that do not apply (such as gap when only one end was found, or donor presence on unjudged calls) are omitted from the passed/total count."),
+        h("li", null, bold("Engine checks count too: "), "when the engine flags weak join proof, too few valid pairs, or missing donor DNA, that check fails alongside page-level checks."),
+        h("li", null, bold("Ties & held-back calls: "), "insertions with stored reads always rank above counts-only rows; among ties on failed checks, calls lowered (held back) from Confirmed or Probable sort after non-held calls."))),
     h("ol", { class: "m-cl" }, list.map((c, i) => h("li", null, h("span", { class: "m-cn" }, String(i + 1)), h("code", { class: "mono" }, c.key), h("span", null, c.label)))),
     h("p", { class: "note" }, PROVEN_BY_ENGINE ? "Bonus: ltr (±5 bp of outer LTR). All 9 checks active. " : "Legacy doc: 9th donor check omitted. ", "Each insertion page summarizes evidence in a 7-factor For vs. Against table (Junction proof, Spanning pairs, Insertion structure, Chance & recurrence, Donor validity, Host locus & repeats, Mechanistic scar)."));
 }

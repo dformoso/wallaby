@@ -287,18 +287,23 @@ function whyInside(transfer) {
 function rankInside(transfer) {
   const v = transfer.v, { rows, bonusRow: bonus, cautions } = v.detail, mark = state => (state === "pass" ? h("span", { class: "check yes" }, icon("check"), h("span", { class: "sr" }, "yes")) : state === "fail" ? h("span", { class: "check no" }, icon("x"), h("span", { class: "sr" }, "no")) : h("span", { class: "check na" }, "–", h("span", { class: "sr" }, "does not apply")));
   const list = [...rows, ...(bonus ? [bonus] : [])], held = count(HELD_ALL);
+  const links = [
+    h("a", { href: address("help", { part: "m-chk" }) }, "Full ranking rules (Methods) →"),
+    h("a", { href: listHref({ order: "engine" }) }, "Sort list by engine rank"),
+    held ? tally(HELD_ALL, n => `Show ${number(n)} held-back ${n === 1 ? "call" : "calls"}`) : null,
+  ].filter(Boolean).flatMap((el, i) => (i ? [" · ", el] : [el]));
   return h("div", { class: "stack-s" },
-    h("p", null, bold(`${number(v.checks.passed)} of ${number(v.checks.applicable)} checks passed`), `${v.checks.failed ? `, ${number(v.checks.failed)} failed` : ""}. A check that does not apply (the gap, when only one end was found) or that the results cannot answer is left out of the count. `
-      + (PROVEN_BY_ENGINE ? `Some checks are the engine's own (the join read through on its own, the pairs that can be shown to count, the donor in every sample that shows the place): where its caution says one failed, that check fails here too, and the table says which of the two failed, the page's numbers or the engine's check, and why. ` : "")
-      + `The list opens with the insertions whose reads are in the results file (one without reads is never above one with reads); among those, a join read through comes before pairs alone, and then the fewest failed checks come first. `
-      + (PROVEN_BY_ENGINE || held ? `Among calls that fail as many checks, one that the engine's checks held back (it called it confirmed or probable before) comes after one that they did not, whatever its level. ` : "")
-      + `Where those are equal, the engine's level (here ${tierWord(v.tier) || "none"}), a join at the end of an LTR of a retrovirus, and then the fragments (${number(v.fragments)}) decide. This one stands ${number(v.place)} of ${number(TRANSFERS.length)} in that order and ${number(v.rank)} in the engine's.`),
-    held ? h("p", null, tally(HELD_ALL, n => `${number(n)} ${n === 1 ? "call was" : "calls were"} held back by the checks in these results: show ${n === 1 ? "it" : "them"}`)) : null,
+    facts([
+      { label: "Check rank", value: `#${number(v.place)} / ${number(TRANSFERS.length)}`, note: "default list order" },
+      { label: "Engine rank", value: `#${number(v.rank)}`, note: v.tier ? `${tierInfo(v.tier).label}${v.held ? ` (held from ${tierInfo(v.held).label})` : ""}` : "not graded" },
+      { label: "Checks", value: `${number(v.checks.passed)} / ${number(v.checks.applicable)} passed`, note: `${number(v.checks.failed)} failed · n/a excluded` },
+      { label: "Sort factors", value: `${v.checks.reads ? "Reads stored" : "Counts only"} · ${v.checks.resolved ? "Exact join" : "Pairs only"}`, note: `${plural(v.fragments, "fragment")}${v.checks.bonus ? " · LTR end" : ""}${v.held ? " · held back" : ""}` },
+    ]),
     h("div", { class: "tablewrap" }, h("table", { "aria-label": "The checks of this insertion" }, h("thead", null, h("tr", null, ["", "Check", "What it found"].map(text => h("th", { scope: "col" }, text)))),
       h("tbody", null, list.map(row => h("tr", null, h("td", null, mark(row.state)), h("td", null, row.label), h("td", null, row.value || "")))))),
     cautions.length ? h("ul", { class: "plain" }, cautions.map(flag => h("li", null, icon("warn"), " ", flag.text))) : null,
-    !v.checks.reads ? h("p", { class: "muted" }, "Its reads are not in the results file, which holds them for the insertions that rank highest: an insertion without reads is never listed above one with reads.") : null,
-    h("p", null, h("a", { href: listHref({ order: "engine" }) }, "Order the list by the engine's level instead")));
+    !v.checks.reads ? h("p", { class: "muted small" }, "Counts only: reads are stored for the highest-ranked insertions, which always sort above counts-only rows.") : null,
+    h("p", { class: "small" }, links));
 }
 function joinsTable(joins, chr, donor, transfer) {
   if (!joins.length) return h("p", null, "No join was found: no read crosses between the genomes, and too few reads are cut short at one base. The read pairs still point at this place.");
