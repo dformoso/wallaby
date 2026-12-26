@@ -775,10 +775,12 @@ function drawCohortCanvas(host, filter, donors) {
       h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), tipQ("dot = inserted in human DNA", "Outlined dot marks a putative insertion into human DNA. Click any tile to open."))));
 
   const left = 132, top = 74, cellW = 28, cellH = 12, gap = 2, dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-  const maxR = Math.max(1, Math.floor((32767 / dpr - top - 12) / (cellH + gap))), maxC = Math.max(1, Math.floor((32767 / dpr - left - 12) / (cellW + gap)));
-  const sRows = SAMPLES.slice(0, maxR), dCols = donors.slice(0, maxC);
+  const maxR0 = Math.max(1, Math.floor((32767 / dpr - top - 12) / (cellH + gap))), maxC = Math.max(1, Math.floor((32767 / dpr - left - 12) / (cellW + gap)));
+  const dCols = donors.slice(0, maxC), cssW = left + dCols.length * (cellW + gap) + 12;
+  const maxR = Math.max(1, Math.min(maxR0, Math.floor(((Math.floor(268e6 / Math.max(1, Math.round(cssW * dpr))) - 1) / dpr - top - 12) / (cellH + gap))));
+  const sRows = SAMPLES.slice(0, maxR);
   if (sRows.length < SAMPLES.length || dCols.length < donors.length) host.append(h("p", { class: "note" }, `Showing ${number(sRows.length)} of ${plural(SAMPLES.length, "sample")}${dCols.length < donors.length ? `, ${number(dCols.length)} of ${number(donors.length)} donors` : ""} (use By group or search).`));
-  const cssW = left + dCols.length * (cellW + gap) + 12, cssH = top + sRows.length * (cellH + gap) + 12;
+  const cssH = top + sRows.length * (cellH + gap) + 12;
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
   canvas.style.width = `${cssW}px`;

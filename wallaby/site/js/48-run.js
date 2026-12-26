@@ -200,7 +200,14 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const target = META.cohort_target || SAMPLES.length;
   const remainingBatch = Math.max(0, SAMPLES.length - done - failed);
   const remainingCohort = Math.max(0, target - done);
-  const walls = doneSamples.map(sample => wallTime(sample.name)).filter(finite);
+  const spans = new Map();
+  for (const j of RUN.jobs ?? []) {
+    if (!j.sample) continue;
+    const sp = spans.get(j.sample);
+    if (sp) { if (j.start < sp[0]) sp[0] = j.start; if (j.end > sp[1]) sp[1] = j.end; }
+    else spans.set(j.sample, [j.start, j.end]);
+  }
+  const walls = doneSamples.map(s => (sp => (sp ? sp[1] - sp[0] : null))(spans.get(s.name))).filter(finite);
   const meanWall = walls.length ? sum(walls, x => x) / walls.length : null;
   const elapsedSec = used.seconds || (readings.at(-1)?.t ?? 0);
   const freshDone = doneSamples.filter(s => !s.reused);

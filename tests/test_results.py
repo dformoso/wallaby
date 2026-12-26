@@ -444,3 +444,41 @@ def test_round5_rerank_extra_loci_preserves_genes_and_where():
         "score": 5.0, "confidence": "low", "donor": [1, 80], "viruses": {"HIV-1": 5}, "breakpoints": [], "detail": [],
     }])
     assert doc_b["transfers"][0]["counted_pairs_exact"] == 6
+
+
+def test_round10_standalone_extra_loci_does_not_collide_sidecar_id():
+    bp1 = {"recipient": 1000, "flank": "L", "orientation": "+", "donor_chrom": "HIV-1", "donor": 50,
+           "reads": 5, "split": 5, "clipped": 0, "fragments": 5, "microhomology": 2, "reach": [70, 70]}
+    bp2 = {**bp1, "recipient": 50000}
+    doc = {
+        "version": 3,
+        "meta": {"calling": {"alpha": 0.05}, "annotated": False, "finished": True},
+        "donor": {"name": "HIV-1", "length": 9181, "circular": False, "genes": [], "contigs": [{"name": "HIV-1", "label": "HIV-1", "kind": "virus", "length": 9181, "circular": False}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000], ["chr2", 100000]]},
+        "samples": [{"name": "S1", "stage": "done", "alone": 10}],
+        "transfers": [{
+            "id": 1, "rank": 1, "tier": 1, "tier_label": "Confirmed", "chr": "chr1", "start": 950, "stop": 1050,
+            "samples": ["S1"], "n_samples": 1, "loci": ["S1:1"], "reads": 5, "split": 5, "discordant": 0,
+            "score": 10.0, "confidence": "high", "donor": [1, 100], "virus": "HIV-1", "viruses": {"HIV-1": 5},
+            "genes": "", "where": "", "gene_models": [], "breakpoint": bp1, "joins": [bp1],
+        }],
+        "loci": [{
+            "id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 950, "stop": 1050,
+            "reads": 5, "pairs": 5, "fragments": 5, "types": ["split"], "kinds": {"1Md_1Mr": 1},
+            "split": 5, "discordant": 0, "shared": 0, "unique": 5, "score": 10.0, "confidence": "high",
+            "donor": [1, 100], "viruses": {"HIV-1": 5}, "breakpoints": [bp1], "detail": [],
+        }],
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    standalone = [{
+        "id": 2, "key": "S1:dn1", "sample": "S1", "chr": "chr2", "start": 49950, "stop": 50050,
+        "reads": 5, "pairs": 5, "fragments": 5, "types": ["split"], "kinds": {"assembled": 5},
+        "split": 5, "discordant": 0, "shared": 0, "unique": 5, "score": 10.0, "confidence": "medium",
+        "donor": [1, 80], "viruses": {"HIV-1": 5}, "breakpoints": [bp2], "detail": [],
+    }]
+    lr_sc = {"1": {"meth": {"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "host_pct": 70.0, "ins_pct": 68.0, "n_cpg": 10, "ok": True, "cgi_masked": False}, "clonal_pcr_confirmed": True}}
+    hic_sc = {"1": {"cis_confirmed": True, "cis_contacts": 8, "trans_contacts": 1, "ratio": 8.0}}
+    rerank(doc, extra_loci=standalone, longread_sidecar=lr_sc, hic_sidecar=hic_sc)
+    by_chr = {t["chr"]: t for t in doc["transfers"]}
+    assert by_chr["chr1"]["meth"]["n_cpg"] == 10 and by_chr["chr1"]["hic"]["cis_confirmed"] is True
+    assert "meth" not in by_chr["chr2"] and "hic" not in by_chr["chr2"] and not by_chr["chr2"].get("clonal_pcr_confirmed")

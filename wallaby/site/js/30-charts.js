@@ -271,15 +271,15 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   const longest = labels => top(labels.map(text => Math.min(text.length, 22)));
   const left = clamp(longest(rows.map(rowLabel)) * 6.4 + 16, 80, 190), headRoom = hideColLabels ? 8 : clamp(longest(cols.map(colLabel)) * 5.9 + 20, 40, 150);
   if (fit) size = clamp(Math.floor((widthOf(host) - left - 12) / Math.max(1, cols.length)) - 3, 10, 24);
-  const step = size + 3;
-  const width = left + cols.length * step + 8, height = headRoom + rows.length * step + 8;
+  const step = size + 3, maxR = Math.max(1, Math.floor((32000 - headRoom - 8) / step)), shownRows = rows.slice(0, maxR);
+  const width = left + cols.length * step + 8, height = headRoom + shownRows.length * step + 8;
   const holder = h("div", { class: "matrixwrap" });
   const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "group", tabindex: "0", style: { width: `${width}px`, maxWidth: "none" }, "aria-label": ariaLabel });
   const defs = svg.appendChild(s("defs"));
   defs.append(s("pattern", { id: "empty-cell", x: left, y: headRoom, width: step, height: step, patternUnits: "userSpaceOnUse" }, s("circle", { cx: step / 2 - 1.5, cy: step / 2 - 1.5, r: 1.2, fill: "var(--line-2)" })));
-  svg.append(s("rect", { x: left, y: headRoom, width: cols.length * step, height: rows.length * step, fill: "url(#empty-cell)" }));
+  svg.append(s("rect", { x: left, y: headRoom, width: cols.length * step, height: shownRows.length * step, fill: "url(#empty-cell)" }));
   const band = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" })), band2 = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" }));
-  rows.forEach((row, at) => {
+  shownRows.forEach((row, at) => {
     const label = rowLabel(row), clipped = label.length > 22 ? `${label.slice(0, 21)}…` : label;
     const text = s("text", { x: left - 8, y: headRoom + at * step + size - 3, "text-anchor": "end", class: "num" }, clipped);
     svg.append(rowHref ? s("a", { href: rowHref(row) }, text) : text);
@@ -293,7 +293,7 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
     });
   }
   const filled = [];
-  rows.forEach((row, r) => cols.forEach((col, c) => {
+  shownRows.forEach((row, r) => cols.forEach((col, c) => {
     const value = cell(row, col);
     if (!value) return;
     const x = left + c * step, y = headRoom + r * step;
@@ -307,32 +307,33 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
     if (r == null) { ring.setAttribute("hidden", ""); band.setAttribute("hidden", ""); band2.setAttribute("hidden", ""); svg.style.cursor = ""; hideTip(); return; }
     band.removeAttribute("hidden"); band2.removeAttribute("hidden");
     Object.entries({ x: left, y: headRoom + r * step - 1.5, width: cols.length * step, height: step }).forEach(([k, v]) => band.setAttribute(k, v));
-    Object.entries({ x: left + c * step - 1.5, y: headRoom, width: step, height: rows.length * step }).forEach(([k, v]) => band2.setAttribute(k, v));
-    const value = cell(rows[r], cols[c]);
+    Object.entries({ x: left + c * step - 1.5, y: headRoom, width: step, height: shownRows.length * step }).forEach(([k, v]) => band2.setAttribute(k, v));
+    const value = cell(shownRows[r], cols[c]);
     ring.removeAttribute("hidden");
     Object.entries({ x: left + c * step - 1, y: headRoom + r * step - 1, width: size + 2, height: size + 2 }).forEach(([k, v]) => ring.setAttribute(k, v));
     svg.style.cursor = value ? "pointer" : "";
-    const content = tip(rows[r], cols[c], value);
+    const content = tip(shownRows[r], cols[c], value);
     if (event) showTip(event.clientX, event.clientY, content);
     else { const box = svg.getBoundingClientRect(); showTip(box.left + left + c * step, box.top + headRoom + r * step + step, content); }
   };
   const locate = event => {
     const box = svg.getBoundingClientRect(), c = Math.floor((event.clientX - box.left - left) / step), r = Math.floor((event.clientY - box.top - headRoom) / step);
-    return r >= 0 && r < rows.length && c >= 0 && c < cols.length ? [r, c] : [null, null];
+    return r >= 0 && r < shownRows.length && c >= 0 && c < cols.length ? [r, c] : [null, null];
   };
   svg.addEventListener("pointermove", event => mark(...locate(event), event));
   svg.addEventListener("pointerleave", () => mark(null));
-  svg.addEventListener("click", event => { const [r, c] = locate(event); if (r != null) { const value = cell(rows[r], cols[c]); if (value && cellHref) goTo(cellHref(rows[r], cols[c], value)); } });
+  svg.addEventListener("click", event => { const [r, c] = locate(event); if (r != null) { const value = cell(shownRows[r], cols[c]); if (value && cellHref) goTo(cellHref(shownRows[r], cols[c], value)); } });
   svg.addEventListener("keydown", event => {
     const move = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[event.key];
-    if (move) { const now = at ?? { r: 0, c: -1 }; mark(clamp(now.r + move[0], 0, rows.length - 1), clamp(now.c + move[1], 0, cols.length - 1)); event.preventDefault(); }
-    else if (event.key === "Enter" && at) { const value = cell(rows[at.r], cols[at.c]); if (value && cellHref) goTo(cellHref(rows[at.r], cols[at.c], value)); }
+    if (move) { const now = at ?? { r: 0, c: -1 }; mark(clamp(now.r + move[0], 0, shownRows.length - 1), clamp(now.c + move[1], 0, cols.length - 1)); event.preventDefault(); }
+    else if (event.key === "Enter" && at) { const value = cell(shownRows[at.r], cols[at.c]); if (value && cellHref) goTo(cellHref(shownRows[at.r], cols[at.c], value)); }
     else if (event.key === "Escape") mark(null);
   });
   svg.addEventListener("focus", () => { if (!at && filled.length) mark(filled[0].r, filled[0].c); });
   svg.addEventListener("blur", () => mark(null));
   holder.append(svg);
   host.append(holder);
+  if (shownRows.length < rows.length) host.append(h("p", { class: "note" }, `Showing ${number(shownRows.length)} of ${number(rows.length)} rows.`));
   if (width > widthOf(host)) host.append(h("p", { class: "note" }, "Scroll →"));
 }
 

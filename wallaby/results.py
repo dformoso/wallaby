@@ -520,10 +520,12 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                     if tr.get("breakpoint") and tr["breakpoint"].get("genes") is not None:
                         tr.setdefault("breakpoint_genes", tr["breakpoint"]["genes"])
                     tr.setdefault("gene_models", [])
+                    tr.pop("id", None)
                 transfers.extend(added_transfers)
             document["transfers"] = transfers
     def _find_sidecar(sc, tr, tol=50):
-        keys = (str(tr.get("id")), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
+        tid = tr.get("id")
+        keys = (*([str(tid)] if tid is not None else []), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
         hit = next((sc[k] for k in keys if k in sc), None)
         if hit is not None:
             return hit

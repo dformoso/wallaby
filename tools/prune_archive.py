@@ -42,8 +42,9 @@ def is_prunable(cram_path, sample_meta=None, has_roi_hit=False, sentinel_done=Fa
     if sidecar.exists():
         try:
             sc = json.loads(sidecar.read_text(encoding="utf-8"))
-            total = max(1, int(sc.get("total_pairs", 0) or 0))
-            unmapped = int((sc.get("reasons") or {}).get("unmapped", 0) or 0)
+            flt = sc.get("filter") if isinstance(sc.get("filter"), dict) else sc
+            total = max(1, int(flt.get("total_pairs", 0) or 0))
+            unmapped = int((flt.get("reasons") or {}).get("unmapped", 0) or 0)
             if unmapped / total >= HIGH_UNMAPPED_FRAC and not (sentinel_done and denovo_done):
                 return False, "protected_unscreened_high_unmapped"
         except (OSError, ValueError):
@@ -51,7 +52,7 @@ def is_prunable(cram_path, sample_meta=None, has_roi_hit=False, sentinel_done=Fa
 
     if not (sentinel_done and denovo_done):
         return False, "waiting_for_sentinel_and_denovo_sidecars"
-    if grp and grp != "primary_blood":
+    if grp != "primary_blood":
         return False, "protected_non_blood_group"
     return True, "prunable_hit_free_blood_post_screen"
 

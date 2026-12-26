@@ -56,3 +56,22 @@ def test_is_prunable_uses_word_boundaries_and_negations(tmp_path):
     for meta in protected_cases:
         ok, _ = pa.is_prunable(cram, meta, sentinel_done=True, denovo_done=True)
         assert ok is False, meta
+
+
+def test_round10_is_prunable_reads_nested_filter_and_blocks_missing_group(tmp_path):
+    import json
+    pa = _load_prune()
+    cram = tmp_path / "SRR_REAL.wra.cram"
+    cram.write_bytes(b"x")
+    # [C2a] Real archive.py schema nests total_pairs & reasons under sc["filter"]
+    cram.with_name("SRR_REAL.wra.json").write_text(json.dumps({
+        "schema": 1, "filter": {"total_pairs": 1000, "reasons": {"unmapped": 200}},
+    }), encoding="utf-8")
+    ok, reason = pa.is_prunable(cram, {"sample_group": "primary_blood", "tissue": "whole blood"}, sentinel_done=False, denovo_done=False)
+    assert ok is False and reason == "protected_unscreened_high_unmapped"
+    # [C2b] Missing/empty metadata must NOT be pruned
+    clean_cram = tmp_path / "NO_META.wra.cram"
+    clean_cram.write_bytes(b"x")
+    for meta in (None, {}, {"tissue": "whole blood"}):
+        ok, reason = pa.is_prunable(clean_cram, meta, sentinel_done=True, denovo_done=True)
+        assert ok is False and reason == "protected_non_blood_group", (meta, reason)
