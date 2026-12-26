@@ -22,6 +22,14 @@ class Genes:
     def __init__(self, bodies, exons):
         self.bodies = {chrom: self._arrays(rows) for chrom, rows in bodies.items()}
         self.exons = {chrom: self._arrays(rows) for chrom, rows in exons.items()}
+        self.exons_by_gene = {}
+        for chrom, rows in exons.items():
+            by_name = defaultdict(set)
+            for row in rows:
+                by_name[row[2]].add((int(row[0]), int(row[1])))
+            self.exons_by_gene[chrom] = {name: [list(p) for p in sorted(pairs)] for name, pairs in by_name.items()}
+        self._body_max = {chrom: int((arr[1] - arr[0]).max()) if len(arr[0]) else 0 for chrom, arr in self.bodies.items()}
+        self._exon_max = {chrom: int((arr[1] - arr[0]).max()) if len(arr[0]) else 0 for chrom, arr in self.exons.items()}
 
     @staticmethod
     def _arrays(rows):
@@ -47,11 +55,19 @@ class Genes:
 
     def overlapping(self, kind, chrom, start, end):
         """Names of the genes or exons that share a base with start..end."""
-        arrays = self.table(self.bodies if kind == "gene" else self.exons, chrom)
-        if arrays is None:
+        table = self.bodies if kind == "gene" else self.exons
+        max_map = self._body_max if kind == "gene" else self._exon_max
+        key = next((each for each in self.spellings(chrom) if each in table), None)
+        if key is None:
             return []
-        starts, ends, names, _ = arrays
-        return [names[each] for each in np.flatnonzero((starts <= end) & (ends >= start))]
+        starts, ends, names, _ = table[key]
+        if not len(starts):
+            return []
+        lo = int(np.searchsorted(starts, start - max_map[key], side="left"))
+        hi = int(np.searchsorted(starts, end, side="right"))
+        if lo >= hi:
+            return []
+        return [names[lo + int(each)] for each in np.flatnonzero(ends[lo:hi] >= start)]
 
     def nearest(self, chrom, position):
         """(gene, distance) of the closest gene body, or None when the chromosome has no genes."""
@@ -75,14 +91,13 @@ class Genes:
             before, after = np.flatnonzero(ends < start), np.flatnonzero(starts > end)
             nearest = ([int(before[ends[before].argmax()])] if len(before) else []) + ([int(after[starts[after].argmin()])] if len(after) else [])
             found = [each for each in nearest if min(abs(start - ends[each]), abs(starts[each] - end)) <= flank]
-        exons = self.table(self.exons, chrom)
+        exons_map = self.table(self.exons_by_gene, chrom)
         models = []
         for each in found[:limit]:
-            pieces = []
-            if exons is not None:
-                pieces = sorted({(int(low), int(high)) for low, high, name, _ in zip(*exons) if name == names[each]})
-            models.append({"name": names[each], "start": int(starts[each]), "end": int(ends[each]), "strand": strands[each],
-                           "exons": [list(piece) for piece in pieces]})
+            gene_name = names[each]
+            pieces = [list(p) for p in exons_map.get(gene_name, ())] if exons_map is not None else []
+            models.append({"name": gene_name, "start": int(starts[each]), "end": int(ends[each]), "strand": strands[each],
+                           "exons": pieces})
         return models
 
     def context(self, chrom, start, end):

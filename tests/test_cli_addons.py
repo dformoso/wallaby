@@ -60,3 +60,17 @@ def test_cli_rerank_and_denovo_scan(tmp_path):
     updated = json.loads((tmp_path / "out" / "results.json").read_text(encoding="utf-8"))
     assert len(updated["transfers"]) == 1
     assert updated["transfers"][0]["source"] == "assembled"
+
+
+def test_existing_done_count(tmp_path):
+    assert cli._existing_done_count(tmp_path, "ds") == 0
+    (tmp_path / "results.json").write_text(json.dumps({
+        "meta": {"dataset": "ds"},
+        "samples": [{"name": "S1", "stage": "done"}, {"name": "S2", "stage": "reading"}, {"name": "S3", "stage": "done"}],
+    }), encoding="utf-8")
+    assert cli._existing_done_count(tmp_path, "ds") == 0  # missing index.html
+    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+    assert cli._existing_done_count(tmp_path, "other") == 0  # dataset mismatch
+    assert cli._existing_done_count(tmp_path, "ds") == 2
+    (tmp_path / "results.json").write_text("{bad json", encoding="utf-8")
+    assert cli._existing_done_count(tmp_path, "ds") == 0

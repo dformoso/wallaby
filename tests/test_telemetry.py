@@ -59,3 +59,40 @@ def test_a_summary_without_graphics_readings_still_gives_the_cpu(tmp_path):
                     for number in range(4)]
     summary = each.summary()
     assert summary["host_cpu_mean"] == 60.0 and "gpu_mean" not in summary
+
+
+def test_down_mbps_sampling_summary_and_series(monkeypatch):
+    from types import SimpleNamespace
+    from wallaby import telemetry as tel_mod
+
+    state = {"rx": 1_000_000, "lo": 50_000_000}
+    monkeypatch.setattr(tel_mod.psutil, "cpu_percent", lambda percpu=True: [25.0, 75.0])
+    monkeypatch.setattr(tel_mod.psutil, "virtual_memory", lambda: SimpleNamespace(total=16_000_000_000, available=12_000_000_000))
+    monkeypatch.setattr(tel_mod.psutil, "disk_io_counters", lambda: SimpleNamespace(read_bytes=0, write_bytes=0))
+    monkeypatch.setattr(
+        tel_mod.psutil,
+        "net_io_counters",
+        lambda pernic=True: {
+            "lo": SimpleNamespace(bytes_recv=state["lo"]),
+            "eth0": SimpleNamespace(bytes_recv=state["rx"]),
+        },
+    )
+    each = telemetry()
+    each.gpu = None
+    each._io = SimpleNamespace(read_bytes=0, write_bytes=0)
+    r0 = each.sample(1.0, 0.0)
+    assert r0["down_mbps"] == 0.0
+    state["rx"] += 5_000_000  # 40 Mbps over 1 s
+    state["lo"] += 100_000_000  # loopback must be ignored
+    r1 = each.sample(1.0, 1.0)
+    assert r1["down_mbps"] == 40.0
+    state["rx"] += 2_500_000  # 10 Mbps over 2 s
+    r2 = each.sample(2.0, 3.0)
+    assert r2["down_mbps"] == 10.0
+    each.samples = [r0, r1, r2]
+    summary = each.summary()
+    assert summary["down_mbps_now"] == 10.0
+    assert summary["down_mbps_peak"] == 40.0
+    assert summary["down_mbps_mean"] == 16.7
+    thinned = each.series(points=1)
+    assert len(thinned) == 1 and thinned[0]["down_mbps"] == 16.7

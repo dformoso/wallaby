@@ -62,3 +62,31 @@ def test_the_hiv_annotation_of_the_repo_fits_its_sequence():
         if each["kind"] == "gene" and each["name"] not in ("pol",):
             first = each.get("parts", [[each["start"], each["end"]]])[0][0]
             assert sequence[first - 1:first + 2] == "ATG", each["name"]
+
+
+def test_models_deduplicate_sort_and_do_not_alias_exons():
+    found = Genes(
+        {"chr1": [(100, 1000, "G1", "+"), (200, 800, "G2", "-")]},
+        {"chr1": [(500, 600, "G1"), (100, 200, "G1"), (500, 600, "G1"), (250, 350, "G2")]},
+    )
+    first = found.models("chr1", 150, 250)
+    assert [m["name"] for m in first] == ["G1", "G2"]
+    assert first[0]["exons"] == [[100, 200], [500, 600]]
+    assert first[1]["exons"] == [[250, 350]]
+    first[0]["exons"][0][0] = 999
+    first[0]["exons"].append([700, 800])
+    second = found.models("chr1", 150, 250)
+    assert second[0]["exons"] == [[100, 200], [500, 600]]
+
+
+def test_overlapping_handles_nested_long_and_boundary_intervals():
+    found = Genes(
+        {"chr1": [(10, 1000, "LONG", "+"), (500, 520, "SHORT", "-"), (521, 540, "NEXT", "+")]},
+        {"chr1": [(10, 50, "LONG"), (500, 505, "SHORT"), (521, 530, "NEXT")]},
+    )
+    assert set(found.overlapping("gene", "1", 520, 520)) == {"LONG", "SHORT"}
+    assert set(found.overlapping("gene", "chr1", 520, 521)) == {"LONG", "SHORT", "NEXT"}
+    assert found.overlapping("gene", "chr1", 1001, 1010) == []
+    assert found.overlapping("exon", "chr1", 506, 520) == []
+    assert found.overlapping("exon", "chr1", 505, 505) == ["SHORT"]
+    assert found.overlapping("gene", "chr9", 10, 20) == []

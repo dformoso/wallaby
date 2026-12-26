@@ -130,6 +130,21 @@ class Publisher:
         return self.found
 
 
+def _existing_done_count(out_dir, dataset_name):
+    """Completed sample count already published in out_dir for dataset_name, or 0 if absent/mismatched."""
+    res_path = Path(out_dir) / "results.json"
+    page_path = Path(out_dir) / "index.html"
+    if not (res_path.exists() and page_path.exists()):
+        return 0
+    try:
+        doc = json.loads(res_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return 0
+    if not isinstance(doc, dict) or (doc.get("meta") or {}).get("dataset") != dataset_name:
+        return 0
+    return sum(1 for s in (doc.get("samples") or []) if isinstance(s, dict) and s.get("stage") == "done")
+
+
 async def execute(dataset, settings, port=0, quiet=False):
     settings.out.mkdir(parents=True, exist_ok=True)
     telemetry = Telemetry()
@@ -153,8 +168,16 @@ async def execute(dataset, settings, port=0, quiet=False):
 
     publisher = Publisher(lambda: run.findings(telemetry, versions, where), write)
 
-    last_publish = [time.monotonic()]
-    publish_every = 60.0
+    baseline_done = _existing_done_count(settings.out, dataset.name)
+    started_mono = time.monotonic()
+    last_publish = [started_mono]
+    publish_every = 300.0
+    closing = [False]
+
+    def can_publish():
+        if baseline_done <= 0 or len(run.results) >= baseline_done:
+            return True
+        return (time.monotonic() - started_mono >= 30.0) and not any(s.get("stage") == "waiting" for s in run.status.values())
 
     async def heartbeat():
         """Writes status.json each second: what each sample is doing and the latest machine readings."""
@@ -174,7 +197,7 @@ async def execute(dataset, settings, port=0, quiet=False):
                 if dataset.cohort_target > 0:
                     status["cohort_target"] = dataset.cohort_target
                 await asyncio.to_thread(results_module.write_json, settings.out / "status.json", status)
-                if time.monotonic() - last_publish[0] >= publish_every:
+                if not closing[0] and can_publish() and time.monotonic() - last_publish[0] >= publish_every:
                     last_publish[0] = time.monotonic()
                     publisher.ask()
                 complained = False
@@ -185,16 +208,19 @@ async def execute(dataset, settings, port=0, quiet=False):
             await asyncio.sleep(1)
 
     def changed(name, result):
-        last_publish[0] = time.monotonic()
         if name == "__init__":
-            publisher.ask()
+            if can_publish():
+                last_publish[0] = time.monotonic()
+                publisher.ask()
             return
         if result is None:
             say(f"  {name}: FAILED {run.failures.get(name, '')[:140]}", flush=True)
         else:
             say(f"  {name}: {len(result['loci'])} loci" + (" (from an earlier run)" if run.status[name].get("reused") else ""),
                 flush=True)
-        publisher.ask()
+        if can_publish():
+            last_publish[0] = time.monotonic()
+            publisher.ask()
 
     beat = asyncio.create_task(heartbeat())
     run_settings = run.settings
@@ -203,12 +229,14 @@ async def execute(dataset, settings, port=0, quiet=False):
         f"{run_settings.aligner}" + (f", live at http://localhost:{port}/" if port else ""), flush=True)
     try:
         seconds = await run.go(on_change=changed)
+        closing[0] = True
+        telemetry.stop()
+        await asyncio.sleep(1.5)  # the Windows sampler writes once a second, so let its last reading land
+        telemetry.attach_host(HOST_FILE)
+        found = await publisher.close()
     finally:
         beat.cancel()
         telemetry.stop()
-    await asyncio.sleep(1.5)  # the Windows sampler writes once a second, so let its last reading land
-    telemetry.attach_host(HOST_FILE)
-    found = await publisher.close()
     if found is None:
         print("The results could not be written.", file=sys.stderr)
         return 1

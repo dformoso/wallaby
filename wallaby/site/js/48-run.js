@@ -20,8 +20,10 @@ function effectiveRunReadings() {
 function effectiveRunUsage(readings) {
   const used = RUN.usage ?? {};
   if (!readings.length) return used;
+  const downs = readings.map(r => r.down_mbps).filter(finite);
+  const net = downs.length ? { down_mbps_now: downs.at(-1), down_mbps_mean: downs.reduce((a, b) => a + b, 0) / downs.length, down_mbps_peak: top(downs) } : {};
   const lastT = readings.at(-1).t;
-  if (used.seconds != null && used.seconds >= lastT - 5 && used.cpu_mean != null) return used;
+  if (used.seconds != null && used.seconds >= lastT - 5 && used.cpu_mean != null) return { ...used, ...net };
   const cpus = readings.map(r => r.cpu).filter(finite).sort((a, b) => a - b);
   const gpus = readings.map(r => r.gpu).filter(finite);
   const gmem = readings.map(r => r.gpu_memory_gb).filter(finite);
@@ -36,7 +38,7 @@ function effectiveRunUsage(readings) {
     ...(gpus.length ? { gpu_mean: gpus.reduce((a, b) => a + b, 0) / gpus.length, gpu_peak: top(gpus) } : {}),
     ...(gmem.length ? { gpu_memory_peak_gb: top(gmem) } : {}),
   };
-  return { ...used, ...computed };
+  return { ...used, ...computed, ...net };
 }
 
 function effectiveRunJobs(readings) {
@@ -93,8 +95,16 @@ function viewRun() {
 
 function usageTiles(readings, used = RUN.usage ?? {}) {
   const threads = readings[0].cores?.length || RUN.threads, memory = META.machine?.memory_gb ?? RUN.memory_gb;
+  const activeDl = liveStages.size ? [...liveStages.values()].filter(v => v.stage === "reading").length : SAMPLES.filter(s => stageOf(s) === "reading").length;
+  const isLive = liveStages.size > 0 || META.finished === false;
+  const dlTile = used.down_mbps_now != null
+    ? (isLive
+      ? ["Download", used.down_mbps_now >= 0.1 ? `${fixed(used.down_mbps_now, 1)} Mbps` : "Idle (0 Mbps)", `avg ${fixed(used.down_mbps_mean ?? 0, 1)} · peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps${activeDl ? ` · ${activeDl} active` : ""}`]
+      : ["Download", `${fixed(used.down_mbps_mean ?? 0, 1)} Mbps avg`, `peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps`])
+    : ["Download", activeDl ? `${activeDl} downloading` : "Idle", activeDl ? "speed starts on next batch" : "no download data"];
   const tiles = [
     ["Avg CPU", used.cpu_mean != null && `${fixed(used.cpu_mean)}%`, threads ? `of ${threads} threads` : ""],
+    dlTile,
     [">90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : ""],
     ["Peak RAM", used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB`, memory ? `of ${fixed(memory)} GB` : ""],
     ["Avg GPU", used.gpu_mean != null ? `${fixed(used.gpu_mean)}%` : !readings.some(reading => reading.gpu != null) && "None seen",
@@ -184,10 +194,12 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   // processor, memory and graphics card, one small chart each so that none needs a scale of its own
   const drawLines = () => {
     lines.replaceChildren();
-    const { width, x } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null);
+    const { width, x } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null), hasDown = readings.some(reading => finite(reading.down_mbps));
     const memory = Math.max(1, META.machine?.memory_gb ?? RUN.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
+    const downMax = hasDown ? Math.max(60, Math.ceil(top(readings.map(reading => reading.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
     const panels = [
       { title: `CPU (${threads} threads)`, unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
+      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: 50, lineLabel: "50 Mbps" }] : []),
       { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
       ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
         { title: "VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),
@@ -216,7 +228,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
           lines.append(s("path", { d: `M${x(seg[0].t)} ${base}L${line}L${x(seg.at(-1).t)} ${base}Z`, fill: "var(--ink)", "fill-opacity": 0.1 }), s("path", { d: `M${line}`, fill: "none", stroke: "var(--ink)", "stroke-width": 1.75, "stroke-linejoin": "round" }));
         }
       }
-      if (panel.line) lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(panel.line), y2: y(panel.line), stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end", class: "halo" }, `${panel.line}%`));
+      if (panel.line) lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(panel.line), y2: y(panel.line), stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end", class: "halo" }, panel.lineLabel ?? `${panel.line}${panel.unit}`));
       at += panel.height + 8;
     }
   };
@@ -306,6 +318,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     cursor.style.left = `${frame.x(moment)}px`;
     const busy = jobs.filter(job => job.start <= moment && moment < job.end);
     const words = [`${clock(moment)}: CPU ${fixed(reading.cpu)}%`, `RAM ${fixed(reading.memory_gb)} GB`];
+    if (finite(reading.down_mbps)) words.push(`Down ${fixed(reading.down_mbps, 1)} Mbps`);
     if (reading.gpu != null) words.push(`GPU ${fixed(reading.gpu)}%`, `VRAM ${fixed(reading.gpu_memory_gb ?? 0)} GB`);
     const named = busy.slice(0, 4).map(job => `${job.job}${job.sample ? ` ${job.sample}` : ""} (${job.threads === 0 ? "no threads" : plural(job.threads, "thread")})`);
     readout.textContent = `${words.join(", ")}. ${busy.length ? `Running: ${named.join(", ")}${busy.length > 4 ? ` and ${busy.length - 4} more` : ""}.` : "No job running."}`;
@@ -329,15 +342,15 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
 
 // The same charts as tables, in a few steps of time, for those who cannot read the charts
 function foldedTables(readings, jobs) {
-  const box = h("div", { class: "folds" }), size1 = Math.ceil(readings.length / Math.min(12, readings.length)), graphics = readings.some(reading => reading.gpu != null);
+  const box = h("div", { class: "folds" }), size1 = Math.ceil(readings.length / Math.min(12, readings.length)), graphics = readings.some(reading => reading.gpu != null), hasDown = readings.some(reading => finite(reading.down_mbps));
   const mean = (chunk, field) => chunk.reduce((all, reading) => all + (reading[field] ?? 0), 0) / chunk.length, peak = (chunk, field) => top(chunk.map(reading => reading[field] ?? 0));
   const rows = [];
   for (let at = 0; at < readings.length; at += size1) {
     const chunk = readings.slice(at, at + size1);
-    rows.push([clock(chunk[0].t), clock(readings[Math.min(readings.length - 1, at + size1)].t), `${fixed(mean(chunk, "cpu"))}%`, `${fixed(peak(chunk, "cpu"))}%`, `${fixed(peak(chunk, "memory_gb"))} GB`, ...(graphics ? [`${fixed(mean(chunk, "gpu"))}%`, `${fixed(peak(chunk, "gpu_memory_gb"))} GB`] : [])]);
+    rows.push([clock(chunk[0].t), clock(readings[Math.min(readings.length - 1, at + size1)].t), `${fixed(mean(chunk, "cpu"))}%`, `${fixed(peak(chunk, "cpu"))}%`, `${fixed(peak(chunk, "memory_gb"))} GB`, ...(hasDown ? [`${fixed(mean(chunk, "down_mbps"), 1)} Mbps`, `${fixed(peak(chunk, "down_mbps"), 1)} Mbps`] : []), ...(graphics ? [`${fixed(mean(chunk, "gpu"))}%`, `${fixed(peak(chunk, "gpu_memory_gb"))} GB`] : [])]);
   }
   const folded = (title, table) => fold(title, () => tableFrom(table), { id: title });
-  box.append(folded("Machine usage table", { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(graphics ? ["GPU average", "VRAM peak"] : [])], rows }));
+  box.append(folded("Machine usage table", { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(hasDown ? ["Down avg", "Down peak"] : []), ...(graphics ? ["GPU average", "VRAM peak"] : [])], rows }));
   if (jobs.length) box.append(folded("Jobs table", { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: jobs.slice(0, 300).map(job => [job.job, job.sample || "–", job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) }));
   return box;
 }

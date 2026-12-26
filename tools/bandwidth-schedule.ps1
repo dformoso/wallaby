@@ -41,7 +41,7 @@ function Get-EngineContainers {
         if ($parts.Count -lt 3) { continue }
         $cid, $cname, $cimg = $parts[0], $parts[1], $parts[2]
         if ($cname -eq "wallaby-static") { continue }
-        if ($cname -match '^wallaby-engine-run' -or $cimg -match 'wallaby-engine') {
+        if ($cname -match '^wallaby-engine-run') {
             $ids += $cid
         }
     }

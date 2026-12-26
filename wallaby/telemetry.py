@@ -51,10 +51,20 @@ class Telemetry:
         name = pynvml.nvmlDeviceGetName(self.gpu)
         return name.decode() if isinstance(name, bytes) else name
 
+    @staticmethod
+    def _net_rx_bytes():
+        """Total bytes received on non-loopback interfaces inside the container."""
+        try:
+            nics = psutil.net_io_counters(pernic=True) or {}
+        except OSError:
+            return 0
+        return sum(c.bytes_recv for name, c in nics.items() if not name.lower().startswith("lo"))
+
     def start(self):
         self.begun, self.begun_epoch = time.monotonic(), time.time()
         psutil.cpu_percent(percpu=True)  # the first call has nothing to compare with
         self._io = psutil.disk_io_counters()
+        self._net_rx = self._net_rx_bytes()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
@@ -75,6 +85,10 @@ class Telemetry:
         cores = psutil.cpu_percent(percpu=True)
         memory = psutil.virtual_memory()
         io = psutil.disk_io_counters()
+        rx = self._net_rx_bytes()
+        prev_rx = getattr(self, "_net_rx", None)
+        down_mbps = round(max(0, rx - prev_rx) * 8 / 1e6 / max(1e-3, seconds), 2) if prev_rx is not None else 0.0
+        self._net_rx = rx
         reading = {
             "t": round(at, 1),
             "cpu": round(sum(cores) / len(cores), 1),
@@ -82,6 +96,7 @@ class Telemetry:
             "memory_gb": round((memory.total - memory.available) / 1e9, 2),
             "read_mb_s": round((io.read_bytes - self._io.read_bytes) / 1e6 / seconds, 1),
             "write_mb_s": round((io.write_bytes - self._io.write_bytes) / 1e6 / seconds, 1),
+            "down_mbps": down_mbps,
         }
         self._io = io
         if self.gpu:
@@ -158,6 +173,11 @@ class Telemetry:
             "read_mb_peak": max(each["read_mb_s"] for each in window),
             "write_mb_peak": max(each["write_mb_s"] for each in window),
         }
+        downs = [each["down_mbps"] for each in window if "down_mbps" in each]
+        if downs:
+            result["down_mbps_mean"] = round(sum(downs) / len(downs), 1)
+            result["down_mbps_peak"] = round(max(downs), 1)
+            result["down_mbps_now"] = round(downs[-1], 1)
         host = [each for each in window if any(key in each for key in ("host_cpu", "gpu"))]
 
         def mean_of(key):

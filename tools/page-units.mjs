@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2284,6 +2284,51 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const trkHost = domContext.document.createElement("div");
     dom.genomeStrip(trkHost, dom.TRANSFERS, "tracks");
     assert.ok(trkHost.findAll(n => (n.attrs.class ?? "").includes("dense-bin")).length > 0, "tracks mode draws dense-bin histogram bars above 250 insertions");
+  });
+  check("Run page displays live download speed tile, Download (Mbps) chart with 50 Mbps line, idle state, fallback, and folded table columns", () => {
+    const baseDoc = (finished, telemetry, usage = {}) => ({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, finished },
+      samples: [{ name: "S1", stage: finished ? "done" : "reading" }, { name: "S2", stage: "reading" }],
+      run: { threads: 32, memory_gb: 30, telemetry, usage, jobs: [] },
+    });
+    // Live with download speed
+    dom.setLiveTelemetry([]);
+    dom.setLiveStages(new Map([["S1", { stage: "reading", since: 0 }], ["S2", { stage: "reading", since: 0 }]]));
+    dom.adopt(baseDoc(false, [
+      { t: 0, cpu: 20, cores: [20], memory_gb: 4, read_mb_s: 0, write_mb_s: 0, down_mbps: 12.0 },
+      { t: 5, cpu: 40, cores: [40], memory_gb: 5, read_mb_s: 0, write_mb_s: 0, down_mbps: 48.2 },
+    ]));
+    const prevCreate = domContext.document.createElement;
+    domContext.document.createElement = tag => {
+      const node = prevCreate(tag);
+      if (tag === "canvas") node.getContext = () => ({ scale() {}, fillRect() {}, fillText() {} });
+      return node;
+    };
+    try {
+      const liveRun = dom.viewRun().node;
+      dom.redrawAll();
+      const liveText = liveRun.textContent;
+      assert.match(liveText, /Download48\.2 Mbps/, `live download tile missing: ${liveText}`);
+      assert.match(liveText, /avg 30\.1 · peak 48\.2 Mbps · 2 active/, `live download note missing: ${liveText}`);
+      assert.ok(liveText.includes("Download (Mbps)") && liveText.includes("50 Mbps"), "Download (Mbps) panel or 50 Mbps cap line missing");
+      const foldDetails = liveRun.findAll(n => n.tag === "details" && (n.textContent ?? "").includes("Machine usage table"))[0];
+      assert.ok(foldDetails, "Machine usage table fold missing");
+      foldDetails.make?.();
+      assert.ok(foldDetails.textContent.includes("Down avg") && foldDetails.textContent.includes("Down peak"), "Down avg/peak columns missing in folded table");
+      // Idle 0 Mbps when live
+      dom.adopt(baseDoc(false, [{ t: 0, cpu: 10, cores: [10], memory_gb: 3, read_mb_s: 0, write_mb_s: 0, down_mbps: 0 }]));
+      assert.match(dom.viewRun().node.textContent, /DownloadIdle \(0 Mbps\)/, "idle 0 Mbps tile missing");
+      // Fallback when down_mbps absent on older batch
+      dom.adopt(baseDoc(false, [{ t: 0, cpu: 10, cores: [10], memory_gb: 3, read_mb_s: 0, write_mb_s: 0 }]));
+      const fbText = dom.viewRun().node.textContent;
+      assert.match(fbText, /Download2 downloading/, `fallback active download count missing: ${fbText}`);
+      assert.ok(fbText.includes("speed starts on next batch") && !fbText.includes("Download (Mbps)"), "fallback note/no-chart mismatch");
+    } finally {
+      domContext.document.createElement = prevCreate;
+      dom.setLiveStages(new Map());
+      dom.setLiveTelemetry([]);
+    }
   });
 }
 

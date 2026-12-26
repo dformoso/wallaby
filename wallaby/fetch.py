@@ -73,11 +73,11 @@ def aria_command(url, folder, connections=8):
 
 
 async def run(command, folder):
-    process = await asyncio.create_subprocess_exec(*command, cwd=folder, stdout=asyncio.subprocess.DEVNULL,
-                                                   stderr=asyncio.subprocess.PIPE)
-    _, error = await process.communicate()
+    process = await asyncio.create_subprocess_exec(*command, cwd=folder, stdout=asyncio.subprocess.PIPE,
+                                                   stderr=asyncio.subprocess.STDOUT)
+    output, _ = await process.communicate()
     if process.returncode:
-        raise RuntimeError(f"{command[0]} failed: {error.decode()[-500:]}")
+        raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
 
 
 def transient(error):
