@@ -1820,10 +1820,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(warnFold, "non-legacy warning fold exists");
     assert.ok("open" in warnFold.attrs, "single remaining warning auto-opens fold");
     warnFold.make();
-    for (const expected of ["RNA-seq note kept", "S_FAIL", "Index failed", "not finished", "1 note on this run", "Real run warning"]) {
+    for (const expected of ["RNA-seq note kept", "Index failed", "not finished", "1 note on this run", "Real run warning"]) {
       assert.ok(fullNotices.textContent.includes(expected), `fullNotices missing ${expected}: ${fullNotices.textContent}`);
     }
+    assert.ok(!fullNotices.textContent.includes("S_FAIL") && !fullNotices.textContent.includes("sample failed"), "redundant per-sample failed banner removed from notices()");
     assert.ok(!fullNotices.textContent.includes("more than the page carries"), "legacy library-size warning filtered out on all pages");
+    assert.ok(!/p\s*\{\s*max-width:/.test(css) && !/\.notice\s+p\s*\{\s*max-width:/.test(css) && !/\.sentence\s*\{[^}]*max-width:/.test(css), "style.css removes narrow text-wrapping max-width caps");
 
     // viewInsertions and viewSamples suppress failed-sample banner; viewInsertions also omits Views: bottom nav and empty .after when loose === 0
     const insNoLoose = dom.viewInsertions({ query: new URLSearchParams() }).node;

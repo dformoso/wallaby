@@ -227,8 +227,6 @@ function notices({ overview = false } = {}) {
   const box = h("div", { class: "notices" });
   if (META.note) box.append(notice("warn", h("p", null, META.note)));
   if (!overview) {
-    const failed = SAMPLES.filter(sample => stageOf(sample) === "failed");
-    if (failed.length) box.append(notice("bad", h("p", null, bold(`${plural(failed.length, "sample")} failed: `), failed.slice(0, 5).flatMap((sample, at) => [at ? ", " : "", h("a", { href: sampleHref(sample.name) }, sample.name)]), failed.length > 5 ? ` and ${failed.length - 5} more` : "", `. ${failed.length === 1 ? "Its" : "Their"} insertions are missing from every list here.`)));
     for (const [key, message] of Object.entries(FAILURES)) {
       if (!BY_SAMPLE.has(key)) box.append(notice("bad", h("p", null, bold(`${upper(key)} failed. `), "This belongs to the run, not to one sample."), h("pre", null, message)));
     }
