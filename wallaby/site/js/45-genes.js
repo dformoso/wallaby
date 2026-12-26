@@ -26,7 +26,7 @@ function hotspotsOf(filter) {
 const ofMap = filter => tidy({ tier: filter.tier, kind: filter.kind, family: filter.family, donor: filter.donor, sample: filter.sample });
 const mapFilters = (filter, at, list) => h("div", { class: "filters" }, kindChips(filter, at, list), donorChips(filter, at, list), SAMPLES.length > 1 ? h("div", { class: "menus line" }, fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), filter, at, list)) : null);
 
-function genesOverviewStrip(filter, genes, whereCounts) {
+function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
   const wTot = Math.max(1, sum([...whereCounts.values()], v => v));
   const buckets = [
     ["intron", "Intron", "reg-intron"],
@@ -36,34 +36,41 @@ function genesOverviewStrip(filter, genes, whereCounts) {
   const knownKeys = new Set(buckets.map(([k]) => k));
   const otherN = [...whereCounts.entries()].filter(([k]) => !knownKeys.has(k)).reduce((a, [, v]) => a + v, 0);
   const regItems = [...buckets.map(([k, lbl, cls]) => [k, lbl, whereCounts.get(k) ?? 0, cls]), ...(otherN ? [["", "Other", otherN, "reg-other"]] : [])].filter(([, , n]) => n > 0);
+  const recurrent = genes.filter(g => g.samples >= 2).length;
   const leftCard = h("div", { class: "cs-card" },
     h("h3", null, "Regions"),
     h("div", { class: "reg-bar", role: "img", "aria-label": regItems.map(([, lbl, n]) => `${lbl}: ${n}`).join(", ") },
       regItems.map(([, , n, cls]) => h("i", { class: cls, style: { width: `${(n / wTot * 100).toFixed(1)}%` } }))),
-    h("div", { class: "legend small" }, regItems.map(([key, lbl, n, cls]) => {
-      const content = [h("i", { class: `sw ${cls}` }), `${lbl} (${number(n)})`];
-      return key ? h("a", { class: "reg-link", href: listHref({ ...filter, where: key }) }, content) : h("span", null, content);
-    })));
+    h("div", { class: "reg-rows", role: "list", "aria-label": "Insertion counts by genomic region" }, regItems.map(([key, lbl, n, cls]) => {
+      const share = n / wTot * 100;
+      const body = [
+        h("span", { class: "reg-lbl" }, h("i", { class: `sw ${cls}`, "aria-hidden": "true" }), lbl),
+        h("span", { class: "tg-track", "aria-hidden": "true" }, h("i", { class: cls, style: { width: `${Math.max(3, share).toFixed(1)}%` } })),
+        h("span", { class: "tg-val" }, `${number(n)} (${percent(n / wTot)})`),
+      ];
+      return key ? h("a", { class: "reg-row", role: "listitem", href: listHref({ ...filter, where: key }) }, body)
+        : h("div", { class: "reg-row", role: "listitem" }, body);
+    })),
+    h("div", { class: "reg-stats" },
+      h("span", null, "Genes hit ", h("b", null, number(genes.length))),
+      h("span", null, "Recurrent (2+ samples) ", h("b", null, number(recurrent))),
+      h("span", null, "50 kb hotspots ", spots.length ? h("a", { href: "#hotspots" }, h("b", null, number(spots.length))) : h("b", null, "0"))));
 
   const topGenes = [...genes].sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length || a.best - b.best || a.gene.localeCompare(b.gene)).slice(0, 8);
   const maxS = Math.max(1, top(topGenes.map(g => g.samples)));
-  const svgW = 380, rowH = 22, barH = 13, gLeft = 92, gRight = 76, plotW = svgW - gLeft - gRight, svgH = 10 + topGenes.length * rowH;
-  const gSvg = s("svg", { class: "chart top-genes-chart", width: svgW, height: svgH, viewBox: `0 0 ${svgW} ${svgH}`, role: "group", "aria-label": `Top ${plural(topGenes.length, "gene")} by sample count` });
-  topGenes.forEach((row, i) => {
-    const y = 5 + i * rowH, barW = Math.max(3, row.samples / maxS * plotW);
-    const link = s("a", { href: geneHref(row.gene, askOf(filter)) },
-      s("rect", { x: 0, y: y - 2, width: svgW, height: rowH - 1, rx: 4, fill: "transparent" }),
-      s("text", { x: gLeft - 8, y: y + 11, "text-anchor": "end", class: "fb-label" }, short(row.gene, 12)),
-      s("rect", { x: gLeft, y: y + 1, width: plotW, height: barH, rx: 3, fill: "var(--bg)" }),
-      s("rect", { x: gLeft, y: y + 1, width: barW, height: barH, rx: 3, fill: tierFill(row.best) }),
-      s("text", { x: gLeft + plotW + 8, y: y + 11, class: "num fb-val" }, `${number(row.samples)} (${number(row.rows.length)})`));
-    tipOn(link, () => geneHoverLines(row.gene));
-    gSvg.append(link);
-  });
+  const gList = h("div", { class: "top-genes-chart", role: "list", "aria-label": `Top ${plural(topGenes.length, "gene")} by sample count` },
+    topGenes.map(row => {
+      const link = h("a", { class: "tg-row", role: "listitem", href: geneHref(row.gene, askOf(filter)) },
+        h("span", { class: "tg-lbl" }, short(row.gene, 18)),
+        h("span", { class: "tg-track", "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(4, row.samples / maxS * 100).toFixed(1)}%`, background: tierFill(row.best) } })),
+        h("span", { class: "tg-val" }, `${number(row.samples)} (${number(row.rows.length)})`));
+      tipOn(link, () => geneHoverLines(row.gene));
+      return link;
+    }));
   const rightCard = h("div", { class: "cs-card" },
     h("h3", null, "Top genes ", tipQ("(samples / calls)", "Bar length = distinct samples; parentheses = putative insertions.")),
-    gSvg);
-  return h("section", { class: "cohort-summary", "aria-label": "Gene region breakdown and top genes" }, leftCard, rightCard);
+    gList);
+  return h("section", { class: "cohort-summary genes-summary", "aria-label": "Gene region breakdown and top genes" }, leftCard, rightCard);
 }
 
 function viewGenes(route) {
@@ -76,7 +83,7 @@ function viewGenes(route) {
     for (const transfer of select(filter)) if (transfer.v.where) whereCounts.set(transfer.v.where, (whereCounts.get(transfer.v.where) ?? 0) + 1);
     const where = [...whereCounts.keys()].sort((a, b) => (whereCounts.get(b) ?? 0) - (whereCounts.get(a) ?? 0));
     if (!genes.length && where.length) root.append(h("p", { class: "sentence" }, "Of ", insertionTally(filter), ", ", where.flatMap((name, i) => [i ? (i === where.length - 1 ? " and " : ", ") : "", tally({ ...filter, where: name }, found => `${number(found)} ${found === 1 ? "lies" : "lie"} ${name === "intergenic" ? "between genes" : name === "intron" ? "in an intron" : name === "exon" ? "in an exon" : `in ${name}`}`)]), "."));
-    if (genes.length) root.append(genesOverviewStrip(filter, genes, whereCounts));
+    if (genes.length) root.append(genesOverviewStrip(filter, genes, whereCounts, spots));
     root.append(h("div", { class: "listhead" }, h("p", { role: "status", "data-total": genes.length }, bold(number(genes.length)), ` ${genes.length === 1 ? "gene" : "genes"} hit by ${levelled(filter)}`)));
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([
       { key: "gene", label: "Gene", render: row => tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },

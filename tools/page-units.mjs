@@ -1054,9 +1054,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(lpSvg, "geneLollipop renders SVG");
     assert.equal(lpSvg.findAll(n => n.attrs.class === "lp-exon").length, 2, "draws both exons");
     assert.equal(lpSvg.findAll(n => n.tag === "circle" && !("hidden" in n.attrs)).length, 2, "draws 2 lollipop dots");
-    const strip = dom.genesOverviewStrip({ tier: "all" }, [{ gene: "MYC", rows: dom.TRANSFERS, samples: 2, best: 1 }], new Map([["intron", 1], ["exon", 1]]));
+    const strip = dom.genesOverviewStrip({ tier: "all" }, [{ gene: "MYC", rows: dom.TRANSFERS, samples: 2, best: 1 }], new Map([["intron", 1], ["exon", 1]]), [{ spot: { chr: "chr8" } }]);
     assert.equal(strip.findAll(n => n.attrs.class === "reg-bar").length, 1, "renders region stacked bar");
-    assert.equal(strip.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("top-genes-chart")).length, 1, "renders top genes SVG chart");
+    assert.equal(strip.findAll(n => n.attrs.class === "reg-row").length, 2, "renders region breakdown rows");
+    assert.equal(strip.findAll(n => n.attrs.class === "reg-stats").length, 1, "renders region summary footer");
+    assert.equal(strip.findAll(n => (n.attrs.class ?? "").includes("top-genes-chart")).length, 1, "renders top genes HTML chart");
+    assert.equal(strip.findAll(n => n.attrs.class === "tg-row").length, 1, "renders top genes rows");
   });
   check("Loop 9 adds drawPile crosshair & human gene links, pairTable reach column, joinBalanceStrip, and qcSummaryFacts", () => {
     const contigs = [{ name: "hpv18", label: "hpv18", kind: "virus", length: 7857, circular: true, genes: [] }];
