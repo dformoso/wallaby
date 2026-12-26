@@ -12,7 +12,7 @@ import math
 import re
 
 from .evidence import KINDS
-from .loci import UNIQUE, best_join, read_part, read_row
+from .loci import UNIQUE, best_join, dedup_sample_counts, pool_breakpoints, read_part, read_row
 from .sentinel import annotate_contamination
 from .significance import describe as chance_words, log10_joint
 from .transposon import fingerprint_transfer, has_plasmid_backbone_markers
@@ -117,17 +117,19 @@ def is_sandwich(left, right, start, stop):
     return l_pos > r_pos and start >= r_pos - 5 and stop <= l_pos + 5
 
 
-def has_both_flanks(points, start=None, stop=None):
-    """Whether proven L and R joins exist on the same donor contig within 500 bp and are not a masked-patch sandwich."""
-    lefts = [point for point in points if point.get("flank") == "L" and proven(point)]
-    rights = [point for point in points if point.get("flank") == "R" and proven(point)]
+def has_both_flanks(points, start=None, stop=None, check=proven, sandwich=True):
+    """Whether L and R joins passing `check` share donor contig & orientation within 500 bp and (when `sandwich`) are not a masked patch."""
+    lefts = [point for point in points if point.get("flank") == "L" and check(point)]
+    rights = [point for point in points if point.get("flank") == "R" and check(point)]
     for left in lefts:
         for right in rights:
             if left.get("donor_chrom") and right.get("donor_chrom") and left["donor_chrom"] != right["donor_chrom"]:
                 continue
+            if left.get("orientation") and right.get("orientation") and left["orientation"] != right["orientation"]:
+                continue
             if abs(left["recipient"] - right["recipient"]) > 500:
                 continue
-            if is_sandwich(left, right, start, stop):
+            if sandwich and is_sandwich(left, right, start, stop):
                 continue
             return True
     return False
@@ -354,12 +356,21 @@ def per_sample(members, calling, noise=None, absent=(), cap_tier=None):
             row["locus"], row["best"] = locus["key"], locus["score"]
     found = []
     for row in rows.values():
-        points = row.pop("points")
+        row.pop("points")
         row.pop("best")
-        unique = row.pop("unique")
-        point = best_join(points, calling)
-        row["breakpoint"] = {"recipient": point["recipient"], "donor": point.get("donor")} if point else None
+        row.pop("unique")
         sample_loci = [locus for locus in members if locus["sample"] == row["sample"]]
+        counts = dedup_sample_counts(sample_loci)
+        for key in ("reads", "fragments", "split", "discordant"):
+            row[key] = counts[key]
+        unique = counts["unique"]
+        points = pool_breakpoints(sample_loci, calling.tolerance)
+        point = best_join(points, calling)
+        row["breakpoint"] = (
+            {"recipient": point["recipient"], "donor": point.get("donor"),
+             **({"donor_chrom": point["donor_chrom"]} if point.get("donor_chrom") else {})}
+            if point else None
+        )
         sample_start = min(locus["start"] for locus in sample_loci)
         sample_stop = max(locus["stop"] for locus in sample_loci)
         row["tier"] = tier_of(point, row["discordant"], has_both_flanks(points, sample_start, sample_stop), calling,
@@ -476,7 +487,8 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
         flags.append({"code": "shared_donor_end", "text": f"The same donor base ({transfer['shared_end']['donor']:,}) is joined to {transfer['shared_end']['places']} other places of the "
                                                           "genome in this sample: a stretch at the end of the donor that matches the genome in many places gives this, "
                                                           "and so does an insertion that was copied (check that the reads run well into both genomes)."})
-    joins = Counter((row["breakpoint"]["recipient"], row["breakpoint"]["donor"]) for row in transfer["by_sample"]
+    joins = Counter((row["breakpoint"].get("donor_chrom") or transfer.get("virus"), row["breakpoint"]["recipient"], row["breakpoint"]["donor"])
+                    for row in transfer["by_sample"]
                     if row["breakpoint"] and row["breakpoint"]["donor"] is not None)
     if joins and joins.most_common(1)[0][1] > 1:
         flags.append({"code": "shared_junction", "text": "The same join, to the base, shows in several samples: check for "
@@ -507,6 +519,8 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
         flags.append({"code": "contig_unverified", "text": "Reference-free assembled contig lacks full support (needs >=5 fragments, both flanks, consensus >=0.90 mean agreement, and an MMseqs2/BLAST hit)."})
     if transfer.get("long_homology_cap"):
         flags.append({"code": "long_homology_cap", "text": "Shared microhomology at the join exceeds 20 bp, which exceeds typical MMEJ repair and mimics homologous cross-mapping."})
+    if transfer.get("chimera_dup"):
+        flags.append({"code": "chimera_dup", "text": "Heavy PCR duplication (>4x reads per fragment) collapsed onto a single human start site."})
     contam = transfer.get("contamination") or []
     if contam:
         unexpected = [h for h in contam if h.get("role") != "expected_flora"]
@@ -544,14 +558,19 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     # Track exact joins seen in unexpected kitome calls across >=2 samples (never germline/nuclear)
-    kitome_joins = Counter()
+    kitome_joins = {}
     for each in transfers:
         bp0 = each.get("breakpoint")
-        if resolved(bp0) and _unexpected_kitome_hits(each):
-            kitome_joins[(each.get("virus"), bp0["recipient"], bp0["donor"])] += max(1, len(each.get("samples") or ()))
+        uh = _unexpected_kitome_hits(each)
+        if resolved(bp0) and uh:
+            key = (bp0.get("donor_chrom") or each.get("virus"), bp0["recipient"], bp0["donor"])
+            s_hits = {h["sample"] for h in uh if h.get("sample")}
+            if not s_hits and len(each.get("samples") or ()) == 1:
+                s_hits = {each["samples"][0]}
+            kitome_joins.setdefault(key, set()).update(s_hits)
     for transfer in transfers:
         for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "human_repeat", "outside_known_human_te", "masked_patch", "clipped_mates",
-                      "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "kitome_demoted"):
+                      "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "chimera_dup", "kitome_demoted"):
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         point_now = transfer["breakpoint"]
@@ -630,7 +649,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         low_uniq = bool(transfer["fragments"] and sum(each["unique"] for each in members) < 0.5 * transfer["fragments"])
         shared_te_inside = bool(contig_kind == "shared_te" and transfer.get("human_repeat") and transfer["human_repeat"].get("inside"))
         mh_val = (point or {}).get("microhomology")
-        long_mh_cap = bool(resolved(point) and isinstance(mh_val, (int, float)) and not isinstance(mh_val, bool) and abs(mh_val) > 20)
+        long_mh_cap = bool(resolved(point) and isinstance(mh_val, (int, float)) and not isinstance(mh_val, bool) and mh_val > 20)
         if long_mh_cap:
             transfer["long_homology_cap"] = True
         is_assembled = transfer.get("source") == "assembled" or any(each.get("source") == "assembled" for each in members)
@@ -641,16 +660,18 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         contig_unverified = bool(is_assembled and not _supported_assembled_contig(transfer))
         if contig_unverified:
             transfer["contig_unverified"] = True
-        chimera_dup = bool(
-            (transfer["fragments"] and transfer["reads"] > 4 * transfer["fragments"])
-            and any((each.get("diversity") or {}).get("distinct_human_starts") == 1 for each in members)
-            and transfer["fragments"] >= 2
+        chimera_dup = any(
+            each["fragments"] >= 2 and each["reads"] > 4 * each["fragments"]
+            and (each.get("diversity") or {}).get("distinct_human_starts") == 1
+            for each in members
         )
+        if chimera_dup:
+            transfer["chimera_dup"] = True
         kitome_hits = _unexpected_kitome_hits(transfer)
         kitome_t4 = bool(
             kitome_hits and (
                 any(h.get("fraction", 0.0) >= 0.005 for h in kitome_hits)
-                or (resolved(point) and kitome_joins[(transfer.get("virus"), point["recipient"], point["donor"])] >= 2)
+                or (resolved(point) and len(kitome_joins.get((point.get("donor_chrom") or transfer.get("virus"), point["recipient"], point["donor"]), ())) >= 2)
             )
         )
         if kitome_hits:
@@ -661,11 +682,12 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         control = donor_control(members, transfer.get("virus"), strong, calling)
         sample_cap = 4 if kitome_t4 else 3 if artifact_cap else (2 if (is_assembled and not has_lr_span) else None)
         transfer["by_sample"] = per_sample(members, calling, noise, {each[0] for each in control}, cap_tier=sample_cap)
+        transfer["fragments"] = sum(row["fragments"] for row in transfer["by_sample"])
         checked = real_pairs(members)
         if checked["pairs"] is not None and checked["pairs"] < transfer["discordant"]:
             transfer["counted_pairs"] = checked["pairs"]
         transfer["tier"] = tier_of(point, transfer["discordant"], transfer["both_flanks"], calling, checked["pairs"])
-        before = tier_of(point, transfer["discordant"], {"L", "R"} <= {each["flank"] for each in transfer["joins"] if resolved(each)}, calling, floor=False)
+        before = tier_of(point, transfer["discordant"], has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], check=resolved, sandwich=False), calling, floor=False)
         transfer["significant"] = True
         if noise:
             transfer["log10_e"] = round(log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0)) for row in transfer["by_sample"]],

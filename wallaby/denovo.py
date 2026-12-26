@@ -603,7 +603,7 @@ def sites_to_loci(sample_name, sites, start_id=1):
             "split": site["left_clips"],
             "clipped": site["left_clips"],
             "fragments": site["left_clips"],
-            "microhomology": max(0, site["tsd_bp"]) if site.get("tsd_bp", 0) > 0 else site.get("tsd_bp", 0),
+            "microhomology": max(0, site.get("tsd_bp", 0)),
             "reach": [min(150, l_len), max(l_len, merged_len // 2)],
         }
         bp_right = {
@@ -616,7 +616,7 @@ def sites_to_loci(sample_name, sites, start_id=1):
             "split": site["right_clips"],
             "clipped": site["right_clips"],
             "fragments": site["right_clips"],
-            "microhomology": max(0, site["tsd_bp"]) if site.get("tsd_bp", 0) > 0 else site.get("tsd_bp", 0),
+            "microhomology": max(0, site.get("tsd_bp", 0)),
             "reach": [min(150, r_len), max(r_len, merged_len // 2)],
         }
         q_mode = site.get("q_mode") or "keep"

@@ -40,11 +40,12 @@ const HELD_CAUSES = [
   ["clipped_mates", "most human-side matches of its unresolved pairs are clipped on both ends (embedded short match, not a full human mate)"],
   ["contig_unverified", "its reference-free assembled contig lacks full support (≥5 fragments, both flanks, consensus ≥0.90, MMseqs2/BLAST hit)"],
   ["long_homology_cap", "shared microhomology at the join exceeds 20 bp"],
+  ["chimera_dup", "heavy PCR duplication (>4×) collapsed at one host start site"],
   ["organism_background", "unexpected bulk kitome/organism DNA was detected in the sample"],
 ];
 const heldText = v => {
   const causes = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([, text]) => text);
-  return `Held back: the engine's earlier rule would have called this ${tierWord(v.held)}, and its checks lowered it to ${tierWord(3)}${causes.length ? `, because ${causes.join("; ")}` : ""}. Its reads are kept.`;
+  return `Held back: the engine's earlier rule would have called this ${tierWord(v.held)}, and its checks lowered it to ${tierWord(v.tier)}${causes.length ? `, because ${causes.join("; ")}` : ""}. Its reads are kept.`;
 };
 // The cautions that the checks add, beside the engine's own
 const CHECK_CAUTIONS = {
@@ -80,7 +81,7 @@ function pairEvidence(loci) {
         }
       }
       if (!(flags & 2) || (flags & 1) || !human.length || !donor.length) continue; // a pair that matches both genomes, fits only here and is no split read
-      const key = `${human.map(part => part.join(",")).sort()}|${donor.map(part => part.join(",")).sort()}`;
+      const key = [...human, ...donor].map(p => `${p[4]}:${p[4] === "+" ? p[0] : p[1]}`).sort().join(",");
       if (seen.has(key)) continue;
       seen.add(key);
       places.add(`${locus.chr}:${human[0][0]}:${human[0][4]}`);
@@ -113,7 +114,7 @@ function checklistOf(transfer, v, words = false) {
   // 1. the join read through, by enough fragments
   const ends = resolved && both ? endsOf(v.joins, point) : { left: point, right: null };
   const resolvedEnds = [ends.left, ends.right].filter(end => end && end.donor != null && (end.split ?? 0) > 0);
-  put("joined", resolvedEnds.length && resolvedEnds.every(end => end.split >= SPLIT_MIN) ? "pass" : "fail", () => (resolved ? plural(point.split, "split fragment") : "no split read at the best join"));
+  put("joined", resolvedEnds.length && resolvedEnds.every(end => end.split >= SPLIT_MIN) ? "pass" : "fail", () => (resolved ? (resolvedEnds.length > 1 ? `L ${number(ends.left.split)}, R ${number(ends.right.split)} split fragments` : plural(point.split, "split fragment")) : "no split read at the best join"));
   // 2. read reach on both genomes (worse of page numbers vs engine short_overhang)
   const reach = resolved ? point.reach : null, shortest = reach ? Math.min(...reach) : null, shortByNumbers = Boolean(reach) && shortest < REACH_MIN, shortByEngine = resolved && v.engineCodes.includes("short_overhang");
   put("reach", shortByNumbers || shortByEngine ? "fail" : !resolved || !reach ? "na" : "pass", () => {
@@ -146,7 +147,7 @@ function checklistOf(transfer, v, words = false) {
     return `${pairsNote()} · ${unknown ? "engine failed" : pairsOk ? "page passed, engine failed" : "page & engine failed"}: ${counts}`;
   });
   // 4. the bases that both genomes share at the join, and the gap between the two ends
-  const homology = resolved && point.microhomology != null ? Math.abs(point.microhomology) : null;
+  const homology = resolved && point.microhomology != null && point.microhomology >= 0 ? point.microhomology : null;
   put("homology", !resolved || homology == null ? "na" : homology <= HOMOLOGY_MAX ? "pass" : "fail", () => (homology == null ? "" : plural(homology, "base")));
   if (homology != null && homology > HOMOLOGY_MAX) caution("long_homology", { n: homology });
   const gap = both && ends.left && ends.right ? Math.abs(ends.right.recipient - ends.left.recipient) : null;
@@ -206,7 +207,7 @@ const EVIDENCE_FACTORS = [
         if (sides.length) { a.push(`Split overhang stops short of 35 bp on ${sides.join(" and ")}`); b = true; }
       }
       if (c.has("few_split_reads")) a.push(`Low split-read share (${shareText(v.fragments ? v.chimeric / v.fragments : 0)}, under 10%)`);
-      if (c.has("long_homology") && p?.microhomology != null) a.push(`Long shared sequence at join (${number(Math.abs(p.microhomology))} bp, >10 bp)`);
+      if (c.has("long_homology") && p?.microhomology > 0) a.push(`Long shared sequence at join (${number(p.microhomology)} bp, >10 bp)`);
       if (c.res && !c.has("short_overhang") && !c.has("short_donor_overhang") && !c.has("short_host_overhang")) {
         const r = p?.reach ? ` (reach ${number(p.reach[0])}/${number(p.reach[1])} bp)` : "";
         const sh = v.fragments && v.chimeric / v.fragments >= SPLIT_SHARE ? `, ${shareText(v.chimeric / v.fragments)} split` : "";
@@ -219,7 +220,7 @@ const EVIDENCE_FACTORS = [
   },
   {
     id: "pairs", label: "Spanning pairs",
-    codes: ["short_mates", "pairs_one_stretch", "clipped_mates", "duplicates"],
+    codes: ["short_mates", "pairs_one_stretch", "clipped_mates", "duplicates", "chimera_dup"],
     eval(_, v, c) {
       const a = [], f = [], s = c.seen, st = c.state("pairs");
       let b = false;

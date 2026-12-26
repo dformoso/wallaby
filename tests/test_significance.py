@@ -58,3 +58,11 @@ def test_the_formula_agrees_with_fragments_thrown_at_random():
     for need, total in seen.items():
         expected = 10 ** log10_chains(need, count, genome, reach)
         assert total / replicates == pytest.approx(expected, rel=0.15), need
+
+
+def test_log10_joint_matches_chains_and_includes_poisson_decay():
+    # [C9] Single-sample delegates exactly to log10_chains even at extreme noise
+    for alone, k in ((1e7, 10), (1e8, 10), (1e9, 1)):
+        assert log10_joint([(k, alone)], HUMAN, 450) == pytest.approx(log10_chains(k, alone, HUMAN, 450), rel=1e-12)
+    # Multi-sample includes -rate * reach / LN10 per sample (never stays near +6.84 at alone=1e9)
+    assert log10_joint([(1, 1e9), (1, 1e9)], HUMAN, 450) < -100

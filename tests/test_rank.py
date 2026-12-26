@@ -53,9 +53,9 @@ def test_a_cut_never_reaches_the_second_tier_without_many_spanning_pairs():
 
 def test_the_surest_come_first_and_ties_go_to_the_most_samples():
     weak = [locus("a", 1, [point(100, 1, donor=5)], fragments=1, discordant=0, split=1)]
-    strong_one = [locus("a", 2, [point(5000, 8, donor=7), point(5005, 6, donor=900, flank="R", orientation="-")], discordant=3, chr="chr2")]
-    strong_two = [locus("a", 3, [point(9000, 8, donor=7), point(9005, 6, donor=900, flank="R", orientation="-")], discordant=3, chr="chr3"),
-                  locus("b", 4, [point(9000, 8, donor=7), point(9005, 6, donor=900, flank="R", orientation="-")], discordant=3, chr="chr3")]
+    strong_one = [locus("a", 2, [point(5000, 8, donor=7), point(5005, 6, donor=900, flank="R", orientation="+")], discordant=3, chr="chr2")]
+    strong_two = [locus("a", 3, [point(9000, 8, donor=7), point(9005, 6, donor=900, flank="R", orientation="+")], discordant=3, chr="chr3"),
+                  locus("b", 4, [point(9000, 8, donor=7), point(9005, 6, donor=900, flank="R", orientation="+")], discordant=3, chr="chr3")]
     loci = weak + strong_one + strong_two
     transfers = [transfer(weak, chr="chr1", discordant=0), transfer(strong_one, chr="chr2", discordant=3),
                  transfer(strong_two, chr="chr3", discordant=6)]
@@ -333,7 +333,7 @@ def test_a_row_that_is_not_a_uniquely_placed_pair_with_one_mate_on_each_genome_i
 
 
 def test_both_ends_are_found_only_when_each_join_is_proven():
-    left, right = {**point(100, 3, donor=50), "reach": [120, 90]}, {**point(130, 3, donor=70, flank="R", orientation="-"), "reach": [90, 22]}
+    left, right = {**point(100, 3, donor=50), "reach": [120, 90]}, {**point(130, 3, donor=70, flank="R", orientation="+"), "reach": [90, 22]}
     members = [locus("a", 1, [left, right], discordant=0, fragments=6)]
     one = rank_transfers([transfer(members, discordant=0)], members, CALLING, 1, "hiv")[0]
     assert not one["both_flanks"] and one["tier"] == 2 and "one_sided" in {each["code"] for each in one["flags"]}  # the second end does not count: no read runs 35 bases into the donor there
@@ -494,7 +494,7 @@ def test_a_sample_is_judged_from_3_fragments_and_fails_above_twice_its_reads_of_
 
 
 def test_a_call_that_was_confirmed_by_both_ends_and_has_no_end_proven_remembers_that_it_was_confirmed():
-    left, right = {**point(100, 3, donor=50), "reach": [120, 20]}, {**point(130, 3, donor=70, flank="R", orientation="-"), "reach": [90, 22]}
+    left, right = {**point(100, 3, donor=50), "reach": [120, 20]}, {**point(130, 3, donor=70, flank="R", orientation="+"), "reach": [90, 22]}
     members = [locus("a", 1, [left, right], discordant=3, fragments=6)]  # three pairs: the rule as it was did not cap a short overhang that so many pairs span
     one = rank_transfers([transfer(members, discordant=3)], members, CALLING, 1, "hiv")[0]
     assert one["tier"] == 3 and one["held"] == 1  # as it was: 3 fragments and both ends found, which is Confirmed
@@ -927,3 +927,71 @@ def test_publication_proven_assembled_caps_kitome_vs_flora_and_mmej():
     # 5. chrM sets compartment="mitochondrial" while staying tier=3
     r_mito = rank_transfers([transfer(m1, chr="chrM", virus="HIV-1", split=6, discordant=1)], m1, CALLING, 1, "panel")[0]
     assert r_mito["tier"] == 3 and r_mito["compartment"] == "mitochondrial"
+
+
+def test_round2_rank_and_loci_regressions():
+    from wallaby.loci import dedup_sample_counts, merge_samples, pool_breakpoints
+    from wallaby.rank import has_both_flanks
+
+    # [C1] Negative deletion microhomology does not trigger long_homology_cap
+    bp_neg = {**point(1000, 6, donor=50), "reach": [90, 90], "microhomology": -24}
+    m_neg = [locus("s1", 1, [bp_neg], chr="chr1", start=900, stop=1200, fragments=7, unique=7, split=6, discordant=1)]
+    r_neg = rank_transfers([transfer(m_neg, chr="chr1", split=6, discordant=1)], m_neg, CALLING, 1, "panel")[0]
+    assert r_neg["tier"] == 1 and "long_homology_cap" not in r_neg
+
+    # [C2] per_sample pools/sorts points before best_join (strong split beats earlier weak cut)
+    weak_cut = point(1000, 2, donor=None, split=0)
+    strong_sp = {**point(1050, 8, donor=25, split=8), "reach": [70, 70]}
+    l1 = locus("s1", 1, [weak_cut], chr="chr1", start=900, stop=1050, fragments=2, split=0, discordant=0, score=2.0)
+    l2 = locus("s1", 2, [strong_sp], chr="chr1", start=1000, stop=1200, fragments=8, split=8, discordant=1, score=8.0)
+    t_ps = transfer([l1, l2], chr="chr1", split=8, discordant=1, breakpoint=strong_sp, joins=[strong_sp, weak_cut])
+    r_ps = rank_transfers([t_ps], [l1, l2], CALLING, 1, "panel")[0]
+    assert r_ps["by_sample"][0]["breakpoint"]["donor"] == 25 and r_ps["by_sample"][0]["tier"] == 1
+
+    # [C3 + C11] has_both_flanks rejects opposite orientations for both proven and resolved checks
+    l_p = {**point(1000, 5, donor=10, flank="L", orientation="+"), "reach": [60, 60]}
+    r_m = {**point(1010, 5, donor=90, flank="R", orientation="-"), "reach": [60, 60]}
+    assert has_both_flanks([l_p, r_m], 900, 1200) is False
+    assert has_both_flanks([l_p, r_m], 900, 1200, check=lambda p: p.get("donor") is not None) is False
+
+    # [C4] shared_junction includes donor_chrom (different donor contigs do not collide)
+    pa = {**point(1000, 6, donor=50), "donor_chrom": "D1", "reach": [70, 70]}
+    pb = {**point(1000, 6, donor=50), "donor_chrom": "D2", "reach": [70, 70]}
+    la = locus("s1", 1, [pa], chr="chr1", start=900, stop=1200, fragments=6, unique=6, split=6, discordant=1)
+    lb = locus("s2", 2, [pb], chr="chr1", start=900, stop=1200, fragments=6, unique=6, split=6, discordant=1)
+    t_diff = transfer([la, lb], chr="chr1", virus="D1", split=12, discordant=2, breakpoint=pa, joins=[pa, pb])
+    r_diff = rank_transfers([t_diff], [la, lb], CALLING, 2, "panel")[0]
+    assert "shared_junction" not in {f["code"] for f in r_diff["flags"]}
+
+    # [C5] pool_breakpoints keeps paired reach+microhomology from single best entry, never componentwise max
+    u1 = {**point(1000, 4, donor=50), "reach": [41, 20], "microhomology": 0}
+    u2 = {**point(1001, 4, donor=50), "reach": [22, 40], "microhomology": 2}
+    pooled = pool_breakpoints([{"breakpoints": [u1]}, {"breakpoints": [u2]}], tolerance=3)[0]
+    assert pooled["reach"] in ([41, 20], [22, 40]) and min(pooled["reach"]) < 35
+
+    # [C6] dedup_sample_counts + merge_samples subtract same-sample bridging reads shared across detail
+    shared_row = [0, "R_BRIDGE", [[950, 1000, 0, 0, "+"]], [[10, 60, 0, 0, "+"]], UNIQUE]
+    d1 = locus("s1", 1, [strong_sp], chr="chr1", start=900, stop=1050, reads=3, fragments=3, split=0, discordant=3, unique=3, detail=[shared_row])
+    d2 = locus("s1", 2, [strong_sp], chr="chr1", start=1380, stop=1500, reads=2, fragments=2, split=0, discordant=2, unique=2, detail=[shared_row])
+    assert dedup_sample_counts([d1, d2])["discordant"] == 4
+    merged = merge_samples([d1, d2], CALLING)[0]
+    assert merged["reads"] == 4 and merged["discordant"] == 4
+
+    # [C7] chimera_dup requires reads > 4*frags and frags >= 2 and starts == 1 on the SAME member
+    m_ok1 = locus("s1", 1, [strong_sp], chr="chr1", start=900, stop=1200, reads=100, fragments=20, split=8, discordant=2, unique=20, diversity={"distinct_human_starts": 10})
+    m_ok2 = locus("s2", 2, [strong_sp], chr="chr1", start=900, stop=1200, reads=2, fragments=1, split=1, discordant=0, unique=1, diversity={"distinct_human_starts": 1})
+    r_cd_ok = rank_transfers([transfer([m_ok1, m_ok2], chr="chr1", reads=102, split=9, discordant=2, breakpoint=strong_sp, joins=[strong_sp])], [m_ok1, m_ok2], CALLING, 2, "panel")[0]
+    assert r_cd_ok["tier"] == 1 and "chimera_dup" not in r_cd_ok
+    m_bad = locus("s1", 3, [strong_sp], chr="chr2", start=900, stop=1200, reads=40, fragments=3, split=3, discordant=0, unique=3, diversity={"distinct_human_starts": 1})
+    r_cd_bad = rank_transfers([transfer([m_bad], chr="chr2", reads=40, split=3, discordant=0, breakpoint=strong_sp, joins=[strong_sp])], [m_bad], CALLING, 1, "panel")[0]
+    assert r_cd_bad["tier"] == 3 and r_cd_bad.get("chimera_dup") is True and "chimera_dup" in {f["code"] for f in r_cd_bad["flags"]}
+
+    # [C8] kitome_joins counts distinct unexpected-kitome samples (not transfer len(samples))
+    contigs = [{"name": "ISFn1", "label": "ISFn1", "kind": "bacterial_te", "length": 1200, "info": {"Organism": "Fusobacterium nucleatum"}}]
+    rep_low = {"checked": 1000, "k": 21, "species": {"oral_flora": {"reads": 1, "checked": 1000, "fraction": 0.001, "risk": "moderate"}}}
+    rep_clean = {"checked": 1000, "k": 21, "species": {}}
+    ka = locus("s1", 1, [strong_sp], chr="chr1", start=900, stop=1200, fragments=6, unique=6, split=6, discordant=1)
+    kb = locus("s2", 2, [strong_sp], chr="chr1", start=900, stop=1200, fragments=6, unique=6, split=6, discordant=1)
+    t_k = transfer([ka, kb], chr="chr1", virus="ISFn1", split=12, discordant=2, breakpoint=strong_sp, joins=[strong_sp])
+    r_k = rank_transfers([t_k], [ka, kb], CALLING, 2, "panel", contigs=contigs, sample_reports={"s1": rep_low, "s2": rep_clean}, sample_meta={"s1": {"tissue": "whole blood"}, "s2": {"tissue": "whole blood"}})[0]
+    assert r_k["kitome_demoted"] == 3 and r_k["tier"] == 3

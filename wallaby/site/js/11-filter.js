@@ -178,7 +178,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   known_human_te_site: "known human TE site", negative_control: "negative control",
   mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "masked donor repeat patch",
   clipped_mates: "double-clipped host mates", flora_chimera_risk: "expected flora chimera risk",
-  contig_unverified: "unverified ref-free contig", long_homology_cap: "excessive homology (>20 bp)",
+  contig_unverified: "unverified ref-free contig", long_homology_cap: "excessive homology (>20 bp)", chimera_dup: "single-start PCR chimera",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {

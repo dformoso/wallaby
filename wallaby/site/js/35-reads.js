@@ -261,7 +261,7 @@ function layoutOf(pairs, frame, width, least_ = {}) {
   const open = end => (end && end.state !== "read" ? gap : 0), before = end => (end?.state === "near" ? gap : 0);
   const middle = frame.whole ? 0 : frame.left && frame.right ? (farDonor ? zone : narrow ? 22 : 40) : farDonor ? zone : narrow ? 16 : 28;
   const spare = (has.hl ? 0 : stub) + (has.hr ? 0 : stub) + open(frame.left) + open(frame.right) + before(frame.left) + before(frame.right) + middle + (farL ? zone : 0) + (farR ? zone : 0);
-  const k = Math.max(0.05, (width - spare) / Math.max(1, bases.hl + bases.dl + bases.dr + bases.hr + (frame.whole ?? 0)));
+  const k = Math.max(0.001, (width - spare) / Math.max(1, bases.hl + bases.dl + bases.dr + bases.hr + (frame.whole ?? 0)));
   // the borders, from left to right
   const x = { from: farL ? zone : 0 };
   x.left = x.from + (has.hl ? bases.hl * k : stub) + before(frame.left); // human ends, the donor begins
@@ -472,9 +472,9 @@ function appendLongReads(graph, reads, width, full) {
   if (!list?.length) return;
   const lrH = 22, lrSvg = s("svg", { class: "rrows lr-rows", width: full, height: list.length * lrH, viewBox: `0 0 ${full} ${list.length * lrH}`, role: "img", "aria-label": `${plural(list.length, "single-molecule long read")}` }), lrFill = arrows(lrSvg, lrH, 12);
   const fmtBp = bp => (bp >= 1000 ? `${fixed(bp / 1000, 1)} kb` : `${number(Math.round(bp))} bp`);
-  const medIns = median(list.map(lr => Math.max(0, lr[3][1] - lr[3][0]))), medL = median(list.map(lr => Math.max(0, lr[2][1] - lr[2][0]))), medR = median(list.map(lr => Math.max(0, lr[4][1] - lr[4][0]))), nDx = list.filter(lr => lr[5]).length;
+  const medIns = median(list.map(lr => Math.max(0, lr[3][1] - lr[3][0]))), medL = median(list.map(lr => Math.max(0, lr[2][1] - lr[2][0]))), medR = median(list.map(lr => Math.max(0, lr[4][1] - lr[4][0]))), nDx = list.filter(lr => lr[5]).length, inW = width - 12 - (nDx && full === width ? 20 : 0);
   list.forEach((lr, idx) => {
-    const [name, rLen, hL, dSpan, hR, dx, bins = ""] = lr, y = idx * lrH + lrH / 2, len = Math.max(1, rLen || 1), px = q => 6 + (q / len) * (width - 12);
+    const [name, rLen, hL, dSpan, hR, dx, bins = ""] = lr, y = idx * lrH + lrH / 2, len = Math.max(1, rLen || 1), px = q => 6 + (q / len) * inW;
     const g = s("g");
     readBar(g, { x0: px(hL[0]), x1: px(hL[1]), y, bar: 12, genome: "human", fill: lrFill(hL[2] !== "-") });
     readBar(g, { x0: px(dSpan[0]), x1: px(dSpan[1]), y, bar: 12, genome: "donor", fill: lrFill(dSpan[2] !== "-") });
@@ -483,7 +483,7 @@ function appendLongReads(graph, reads, width, full) {
       const ch = bins[bi];
       if (ch === ".") continue;
       const lv = Number(ch) / 9;
-      g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * (width - 12)).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
+      g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * inW).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
     }
     if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "dx"));
     tipOn(g, [name, `${number(len)} bp · ins ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex (dx:i:1)" : "Q20+ single-molecule"}`, bins ? `5mC CpG bins: ${bins}` : "no CpG bins"]);
@@ -510,7 +510,12 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
   const leftOther = frame.left ? (frame.left.donor != null ? number(frame.left.donor) : "unknown") : "", rightOther = frame.right ? (frame.right.donor != null ? number(frame.right.donor) : "unknown") : "";
   const leftEndX = frame.left ? inside(x.donorL + 5, "start", leftOther) + wide(leftOther) : 0, rightStartX = frame.right ? inside(x.donorR - 5, "end", rightOther) - wide(rightOther) : width;
   const pillInline = Boolean(tsd && !tight && rightStartX - leftEndX >= pw + 10);
-  const high = tsd && !pillInline ? 82 : 66, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
+  const jList = [[frame.left, humanL, x.donorL, 1], [frame.right, humanR, x.donorR, -1]].filter(([e]) => e).map(([e, hm, dn, w]) => {
+    const mine = `${e.state === "near" ? (narrow ? "~" : "near ") : ""}${number(e.at)}`, other = e.donor != null ? number(e.donor) : "unknown";
+    const ah = inside(hm - w * 5, w > 0 ? "end" : "start", mine), ad = inside(dn + w * 5, w > 0 ? "start" : "end", other);
+    return { hm, dn, w, mine, other, meet: w > 0 ? ah + 3 > ad : ad + 3 > ah };
+  });
+  const twoLine = Boolean((tight && frame.right) || jList.some(j => j.meet)), high = tsd && !pillInline ? (twoLine ? 96 : 82) : 66, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
   const text = (at, high_, words, anchor, name = "") => svg.append(s("text", { x: inside(at, anchor, words), y: high_, "text-anchor": anchor, class: name }, words));
   // human on the left and on the right; hollow where no end was found
   const hTipFn = () => chrHoverLines(reads.chr), dTipFn = () => donorHoverLines(frame.joinDonor ?? reads.donor);
@@ -541,15 +546,12 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
   if (has.hr) notch(humanR, 1, (to - humanR) / k);
   if (frame.whole) notch(x.donorL, 1, frame.whole); else { if (frame.left) notch(x.donorL, 1, (x.middle0 - x.donorL) / k); if (frame.right) notch(x.donorR, -1, (x.donorR - x.middle1) / k); }
   // the join in numbers: the last human base and the first donor base, or the other way round
-  for (const [end, human, donor, way] of [[frame.left, humanL, x.donorL, 1], [frame.right, humanR, x.donorR, -1]]) {
-    if (!end) continue;
-    const mine = `${end.state === "near" ? (narrow ? "~" : "near ") : ""}${number(end.at)}`, other = end.donor != null ? number(end.donor) : "unknown";
-    const atHuman = inside(human - way * 5, way > 0 ? "end" : "start", mine), atDonor = inside(donor + way * 5, way > 0 ? "start" : "end", other), meet = way > 0 ? atHuman + 3 > atDonor : atDonor + 3 > atHuman; // the two would run into each other: the second goes on a line below
-    text(human - way * 5, low, mine, way > 0 ? "end" : "start", "num");
-    text(donor + way * 5, (tight && way < 0) || meet ? low + 13 : low, other, way > 0 ? "start" : "end", "num");
+  for (const j of jList) {
+    text(j.hm - j.w * 5, low, j.mine, j.w > 0 ? "end" : "start", "num");
+    text(j.dn + j.w * 5, (tight && j.w < 0) || j.meet ? low + 13 : low, j.other, j.w > 0 ? "start" : "end", "num");
   }
   if (tsd) {
-    const cx = clamp((x.left + x.right) / 2, pw / 2 + 4, width - pw / 2 - 4), py = pillInline ? low - 11 : low + 5;
+    const cx = clamp((x.left + x.right) / 2, pw / 2 + 4, width - pw / 2 - 4), py = pillInline ? low - 11 : twoLine ? low + 18 : low + 5;
     svg.append(tipOn(s("g", { class: "tsd-pill", role: "note" },
       s("rect", { x: (cx - pw / 2).toFixed(1), y: py, width: pw.toFixed(1), height: 16, rx: 8 }),
       s("text", { x: cx.toFixed(1), y: py + 11.5, "text-anchor": "middle" }, pillText)), () => tsdTip(tsd, reads.chr)));
@@ -650,7 +652,7 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
     if (on) {
       const tx0 = on.x(pileTsd.start), tx1 = on.x(pileTsd.end + 1), bw = Math.max(4, tx1 - tx0), cx = (tx0 + tx1) / 2;
       head.append(tipOn(s("rect", { x: (cx - bw / 2).toFixed(1), y: 22, width: bw.toFixed(1), height: floor - 22, class: "tsd-band" }), () => tsdTip(pileTsd, reads.chr)));
-      head.append(tipOn(s("text", { x: clamp(cx, 28, width - 28).toFixed(1), y: 14, "text-anchor": "middle", class: "tsd-lbl" }, `TSD ${number(pileTsd.bp)} bp`), () => tsdTip(pileTsd, reads.chr)));
+      head.append(tipOn(s("text", { x: clamp(cx, 28, width - 28).toFixed(1), y: 26, "text-anchor": "middle", class: "tsd-lbl" }, `TSD ${number(pileTsd.bp)} bp`), () => tsdTip(pileTsd, reads.chr)));
     }
   }
   for (const { words, px, half, x, y } of names) {
@@ -714,8 +716,8 @@ function crossDonorSide(human, donor) {
 // Genes in the stretches shown: a line from start to end, a box for each exon
 function genesUnder(stretches, genes, width, { own = true } = {}) {
   const lanes = [];
-  for (const gene of genes) for (const each of stretches) {
-    const from = Math.max(each.from, gene.start), to = Math.min(each.to, gene.end);
+  for (const gene of genes) for (const each of stretches) for (const [gs, ge] of gene.pieces ?? [[gene.start, gene.end]]) {
+    const from = Math.max(each.from, gs), to = Math.min(each.to, ge);
     if (to < from) continue;
     const x0 = each.x(from), x1 = each.x(to + 1), long = Math.max(x1 - x0, gene.name.length * 7 + 14);
     let lane = lanes.find(one => one.end + 8 < x0);

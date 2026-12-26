@@ -194,3 +194,17 @@ def test_discover_from_cram_requires_ref_and_streams_per_chrom(tmp_path):
     assert sites[0]["merged_contig"] == inserted
     assert sites[0]["q_mode"] == "drop"
     assert sites[0]["baseq_mean"] is None
+
+
+def test_sites_to_loci_clamps_negative_tsd_microhomology():
+    # [C1] Negative tsd_bp (host deletion) stays >= 0 in breakpoint microhomology
+    site = {
+        "chr": "chr1", "left_pos": 1000, "right_pos": 1024, "tsd_bp": -24,
+        "left_clips": 4, "right_clips": 4, "total_clips": 8, "distinct_starts": 8,
+        "left_contig": "A" * 40, "right_contig": "C" * 40, "merged_contig": "G" * 60,
+        "merged": True, "overlap_bp": 12, "assembly_mode": "merged", "mean_agreement": 0.99,
+        "max_depth": 4, "overhang_mismatch_rate": 0.0, "low_complexity": False, "consensus_ok": True,
+        "classification": {"status": "known_match", "top_hit": "VIRAL|X"},
+    }
+    loc = sites_to_loci("S1", [site])[0]
+    assert all(bp["microhomology"] == 0 for bp in loc["breakpoints"])

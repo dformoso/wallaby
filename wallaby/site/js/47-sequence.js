@@ -70,7 +70,7 @@ function sequenceBlock(contig, o, ready) {
       const letter = sequence[p - 1], safe = /^[A-Za-z]$/.test(letter) ? letter.toUpperCase() : "x";
       const joins = bySite.get(p);
       let cls = safe + (region && p >= region[0] && p <= region[1] ? " sel" : "") + (state.mark === p ? " mark" : "");
-      if (joins) { const best = Math.min(...joins.map(join => join.tier || 4)); html += `<a class="${cls} j j${best}" href="${insertionHref({ id: joins[0].transfer })}" title="${joins.slice(0, 6).map(join => `insertion ${join.transfer}, ${tierWord(join.tier)}, ${join.flank === "L" ? "left" : "right"} end`).join("; ")}${joins.length > 6 ? ` and ${joins.length - 6} more` : ""}">${letter}</a>`; }
+      if (joins) { const best = Math.min(...joins.map(join => join.tier || 9)) % 9; html += `<a class="${cls} j j${best}" href="${insertionHref({ id: joins[0].transfer })}" title="${joins.slice(0, 6).map(join => `insertion ${join.transfer}, ${tierWord(join.tier)}, ${join.flank === "L" ? "left" : "right"} end`).join("; ")}${joins.length > 6 ? ` and ${joins.length - 6} more` : ""}">${letter}</a>`; }
       else html += `<i class="${cls}">${safe === "X" ? "·" : letter}</i>`;
       if ((p - first) % 10 === 9 || p === last) html += "</span>";
     }
@@ -106,7 +106,7 @@ function sequenceBlock(contig, o, ready) {
     for (const [index, node] of lines) if (index < first || index > last) { node.remove(); lines.delete(index); }
     for (let index = first; index <= last; index++) if (!lines.has(index)) { const node = lineNode(index); lines.set(index, node); spacer.append(node); }
     const shownFrom = clamp(Math.floor(Math.max(0, top0) / lineH), 0, total - 1) * per + 1, shownTo = Math.min(length, shownFrom + Math.floor(height / lineH) * per - 1);
-    const here = contig.genes.filter(gene => gene.end >= shownFrom && gene.start <= shownTo).map(gene => gene.name);
+    const here = contig.genes.filter(gene => (gene.pieces ?? [[gene.start, gene.end]]).some(([a, b]) => b >= shownFrom && a <= shownTo)).map(gene => gene.name);
     const mark = state.mark != null ? ` · base ${number(state.mark)}${bySite.get(state.mark) ? `, where insertion ${bySite.get(state.mark)[0].transfer} joins` : ""}${featureText(state.mark, contig) ? `, ${featureText(state.mark, contig)}` : ""}` : "";
     const regGc = state.region ? gcPercent(sequence.slice(state.region[0] - 1, state.region[1])) : null;
     const region = state.region ? ` · region ${number(state.region[0])}–${number(state.region[1])} (${plural(state.region[1] - state.region[0] + 1, "base")}${regGc != null ? `, ${fixed(regGc, 1)}% GC` : ""})` : "";
@@ -225,7 +225,7 @@ function sequenceBlock(contig, o, ready) {
   ready({ jump, setRegion });
   later(() => {
     layout();
-    if (o.region && /^\d+-\d+$/.test(o.region)) { const [a, b] = o.region.split("-").map(Number); state.region = [clamp(a, 1, length), clamp(b, 1, length)]; }
+    if (o.region && /^\d+-\d+$/.test(o.region)) { const [a, b] = o.region.split("-").map(Number); state.region = [clamp(Math.min(a, b), 1, length), clamp(Math.max(a, b), 1, length)]; }
     if (o.gene) { const gene = contig.genes.find(each => each.name === o.gene); if (gene) { state.region = [gene.start, gene.end]; state.mark = gene.start; } }
     const left = seqMemory.get(contig.name);
     if (state.mark != null || state.region) { jump(state.mark ?? state.region[0]); box.scrollIntoView({ block: "start", behavior: "instant" }); }

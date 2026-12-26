@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2769,6 +2769,95 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const cohOv = dom.overviewBlock({ sample: "S2" });
     const s1Row = cohOv.findAll(n => n.tag === "tr" && n.attrs.class === "cm-child" && n.textContent.includes("S1"))[0];
     assert.equal(s1Row?.findAll(n => n.attrs["data-count"] != null).length ?? 0, 0, "excluded sample child row must not count");
+  });
+  check("Round 2 regressions: checks/homology/molecule dedup, rs-bar, genomeHead/TSD/longReads, donorTrack, te/meth/assembly, sequence", () => {
+    // [C1] Negative microhomology is n/a in 13-checks.js (never triggers long_homology)
+    dom.adopt(documentOf(NEW_LEGEND, [engineCall(1, { tier: 1, point: { microhomology: -24, reach: [80, 80] } })]));
+    const negC = dom.TRANSFERS[0].v.checks;
+    assert.equal(negC.states[at("homology")], "na");
+    assert.ok(!negC.codes.includes("long_homology"));
+    // [C10] pairEvidence deduplicates length-trimmed copies of the same molecule start
+    const pe = dom.pairEvidence([{ chr: "chr1", detail: [
+      [0, "r1", [[100, 240, 0, 0, "+"]], [[50, 190, 0, 0, "+"]], 2],
+      [0, "r2", [[100, 220, 0, 0, "+"]], [[50, 175, 0, 0, "+"]], 2],
+    ] }]);
+    assert.equal(pe.distinct, 1, "trimmed copy sharing start coord counts as 1 molecule");
+    // [C12a-b] heldText uses v.tier (T4) and joined prints both L/R split counts
+    dom.adopt(documentOf(NEW_LEGEND, [{
+      ...engineCall(1, { tier: 4, held: 1, flags: [flag("organism_background", "kitome")] }),
+      both_flanks: true,
+      breakpoint: joinFor(1100, { flank: "L", split: 5, reach: [70, 70] }),
+      joins: [joinFor(1100, { flank: "L", split: 5, reach: [70, 70] }), joinFor(1104, { flank: "R", split: 1, reach: [70, 70] })],
+    }]));
+    const d1 = dom.TRANSFERS[0].v.detail;
+    assert.match(d1.cautions[0].text, /lowered it to weak/, "heldText uses actual v.tier");
+    assert.equal(d1.rows.find(r => r.key === "joined").value, "L 5, R 1 split fragments");
+    // [V1] readsBlock rs-bar never double-counts weak or expanded PCR copies
+    const dupLoc = { key: "S1:1", chr: "chr1", start: 900, stop: 1200, sample: "S1", pairs: 4, fragments: 2, split: 0, discordant: 4, shared: 0, breakpoints: [], detail: [
+      [0, "s1", [[950, 1099, 0, 0, "+"]], [[50, 199, 0, 0, "+"]], 2],
+      [0, "s2", [[950, 1099, 0, 0, "+"]], [[50, 199, 0, 0, "+"]], 2],
+      [0, "w1", [[960, 1109, 0, 0, "+"]], [[60, 209, 0, 0, "+"]], 0],
+      [0, "w2", [[960, 1109, 0, 0, "+"]], [[60, 209, 0, 0, "+"]], 0],
+    ] };
+    dom.adopt({ ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 2 }), loci: ["S1:1"], reads: 4, discordant: 4, fragments: 2 }]), loci: [dupLoc] });
+    const rObj = dom.readsOf(dom.TRANSFERS[0], "S1");
+    const rb = dom.readsBlock(rObj, { view: "", at: () => "#", href: () => "#", key: "r2-col", title: "Reads", weak: "show" });
+    rb.isConnected = true; dom.redrawAll(); rb.isConnected = false;
+    const rsBar = rb.findAll(n => n.attrs.class === "rs-bar")[0];
+    assert.ok(rsBar && readTip(rsBar).includes("strong hybrid/other: 1 (25%)") && readTip(rsBar).includes("PCR copies: 1 (25%)") && readTip(rsBar).includes("weak pairs: 2 (50%)"), `rs-bar tip: ${readTip(rsBar)}`);
+    const rbExp = dom.readsBlock(rObj, { view: "", at: () => "#", href: () => "#", key: "r2-exp", title: "Reads", copies: true, weak: "show" });
+    rbExp.isConnected = true; dom.redrawAll(); rbExp.isConnected = false;
+    const rsBarExp = rbExp.findAll(n => n.attrs.class === "rs-bar")[0];
+    assert.ok(rsBarExp && readTip(rsBarExp).includes("strong hybrid/other: 1 (25%)") && readTip(rsBarExp).includes("PCR copies: 1 (25%)") && readTip(rsBarExp).includes("weak pairs: 2 (50%)"), `expanded rs-bar tip: ${readTip(rsBarExp)}`);
+    // [V2] genomeHead offsets tsd-pill below two-line coords when tight (<150px)
+    const frT = { left: { side: "left", at: 1000, donor: 10, state: "read" }, right: { side: "right", at: 1004, donor: 40, state: "read" }, joinDonor: "d", whole: 31 };
+    const headTight = dom.genomeHead({ x: { from: 0, left: 100, donorL: 100, middle0: 120, middle1: 140, donorR: 140, right: 140, to: 300 }, k: 1, humanL: 100, humanR: 140, has: { hl: true, hr: true }, width: 300, narrow: false, farL: false, farR: false, zone: 34, tsd: { bp: 5, seq: "ACGTA", start: 1000, end: 1004, match: true } }, frT, { chr: "chr1", donor: "d" });
+    const pillRect = headTight.findAll(n => n.attrs.class === "tsd-pill")[0].findAll(n => n.tag === "rect")[0];
+    assert.equal(Number(headTight.attrs.height), 96);
+    assert.ok(Number(pillRect.attrs.y) >= 69, `pill y=${pillRect.attrs.y} must clear two-line coord at y=65`);
+    // [V5a-b] teFingerprintDiagram single expected TSD & clipped family label; [V6] negative tsd_bp -> del; [V7] single Host flanks bar
+    const teSvg = dom.teFingerprintDiagram({ family: "X".repeat(60), class: "vector", terminal: "TIR", left_at_end: true, right_at_end: true, observed_tsd_bp: 5, expected_tsd: [5, 5] });
+    assert.ok(teSvg.textContent.includes("expected 5 bp") && !teSvg.textContent.includes("5–5"), `single expected TSD: ${teSvg.textContent}`);
+    assert.ok(teSvg.findAll(n => n.attrs.class === "strong te-body-lbl")[0].textContent.length <= 36);
+    assert.equal(dom.methCard({ n_span: 2, n_cpg: 10, host_pct: 60, ins_pct: 55, ok: true }).findAll(n => n.attrs.class === "meth-row").length, 2);
+    assert.ok(dom.assemblyCard({ id: 1, chr: "chr1", start: 100, source: "assembled", assembly: { tsd_bp: -25 } }).textContent.includes("25 bp del"));
+    // [V8] appendLongReads reserves 20px for dx label when full === width
+    const lrG = new FakeNode("div");
+    dom.appendLongReads(lrG, { longReads: [["lr1", 1000, [0, 300, "+"], [300, 700, "+", 0], [700, 1000, "+"], 1, "5555"]] }, 400, 400);
+    const dxText = lrG.findAll(n => n.tag === "text" && n.textContent === "dx")[0];
+    assert.ok(dxText && lrG.findAll(n => n.tag === "rect").every(r => Number(r.attrs.x) + Number(r.attrs.width) <= 375), "hR bar must not collide with dx");
+    // [V10] genesUnder sees wrapped circular gene piece
+    const wrapSvg = dom.genesUnder([{ from: 1, to: 100, x0: 0, x1: 200, x: b => (b - 1) * 2 }], [{ name: "LMP-2A", start: 160000, end: 170000, pieces: [[160000, 165000], [1, 50]] }], 200, { own: false });
+    assert.ok(wrapSvg && wrapSvg.textContent.includes("LMP-2A"));
+    // [V13] layoutOf lowers k floor to 0.001 so narrow phone width never overflows
+    const loN = dom.layoutOf([{ group: "hybrid", human: [[101, 200, 0, 0, "+"], [1800, 1900, 0, 0, "+"], [-3000, -2900, 0, 0, "+"], [5000, 5100, 0, 0, "+"]], donor: [[1, 899, 0, 0, "+"], [901, 1800, 0, 0, "+"]], n: 1 }], { left: { side: "left", at: 1000, donor: 1, up: true, state: "read" }, right: { side: "right", at: 1004, donor: 1800, up: false, state: "read" }, joinDonor: "d", whole: null }, 200);
+    assert.ok(loN.k < 0.05 && loN.x.to <= 200.1, `narrow k=${loN.k}, x.to=${loN.x.to}`);
+    // [V3/V4/V12/V14] donorTrack pin line matches gene axis, clamps pos<=0, adds lower peak label; geneStrip clamps narrow text
+    const dtH = new FakeNode("div"); dtH.clientWidth = 600;
+    dom.donorTrack(dtH, { contig: { name: "d", label: "D", length: 1000, genes: [] }, junctions: [{ pos: 0, tier: 1, flank: "L" }, { pos: 500, tier: 2, flank: "R" }], split: "flank", pins: [{ pos: 100, flank: "L" }] });
+    const dtSvg = dtH.findAll(n => n.tag === "svg")[0];
+    assert.ok(dtSvg.findAll(n => n.tag === "text" && n.attrs.class === "num" && n.textContent === "1").length >= 2, "split histogram draws upper and lower peak labels");
+    const pinLine = dtSvg.findAll(n => n.tag === "line" && n.attrs.stroke === "var(--ink)")[0];
+    const axisY = dtSvg.findAll(n => n.tag === "line" && n.attrs.class === "axis").at(-1).attrs.y1;
+    assert.equal(pinLine.attrs.y2, axisY, "pin guide y2 must match final gene axis y");
+    const gsN = new FakeNode("div"); gsN.clientWidth = 120;
+    dom.geneStrip(gsN, { chr: "chr1", start: 100, stop: 200, v: { at: 150, tier: 1, point: null, locusText: "chr1:150" }, gene_models: [{ name: "VERY_LONG_GENE_NAME", start: 1, end: 500, strand: "+", exons: [] }] });
+    assert.ok(Number(gsN.findAll(n => n.tag === "text" && n.textContent.includes("VERY_LONG_GENE_NAME"))[0].attrs.x) >= 0, "geneStrip label x must stay >= 0");
+    // [V10/V11/A1] sequenceBlock sorts reversed ?region, sees wrapped gene piece, and uses tier||9 %9
+    let seqApi = null;
+    const prevLater = domContext.later, origSeqCE = domContext.document.createElement;
+    domContext.later = fn => fn();
+    domContext.document.createElement = tag => Object.assign(origSeqCE(tag), { getBoundingClientRect: () => ({ width: 820 }), querySelector: () => null, scrollIntoView() {}, remove() {}, clientHeight: 400, scrollTop: 0 });
+    try {
+      const seqBox = dom.sequenceBlock({ name: "c", label: "C", length: 100, circular: false, sequence: "A".repeat(100), genes: [{ name: "WG", start: 90, end: 110, pieces: [[90, 100], [1, 10]] }] }, { junctions: [{ pos: 10, transfer: 1, tier: 0, flank: "L" }], region: "50-20" }, api => { seqApi = api; });
+      const seqHtml = seqBox.findAll(n => n.attrs.class === "seqline").map(n => n.innerHTML ?? "").join("");
+      const seqStatus = seqBox.findAll(n => n.attrs.class === "seqstatus")[0]?.text ?? "";
+      assert.ok(seqApi && seqHtml.includes("j0") && !seqHtml.includes("j4"), `ungraded join tier=0 should use j0, not j4`);
+      assert.ok(seqStatus.includes("in view: WG") && seqStatus.includes("region 20–50 (31 bases"), `sequenceBlock status: ${seqStatus}`);
+    } finally {
+      domContext.later = prevLater;
+      domContext.document.createElement = origSeqCE;
+    }
   });
 }
 

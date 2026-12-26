@@ -48,10 +48,12 @@ def log10_joint(counts, genome, reach):
     `counts` is [(fragments, alone)] with one entry per sample. For one sample this is log10_chains, up to the usual
     approximation for small rates; for several the samples are independent, so their chances multiply.
     """
+    if len(counts) == 1:
+        return log10_chains(counts[0][0], counts[0][1], genome, reach)
     total = math.log10(genome / reach)
     for fragments, alone in counts:
         rate = max(alone, 1) / genome
-        total += max(fragments, 1) * math.log10(-math.expm1(-rate * reach))
+        total += -rate * reach / LN10 + max(fragments, 1) * math.log10(-math.expm1(-rate * reach))
     return total
 
 

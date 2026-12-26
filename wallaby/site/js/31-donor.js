@@ -19,7 +19,7 @@ function donorTrack(host, o = {}) {
   const width = widthOf(host), left = o.junctions || o.depth ? 42 : o.pins ? 34 : 10, right = o.pins ? 34 : 12, plot = width - left - right;
   const x = base => left + (base - 0.5) / length * plot;
   const svg = s("svg", { class: "chart", width, role: "img", "aria-label": o.aria ?? `${label} (${plural(length, "base")}) with genes. See Table view for rows.` });
-  const behind = svg.appendChild(s("g")), over = svg.appendChild(s("g"));
+  const behind = svg.appendChild(s("g")), over = svg.appendChild(s("g")), pinLines = [];
   let y = 6, shadeTop = null;
 
   if (o.junctions) { // a histogram of where the joins lie along the donor, each insertion in the colour of its tier
@@ -27,7 +27,7 @@ function donorTrack(host, o = {}) {
     const side = join => (split === "flank" ? (join.flank === "R" ? 1 : 0) : split === "orientation" ? (join.orientation === "-" ? 1 : 0) : 0);
     const bins = clamp(Math.round(plot / 9), 24, 120), size = Math.ceil(length / bins), bw = plot / bins;
     const counts = [0, 1].map(() => Array.from({ length: bins }, () => [0, 0, 0, 0, 0]));
-    for (const join of o.junctions) counts[side(join)][Math.min(bins - 1, Math.floor((join.pos - 1) / size))][clamp(join.tier ?? 0, 0, 4)]++;
+    for (const join of o.junctions) counts[side(join)][clamp(Math.floor((join.pos - 1) / size), 0, bins - 1)][clamp(join.tier ?? 0, 0, 4)]++;
     const peak = Math.max(1, top(counts.flatMap(rows => rows.map(cell => sum(cell, value => value)))));
     if (!two) y += 18; // room for the name above the bars
     const half = two ? 58 : 82, mid = y + half + (two ? 2 : 0), scale = half / peak;
@@ -48,7 +48,10 @@ function donorTrack(host, o = {}) {
     }
     svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: mid, y2: mid }), two ? "" : s("text", { x: left + 2, y: y - 8 }, "joins"));
     for (const value of unique([0, peak])) {
-      if (!two || value) svg.append(s("text", { x: left - 6, y: (two ? mid - value * scale : mid - value * scale) + 4, "text-anchor": "end", class: "num" }, String(value)));
+      if (!two || value) {
+        svg.append(s("text", { x: left - 6, y: mid - value * scale + 4, "text-anchor": "end", class: "num" }, String(value)));
+        if (two) svg.append(s("text", { x: left - 6, y: mid + value * scale + 4, "text-anchor": "end", class: "num" }, String(value)));
+      }
     }
     // a pointer area for each bin, so that one can read what lies in it
     for (let at = 0; at < bins; at++) {
@@ -71,7 +74,8 @@ function donorTrack(host, o = {}) {
       row = near ? row + 1 : 0;
       last = px;
       const cy = top0 + 14 + row * 26;
-      over.append(s("line", { x1: px, x2: px, y1: cy, y2: top0 + 70 + 60, stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": pin.certain === false ? "3 3" : "none", opacity: 0.8 }));
+      const ln = s("line", { x1: px, x2: px, y1: cy, y2: top0 + 70 + 60, stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": pin.certain === false ? "3 3" : "none", opacity: 0.8 });
+      pinLines.push(ln); over.append(ln);
       badge(over, px, cy, pin.flank ?? "", pin.certain === false ? "ring" : "solid");
       const dir = pin.towards == null ? 0 : pin.towards ? 1 : -1;
       if (dir) over.append(s("path", { d: `M${px + dir * 16} ${cy - 5}L${px + dir * 24} ${cy}L${px + dir * 16} ${cy + 5}Z`, fill: "var(--ink)" }));
@@ -171,6 +175,7 @@ function donorTrack(host, o = {}) {
         stroke: kind === "rough" ? "var(--donor)" : "none", "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));
     }
   }
+  for (const ln of pinLines) ln.setAttribute("y2", y);
   svg.setAttribute("height", bottom);
   svg.setAttribute("viewBox", `0 0 ${width} ${bottom}`);
   if (o.onPick) { // a click on the map names a base of the sequence
@@ -228,7 +233,7 @@ function geneStrip(host, transfer, zoomed = false) {
     }
     if (!model.exons?.length) link.append(s("rect", { x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
     const label = `${model.name} ${arrow < 0 ? "←" : arrow > 0 ? "→" : ""}${!startsIn || !endsIn ? " …" : ""}`;
-    link.append(s("text", { x: clamp(x0, left, width - right - label.length * 6.4), y: y - 14, class: "strong" }, label));
+    link.append(s("text", { x: clamp(x0, left, Math.max(left, width - right - label.length * 6.4)), y: y - 14, class: "strong" }, label));
     tipOn(link, () => geneHoverLines(model.name));
     svg.append(link);
   });

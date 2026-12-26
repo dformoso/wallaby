@@ -294,9 +294,17 @@ def pool_breakpoints(members, tolerance):
                 run.append(point)
                 continue
             strongest = max(run, key=lambda each: each["fragments"])
-            reaches = [each["reach"] for each in run if each.get("reach")]
-            pooled.append({**strongest, **{key: sum(each[key] for each in run) for key in ("reads", "split", "clipped", "fragments")},
-                           "reach": [max(each[0] for each in reaches), max(each[1] for each in reaches)] if reaches else None})
+            def _num(v):
+                return isinstance(v, (int, float)) and not isinstance(v, bool)
+            r_cands = [each for each in run if isinstance(each.get("reach"), (list, tuple)) and len(each["reach"]) == 2 and _num(each["reach"][0]) and _num(each["reach"][1])]
+            if r_cands:
+                best_r = max(r_cands, key=lambda each: (
+                    min(each["reach"]) >= 35 and min(each["reach"]) - max(each["microhomology"] if _num(each.get("microhomology")) else 0, 0) >= 30,
+                    min(each["reach"]), sum(each["reach"])))
+                r_fields = {"reach": list(best_r["reach"]), "microhomology": best_r.get("microhomology")}
+            else:
+                r_fields = {"reach": strongest.get("reach") if run and any(each.get("reach") is not None for each in run) else None}
+            pooled.append({**strongest, **{key: sum(each[key] for each in run) for key in ("reads", "split", "clipped", "fragments")}, **r_fields})
             run = [point] if point is not None else []
     return sorted(pooled, key=lambda point: (-point["fragments"], point["recipient"]))
 
@@ -317,6 +325,46 @@ def best_join(points, calling):
         if resolved:
             return resolved[0]
     return strongest
+
+
+def dedup_sample_counts(sample_loci):
+    """Sums counts for one sample's loci, subtracting bridging pairs shared across `detail`."""
+    totals = {k: sum(l[k] for l in sample_loci) for k in ("reads", "fragments", "split", "discordant")}
+    totals["unique"] = sum(l.get("unique", l["fragments"]) for l in sample_loci)
+    totals["dup_d"] = 0
+    with_det = [l for l in sample_loci if l.get("detail")]
+    if len(with_det) < 2:
+        return totals
+    seen_r, seen_s, seen_d, seen_u = set(), set(), set(), set()
+    dup_r = dup_s = dup_d = dup_u = 0
+    for l in with_det:
+        lr, ls, ld, lu = set(), set(), set(), set()
+        for row in l["detail"]:
+            try:
+                kind, name, flags = row[0], row[1], row[4]
+            except (TypeError, IndexError):
+                continue
+            if not name:
+                continue
+            lr.add(name)
+            if flags & JUNCTION:
+                ls.add(name)
+            elif kind == 0:
+                ld.add(name)
+            if flags & UNIQUE:
+                lu.add(name)
+        dup_r += len(lr & seen_r)
+        dup_s += len(ls & seen_s)
+        dup_d += len(ld & seen_d)
+        dup_u += len(lu & seen_u)
+        seen_r |= lr
+        seen_s |= ls
+        seen_d |= ld
+        seen_u |= lu
+    for key, dup in (("reads", dup_r), ("fragments", dup_r), ("split", dup_s), ("discordant", dup_d), ("unique", dup_u)):
+        totals[key] = max(0, totals[key] - dup)
+    totals["dup_d"] = dup_d
+    return totals
 
 
 def merge_samples(loci, calling=Calling()):
@@ -350,14 +398,19 @@ def merge_samples(loci, calling=Calling()):
         viruses = Counter()
         for locus in members:
             viruses.update(locus.get("viruses", {}))
+        by_samp = {}
+        for locus in members:
+            by_samp.setdefault(locus["sample"], []).append(locus)
+        s_counts = [dedup_sample_counts(sl) for sl in by_samp.values()]
+        dup_d = sum(c["dup_d"] for c in s_counts)
         item = {
             "virus": viruses.most_common(1)[0][0] if viruses else "", "viruses": dict(viruses.most_common()),
             "chr": each["chr"], "start": each["start"], "stop": each["stop"],
-            "samples": sorted({locus["sample"] for locus in members}),
+            "samples": sorted(by_samp),
             "loci": [locus["key"] for locus in members],
-            "reads": sum(locus["reads"] for locus in members),
-            "split": sum(locus["split"] for locus in members),
-            "discordant": sum(locus["discordant"] for locus in members),
+            "reads": sum(c["reads"] for c in s_counts),
+            "split": sum(c["split"] for c in s_counts),
+            "discordant": sum(c["discordant"] for c in s_counts),
             "score": sum(locus["score"] for locus in members),
             "confidence": max((locus["confidence"] for locus in members), key=rank.get),
             "donor": [min(locus["donor"][0] for locus in members), max(locus["donor"][1] for locus in members)],
@@ -365,7 +418,7 @@ def merge_samples(loci, calling=Calling()):
             "joins": joins[:4],
         }
         if all("counted_pairs_exact" in locus for locus in members):
-            item["counted_pairs_exact"] = sum(locus["counted_pairs_exact"] for locus in members)
+            item["counted_pairs_exact"] = max(0, sum(locus["counted_pairs_exact"] for locus in members) - dup_d)
         merged.append(item)
     merged.sort(key=lambda each: (-each["score"], each["chr"], each["start"]))
     for number, each in enumerate(merged, 1):

@@ -129,13 +129,11 @@ function readsBlock(reads, { view = "", at, href, key, title, choice, genes, cop
     // Count distinct stored pairs (engine fragments are counted across the whole locus).
     const distinct = new Set(reads.pairs.map(pair => pair.key)).size, merged = reads.pairs.length - distinct, still = reads.pairs.length - items.length; // copies, and those that are still one row with another
     const copiesNote = !merged ? "" : still === merged ? "merged into ×N rows" : !still ? "expanded one by one" : `${number(still)} merged into ×N rows, ${number(merged - still)} expanded`;
-    const strongChimeric = strong.filter(i => i.group === "chimeric").length;
-    const strongOther = strong.length - strongChimeric;
-    const compTotal = strongChimeric + strongOther + merged + faintPairs;
+    const strongKeys = new Set(strong.map(i => i.key)).size, strongChimeric = new Set(strong.filter(i => i.group === "chimeric").map(i => i.key)).size, strongOther = strongKeys - strongChimeric, strongDup = Math.max(0, sum(strong, "n") - strongKeys), compTotal = strongKeys + strongDup + faintPairs;
     const compSegs = compTotal ? [
       ["strong chimeric", strongChimeric, "rs-chim"],
       ["strong hybrid/other", strongOther, "rs-hyb"],
-      ["PCR copies", merged, "rs-dup"],
+      ["PCR copies", strongDup, "rs-dup"],
       ["weak pairs", faintPairs, "rs-weak"],
     ].filter(([, n]) => n > 0) : [];
     const rsBar = compSegs.length ? tipOn(h("div", { class: "rs-bar", "aria-hidden": "true" }, compSegs.map(([, n, cls]) => h("i", { class: cls, style: { width: `${(n / compTotal * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...compSegs.map(([lbl, n]) => `${lbl}: ${number(n)} (${percent(n / compTotal)})`)]) : null;
@@ -392,7 +390,7 @@ function teFingerprintDiagram(teFp) {
     s("rect", { x: 120, y: 31, width: 300, height: 24, rx: 4, fill: "var(--donor)", "fill-opacity": 0.28, stroke: "var(--donor)", "stroke-width": 1.5 }),
     s("rect", { x: 120, y: 31, width: 22, height: 24, rx: 3, fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1.5 }),
     s("rect", { x: 398, y: 31, width: 22, height: 24, rx: 3, fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1.5 }),
-    s("text", { x: 270, y: 47, "text-anchor": "middle", class: "strong te-body-lbl" }, `${teFp.family || "Element"} (${teFp.class || "TE"})`));
+    s("text", { x: 270, y: 47, "text-anchor": "middle", class: "strong te-body-lbl" }, short(`${teFp.family || "Element"} (${teFp.class || "TE"})`, 36)));
   // Left & right join pins
   for (const [px, ok, side] of [[118, teFp.left_at_end, "L"], [422, teFp.right_at_end, "R"]]) {
     const col = endColor(ok);
@@ -402,7 +400,7 @@ function teFingerprintDiagram(teFp) {
       s("text", { x: px, y: 76, "text-anchor": "middle", class: "te-end-lbl", style: { fill: col } }, endWord(side, ok)));
   }
   const tsd = teFp.observed_tsd_bp != null ? `TSD: ${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}` : "TSD: needs both ends";
-  const exp = teFp.expected_tsd?.[1] ? ` · expected ${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "";
+  const e0 = teFp.expected_tsd?.[0], e1 = teFp.expected_tsd?.[1], exp = e1 ? ` · expected ${e0 === e1 ? e1 : `${e0}–${e1}`} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "";
   svg.append(s("text", { x: 270, y: 90, "text-anchor": "middle", class: "te-tsd-lbl" }, `${tsd}${exp}`));
   return svg;
 }
@@ -413,7 +411,7 @@ function methCard(meth) {
   const bar = (lbl, pct, cls) => h("div", { class: "meth-row" }, h("span", { class: "meth-lbl" }, lbl), h("span", { class: "meth-track", "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span", { class: "meth-val" }, pct != null ? `${fixed(pct, 1)}%` : "n/a"));
   return block("Long-read 5mC methylation", { id: "meth-card", hint: [h("small", { class: `dtag ${tag[1]}` }, tag[0]), ` · ${number(meth.n_cpg ?? 0)} CpG · ${number(meth.n_span ?? 0)} spanning (${number(meth.n_duplex ?? 0)} duplex, ${number(meth.n_simplex_q20 ?? 0)} Q20+)`] },
     h("div", { class: "meth-bars", role: "img", "aria-label": `5mC methylation: host ${meth.host_pct ?? "n/a"}%, insert ${meth.ins_pct ?? "n/a"}%` },
-      bar("Left host flank", meth.host_pct, "human"), bar("Inserted DNA", meth.ins_pct, "donor"), bar("Right host flank", meth.host_pct, "human")));
+      bar("Host flanks", meth.host_pct, "human"), bar("Inserted DNA", meth.ins_pct, "donor")));
 }
 function assemblyCard(transfer) {
   const asm = transfer.assembly;
@@ -423,7 +421,7 @@ function assemblyCard(transfer) {
     facts([
       asm?.assembly_mode ? { label: "Assembly mode", value: String(asm.assembly_mode).replaceAll("_", " "), note: asm.merged ? "merged" : "flank stubs" } : null,
       asm?.contig_len ? { label: "Contig length", value: `${number(asm.contig_len)} bp` } : null,
-      asm?.tsd_bp != null ? { label: "TSD / overhang", value: `${number(asm.tsd_bp)} bp` } : null,
+      asm?.tsd_bp != null ? { label: "TSD / overhang", value: asm.tsd_bp < 0 ? `${number(-asm.tsd_bp)} bp del` : `${number(asm.tsd_bp)} bp` } : null,
       asm?.max_depth ? { label: "Depth / consensus", value: `${number(asm.max_depth)}×`, note: `${Math.round((asm.mean_agreement ?? 0) * 100)}% agreement${asm.low_complexity ? " · low complexity" : ""}` } : null,
       cls?.top_hit ? { label: "Top match", value: cls.top_hit, note: `${cls.source ?? "mmseqs2"}${cls.pident != null ? ` · ${fixed(cls.pident, 1)}% id` : ""}` } : { label: "Classification", value: "Novel / unclassified" },
       cls?.evalue != null ? { label: "E-value / bits", value: Number(cls.evalue).toExponential(1), note: cls.bits != null ? `${number(cls.bits)} bits` : "" } : null,
