@@ -28,8 +28,8 @@ LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
 _REGEX_PREFIX_WORDS = frozenset({"return", "throw", "case", "delete", "void", "typeof", "yield", "await", "in", "instanceof", "new", "of", "do", "else", "export", "default", "extends"})
 _COND_WORDS = frozenset({"if", "while", "for", "with"})
 _REGEX_AFTER_PUNCT = frozenset("([{,;:=!?~&|^+-*%<>}")
-_JS_COMPACT_PUNCT = frozenset(",=:&|")
-_JS_OP_GUARD = frozenset("+-*/%<>&|^!?=")
+_JS_COMPACT_PUNCT = frozenset(",=:&|?")
+_JS_OP_GUARD = frozenset("+-*/%<>&|^!?=.")
 
 
 def _line_blank_before(out):

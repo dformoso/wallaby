@@ -49,6 +49,7 @@ function render({ keep = false, at } = {}) {
   hideTip();
   closeTerms();
   forgetDraws();
+  if (typeof runLive !== "undefined") runLive = null;
   let made;
   try {
     made = (VIEWS[route.name] ?? viewMissing)(route);
@@ -312,7 +313,10 @@ function paintStatus(status) {
     if (liveTelemetry.length > 3600) liveTelemetry = liveTelemetry.slice(-3600);
   }
   const refreshRun = route.name === "run" && readings.length > 0 && (different || was !== stalled || performance.now() - lastRunPaint >= 3000);
-  if (refreshRun) lastRunPaint = performance.now();
+  if (refreshRun) {
+    lastRunPaint = performance.now();
+    if (was === stalled && typeof updateRunLive === "function" && updateRunLive()) return;
+  }
   if (((different || was !== stalled) && ["", "insertions", "samples", "sample", "quality"].includes(route.name)) || refreshRun) renderSoon();
 }
 

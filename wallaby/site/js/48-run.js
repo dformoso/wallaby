@@ -56,16 +56,50 @@ function effectiveRunJobs(readings) {
   return base;
 }
 
+let runLive = null;
+const kids = n => n.childNodes ?? n.children ?? [];
+const runSub = (u, live) => `${SAMPLES.length ? plural(SAMPLES.length, "sample") : "No samples"}${u.seconds != null ? ` · ${duration(u.seconds)}` : ""}${RUN.threads ? ` · ${RUN.threads} threads` : ""}${live ? " · live" : ""}`;
+function patchFacts(o, n) {
+  const a = o.children ?? [], b = n.children ?? [];
+  if (a.length === b.length && [...a].every((r, i) => r.children?.[0]?.textContent === b[i].children?.[0]?.textContent)) {
+    for (let i = 0; i < a.length; i++) if (a[i].children?.[1] && b[i].children?.[1]) a[i].children[1].replaceChildren(...kids(b[i].children[1]));
+  } else o.replaceChildren(...kids(n));
+}
+function jobsBlock(jobs) {
+  if (!jobs.length) return [null, ""];
+  const ks = unique(jobs.map(jobKind)).map(k => { const l = jobs.filter(j => jobKind(j) === k); return { kind: k, count: l.length, total: sum(l, j => j.end - j.start), most: top(l.map(j => j.end - j.start)) }; });
+  return [block("Jobs by kind", { id: "jobs", hint: [`${plural(jobs.length, "job")} · `, tipQ("downloads", "Downloads use 0 CPU threads (network-bound) and are drawn lighter.")] }, sortableTable([
+    { key: "kind", label: "Job", render: r => JOBS[r.kind]?.[0] ?? r.kind, value: r => r.kind },
+    { key: "count", label: "Count", numeric: true, render: r => number(r.count), value: r => r.count },
+    { key: "total", label: "Total", numeric: true, render: r => duration(r.total), value: r => r.total },
+    { key: "most", label: "Longest", numeric: true, render: r => duration(r.most), value: r => r.most },
+  ], ks, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })), ks.map(k => `${k.kind}:${k.count}:${Math.round(k.total)}`).join("|")];
+}
+function updateRunLive() {
+  if (!runLive || runLive.root.isConnected === false) return false;
+  const r = effectiveRunReadings(), u = effectiveRunUsage(r), j = effectiveRunJobs(r);
+  if (!r.length) return false;
+  if (runLive.sub) runLive.sub.textContent = runSub(u, liveTelemetry.length > 0 && r.length > (RUN.telemetry?.length ?? 0));
+  patchFacts(runLive.tiles, usageTiles(r, u));
+  runLive.charts.update(r, j, u);
+  const np = cohortPaceBlock(u, r);
+  if (Boolean(runLive.pace) !== Boolean(np)) return false;
+  if (runLive.pace) { const dl = p => p.querySelector?.("dl.facts") ?? p.children?.find?.(n => n.tag === "dl"); patchFacts(dl(runLive.pace), dl(np)); }
+  const [nj, sig] = jobsBlock(j);
+  if (Boolean(runLive.jobs) !== Boolean(nj)) return false;
+  if (runLive.jobs && sig !== runLive.sig) { runLive.jobs.replaceChildren(...kids(nj)); runLive.sig = sig; }
+  return true;
+}
+
 function viewRun() {
   const root = h("div", { class: "stack" }), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
-  const liveMore = liveTelemetry.length > 0 && readings.length > (RUN.telemetry?.length ?? 0);
-  root.append(pageHead("Run & machine", `${SAMPLES.length ? plural(SAMPLES.length, "sample") : "No samples"}${used.seconds != null ? ` · ${duration(used.seconds)}` : ""}${RUN.threads ? ` · ${RUN.threads} threads` : ""}${liveMore ? " · live" : ""}`));
+  const liveMore = liveTelemetry.length > 0 && readings.length > (RUN.telemetry?.length ?? 0), head = pageHead("Run & machine", runSub(used, liveMore));
+  root.append(head);
   const warn = notices();
   if (warn) root.append(warn);
-  if (readings.length) {
-    root.append(usageTiles(readings, used));
-    root.append(runCharts(readings, jobs, used));
-  } else root.append(empty("No machine readings", "Not recorded for this run."));
+  let tiles = null, charts = null;
+  if (readings.length) { tiles = usageTiles(readings, used); charts = runCharts(readings, jobs, used); root.append(tiles, charts); }
+  else root.append(empty("No machine readings", "Not recorded for this run."));
   const pace = cohortPaceBlock(used, readings);
   if (pace) root.append(pace);
   root.append(runFacts());
@@ -81,15 +115,9 @@ function viewRun() {
       { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory / 1000)} GB` : "–"), value: row => row.memory },
     ], steps, { initial: { key: "total", descending: true }, limit: 30, label: "Time by step", id: "steps-table" })));
   }
-  if (jobs.length) {
-    const kinds = unique(jobs.map(jobKind)).map(kind => { const list = jobs.filter(job => jobKind(job) === kind); return { kind, count: list.length, total: sum(list, job => job.end - job.start), most: top(list.map(job => job.end - job.start)) }; });
-    root.append(block("Jobs by kind", { id: "jobs", hint: [`${plural(jobs.length, "job")} · `, tipQ("downloads", "Downloads use 0 CPU threads (network-bound) and are drawn lighter.")] }, sortableTable([
-      { key: "kind", label: "Job", render: row => (JOBS[row.kind]?.[0] ?? row.kind), value: row => row.kind },
-      { key: "count", label: "Count", numeric: true, render: row => number(row.count), value: row => row.count },
-      { key: "total", label: "Total", numeric: true, render: row => duration(row.total), value: row => row.total },
-      { key: "most", label: "Longest", numeric: true, render: row => duration(row.most), value: row => row.most },
-    ], kinds, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })));
-  }
+  const [jb, sig] = jobsBlock(jobs);
+  if (jb) root.append(jb);
+  runLive = charts ? { root, sub: head.querySelector?.(".sub") ?? head.children?.[0]?.children?.[1], tiles, charts, pace, jobs: jb, sig } : null;
   return finish("The run", root, "run");
 }
 
@@ -272,11 +300,12 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     heat.hidden = !threads;
     if (!threads) return;
     const { width, x } = frame, cell = clamp(Math.floor(192 / threads), 3, 10), top0 = 26, height = top0 + threads * cell + 6, scale = devicePixelRatio || 1;
-    heat.width = width * scale;
-    heat.height = height * scale;
+    const W = Math.round(width * scale), H = Math.round(height * scale);
+    if (heat.width !== W || heat.height !== H) { heat.width = W; heat.height = H; }
     heat.style.height = `${height}px`;
     const context = heat.getContext("2d");
-    context.scale(scale, scale);
+    if (context.setTransform) context.setTransform(scale, 0, 0, scale, 0, 0); else context.scale(scale, scale);
+    context.clearRect?.(0, 0, width, height);
     const ink = css("--ink"), quiet = css("--ink-2");
     context.font = "600 13px system-ui, sans-serif";
     context.fillStyle = ink;
@@ -335,22 +364,25 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     event.preventDefault();
   });
 
-  holder.append(foldedTables(readings, jobs));
+  holder.append(foldedTables(() => readings, () => jobs));
+  holder.update = (r, j, u) => { readings = r; jobs = j; used = u; draw(); if (!cursor.hidden && frame) atMoment(clamp(cursorAt, 0, frame.end)); };
   registerDraw(draw, "run");
   return holder;
 }
 
 // The same charts as tables, in a few steps of time, for those who cannot read the charts
-function foldedTables(readings, jobs) {
-  const box = h("div", { class: "folds" }), size1 = Math.ceil(readings.length / Math.min(12, readings.length)), graphics = readings.some(reading => reading.gpu != null), hasDown = readings.some(reading => finite(reading.down_mbps));
-  const mean = (chunk, field) => chunk.reduce((all, reading) => all + (reading[field] ?? 0), 0) / chunk.length, peak = (chunk, field) => top(chunk.map(reading => reading[field] ?? 0));
-  const rows = [];
-  for (let at = 0; at < readings.length; at += size1) {
-    const chunk = readings.slice(at, at + size1);
-    rows.push([clock(chunk[0].t), clock(readings[Math.min(readings.length - 1, at + size1)].t), `${fixed(mean(chunk, "cpu"))}%`, `${fixed(peak(chunk, "cpu"))}%`, `${fixed(peak(chunk, "memory_gb"))} GB`, ...(hasDown ? [`${fixed(mean(chunk, "down_mbps"), 1)} Mbps`, `${fixed(peak(chunk, "down_mbps"), 1)} Mbps`] : []), ...(graphics ? [`${fixed(mean(chunk, "gpu"))}%`, `${fixed(peak(chunk, "gpu_memory_gb"))} GB`] : [])]);
-  }
-  const folded = (title, table) => fold(title, () => tableFrom(table), { id: title });
-  box.append(folded("Machine usage table", { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(hasDown ? ["Down avg", "Down peak"] : []), ...(graphics ? ["GPU average", "VRAM peak"] : [])], rows }));
-  if (jobs.length) box.append(folded("Jobs table", { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: jobs.slice(0, 300).map(job => [job.job, job.sample || "–", job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) }));
+function foldedTables(getR, getJ) {
+  const box = h("div", { class: "folds" }), fn = v => (typeof v === "function" ? v() : v);
+  const foldT = (title, build) => fold(title, () => tableFrom(build()), { id: title });
+  box.append(foldT("Machine usage table", () => {
+    const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps));
+    const avg = (c, f) => c.reduce((a, x) => a + (x[f] ?? 0), 0) / c.length, pk = (c, f) => top(c.map(x => x[f] ?? 0)), rows = [];
+    for (let i = 0; i < r.length; i += step) {
+      const c = r.slice(i, i + step);
+      rows.push([clock(c[0].t), clock(r[Math.min(r.length - 1, i + step)].t), `${fixed(avg(c, "cpu"))}%`, `${fixed(pk(c, "cpu"))}%`, `${fixed(pk(c, "memory_gb"))} GB`, ...(dn ? [`${fixed(avg(c, "down_mbps"), 1)} Mbps`, `${fixed(pk(c, "down_mbps"), 1)} Mbps`] : []), ...(gpu ? [`${fixed(avg(c, "gpu"))}%`, `${fixed(pk(c, "gpu_memory_gb"))} GB`] : [])]);
+    }
+    return { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(dn ? ["Down avg", "Down peak"] : []), ...(gpu ? ["GPU average", "VRAM peak"] : [])], rows };
+  }));
+  if (fn(getJ).length) box.append(foldT("Jobs table", () => ({ head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: fn(getJ).slice(0, 300).map(j => [j.job, j.sample || "–", j.threads, clock(j.start), clock(j.end), clock(j.end - j.start)]) })));
   return box;
 }

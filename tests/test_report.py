@@ -306,10 +306,11 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
         "const re2 = /\\d[\\d,]*/g;\n"
         "const pathLike = \"chrUn/*_random/*_alt\";\n"
         "const neg = -1; const ok = re1 && !re2;\n"
+        "const frac = ok ? .5 : 1;\n"
         "// trailing JS comment after tricky tokens\n",
         encoding="utf-8",
     )
-    (fake / "app.js").write_text("export { inflate, ns, tpl, tpl2, re1, re2, pathLike, neg, ok };\n", encoding="utf-8")
+    (fake / "app.js").write_text("export { inflate, ns, tpl, tpl2, re1, re2, pathLike, neg, ok, frac };\n", encoding="utf-8")
     monkeypatch.setattr(report, "SITE", fake)
     document = json.loads(REAL.read_text(encoding="utf-8"))
     out = tmp_path / "synthetic.html"
@@ -328,6 +329,7 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
     assert "`ends with backslash \\\\`;" in script
     assert "\n// keep inside nested template\n" in script
     assert "/[&<>\"']/g" in script and r"/\d[\d,]*/g" in script and '"chrUn/*_random/*_alt"' in script
+    assert "ok?.5" not in script
     assert "pack" in recover(html_text, packed=True), 'comment stripping must keep "function inflate(" detection working'
     if shutil.which("node") is not None:
         mjs = tmp_path / "synthetic.mjs"
