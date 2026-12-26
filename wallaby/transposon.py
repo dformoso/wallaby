@@ -43,7 +43,7 @@ _FAMILY_PROFILES = [
     (r"\bispg\d*\b", {"family": "ISPg (P. gingivalis)", "class": "bacterial IS", "terminal": "TIR", "tsd": (4, 8), "tsd_motif": "", "vector_risk": False}),
     (r"\bisfn\d*\b|\bfusobacterium\b", {"family": "Fusobacterium IS", "class": "bacterial IS", "terminal": "TIR", "tsd": (4, 8), "tsd_motif": "", "vector_risk": False}),
     (r"\bisct\w*\b|\bchlamydia\b", {"family": "Chlamydia element", "class": "intracellular bacterial TE", "terminal": "TIR", "tsd": (4, 8), "tsd_motif": "", "vector_risk": False}),
-    (r"\bris\w*\b|\brickettsia\b", {"family": "Rickettsia IS", "class": "intracellular bacterial TE", "terminal": "TIR", "tsd": (4, 9), "tsd_motif": "", "vector_risk": False}),
+    (r"\bris\d+\w*\b|\brickettsia\b", {"family": "Rickettsia IS", "class": "intracellular bacterial TE", "terminal": "TIR", "tsd": (4, 9), "tsd_motif": "", "vector_risk": False}),
     (r"\bis256\b", {"family": "IS256", "class": "bacterial IS", "terminal": "TIR", "tsd": (8, 9), "tsd_motif": "", "vector_risk": False}),
     (r"\bis481\b", {"family": "IS481", "class": "bacterial IS", "terminal": "TIR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
     (r"\bis982\b", {"family": "IS982", "class": "bacterial IS", "terminal": "TIR", "tsd": (5, 9), "tsd_motif": "", "vector_risk": False}),

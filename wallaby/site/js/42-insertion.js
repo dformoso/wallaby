@@ -399,7 +399,7 @@ function teFingerprintDiagram(teFp) {
       s("circle", { cx: px, cy: 16, r: 5, fill: ok == null ? "var(--bg)" : col, stroke: col, "stroke-width": 2 }),
       s("text", { x: px, y: 76, "text-anchor": "middle", class: "te-end-lbl", style: { fill: col } }, endWord(side, ok)));
   }
-  const tsd = teFp.observed_tsd_bp != null ? `TSD: ${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}` : "TSD: needs both ends";
+  const tsd = teFp.observed_tsd_bp != null ? `TSD: ${teFp.observed_tsd_bp < 0 ? `${number(-teFp.observed_tsd_bp)} bp del` : `${teFp.observed_tsd_bp} bp`}${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}` : "TSD: needs both ends";
   const e0 = teFp.expected_tsd?.[0], e1 = teFp.expected_tsd?.[1], exp = e1 ? ` · expected ${e0 === e1 ? e1 : `${e0}–${e1}`} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "";
   svg.append(s("text", { x: 270, y: 90, "text-anchor": "middle", class: "te-tsd-lbl" }, `${tsd}${exp}`));
   return svg;
@@ -488,7 +488,7 @@ function viewInsertion(route) {
       { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
       { label: "Verdict", value: String(teFp.verdict || "").replaceAll("_", " ") },
       { label: "Element termini", value: teFp.terminal === "none" ? "not applicable (no TIR/LTR)" : teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? "at TIR/LTR end" : "internal break", note: teFp.terminal === "none" ? "" : `L: ${teFp.left_at_end == null ? "–" : teFp.left_at_end ? "end" : "internal"}, R: ${teFp.right_at_end == null ? "–" : teFp.right_at_end ? "end" : "internal"}` },
-      { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp} bp${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0] === teFp.expected_tsd[1] ? teFp.expected_tsd[1] : `${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]}`} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
+      { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp < 0 ? `${number(-teFp.observed_tsd_bp)} bp del` : `${teFp.observed_tsd_bp} bp`}${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0] === teFp.expected_tsd[1] ? teFp.expected_tsd[1] : `${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]}`} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
       { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
       teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,
     ])), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " "), open: Boolean(teFp.termini_ok || teFp.observed_tsd_bp != null) }) : null;

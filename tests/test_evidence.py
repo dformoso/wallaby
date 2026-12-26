@@ -226,6 +226,29 @@ def test_round7_dup_dc_only_deducts_unique_discordant_pairs():
         "detail": [[0, "shared_u0", [], [], 0], [0, "u3", [], [], 2], [0, "u4", [], [], 2]],
     }
     counts = dedup_sample_counts([l1, l2])
-    assert counts["dup_d"] == 1 and counts["dup_dc"] == 0
+    assert counts["dup_d"] == 0 and counts["dup_dc"] == 0
     (tr,) = merge_samples([l1, l2])
-    assert tr["discordant"] == 5 and tr["counted_pairs_exact"] == 4
+    assert tr["discordant"] == 6 and tr["counted_pairs_exact"] == 4
+
+
+def test_round9_dedup_sample_counts_requires_unique_and_nonzero_kind():
+    from wallaby.loci import dedup_sample_counts
+    # Non-unique shared discordant (flags=0) and non-unique shared junction (flags=1) must not subtract from unique totals
+    la = {
+        "chr": "chr1", "start": 100, "stop": 200, "sample": "S1", "key": "S1:a",
+        "reads": 3, "fragments": 3, "split": 1, "discordant": 1, "score": 3.0, "confidence": "low",
+        "donor": [1, 50], "breakpoints": [],
+        "detail": [[0, "nu_d", [], [], 0], [1, "nu_s", [], [], 1], [1, "u_s1", [], [], 3], [0, "u_d1", [], [], 2]],
+    }
+    lb = {
+        "chr": "chr1", "start": 250, "stop": 350, "sample": "S1", "key": "S1:b",
+        "reads": 3, "fragments": 3, "split": 1, "discordant": 1, "score": 3.0, "confidence": "low",
+        "donor": [1, 50], "breakpoints": [],
+        "detail": [[0, "nu_d", [], [], 0], [1, "nu_s", [], [], 1], [1, "u_s2", [], [], 3], [0, "u_d2", [], [], 2]],
+    }
+    c = dedup_sample_counts([la, lb])
+    assert c["split"] == 2 and c["discordant"] == 2 and c["dup_d"] == 0 and c["dup_dc"] == 0
+    # Cross-locus UNIQUE|JUNCTION sitting in a locus with split==0 must not deduct from the locus with split==1
+    lc = {"chr": "chr1", "start": 100, "stop": 200, "sample": "S1", "key": "S1:c", "reads": 1, "fragments": 1, "split": 0, "discordant": 1, "detail": [[1, "x", [], [], 3]]}
+    ld = {"chr": "chr1", "start": 250, "stop": 350, "sample": "S1", "key": "S1:d", "reads": 1, "fragments": 1, "split": 1, "discordant": 0, "detail": [[1, "x", [], [], 3]]}
+    assert dedup_sample_counts([lc, ld])["split"] == 1

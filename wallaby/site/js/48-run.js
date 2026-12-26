@@ -4,7 +4,10 @@ const GUTTER = 52, EDGE = 12;
 const MOMENTS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800];
 // Moments of a run, at most one per 90 pixels
 function moments(end, pixels) {
-  const step = MOMENTS.find(size => end / size <= Math.max(1, pixels / 90)) ?? MOMENTS.at(-1), found = [];
+  const cap = Math.max(1, pixels / 90);
+  let step = MOMENTS.find(size => end / size <= cap) ?? MOMENTS.at(-1);
+  while (end / step > cap) step *= 2;
+  const found = [];
   for (let moment = 0; moment <= end; moment += step) found.push(moment);
   return found;
 }
@@ -22,7 +25,7 @@ function effectiveRunReadings() {
   return extra.length ? [...base, ...extra] : base;
 }
 
-const maxFin = a => { const f = a.filter(finite); return f.length ? Math.max(...f) : null; };
+const maxFin = a => { let m = -Infinity, ok = 0; for (const x of a) if (finite(x) && x > m) { m = x; ok = 1; } return ok ? m : null; };
 function effectiveRunUsage(r) {
   const u = RUN.usage ?? {};
   if (!r.length) return u;
@@ -273,7 +276,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const memory = Math.max(1, META.machine?.memory_gb ?? RUN.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
     const downMax = hasDown ? Math.max(60, Math.ceil(top(readings.map(reading => reading.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
     const panels = [
-      { title: `CPU (${threads} threads)`, unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
+      { title: threads ? `CPU (${threads} threads)` : "CPU", unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
       ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: 50, lineLabel: "50 Mbps" }] : []),
       { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
       ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
@@ -433,6 +436,6 @@ function foldedTables(getR, getJ) {
     }
     return { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(dn ? ["Down avg", "Down peak"] : []), ...(gpu ? ["GPU average", "VRAM peak"] : [])], rows };
   }));
-  if (fn(getJ).length) box.append(foldT("Jobs table", () => ({ head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: fn(getJ).slice(0, 300).map(j => [j.job, j.sample || "–", j.threads, clock(j.start), clock(j.end), clock(j.end - j.start)]) })));
+  if (fn(getJ).length) box.append(foldT("Jobs table", () => { const all = fn(getJ); return { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: all.slice(0, 300).map(j => [j.job, j.sample || "–", j.threads, clock(j.start), clock(j.end), clock(j.end - j.start)]), note: all.length > 300 ? `The first 300 of ${number(all.length)} jobs.` : undefined }; }));
   return box;
 }

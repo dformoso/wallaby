@@ -340,6 +340,8 @@ def dedup_sample_counts(sample_loci):
     dup_r = dup_s = dup_d = dup_dc = dup_u = 0
     for l in with_det:
         lr, ls, ld, ldc, lu = set(), set(), set(), set(), set()
+        has_split = l.get("split", 0) > 0
+        has_disc = l.get("discordant", 0) > 0
         for row in l["detail"]:
             try:
                 kind, name, flags = row[0], row[1], row[4]
@@ -349,10 +351,11 @@ def dedup_sample_counts(sample_loci):
                 continue
             lr.add(name)
             if flags & JUNCTION:
-                ls.add(name)
+                if (flags & UNIQUE) and has_split:
+                    ls.add(name)
             elif kind == 0:
-                ld.add(name)
-                if flags & UNIQUE:
+                if (flags & UNIQUE) and has_disc:
+                    ld.add(name)
                     ldc.add(name)
             if flags & UNIQUE:
                 lu.add(name)

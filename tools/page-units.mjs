@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -3232,6 +3232,46 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const circ = dom.findMotifHits("AAAACCCCGGGGTTTT", "TTTAAA", 500, true);
     assert.ok(circ.length === 1 && circ[0].pos === 14 && circ[0].end === 19, `circular wrapped hit: ${JSON.stringify(circ)}`);
     assert.equal(dom.findMotifHits("AT", "ATGC", 500, true).length, 0, "short contig returns empty");
+  });
+  check("Round 9 regressions: V1 5000-sample canvas cap, V2 maxFin 180k, V3 CPU undefined threads, V4 moments 1000h/100d, V5 negative TE TSD, V6 300-job note", () => {
+    // [V1] drawCohortCanvas caps canvas backing dimensions <= 32767 px on 5,000 samples
+    const origCE = domContext.document.createElement;
+    domContext.document.createElement = tag => {
+      const node = origCE(tag);
+      if (tag === "canvas") node.getContext = () => ({ scale() {}, save() {}, restore() {}, translate() {}, rotate() {}, fillRect() {}, fillText() {}, strokeRect() {}, beginPath() {}, arc() {}, fill() {} });
+      return node;
+    };
+    try {
+      dom.adopt({ ...documentOf(NEW_LEGEND, []), samples: Array.from({ length: 5000 }, (_, i) => ({ name: `S${i}`, stage: "done" })), screen: { donors: [{ name: "d1", label: "D1" }], cells: [] } });
+      const ch = new FakeNode("div");
+      dom.drawCohortCanvas(ch, {}, [{ name: "d1", label: "D1" }]);
+      const cv = ch.findAll(n => n.tag === "canvas")[0];
+      assert.ok(cv.height <= 32767 && ch.textContent.includes("use By group or search"), `canvas height=${cv.height}`);
+    } finally { domContext.document.createElement = origCE; }
+    // [V2] maxFin handles 180,000 readings without stack overflow
+    assert.equal(dom.maxFin(Array.from({ length: 180000 }, (_, i) => i)), 179999);
+    assert.equal(dom.maxFin([null, undefined, NaN]), null);
+    // [V3] drawLines omits "(undefined threads)" when cores empty and RUN.threads unset
+    dom.adopt({ ...documentOf(NEW_LEGEND, []), run: { telemetry: [{ t: 0, cpu: 20, memory_gb: 2, cores: [] }], jobs: [], usage: {} } });
+    const rc0 = dom.runCharts([{ t: 0, cpu: 20, memory_gb: 2, cores: [] }], [], {});
+    rc0.update([{ t: 0, cpu: 20, memory_gb: 2, cores: [] }], [], {});
+    assert.ok(!rc0.textContent.includes("undefined threads") && rc0.textContent.includes("CPU (%)"), `drawLines threads: ${rc0.textContent.slice(0, 120)}`);
+    // [V4] moments keeps tick count <= 10 at 1,000 h and 100 d (736 px)
+    assert.ok(dom.moments(3600000, 736).length <= 10, `1000h ticks=${dom.moments(3600000, 736).length}`);
+    assert.ok(dom.moments(8640000, 736).length <= 10, `100d ticks=${dom.moments(8640000, 736).length}`);
+    // [V5] negative teFp.observed_tsd_bp renders as "8 bp del" in both diagram and fold
+    const negTe = { family: "HIV-1", class: "retrovirus", verdict: "non_terminal", terminal: "LTR", left_at_end: true, right_at_end: true, observed_tsd_bp: -8, expected_tsd: [5, 5], vector_risk: false };
+    assert.ok(dom.teFingerprintDiagram(negTe).textContent.includes("TSD: 8 bp del") && !dom.teFingerprintDiagram(negTe).textContent.includes("-8 bp"));
+    dom.adopt(documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), te_fingerprint: negTe }]));
+    const insN = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    const tf = insN.findAll(n => n.tag === "details" && n.textContent.includes("Mechanistic fingerprint"))[0];
+    tf.make?.();
+    assert.ok(tf.textContent.includes("8 bp del") && !tf.textContent.includes("-8 bp"), `teFold neg TSD: ${tf.textContent}`);
+    // [V6] foldedTables Jobs table notes 300-row truncation when > 300 jobs
+    const ft = dom.foldedTables(() => [{ t: 0, cpu: 10, memory_gb: 1 }], () => Array.from({ length: 500 }, (_, i) => ({ job: "scan", sample: `S${i}`, threads: 1, start: i, end: i + 1 })));
+    const jf = ft.findAll(n => n.tag === "details" && n.textContent.includes("Jobs table"))[0];
+    jf.make?.();
+    assert.ok(jf.textContent.includes("The first 300 of 500 jobs."), `Jobs table missing truncation note: ${jf.textContent.slice(-120)}`);
   });
 }
 

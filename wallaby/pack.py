@@ -321,7 +321,7 @@ def numbered_read(detail, sample, start):
         if not isinstance(name, str):
             raise TypeError("a read whose name is not a text")  # the page reads a number in this place as the number of a read of the sample
         rest = name[len(prefix):] if name.startswith(prefix) else ""
-        out.append([each[0], int(rest) if rest.isdigit() and (rest == "0" or rest[0] != "0") and len(rest) < 16 else name,
+        out.append([each[0], int(rest) if rest.isascii() and rest.isdigit() and (rest == "0" or rest[0] != "0") and len(rest) < 16 else name,
                     [[part[0] - start, part[1] - start, *part[2:]] for part in each[2]], *each[3:]])
     return out
 

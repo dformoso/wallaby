@@ -55,3 +55,9 @@ def test_gate_threads_does_not_oversubscribe():
     for granted in (7, 8, 10, 16):
         assert sum(gate_threads(granted)) <= granted, (granted, gate_threads(granted))
     assert gate_threads(10) == (4, 1, 4, 1)
+
+
+def test_score_ignores_tier_zero_for_tiers_1_2():
+    truth = {"sites": [{"id": 1, "chr": "chr1", "left_junction": 1000, "right_junction": 1005, "donor_start": 1, "donor_end": 100, "expected_fragments": {"S1": 5}}], "decoys": []}
+    results = {"samples": [{"name": "S1"}], "transfers": [{"id": 1, "chr": "chr1", "start": 5000, "stop": 5100, "tier": 0, "samples": ["S1"], "confidence": "low"}], "loci": []}
+    assert score(results, truth)["precision_tiers_1_2"] is None

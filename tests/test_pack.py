@@ -216,3 +216,10 @@ def test_the_page_reads_what_the_engines_new_rule_writes_as_it_was_written(tmp_p
     path.write_text(json.dumps(new_rule_document()), encoding="utf-8")
     done = subprocess.run(["node", str(ROOT / "tools" / "check-pack.mjs"), str(path)], capture_output=True, text=True, env={**os.environ, "PYTHON": sys.executable}, cwd=ROOT)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_numbered_read_keeps_non_ascii_digits_as_string():
+    detail = [[0, "S1.\u0661", [[100, 150, 0, 0, "+"]], [[1, 50, 0, 0, "+"]], 2]]
+    packed = pack.numbered_read(detail, "S1", 90)
+    assert packed[0][1] == "S1.\u0661"
+    assert pack.named_read(packed, "S1", 90)[0][1] == "S1.\u0661"

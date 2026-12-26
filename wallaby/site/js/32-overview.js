@@ -774,10 +774,11 @@ function drawCohortCanvas(host, filter, donors) {
       [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))),
       h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), tipQ("dot = inserted in human DNA", "Outlined dot marks a putative insertion into human DNA. Click any tile to open."))));
 
-  const left = 132, top = 74, cellW = 28, cellH = 12, gap = 2;
-  const cssW = left + donors.length * (cellW + gap) + 12;
-  const cssH = top + SAMPLES.length * (cellH + gap) + 12;
-  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const left = 132, top = 74, cellW = 28, cellH = 12, gap = 2, dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const maxR = Math.max(1, Math.floor((32767 / dpr - top - 12) / (cellH + gap))), maxC = Math.max(1, Math.floor((32767 / dpr - left - 12) / (cellW + gap)));
+  const sRows = SAMPLES.slice(0, maxR), dCols = donors.slice(0, maxC);
+  if (sRows.length < SAMPLES.length || dCols.length < donors.length) host.append(h("p", { class: "note" }, `Showing ${number(sRows.length)} of ${plural(SAMPLES.length, "sample")}${dCols.length < donors.length ? `, ${number(dCols.length)} of ${number(donors.length)} donors` : ""} (use By group or search).`));
+  const cssW = left + dCols.length * (cellW + gap) + 12, cssH = top + sRows.length * (cellH + gap) + 12;
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
   canvas.style.width = `${cssW}px`;
@@ -808,7 +809,7 @@ function drawCohortCanvas(host, filter, donors) {
   ctx.textBaseline = "middle";
 
   // Donor headers
-  donors.forEach((contig, c) => {
+  dCols.forEach((contig, c) => {
     const x = left + c * (cellW + gap) + cellW / 2;
     ctx.save();
     ctx.translate(x, top - 8);
@@ -820,12 +821,12 @@ function drawCohortCanvas(host, filter, donors) {
   });
 
   // Rows
-  SAMPLES.forEach((sample, r) => {
+  sRows.forEach((sample, r) => {
     const y = top + r * (cellH + gap);
     ctx.fillStyle = colText;
     ctx.textAlign = "right";
     ctx.fillText(short(sample.name, 16), left - 8, y + cellH / 2);
-    donors.forEach((contig, c) => {
+    dCols.forEach((contig, c) => {
       const x = left + c * (cellW + gap);
       const info = READS.get(contig.name)?.get(sample.name);
       const n = insCounts.get(`${sample.name}\0${contig.name}`) ?? 0;
@@ -861,14 +862,14 @@ function drawCohortCanvas(host, filter, donors) {
     const px = event.clientX - box.left, py = event.clientY - box.top;
     const c = Math.floor((px - left) / (cellW + gap));
     const r = Math.floor((py - top) / (cellH + gap));
-    if (r < 0 || r >= SAMPLES.length || c < 0 || c >= donors.length) return null;
+    if (r < 0 || r >= sRows.length || c < 0 || c >= dCols.length) return null;
     if (px - left - c * (cellW + gap) > cellW || py - top - r * (cellH + gap) > cellH) return null;
     return [r, c];
   };
   canvas.addEventListener("pointermove", event => {
     const hit = locate(event);
     if (!hit) { canvas.style.cursor = ""; hideTip(); return; }
-    const [r, c] = hit, sample = SAMPLES[r], contig = donors[c];
+    const [r, c] = hit, sample = sRows[r], contig = dCols[c];
     const info = READS.get(contig.name)?.get(sample.name);
     const n = insCounts.get(`${sample.name}\0${contig.name}`) ?? 0;
     canvas.style.cursor = info || n ? "pointer" : "";
@@ -883,7 +884,7 @@ function drawCohortCanvas(host, filter, donors) {
   canvas.addEventListener("click", event => {
     const hit = locate(event);
     if (!hit) return;
-    const [r, c] = hit, sample = SAMPLES[r], contig = donors[c];
+    const [r, c] = hit, sample = sRows[r], contig = dCols[c];
     const n = insCounts.get(`${sample.name}\0${contig.name}`) ?? 0;
     if (n) goTo(listHref({ ...filter, sample: sample.name, donor: MULTI ? [contig.name] : [] }));
     else if (READS.get(contig.name)?.has(sample.name)) goTo(donorHref(contig.name, { sample: sample.name }));

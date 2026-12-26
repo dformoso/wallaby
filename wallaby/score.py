@@ -108,7 +108,7 @@ def score(results, truth, tolerance=300, fragments=None):
         row = by_tier.setdefault(str(each.get("tier", "?")), {"called": 0, "wrong": 0})
         row["called"] += 1
         row["wrong"] += id(each) not in claimed
-    top = [each for each in results["transfers"] if each.get("tier", 4) <= 2]
+    top = [each for each in results["transfers"] if 1 <= each.get("tier", 4) <= 2]
     duplicates = [each for each in wrong if any(hits(each, site, tolerance) for site in real)]
     by_decoy = [each for each in wrong if any(
         each["chr"] == decoy["chr"] and each["start"] - tolerance <= decoy["end"] and each["stop"] + tolerance >= decoy["start"]

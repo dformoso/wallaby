@@ -180,3 +180,5 @@ def test_round3_family_of_avoids_false_te_matches():
     assert family_of("custom_412", "seq:412-508") is None
     assert family_of("HeLa_helicase", "HeLa helicase fragment") is None
     assert family_of("sample_1", "human blood DNA") is None
+    assert family_of("HPV16", "HPV16", {"Description": "high risk papillomavirus"}) is None
+    assert family_of("RIS1", "RIS1")["family"] == "Rickettsia IS"

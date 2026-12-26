@@ -143,7 +143,7 @@ def strip_js_comments(text):
         if state == "code":
             if ch == "\n":
                 indent = ""
-                if not (line_start and not brace_stack) and not (not brace_stack and _last_char(out) == ";"):
+                if not (line_start and not brace_stack) and not (not brace_stack and _last_char(out) in ";,{["):
                     out.append("\n")
                 line_start = True
                 i += 1
@@ -386,7 +386,8 @@ def answer(results):
         return f"<h1>{title}</h1>" + (levels_line(transfers) if transfers else "")
     where = {name for each in shown for name in each.get("samples") or []}
     kind = "possible" if main == (3,) else "putative"
-    title = f"<h1><b data-plain=\"\">{len(shown):,}</b> {kind} insertion{'' if len(shown) == 1 else 's'} in {'1 sample' if len(samples) == 1 else f'{len(where):,} of {plural(len(samples), "sample")}'}</h1>"
+    in_who = "1 sample" if len(samples) == 1 else f'{len(where):,} of {plural(len(samples), "sample")}' if samples else plural(len(where), "sample")
+    title = f"<h1><b data-plain=\"\">{len(shown):,}</b> {kind} insertion{'' if len(shown) == 1 else 's'} in {in_who}</h1>"
     return title + (levels_line(transfers) if main else "") + donors_line(results, shown) + table(results, shown)
 
 
@@ -418,8 +419,11 @@ def donors_line(results, shown):
     items = []
     for name, count in sorted(counts.items(), key=lambda each: -each[1]):
         lbl = labels.get(name, str(name or "unknown"))
-        key = name if name not in labels or labels[name] in repeated else lbl
-        items.append(f"<li><b data-plain=\"{html.escape('donor=' + quote(str(key), safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
+        if name is None:
+            items.append(f"<li><b>{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
+        else:
+            key = name if name not in labels or labels[name] in repeated else lbl
+            items.append(f"<li><b data-plain=\"{html.escape('donor=' + quote(str(key), safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
     return "<ul class=\"levels\">" + "".join(items) + "</ul>"
 
 
@@ -430,8 +434,10 @@ def table(results, shown):
     for each in shown[:SHOWN]:
         names, samples = [name for name in (each.get("genes") or "").split(", ") if name], each.get("samples") or []
         pairs = sum((loci.get(key) or {}).get("pairs") or 0 for key in each.get("loci") or []) or each.get("reads") or 0
-        cells = [f"{samples[0]}{f' and {len(samples) - 1:,} more' if len(samples) > 1 else ''}" if samples else "", str(each.get("id", "")), each.get("chr", ""), f"{int(each.get('start') or 0):,}", f"{int(each.get('stop') or 0):,}",
-                 f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(labels.get(each.get("virus")), labels.get(each.get("virus"), ""))] if labels else []), LEVELS.get(level(each), "")]
+        pairs = int(pairs) if isinstance(pairs, (int, float)) and math.isfinite(pairs) else 0
+        d_lbl = labels.get(each.get("virus")) or ""
+        cells = [f"{samples[0]}{f' and {len(samples) - 1:,} more' if len(samples) > 1 else ''}" if samples else "", str(each.get("id", "")), each.get("chr") or "", f"{int(each.get('start') or 0):,}", f"{int(each.get('stop') or 0):,}",
+                 f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(d_lbl, d_lbl)] if labels else []), LEVELS.get(level(each), "")]
         rows.append("<tr>" + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in cells) + "</tr>")
     heads = ["Sample", "Locus ID", "Chromosome", "Start", "End", "Read pairs that cross", "Gene", *(["Donor"] if labels else []), "Evidence"]
     more = (f"<p>The first {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>, in the engine's order.</p>" if len(shown) > SHOWN else "<p>In the engine's order.</p>") + "<p>The page itself, with its script, opens in the order of its checks.</p>"

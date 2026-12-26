@@ -38,6 +38,10 @@ def test_fetch_metadata_parse_age_years_word_boundaries():
     assert fm.parse_age_years("121") is None
     for bad in ("50f", "50x", "50%", "50kg"):
         assert fm.parse_age_years(bad) is None, bad
+    # Round 9 unicode/tab whitespace parity with JS /^\s/
+    assert fm.parse_age_years("50\u00a0m") == 50.0
+    assert fm.parse_age_years("50\tm") == 50.0
+    assert fm.parse_age_years("20-30\u00a0m") == 25.0
 
 
 def test_build_phage_is_addon_avoids_is_substring():

@@ -760,3 +760,16 @@ def test_donors_line_handles_synthesized_contigs_and_library():
     html_out = report.donors_line(doc, [{"virus": "assembled_1"}, {"virus": "unknown_syn"}])
     assert "Asm1" in html_out and "unknown_syn" in html_out
     assert "donor=Asm1" in html_out and "donor=unknown_syn" in html_out
+
+
+def test_prelude_handles_none_nan_and_empty_samples():
+    doc = {
+        "samples": [],
+        "donor": {"contigs": [{"name": "A", "label": "A"}, {"name": "B", "label": "B"}]},
+        "transfers": [{"id": 1, "rank": 1, "tier": 1, "chr": None, "virus": None, "start": 10, "stop": 20, "reads": float("nan"), "samples": ["S1"]}],
+        "loci": [],
+    }
+    html_out = report.prelude(doc)
+    assert "None" not in html_out
+    assert "nan" not in html_out.lower()
+    assert "in 1 sample" in html_out and "of 0 samples" not in html_out

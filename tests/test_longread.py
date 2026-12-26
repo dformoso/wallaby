@@ -194,3 +194,46 @@ def test_round3_longread_c5_c7_regressions(tmp_path):
     assert out["calls"][0]["meth"]["n_cpg"] == 4
     assert out["calls"][0]["meth"]["host_pct"] == 25.0
     assert out["by_transfer"]["chr1:202"]["hic"]["cis_confirmed"] is True
+
+
+def test_round9_longread_multimod_and_multi_insert_host_probs(tmp_path):
+    # [C3a] Concatenated multi-mod code C+hm has stride 2 and must not drop m or shift subsequent G-m;
+    # numeric ChEBI code C+21839 stays stride 1.
+    hits = extract_5mc_cpg_positions("CGCG", "C+hm?,0;G-m?,0", [10, 240, 200], prob_threshold=None)
+    assert [(p, round(pr, 4)) for p, pr in hits] == [(0, round(240 / 255.0, 4)), (1, round(200 / 255.0, 4))]
+    hits_num = extract_5mc_cpg_positions("CGCG", "C+21839.,0;C+m.,0;", [50, 200], prob_threshold=None)
+    assert [(p, round(pr, 4)) for p, pr in hits_num] == [(0, round(200 / 255.0, 4))]
+
+    # [C3b] Two insertions on one read: host_probs excludes BOTH inserts' [q0, q1) intervals
+    pysam = pytest.importorskip("pysam")
+    bam_p = tmp_path / "two_ins.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 2000}]}
+    host = "CGTACG" * 8 + "AA"  # 50 bp
+    ins1 = "CGAAAATTTT" * 6  # 60 bp (0% meth, non-CGI)
+    ins2 = "CGAAAATTTT" * 6  # 60 bp (100% meth, non-CGI)
+    seq = host + ins1 + host + ins2 + host
+    c_pos = [i for i, ch in enumerate(seq) if ch == "C"]
+    cpg_i = [i for i, p in enumerate(c_pos) if p + 1 < len(seq) and seq[p + 1] == "G"]
+    skips, prev = [], -1
+    ml = []
+    for idx in cpg_i:
+        p = c_pos[idx]
+        skips.append(str(idx - prev - 1))
+        prev = idx
+        ml.append(255 if 160 <= p < 220 else 0)
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        a = pysam.AlignedSegment(out.header)
+        a.query_name = "r2"
+        a.reference_id = 0
+        a.reference_start = 300
+        a.flag = 0
+        a.mapping_quality = 60
+        a.cigar = [(0, 50), (1, 60), (0, 50), (1, 60), (0, 50)]
+        a.query_sequence = seq
+        a.query_qualities = pysam.qualitystring_to_array("?" * len(seq))
+        a.set_tag("MM", f"C+m.,{','.join(skips)};")
+        a.set_tag("ML", array.array("B", ml))
+        out.write(a)
+    res = call_insertions_from_bam(bam_p, min_insert_bp=50, min_flank_bp=40, cluster_gap=20, sample="LR2")
+    assert len(res["calls"]) == 2
+    assert res["calls"][0]["meth"]["host_pct"] == 0.0 and res["calls"][0]["meth"]["ins_pct"] == 0.0 and res["calls"][0]["meth"]["ok"] is True

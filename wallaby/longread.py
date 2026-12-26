@@ -99,14 +99,18 @@ def extract_5mc_cpg_positions(seq, mm_tag, ml_tag, is_reverse=False, prob_thresh
             continue
         base, strand, code, _mode = m.groups()
         deltas = [int(x) for x in parts[1:] if x != ""]
-        block_probs = probs[ml_idx:ml_idx + len(deltas)]
-        ml_idx += len(deltas)
+        stride = 1 if (not code or code.isdigit()) else len(code)
+        raw_block = probs[ml_idx:ml_idx + len(deltas) * stride]
+        ml_idx += len(deltas) * stride
 
-        # Keep strictly mammalian 5mC (`m`): C+m (fwd CpG C) or G-m (rev CpG G)
-        is_c_plus_m = base == "C" and strand == "+" and code == "m"
-        is_g_minus_m = base == "G" and strand == "-" and code == "m"
+        # Keep strictly mammalian 5mC (`m`): C+m (fwd CpG C) or G-m (rev CpG G), incl. concatenated multi-mod codes (e.g. C+hm)
+        has_m = code == "m" or (not code.isdigit() and "m" in code)
+        is_c_plus_m = base == "C" and strand == "+" and has_m
+        is_g_minus_m = base == "G" and strand == "-" and has_m
         if not (is_c_plus_m or is_g_minus_m):
             continue
+        m_off = 0 if code == "m" else code.index("m")
+        block_probs = raw_block[m_off::stride]
 
         # Precompute positions of target canonical base in original 5'->3' read orientation
         positions = [i for i, ch in enumerate(orig) if ch == base]
@@ -293,7 +297,7 @@ def call_insertions_from_bam(
             cpg_bins = encode_cpg_bins(cpg_hits, len(seq), n_bins=32)
             strand = "-" if rec.is_reverse else "+"
             for ref_1, ins_q0, ins_q1, ins_len in events:
-                host_probs = [p for pos, p in cpg_hits if pos < ins_q0 or pos >= ins_q1]
+                host_probs = [p for pos, p in cpg_hits if all(pos < q0 or pos >= q1 for _, q0, q1, _ in events)]
                 ins_probs = [p for pos, p in cpg_hits if ins_q0 <= pos < ins_q1]
                 cgi_masked = _overlaps_cgi(rec.reference_name, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])
                 raw_events[rec.reference_name].append({
