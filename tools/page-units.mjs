@@ -3043,6 +3043,15 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(libFold, "library fold present");
     libFold.make?.();
     assert.ok(libFold.textContent.includes("Joins read through1") && libFold.textContent.includes("on 1 donor"), `library fold joins: ${libFold.textContent}`);
+    // Also handle donor_junctions entries without a `contig` key (single-donor shape)
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "d1" }]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000, genes: [] }, { name: "d2", label: "D2", kind: "virus", length: 1000, genes: [] }] },
+      donor_junctions: [{ transfer: 1, pos: 10, flank: "L", orientation: "+", fragments: 3 }],
+    });
+    const libFold2 = dom.viewDonors({ args: [], query: new URLSearchParams() }).node.findAll(n => n.tag === "details" && n.textContent.includes("The whole library in numbers"))[0];
+    libFold2.make?.();
+    assert.ok(libFold2.textContent.includes("Joins read through1") && libFold2.textContent.includes("on 1 donor"), `library fold missing-contig joins: ${libFold2.textContent}`);
     // [V5] ungraded tier 0 stays Not graded (not Weak) in viewGenes hotspots, geneHoverLines, and genomeStrip
     const doc0 = {
       ...documentOf(null, [
