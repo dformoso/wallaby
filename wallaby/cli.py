@@ -193,7 +193,7 @@ async def execute(dataset, settings, port=0, quiet=False):
                     host_complained = True
                 status = {"time": time.time(), "started": telemetry.begun_epoch, "dataset": dataset.name,
                           "threads": settings.threads, "busy": budget.busy_threads(), "samples": dict(run.status),
-                          "telemetry": telemetry.merged(telemetry.samples[-120:])}
+                          "telemetry": telemetry.merged(telemetry.samples[-1800:-30:15] + telemetry.samples[-30:])}
                 if dataset.cohort_target > 0:
                     status["cohort_target"] = dataset.cohort_target
                 await asyncio.to_thread(results_module.write_json, settings.out / "status.json", status)

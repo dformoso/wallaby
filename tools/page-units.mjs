@@ -2339,6 +2339,23 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       assert.match(liveRun.textContent, /Download112\.5 Mbps/, "updateRunLive updates live download value in place");
       assert.ok(app.includes("updateRunLive()"), "app.js uses updateRunLive() inside paintStatus");
       assert.ok(app.includes('"../out/status.json"') && app.includes('first.endsWith("status.json")'), "app.js routes out_enriched status.json polling to ../out/status.json");
+      // Adaptive cadence on downsampled long runs (dt=70s) + canvas textAlign reset
+      dom.adopt(baseDoc(false, [0, 70, 140, 210].map(t => ({ t, cpu: 60, cores: [80], memory_gb: 5, read_mb_s: 0, write_mb_s: 0 }))));
+      dom.setLiveTelemetry([{ t: 290, cpu: 70, cores: [90], memory_gb: 6, read_mb_s: 0, write_mb_s: 0 }, { t: 291, cpu: 72, cores: [95], memory_gb: 6, read_mb_s: 0, write_mb_s: 0 }]);
+      const aligns = [], rects = [];
+      domContext.document.createElement = tag => {
+        const node = prevCreate(tag);
+        if (tag === "canvas") node.getContext = () => ({ textAlign: "", scale() {}, setTransform() {}, clearRect() {}, fillRect(rx, ry, rw) { rects.push({ rx, ry, rw }); }, fillText(txt) { if (String(txt).startsWith("Per-thread")) aligns.push(this.textAlign); } });
+        return node;
+      };
+      const longRun = dom.viewRun().node;
+      dom.redrawAll();
+      dom.updateRunLive();
+      const linePaths = longRun.findAll(n => n.tag === "path" && n.attrs.fill === "none");
+      assert.ok(linePaths.some(p => /L/.test(p.attrs.d ?? "") && p.attrs.d.split("L").length >= 5), `70s telemetry must stay connected in one path: ${linePaths.map(p => p.attrs.d).join(" | ")}`);
+      assert.deepEqual(aligns, ["left", "left"], "Per-thread CPU title must reset textAlign=left on every draw");
+      assert.ok(rects.some(r => r.ry >= 26 && r.rw > 100), `heatmap buckets must span ~70s cadence, not 5s: ${JSON.stringify(rects.filter(r => r.ry >= 26))}`);
+      dom.setLiveTelemetry([]);
       dom.setLiveTelemetry([]);
       const foldDetails = liveRun.findAll(n => n.tag === "details" && (n.textContent ?? "").includes("Machine usage table"))[0];
       assert.ok(foldDetails, "Machine usage table fold missing");

@@ -8,6 +8,11 @@ function moments(end, pixels) {
   for (let moment = 0; moment <= end; moment += step) found.push(moment);
   return found;
 }
+function seriesStep(readings) {
+  const base = RUN.telemetry?.length >= 2 ? RUN.telemetry : readings, dts = [];
+  for (let i = 1; i < base.length; i++) { const d = base[i].t - base[i - 1].t; if (d > 0) dts.push(d); }
+  return Math.max(5, median(dts) || 5);
+}
 
 function effectiveRunReadings() {
   const base = RUN.telemetry ?? [];
@@ -271,10 +276,10 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       }
       const valid = readings.filter(reading => panel.value(reading) != null);
       if (valid.length) {
-        const segs = [];
+        const segs = [], gapCut = Math.max(30, seriesStep(readings) * 3);
         for (const reading of valid) {
           const prev = segs.at(-1)?.at(-1);
-          if (!prev || reading.t - prev.t > 30) segs.push([reading]);
+          if (!prev || reading.t - prev.t > gapCut) segs.push([reading]);
           else segs.at(-1).push(reading);
         }
         for (const seg of segs) {
@@ -336,6 +341,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const ink = css("--ink"), quiet = css("--ink-2");
     context.font = "600 13px system-ui, sans-serif";
     context.fillStyle = ink;
+    context.textAlign = "left";
     context.fillText(`Per-thread CPU (${threads})`, GUTTER, 16);
     context.font = "12px system-ui, sans-serif";
     context.fillStyle = quiet;
@@ -347,8 +353,9 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     context.fillText("idle", width - EDGE - 48 - 5 * 14 - 6, 16);
     for (let thread = 0; thread < threads; thread++) if (thread === 0 || (thread + 1) % 8 === 0 || thread === threads - 1) context.fillText(String(thread + 1), GUTTER - 8, top0 + thread * cell + cell / 2 + 4);
     context.fillStyle = ink;
+    const step = seriesStep(readings), maxSpan = Math.max(10, step * 2.5);
     readings.forEach((reading, index) => {
-      const from = x(reading.t), to = index + 1 < readings.length ? Math.min(x(readings[index + 1].t), x(reading.t + 5)) : x(Math.min(frame.end, reading.t + 5));
+      const from = x(reading.t), nextT = index + 1 < readings.length ? Math.min(readings[index + 1].t, reading.t + maxSpan) : Math.min(frame.end, reading.t + step), to = x(nextT);
       reading.cores?.forEach((busy, thread) => {
         if (!busy) return;
         context.globalAlpha = Math.min(1, busy / 100);
