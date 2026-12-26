@@ -34,6 +34,8 @@ MIN_SLICE_SPOTS = 200_000  # a slice has at least this many spots: the start of 
 #                            adapters in the first 10,000 or more reads of a file whatever --reads_to_process says, and in a file of 5,000 pairs it found none
 SPARE = 3 # slices that may be decoded ahead beyond one for each decoder
 MOST_DECODERS = 12  # more than this did not make the conversion faster
+SLICE_RETRIES = 3  # retries per slice on transient fastq-dump I/O errors (e.g. filesystem hiccups)
+SLICE_RETRY_BACKOFF = (1.5, 4.0)
 BLOCK = 1 << 22  # bytes poured into a pipe at a time
 POISON = b"@wallaby: the stream was stopped before its end\n"  # not a whole FASTQ record, so the gate refuses it
 DECODE = ["fastq-dump", "--split-3", "--skip-technical"]
@@ -233,17 +235,26 @@ class Feed:
         folder = self.folder / f"s{number}"
         command = [*DECODE, "-N", str(first), *(["-X", str(last)] if last else []), *DEFLINES, "-O", str(folder), str(self.sra)]
         try:
-            process = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-            self._processes.add(process)
-            try:
-                said, error = await process.communicate()  # it says how many spots it read and wrote on its standard output
-            finally:
-                self._processes.discard(process)
-            if self._failed.is_set():
-                return
-            if process.returncode:
-                raise StageError(f"fastq-dump failed on spots {first:,} to {(last or self.spots):,} of {self.accession}:\n"
-                                 f"{(error or said)[-500:].decode(errors='replace')}")
+            said, error = b"", b""
+            for attempt in range(SLICE_RETRIES):
+                shutil.rmtree(folder, ignore_errors=True)
+                folder.mkdir(parents=True, exist_ok=True)
+                process = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                self._processes.add(process)
+                try:
+                    said, error = await process.communicate()  # it says how many spots it read and wrote on its standard output
+                finally:
+                    self._processes.discard(process)
+                if self._failed.is_set():
+                    return
+                if not process.returncode:
+                    break
+                if attempt + 1 < SLICE_RETRIES:
+                    await asyncio.sleep(SLICE_RETRY_BACKOFF[min(attempt, len(SLICE_RETRY_BACKOFF) - 1)])
+                    continue
+                raw = (error or said).decode(errors="replace")
+                detail = raw if len(raw) <= 750 else f"{raw[:500]} ... {raw[-250:]}"
+                raise StageError(f"fastq-dump failed on spots {first:,} to {(last or self.spots):,} of {self.accession}:\n{detail}")
             self.read += sum(int(each) for each in READ.findall(said + error))
             self.written += sum(int(each) for each in WRITTEN.findall(said + error))
             files = {1: None, 2: None}

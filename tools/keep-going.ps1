@@ -142,11 +142,11 @@ while ($true) {
         $archArgs = @('--archive-dir', $ArchiveDir)
     }
     Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT)) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE) archive=$($ArchiveMount)->$($ArchiveDir)"
-    & .\wallaby.ps1 run $master --source sra --reads-dir /wallaby/outputs/.reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" @archArgs 2>&1 | Add-Content (Join-Path $state "$name.log")
+    & .\wallaby.ps1 run $master --source sra --reads-dir /work/reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" @archArgs 2>&1 | Add-Content (Join-Path $state "$name.log")
     Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
     if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
     if ($Dataset -eq 'transposon_hgt_300' -and (Test-Path tools\backfill_failed.py) -and -not (Engine)) {
-        & python3.14 tools\backfill_failed.py --dataset $Dataset --queue-dir $QueueDir --prune-master 2>&1 | ForEach-Object { Say "  backfill: $_" }
+        & python3.14 tools\backfill_failed.py --dataset $Dataset --queue-dir $QueueDir --target 4950 --prune-master 2>&1 | ForEach-Object { Say "  backfill: $_" }
     }
     if (Pending) {
         if ($attempts -ge 3) { Say 'samples still unfinished after 3 attempts: moving on to the next batch'; $giveUp = $true } else { Say 'the run did not complete: trying again'; Start-Sleep -Seconds 60 }

@@ -1,22 +1,35 @@
 """Detects failed WGS samples, updates the accession blocklist, optionally prunes them from the
-master dataset TOML, and queues age/group-matched deep WGS replacements to maintain cohort size.
+master dataset TOML, retries transient local-FS read failures once, and queues age/group-matched
+deep WGS replacements (with reserve metadata + live ENA/S3 fallback) to maintain cohort size.
 
 Stdlib-only Python 3.14.
 
 Usage:
-    python3.14 tools/backfill_failed.py --dataset transposon_hgt_300 --queue-dir datasets/queue_te --prune-master
+    python3.14 tools/backfill_failed.py --dataset transposon_hgt_300 --queue-dir datasets/queue_te --target 4950 --prune-master
 """
 import argparse
+import concurrent.futures
 import json
 import math
 import os
 import re
 import tempfile
 import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections import Counter
 from pathlib import Path
 
+DEFAULT_TARGET = 4950
+DEFAULT_RESERVE = "datasets/backfill_reserve_metadata.json"
+DEFAULT_FS_RETRIED = "outputs/queue/fs_retried.txt"
 PRIMARY_GROUPS = {"primary_blood", "primary_solid", "primary_tumor"}
+COHORT_GROUP_MAP = {
+    "Primary tumor": "primary_tumor",
+    "Blood / saliva": "primary_blood",
+    "Solid tissue": "primary_solid",
+}
 MIN_DEPTH_X = 20.0
 MIN_BASE_COUNT = 60_000_000_000
 BASES_PER_1X = 3_100_000_000.0
@@ -25,6 +38,16 @@ NON_SAMPLE_KEYS = {"recipient index", "donor index", "__init__"}
 RUNS_HEADER_RE = re.compile(r"(?m)^\[\[runs\]\]\s*(?:#.*)?$")
 NEXT_TABLE_RE = re.compile(r"(?m)^\[[^\[]")
 BACKFILL_FILE_RE = re.compile(r"^q_backfill_(\d+)\.toml$")
+RETRY_FILE_RE = re.compile(r"^q_retry_(\d+)\.toml$")
+TRANSIENT_FS_RE = re.compile(
+    r"rcFS,rcFile,rcReading|unknown while reading file within file system module|fastq-dump quit with error code 3",
+    re.IGNORECASE,
+)
+EXCLUDE_CANDIDATE_RE = re.compile(r"\b(hela|hek293|293t|bc-3|pel|cell[- ]line|lymphoblastoid|wga|mda|pta|single[- ]cell|positive control|negative control|doid:526|lv-)\b", re.IGNORECASE)
+TUMOR_RE = re.compile(r"\b(tumor|tumour|cancer|carcinoma|adenocarcinoma|leukemia|leukaemia|lymphoma|myeloma|sarcoma|melanoma|glioma|glioblastoma|neuroblastoma|metastatic|malignancy)\b", re.IGNORECASE)
+BLOOD_RE = re.compile(r"\b(blood|pbmc|saliva|marrow|leukocyte|buffy|plasma|peripheral blood|whole blood)\b", re.IGNORECASE)
+ENA_SEARCH_URL = "https://www.ebi.ac.uk/ena/portal/api/search"
+S3_URL_TMPL = "https://sra-pub-run-odp.s3.amazonaws.com/sra/{0}/{0}"
 AGE_NUM_RE = re.compile(r"^\s*~?\s*(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|year|years)?(?:\s*old)?\s*$", re.IGNORECASE)
 AGE_RANGE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|year|years)(?:\s*old)?\s*$", re.IGNORECASE)
 AGE_MONTH_RE = re.compile(r"^\s*~?\s*(\d+(?:\.\d+)?)\s*(?:mo|mos|month|months)(?:\s*old)?\s*$", re.IGNORECASE)
@@ -74,9 +97,14 @@ def load_json(path):
         return None
 
 
-def detect_failed(status_path=None, results_path=None):
-    """Returns a sorted list of failed sample/accession IDs from status.json and results.json."""
-    failed = set()
+def is_transient_fs_error(message):
+    """Returns True if failure text indicates a transient filesystem/9p read hiccup."""
+    return bool(TRANSIENT_FS_RE.search(str(message or "")))
+
+
+def detect_failed_details(status_path=None, results_path=None):
+    """Returns {sample_id: error_message} for failed samples from status.json and results.json."""
+    failed = {}
     if status_path is not None:
         status = load_json(status_path)
         if isinstance(status, dict):
@@ -84,16 +112,27 @@ def detect_failed(status_path=None, results_path=None):
             if isinstance(samples, dict):
                 for name, entry in samples.items():
                     if isinstance(entry, dict) and entry.get("stage") == "failed" and is_sample_key(name):
-                        failed.add(name.strip())
+                        key = name.strip()
+                        msg = str(entry.get("message") or entry.get("error") or "").strip()
+                        if key not in failed or (not failed[key] and msg):
+                            failed[key] = msg
     if results_path is not None:
         results = load_json(results_path)
         if isinstance(results, dict):
             failures = results.get("failures")
             if isinstance(failures, dict):
-                for name in failures:
+                for name, msg in failures.items():
                     if is_sample_key(name):
-                        failed.add(name.strip())
-    return sorted(failed)
+                        key = name.strip()
+                        text = str(msg or "").strip()
+                        if key not in failed or (not failed[key] and text):
+                            failed[key] = text
+    return failed
+
+
+def detect_failed(status_path=None, results_path=None):
+    """Returns a sorted list of failed sample/accession IDs from status.json and results.json."""
+    return sorted(detect_failed_details(status_path, results_path))
 
 
 def load_blocklist(path):
@@ -354,8 +393,137 @@ def select_replacements(needed, metadata, used_set, study_counts, replace_target
     return chosen
 
 
-def next_backfill_path(queue_dir):
-    """Returns the next free q_backfill_NNN.toml path, checking queue_dir and queue_dir/done."""
+def normalize_record(rec):
+    """Maps cohort_group -> sample_group when sample_group is missing."""
+    if not isinstance(rec, dict):
+        return None
+    if rec.get("sample_group"):
+        return rec
+    mapped = COHORT_GROUP_MAP.get(str(rec.get("cohort_group") or "").strip())
+    if mapped:
+        copy = dict(rec)
+        copy["sample_group"] = mapped
+        return copy
+    return rec
+
+
+def merge_metadata(primary_map, reserve_map):
+    """Merges reserve_map into primary_map without overwriting primary_map keys."""
+    merged = {}
+    if isinstance(primary_map, dict):
+        for k, v in primary_map.items():
+            norm = normalize_record(v)
+            if isinstance(norm, dict):
+                merged[k] = norm
+    if isinstance(reserve_map, dict):
+        for k, v in reserve_map.items():
+            if k in merged:
+                continue
+            norm = normalize_record(v)
+            if isinstance(norm, dict):
+                merged[k] = norm
+    return merged
+
+
+def _s3_exists(accession, timeout=8):
+    req = urllib.request.Request(S3_URL_TMPL.format(accession), method="HEAD")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status == 200 and int(resp.headers.get("Content-Length") or 0) > 0
+    except Exception:
+        return False
+
+
+def _classify_ena_row(row):
+    text = " ".join(str(row.get(k) or "") for k in ("sample_title", "sample_alias", "study_title", "description", "tissue_type"))
+    if row.get("cell_line") or EXCLUDE_CANDIDATE_RE.search(text):
+        return None
+    if TUMOR_RE.search(text):
+        return "primary_tumor"
+    if BLOOD_RE.search(text):
+        return "primary_blood"
+    return "primary_solid"
+
+
+def fetch_ena_reserve(reserve_path, used_set, need=20, dry_run=False, limit=600, max_keep=160):
+    """Queries ENA Portal API for fresh deep paired Illumina human WGS candidates verified on NCBI S3."""
+    reserve_path = Path(reserve_path)
+    existing = load_json(reserve_path)
+    reserve_map = dict(existing) if isinstance(existing, dict) else {}
+    target_keep = min(max_keep, max(need * 4, 120))
+    params = urllib.parse.urlencode({
+        "result": "read_run",
+        "query": 'tax_eq(9606) AND library_strategy="WGS" AND library_layout="PAIRED" AND instrument_platform="ILLUMINA" AND base_count>=75000000000',
+        "fields": "run_accession,study_accession,study_title,sample_accession,sample_alias,sample_title,base_count,fastq_bytes,read_count,instrument_model,description,tissue_type,cell_line",
+        "format": "json",
+        "limit": str(limit),
+    })
+    url = f"{ENA_SEARCH_URL}?{params}"
+    req = urllib.request.Request(url, headers={"User-Agent": "wallaby/2026.12"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            rows = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception:
+        return reserve_map
+    if not isinstance(rows, list):
+        return reserve_map
+
+    candidates = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        acc = str(row.get("run_accession") or "").strip()
+        if not acc or not is_sample_key(acc) or acc in used_set or acc in reserve_map:
+            continue
+        grp = _classify_ena_row(row)
+        if not grp:
+            continue
+        bc = parse_int(row.get("base_count"))
+        if bc < MIN_BASE_COUNT:
+            continue
+        depth = bc / BASES_PER_1X
+        fq_bytes_raw = str(row.get("fastq_bytes") or "").split(";")
+        fq_bytes = sum(parse_int(x) for x in fq_bytes_raw)
+        rec = {
+            "accession": acc,
+            "study": str(row.get("study_accession") or "").strip(),
+            "study_title": str(row.get("study_title") or "").strip(),
+            "biosample": str(row.get("sample_accession") or "").strip(),
+            "tissue": str(row.get("tissue_type") or "").strip(),
+            "donor_age": "",
+            "instrument": str(row.get("instrument_model") or "").strip(),
+            "base_count": bc,
+            "fastq_bytes": fq_bytes,
+            "pairs": parse_int(row.get("read_count")),
+            "estimated_depth_x": round(depth, 1),
+            "sample_group": grp,
+        }
+        age_y = parse_age_years(rec, str(row.get("description") or ""))
+        if age_y is not None:
+            rec["donor_age_years"] = age_y
+        candidates.append(rec)
+    candidates.sort(key=lambda r: (0 if r.get("donor_age_years") is not None else 1, depth_distance(r["estimated_depth_x"]), r["accession"]))
+
+    added = 0
+    pool = candidates[:target_keep * 2]
+    if pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            results = list(ex.map(lambda r: (r, _s3_exists(r["accession"])), pool))
+        for rec, ok in results:
+            if not ok:
+                continue
+            reserve_map[rec["accession"]] = rec
+            added += 1
+            if added >= target_keep:
+                break
+
+    if added and not dry_run:
+        atomic_write_text(reserve_path, json.dumps(reserve_map, indent=2, sort_keys=True) + "\n")
+    return reserve_map
+
+
+def next_numbered_path(queue_dir, prefix, regex):
+    """Returns the next free <prefix>NNN.toml path, checking queue_dir and queue_dir/done."""
     queue_dir = Path(queue_dir)
     max_idx = 0
     for folder in (queue_dir, queue_dir / "done"):
@@ -364,10 +532,45 @@ def next_backfill_path(queue_dir):
         for entry in folder.iterdir():
             if not entry.is_file():
                 continue
-            m = BACKFILL_FILE_RE.match(entry.name)
+            m = regex.match(entry.name)
             if m:
                 max_idx = max(max_idx, int(m.group(1)))
-    return queue_dir / f"q_backfill_{max_idx + 1:03d}.toml"
+    return queue_dir / f"{prefix}{max_idx + 1:03d}.toml"
+
+
+def next_backfill_path(queue_dir):
+    """Returns the next free q_backfill_NNN.toml path, checking queue_dir and queue_dir/done."""
+    return next_numbered_path(queue_dir, "q_backfill_", BACKFILL_FILE_RE)
+
+
+def render_retry_toml(runs):
+    """Renders original [[runs]] entries queued for a one-time transient-FS retry on /work/reads."""
+    lines = ["# Auto-generated one-time retry batch for transient filesystem read errors (tools/backfill_failed.py)"]
+    for run in runs:
+        rid = run_id(run)
+        if not rid:
+            continue
+        lines.append("")
+        lines.append("[[runs]]")
+        if run.get("accession"):
+            lines.append(f'accession = "{toml_escape(run["accession"])}"')
+        elif run.get("name"):
+            lines.append(f'name = "{toml_escape(run["name"])}"')
+        if run.get("study"):
+            lines.append(f'study = "{toml_escape(run["study"])}"')
+        size_bytes = parse_int(run.get("bytes"))
+        if size_bytes:
+            lines.append(f"bytes = {size_bytes}")
+        pairs = parse_int(run.get("pairs"))
+        if pairs:
+            lines.append(f"pairs = {pairs}")
+        note = str(run.get("note") or "").strip()
+        if "[fs-retry]" not in note:
+            note = f"{note} [fs-retry]".strip()
+        lines.append(f'note = "{toml_escape(note)}"')
+    content = "\n".join(lines) + "\n"
+    tomllib.loads(content)
+    return content
 
 
 def format_note(item, replaced_acc=None):
@@ -432,22 +635,38 @@ def run_backfill(
     status=None,
     results=None,
     blocklist="outputs/queue/failed_accessions.txt",
-    target=300,
+    target=DEFAULT_TARGET,
     prune_master=False,
     dry_run=False,
+    reserve_metadata=DEFAULT_RESERVE,
+    fs_retried=DEFAULT_FS_RETRIED,
+    fetch_ena=False,
 ):
     master_path = Path("datasets") / f"{dataset}.toml"
     queue_path = Path(queue_dir)
     meta_path = Path(metadata)
+    reserve_path = Path(reserve_metadata) if reserve_metadata else None
+    fs_retried_path = Path(fs_retried) if fs_retried else None
     status_path = Path(status) if status is not None else Path("outputs") / dataset / "out" / "status.json"
     results_path = Path(results) if results is not None else Path("outputs") / dataset / "out" / "results.json"
     blocklist_path = Path(blocklist)
 
-    new_failed = detect_failed(status_path, results_path)
+    failed_details = detect_failed_details(status_path, results_path)
     existing_blocklist, blocklist_canonical = load_blocklist(blocklist_path)
-    blocked = existing_blocklist | set(new_failed)
+    fs_retried_set, fs_retried_canonical = load_blocklist(fs_retried_path) if fs_retried_path else (set(), True)
 
-    if not dry_run and blocked and (not blocklist_canonical or not blocklist_path.is_file()):
+    retry_candidates = []
+    perm_failed = []
+    for acc in sorted(failed_details):
+        if is_transient_fs_error(failed_details[acc]) and acc not in fs_retried_set and acc not in existing_blocklist:
+            retry_candidates.append(acc)
+        else:
+            perm_failed.append(acc)
+
+    new_failed = perm_failed
+    blocked = existing_blocklist | set(perm_failed)
+
+    if not dry_run and blocked and (blocked != existing_blocklist or not blocklist_canonical or not blocklist_path.is_file()):
         atomic_write_text(blocklist_path, "\n".join(sorted(blocked)) + "\n")
 
     master_runs = parse_toml_runs(master_path)
@@ -471,21 +690,46 @@ def run_backfill(
         rid = run_id(run)
         if rid and rid not in queue_by_id:
             queue_by_id[rid] = run
-    done_accs = {run_id(r) for r in done_runs if run_id(r)}
+    done_by_id = {}
+    for run in done_runs:
+        rid = run_id(run)
+        if rid and rid not in done_by_id:
+            done_by_id[rid] = run
+    done_accs = set(done_by_id)
 
     master_accs = set(master_by_id)
     queue_accs = set(queue_by_id)
 
+    retried = []
+    wrote_retry = None
     pruned = []
-    if prune_master and blocked:
-        pruned = prune_master_toml(master_path, blocked, dry_run=dry_run)
+    if prune_master:
+        to_prune = set(blocked)
+        retry_runs = []
+        for acc in retry_candidates:
+            run = master_by_id.get(acc) or done_by_id.get(acc)
+            if run:
+                retry_runs.append(run)
+                retried.append(acc)
+                to_prune.add(acc)
+        if to_prune:
+            pruned = prune_master_toml(master_path, to_prune, dry_run=dry_run)
+        if retry_runs and not dry_run:
+            retry_path = next_numbered_path(queue_path, "q_retry_", RETRY_FILE_RE)
+            atomic_write_text(retry_path, render_retry_toml(retry_runs))
+            wrote_retry = retry_path.as_posix()
+            if fs_retried_path is not None:
+                updated_retried = fs_retried_set | set(retried)
+                if not fs_retried_canonical or updated_retried != fs_retried_set:
+                    atomic_write_text(fs_retried_path, "\n".join(sorted(updated_retried)) + "\n")
 
-    active_set = (master_accs | queue_accs) - blocked
+    active_set = ((master_accs - set(retried)) | queue_accs | set(retried)) - blocked
     active_count = len(active_set)
     needed = max(0, int(target) - active_count)
 
     meta_raw = load_json(meta_path)
-    meta_map = meta_raw if isinstance(meta_raw, dict) else {}
+    reserve_raw = load_json(reserve_path) if reserve_path is not None else None
+    meta_map = merge_metadata(meta_raw, reserve_raw)
 
     study_counts = Counter()
     for acc in active_set:
@@ -514,6 +758,14 @@ def run_backfill(
         })
 
     used_set = master_accs | queue_accs | done_accs | blocked
+    unused_candidates = sum(
+        1 for k, rec in meta_map.items()
+        if str(rec.get("accession") or k).strip() not in used_set and is_deep_primary_candidate(rec)
+    )
+    if fetch_ena and reserve_path is not None and unused_candidates < max(needed, 20):
+        reserve_raw = fetch_ena_reserve(reserve_path, used_set, need=max(needed, 20), dry_run=dry_run)
+        meta_map = merge_metadata(meta_raw, reserve_raw)
+
     chosen = select_replacements(needed, meta_map, used_set, study_counts, replace_targets)
 
     wrote = None
@@ -536,11 +788,13 @@ def run_backfill(
 
     summary = {
         "failed": new_failed,
+        "retried": retried,
         "pruned": pruned,
         "active": active_count,
         "needed": needed,
         "replacements": replacements,
         "wrote": wrote,
+        "wrote_retry": wrote_retry,
     }
     if dry_run:
         summary["dry_run"] = True
@@ -552,11 +806,14 @@ def main(argv=None):
     parser.add_argument("--dataset", default="transposon_hgt_300")
     parser.add_argument("--queue-dir", default="datasets/queue_te")
     parser.add_argument("--metadata", default="datasets/te_cohort_metadata.json")
+    parser.add_argument("--reserve-metadata", default=DEFAULT_RESERVE)
+    parser.add_argument("--fs-retried", default=DEFAULT_FS_RETRIED)
     parser.add_argument("--status", default=None, help="Path to status.json (default: outputs/<dataset>/out/status.json)")
     parser.add_argument("--results", default=None, help="Path to results.json (default: outputs/<dataset>/out/results.json)")
     parser.add_argument("--blocklist", default="outputs/queue/failed_accessions.txt")
-    parser.add_argument("--target", type=int, default=300)
+    parser.add_argument("--target", type=int, default=DEFAULT_TARGET)
     parser.add_argument("--prune-master", action="store_true", help="Remove failed [[runs]] blocks from datasets/<dataset>.toml")
+    parser.add_argument("--no-fetch-ena", action="store_true", help="Disable live ENA Portal API reserve replenishment")
     parser.add_argument("--dry-run", action="store_true", help="Print JSON plan without writing files")
     args = parser.parse_args(argv)
 
@@ -570,6 +827,9 @@ def main(argv=None):
         target=args.target,
         prune_master=args.prune_master,
         dry_run=args.dry_run,
+        reserve_metadata=args.reserve_metadata,
+        fs_retried=args.fs_retried,
+        fetch_ena=not args.no_fetch_ena,
     )
     print(json.dumps(summary, indent=2))
     return 0

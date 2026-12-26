@@ -19,6 +19,7 @@ def tools(tmp_path, monkeypatch):
     fake_sra.install(tmp_path / "bin", monkeypatch)
     monkeypatch.setattr(stream, "MIN_SLICE_SPOTS", 10)
     monkeypatch.setattr(stream, "SLICE_BYTES", 100 * (4 * fake_sra.LENGTH + 70))  # a slice of 100 spots: a spot's two reads of LENGTH bases are 2 x 2 x LENGTH bytes of text, and 70 for the names
+    monkeypatch.setattr(stream, "SLICE_RETRY_BACKOFF", (0.0, 0.0))
     return tmp_path
 
 
@@ -89,6 +90,41 @@ def test_a_slice_that_fails_stops_the_stream_and_the_reader_is_told(tools):
         assert stream.POISON.decode() in text
         assert text.endswith(stream.POISON.decode())
     assert not feed.folder.exists() and not feed._processes  # nothing is left: no files, no decoders
+
+
+def test_transient_slice_failure_recovers_on_retry(tools, monkeypatch):
+    sra = fake_sra.make_sra(tools / "reads", ACCESSION, spots=1000, singles=[7, 500, 501])
+    real_exec = asyncio.create_subprocess_exec
+    attempts = {"s3": 0}
+
+    class _FailProc:
+        returncode = 3
+
+        async def communicate(self):
+            return b"", b"RC(rcFS,rcFile,rcReading,rcNoObj,rcUnknown)"
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    async def flaky_exec(*cmd, **kwargs):
+        if cmd and cmd[0] == "fastq-dump" and "-O" in cmd:
+            out_dir = cmd[cmd.index("-O") + 1]
+            if out_dir.endswith("/s3") or out_dir.endswith("\\s3"):
+                attempts["s3"] += 1
+                if attempts["s3"] <= 2:
+                    return _FailProc()
+        return await real_exec(*cmd, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", flaky_exec)
+    feed, texts, counts = asyncio.run(stream_all(sra, tools))
+    assert attempts["s3"] == 3
+    assert counts == {"pairs": 997, "singles": 3, "spots": 1000, "dropped": 0}
+    for mate in (1, 2):
+        assert texts[mate - 1] == fake_sra.expected(ACCESSION, 1000, mate, skip={7, 500, 501})
+    feed.close()
 
 
 def test_a_file_that_holds_more_spots_than_it_says_is_caught(tools):

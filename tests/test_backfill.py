@@ -90,6 +90,20 @@ def test_blocklist_persistence_and_deduplication(tmp_path, monkeypatch):
     assert summary["failed"] == ["SRR100", "SRR200"]
     assert blocklist.read_text(encoding="utf-8").splitlines() == ["SRR100", "SRR200", "SRR900"]
 
+    # Already-canonical blocklist must still persist newly permanently failed accessions
+    status_p.write_text(json.dumps({"samples": {"SRR950": {"stage": "failed", "message": "fatal"}}}), encoding="utf-8")
+    summary2 = bf.run_backfill(
+        dataset="demo",
+        queue_dir=str(queue_dir),
+        metadata=str(meta_p),
+        status=str(status_p),
+        results=str(tmp_path / "missing_results.json"),
+        blocklist=str(blocklist),
+        target=0,
+    )
+    assert summary2["failed"] == ["SRR950"]
+    assert blocklist.read_text(encoding="utf-8").splitlines() == ["SRR100", "SRR200", "SRR900", "SRR950"]
+
 
 def test_prune_master_preserves_header_and_survivors(tmp_path, monkeypatch):
     bf = _load_backfill()
@@ -290,3 +304,83 @@ def test_pipeline_no_longer_emits_donor_bases_warning():
     assert "more than the page carries" not in source
     assert "carried = self.donor_length <= LIBRARY_BASES" in source
     assert 'sequences[each["name"]] if carried else ""' in source
+
+
+def test_transient_fs_failure_retries_once_then_blocklists_on_repeat(tmp_path, monkeypatch):
+    bf = _load_backfill()
+    monkeypatch.chdir(tmp_path)
+    master_p = tmp_path / "datasets" / "demo.toml"
+    _write_toml(master_p, 'name = "demo"', [{"accession": "SRR_FLAKY", "study": "PRJ1", "bytes": 1000, "note": "clonal"}])
+    queue_dir = tmp_path / "datasets" / "queue_te"
+    queue_dir.mkdir(parents=True)
+    blocklist = tmp_path / "outputs" / "queue" / "failed_accessions.txt"
+    fs_retried = tmp_path / "outputs" / "queue" / "fs_retried.txt"
+    status_p = tmp_path / "status.json"
+    status_p.write_text(
+        json.dumps({"samples": {"SRR_FLAKY": {"stage": "failed", "message": "fastq-dump quit with error code 3"}}}),
+        encoding="utf-8",
+    )
+    meta_p = tmp_path / "meta.json"
+    meta_p.write_text(
+        json.dumps({"SRR_REP": {"accession": "SRR_REP", "study": "PRJ2", "cohort_group": "Blood / saliva", "estimated_depth_x": 32.0}}),
+        encoding="utf-8",
+    )
+
+    # Without --prune-master, leave transient-FS failure alone for the post-batch pass
+    held = bf.run_backfill(
+        dataset="demo", queue_dir=str(queue_dir), metadata=str(meta_p), reserve_metadata=None,
+        fs_retried=str(fs_retried), status=str(status_p), results=str(tmp_path / "none.json"),
+        blocklist=str(blocklist), target=1, prune_master=False,
+    )
+    assert held["failed"] == [] and held["retried"] == [] and not fs_retried.exists()
+
+    # First post-batch pass: prunes master, writes q_retry_001.toml, does NOT blocklist
+    first = bf.run_backfill(
+        dataset="demo", queue_dir=str(queue_dir), metadata=str(meta_p), reserve_metadata=None,
+        fs_retried=str(fs_retried), status=str(status_p), results=str(tmp_path / "none.json"),
+        blocklist=str(blocklist), target=1, prune_master=True,
+    )
+    assert first["failed"] == []
+    assert first["retried"] == ["SRR_FLAKY"]
+    assert first["pruned"] == ["SRR_FLAKY"]
+    assert first["needed"] == 0
+    assert Path(first["wrote_retry"]).name == "q_retry_001.toml"
+    assert fs_retried.read_text(encoding="utf-8").splitlines() == ["SRR_FLAKY"]
+    assert not blocklist.exists()
+
+    # Second failure after retry: permanently blocklists and replaces from normalized cohort_group metadata
+    second = bf.run_backfill(
+        dataset="demo", queue_dir=str(queue_dir), metadata=str(meta_p), reserve_metadata=None,
+        fs_retried=str(fs_retried), status=str(status_p), results=str(tmp_path / "none.json"),
+        blocklist=str(blocklist), target=1, prune_master=True,
+    )
+    assert second["failed"] == ["SRR_FLAKY"]
+    assert blocklist.read_text(encoding="utf-8").splitlines() == ["SRR_FLAKY"]
+    assert [r["accession"] for r in second["replacements"]] == ["SRR_REP"]
+
+
+def test_reserve_metadata_and_mocked_ena_and_default_target(tmp_path, monkeypatch):
+    bf = _load_backfill()
+    monkeypatch.chdir(tmp_path)
+    assert bf.DEFAULT_TARGET == 4950
+    _write_toml(tmp_path / "datasets" / "demo.toml", 'name = "demo"', [])
+    queue_dir = tmp_path / "datasets" / "queue_te"
+    queue_dir.mkdir(parents=True)
+    meta_p = tmp_path / "meta.json"
+    meta_p.write_text("{}", encoding="utf-8")
+    reserve_p = tmp_path / "reserve.json"
+    reserve_p.write_text("{}", encoding="utf-8")
+
+    def fake_fetch(path, used_set, need=20, dry_run=False):
+        data = {"SRR_ENA1": {"accession": "SRR_ENA1", "study": "PRJ_E", "cohort_group": "Solid tissue", "estimated_depth_x": 31.0, "base_count": 96_000_000_000}}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return data
+
+    monkeypatch.setattr(bf, "fetch_ena_reserve", fake_fetch)
+    summary = bf.run_backfill(
+        dataset="demo", queue_dir=str(queue_dir), metadata=str(meta_p), reserve_metadata=str(reserve_p),
+        status=str(tmp_path / "none.json"), results=str(tmp_path / "none.json"),
+        blocklist=str(tmp_path / "block.txt"), target=1, fetch_ena=True,
+    )
+    assert [r["accession"] for r in summary["replacements"]] == ["SRR_ENA1"]
+    assert summary["replacements"][0]["sample_group"] == "primary_solid"

@@ -51,7 +51,27 @@ if ($Stop) {
     return
 }
 
-# Parse [[runs]] + ENA FTP comments via Python for exact ordering & HTTPS resolution
+$sraMirrors = @(
+    "https://sra-pub-run-odp.s3.amazonaws.com/sra/{0}/{0}",
+    "https://s3.amazonaws.com/sra-pub-run-odp/sra/{0}/{0}",
+    "https://sra-pub-run-odp.s3.us-east-1.amazonaws.com/sra/{0}/{0}",
+    "https://s3.us-east-1.amazonaws.com/sra-pub-run-odp/sra/{0}/{0}"
+)
+function Test-S3Available([string]$acc) {
+    $u = $sraMirrors[0] -f $acc
+    try {
+        $req = [System.Net.WebRequest]::Create($u)
+        $req.Method = "HEAD"
+        $req.Timeout = 10000
+        $resp = $req.GetResponse()
+        $ok = ([int]$resp.StatusCode -eq 200) -and ($resp.ContentLength -gt 0)
+        $resp.Close()
+        return $ok
+    } catch {
+        return $false
+    }
+}
+
 $parsePy = @'
 import json, pathlib, re, sys
 txt = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
@@ -89,6 +109,12 @@ print(json.dumps(items))
 $runs = ($parsePy | python3.14 - (Join-Path $repo $Manifest)) | ConvertFrom-Json
 if ($Accession) { $runs = @($runs | Where-Object { $_.accession -eq $Accession }) }
 if ($Limit -gt 0) { $runs = @($runs | Select-Object -First $Limit) }
+foreach ($r in $runs) {
+    if ($r.source_kind -eq "fastq" -and (Test-S3Available $r.accession)) {
+        $r.source_kind = "sra"
+        $r.url = ($sraMirrors[0] -f $r.accession)
+    }
+}
 
 if ($DryRun) {
     "Dry-run: $($runs.Count) long-read run(s) from $Manifest"
@@ -99,14 +125,16 @@ if ($DryRun) {
     return
 }
 
+if (Test-Path $tmpRoot) { Remove-Item -Recurse -Force $tmpRoot -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force $RoiDir | Out-Null
 Set-Content -Path $pidFile -Value $PID -Encoding ascii
 Say "longread-runner started (pid $PID, runs=$($runs.Count), threads=$Threads, roi=$RoiDir)"
 
 $repoMount = "${repo}:/wallaby"
-$workMount = "wallaby_scratch:/work:ro"
+$workMount = "wallaby_scratch:/work"
 $roiMount = "${RoiDir}:/roi"
 $outRel = $OutRoot.Replace("\", "/")
+$dlName = "wallaby-longread-dl"
 
 function Is-DayWindow {
     $h = (Get-Date).Hour
@@ -133,34 +161,44 @@ foreach ($r in $runs) {
     if (-not $r.url) { Say "[$acc] SKIP no URL"; continue }
     Wait-ForNight
     New-Item -ItemType Directory -Force $sdir | Out-Null
-    $workTmp = Join-Path $tmpRoot $acc
-    New-Item -ItemType Directory -Force $workTmp | Out-Null
-    $leaf = ($r.url -split "/")[-1]
-    $dlPath = Join-Path $workTmp $leaf
-    $dlIn = "/wallaby/$outRel/_tmp/$acc/$leaf"
+    $leaf = if ($r.source_kind -eq "sra") { "$acc.sra" } else { ($r.url -split "/")[-1] }
+    $dlDir = "/work/longread_tmp/$acc"
+    $dlIn = "$dlDir/$leaf"
     $outIn = "/wallaby/$outRel/$acc/longread.json"
     $keepPartial = $false
 
     try {
+        $dlFailed = $false
         while ($true) {
             Wait-ForNight
-            Say "[$acc] downloading $($r.source_kind) ($([math]::Round($r.bytes/1GB,1)) GB) from $($r.url)"
-            $curlProc = Start-Process -FilePath "curl.exe" -NoNewWindow -PassThru -ArgumentList @("-fSL", "-C", "-", "--retry", "5", "--retry-delay", "5", "-o", $dlPath, $r.url)
+            docker rm -f $dlName 2>$null | Out-Null
+            if ($r.source_kind -eq "sra") {
+                $urls = @($sraMirrors | ForEach-Object { $_ -f $acc })
+                $ariaArgs = @("-x", "16", "-s", "32", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true", "--continue=true", "--max-tries=0", "--retry-wait=10", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn", "--summary-interval=30", "-d", $dlDir, "-o", $leaf) + $urls
+            } else {
+                $ariaArgs = @("-x", "16", "-s", "16", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true", "--continue=true", "--max-tries=0", "--retry-wait=10", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn", "--summary-interval=30", "-d", $dlDir, "-o", $leaf, $r.url)
+            }
+            Say "[$acc] downloading $($r.source_kind) ($([math]::Round($r.bytes/1GB,1)) GB) via aria2c -> $dlIn"
+            $dlLog = Join-Path $sdir "download.log"
+            $dlArgs = @("run", "--rm", "--name", $dlName, "-v", $workMount, "--entrypoint", "aria2c", $engineImg) + $ariaArgs
+            $dlProc = Start-Process -FilePath "docker" -NoNewWindow -PassThru -RedirectStandardOutput $dlLog -RedirectStandardError (Join-Path $sdir "download.err.log") -ArgumentList $dlArgs
             $pausedForDay = $false
-            while (-not $curlProc.HasExited) {
+            while (-not $dlProc.HasExited) {
                 Start-Sleep -Seconds 30
-                if ($NightOnly -and (Is-DayWindow) -and -not $curlProc.HasExited) {
-                    Stop-Process -Id $curlProc.Id -Force -ErrorAction SilentlyContinue
+                if ($NightOnly -and (Is-DayWindow) -and -not $dlProc.HasExited) {
+                    docker stop -t 15 $dlName 2>$null | Out-Null
+                    $dlProc.WaitForExit(20000) | Out-Null
                     $pausedForDay = $true
                     $keepPartial = $true
-                    Say "[$acc] paused download at daytime window (${DayStartHour}:00); partial kept for resume at ${DayEndHour}:00"
+                    Say "[$acc] paused aria2c at daytime window (${DayStartHour}:00); partial kept in $dlDir for resume at ${DayEndHour}:00"
                     break
                 }
             }
             if ($pausedForDay) { continue }
             $keepPartial = $false
-            if ($curlProc.ExitCode -ne 0 -or -not (Test-Path $dlPath)) {
-                Say "[$acc] WARN download failed (exit $($curlProc.ExitCode))"
+            if ($dlProc.ExitCode -ne 0) {
+                $tail = if (Test-Path $dlLog) { (Get-Content $dlLog -Tail 5 -ErrorAction SilentlyContinue) -join " | " } else { "" }
+                Say "[$acc] WARN aria2c failed (exit $($dlProc.ExitCode)) $tail"
                 $dlFailed = $true
             } else {
                 $dlFailed = $false
@@ -182,8 +220,10 @@ foreach ($r in $runs) {
             Say "[$acc] WARN longread-scan exit $LASTEXITCODE"
         }
     } finally {
-        # Always remove huge raw long-read download once finished (keep partial only when paused for daytime resume)
-        if (-not $keepPartial -and (Test-Path $workTmp)) { Remove-Item -Recurse -Force $workTmp -ErrorAction SilentlyContinue }
+        docker rm -f $dlName 2>$null | Out-Null
+        if (-not $keepPartial) {
+            docker run --rm -v $workMount --entrypoint sh $engineImg -c "rm -rf '$dlDir'" 2>$null | Out-Null
+        }
     }
 }
 

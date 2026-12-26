@@ -70,6 +70,12 @@ def test_align_cmd_uses_lowercase_y_and_uppercase_Y():
     assert "-Y" in mm and "-y" in mm and "map-ont" in mm
 
 
+def test_align_cmd_supports_sra_streaming():
+    fq, mm = build_align_cmd("reads.sra", "hg38.fa", platform="ont", threads=4)
+    assert fq == ["fastq-dump", "--stdout", "--skip-technical", "reads.sra"]
+    assert mm == ["minimap2", "-ax", "map-ont", "-Y", "-y", "--secondary=no", "-t", "4", "hg38.fa", "-"]
+
+
 @pytest.mark.skipif(not (shutil.which("samtools") and shutil.which("minimap2")), reason="samtools/minimap2 not installed")
 def test_real_samtools_minimap2_mm_ml_orientation_roundtrip(tmp_path):
     """Verifies real `samtools fastq -T MM,ML,Mm,Ml,dx | minimap2 -ax map-ont -Y -y` preserves MM/ML/dx on both strands."""

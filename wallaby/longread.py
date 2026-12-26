@@ -31,10 +31,15 @@ def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
     """
     inp = str(input_path)
     is_bam = inp.lower().endswith((".bam", ".ubam", ".cram", ".sam"))
+    is_sra = inp.lower().endswith(".sra")
     preset = "map-hifi" if platform == "hifi" else "map-ont"
     tags = "MM,ML,Mm,Ml,dx" if platform == "ont" else "MM,ML,Mm,Ml"
     if is_bam:
         fq_cmd = ["samtools", "fastq", "-T", tags, inp]
+        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), str(recipient_ref), "-"]
+        return fq_cmd, mm_cmd
+    if is_sra:
+        fq_cmd = ["fastq-dump", "--stdout", "--skip-technical", inp]
         mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), str(recipient_ref), "-"]
         return fq_cmd, mm_cmd
     mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), str(recipient_ref), inp]

@@ -49,8 +49,17 @@ if ($env:WALLABY_ARCHIVE_MOUNT) {
     $extra += @('-v', "$($env:WALLABY_ARCHIVE_MOUNT):/archive")
 }
 
+$runArgs = @($args)
+if ($command -eq 'run') {
+    for ($i = 0; $i -lt ($runArgs.Count - 1); $i++) {
+        if ($runArgs[$i] -eq '--reads-dir' -and $runArgs[$i + 1] -eq '/wallaby/outputs/.reads') {
+            $runArgs[$i + 1] = '/work/reads'
+        }
+    }
+}
+
 try {
-    docker compose @files run --rm @ports @extra engine @args
+    docker compose @files run --rm @ports @extra engine @runArgs
     $code = $LASTEXITCODE
 }
 finally {
