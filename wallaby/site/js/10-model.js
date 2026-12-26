@@ -302,15 +302,18 @@ function sampleContextTag(s) {
   const rec = typeof s === "string" ? BY_SAMPLE.get(s) : s, k = sampleContext(rec), hit = CTX_RE.find(([id]) => id === k);
   return hit ? tipOn(h("small", { class: `dtag ${hit[2]}`, tabindex: "0" }, hit[1]), `Barrier / infection context: ${hit[1]}`) : null;
 }
+const CORE_MODS = ["bulk", "clonal", "hifi", "ont"];
 const MOD_ORDER = ["bulk", "clonal", "hifi", "ont", "wga"], MOD_LABEL = { bulk: "Bulk WGS", clonal: "Clonal", hifi: "HiFi", ont: "ONT", wga: "WGA" }, MOD_TIPS = { bulk: "Standard bulk short-read WGS", clonal: MOD_INFO.clonal[2], hifi: MOD_INFO.hifi[2], ont: MOD_INFO.ont[2], wga: MOD_INFO.wga[2] };
 const CTX_ORDER = ["mucosal", "oral", "inflamed", "intracellular", "other"], CTX_LABEL = { mucosal: "Mucosal", oral: "Oral", inflamed: "Inflamed", intracellular: "Intracellular", other: "Other" };
+const activeModKeys = () => { const have = new Set(SAMPLE_MOD.values()); return HAS_MODALITIES ? MOD_ORDER.filter(k => CORE_MODS.includes(k) || have.has(k)) : [...have]; };
+const activeCtxKeys = () => (HAS_CONTEXTS ? CTX_ORDER : [...new Set(SAMPLE_CTX.values())]);
 const PROOF_ORDER = ["proven", "longread", "meth_ok", "assembled"], PROOF_LABEL = { proven: "Proven", longread: "Long-read", meth_ok: "5mC ✓", assembled: "Assembled" }, PROOF_TIPS = { proven: GLOSSARY.proven[1], longread: "Spanned by ≥1 uninterrupted single-molecule long read", meth_ok: "Host-concordant mammalian 5mC CpG methylation", assembled: "Ref-free assembled overhang contig from .wra.cram" };
 const cleanCsv = (r, order, present) => {
   const t = csvOf(r).filter(k => order.includes(k));
   return !t.length || (present?.length && present.every(k => t.includes(k))) ? "" : t.sort((a, b) => order.indexOf(a) - order.indexOf(b)).join(",");
 };
-const cleanModFilter = r => cleanCsv(r, MOD_ORDER, MOD_ORDER.filter(k => [...SAMPLE_MOD.values()].includes(k)));
-const cleanCtxFilter = r => cleanCsv(r, CTX_ORDER, CTX_ORDER.filter(k => [...SAMPLE_CTX.values()].includes(k)));
+const cleanModFilter = r => cleanCsv(r, MOD_ORDER, activeModKeys());
+const cleanCtxFilter = r => cleanCsv(r, CTX_ORDER, activeCtxKeys());
 const cleanProofFilter = r => cleanCsv(r, PROOF_ORDER);
 const csvMatches = (v, w) => !w || String(w).split(",").includes(v);
 const modMatches = csvMatches, ctxMatches = csvMatches;

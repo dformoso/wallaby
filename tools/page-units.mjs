@@ -2414,8 +2414,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.count({ proof: "meth_ok" }), 1);
     assert.equal(dom.count({ proof: "proven" }), 1);
     assert.equal(dom.count({ proof: "assembled" }), 1);
-    assert.ok(dom.modChips({ tier: "all" }).textContent.includes("ONT") && dom.modChips({ tier: "all" }).textContent.includes("Clonal"));
-    assert.ok(dom.ctxChips({ tier: "all" }).textContent.includes("Mucosal"));
+    const mcEl = dom.modChips({ tier: "all" });
+    assert.ok(mcEl.textContent.includes("ONT") && mcEl.textContent.includes("Clonal") && mcEl.textContent.includes("HiFi"), `modChips should show core modalities incl. 0-sample HiFi: ${mcEl.textContent}`);
+    assert.ok(mcEl.findAll(n => (n.attrs.class ?? "").includes("zero") && n.textContent.includes("HiFi")).length === 1, "HiFi at 0 renders as .chip.zero");
+    const ccEl = dom.ctxChips({ tier: "all" });
+    assert.ok(ccEl.textContent.includes("Mucosal") && ccEl.textContent.includes("Inflamed") && ccEl.textContent.includes("Intracellular"), `ctxChips should show all 5 contexts: ${ccEl.textContent}`);
+    assert.ok(ccEl.findAll(n => (n.attrs.class ?? "").includes("zero") && n.textContent.includes("Inflamed")).length === 1, "Inflamed at 0 renders as .chip.zero");
     assert.ok(dom.proofChips({ tier: "all" }).textContent.includes("Assembled") && dom.proofChips({ tier: "all" }).textContent.includes("Long-read"));
     dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = "modality";
     const ovMod = dom.overviewBlock({ tier: "all" }).textContent;
@@ -2447,6 +2451,16 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       dom.setLiveAddons(null);
     }
     assert.ok(dom.datasetLine().textContent.includes("Enriched"), "datasetLine missing Enriched view indicator");
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 100, stop: 300, samples: ["S1"], n_samples: 1, loci: [] }]),
+      donor: { name: "panel", length: 10000, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }, { name: "is1", label: "IS1", kind: "bacterial_te", length: 768 }, { name: "ctrl_Ac", label: "Ac", kind: "control", length: 4565 }] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 10000]] },
+      samples: [{ name: "S1", stage: "done", sequenced: 1000 }],
+      loci: [],
+    });
+    const kcZero = dom.kindChips({});
+    assert.ok(kcZero.findAll(n => (n.attrs.class ?? "").includes("zero") && n.textContent.includes("Bacterial-only TEs")).length === 1, "0-hit Bacterial-only TEs renders as .chip.zero");
+    assert.ok(kcZero.findAll(n => (n.attrs.class ?? "").includes("zero") && n.textContent.includes("Negative controls")).length === 1, "0-hit Negative controls renders as .chip.zero");
   });
 }
 

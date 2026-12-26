@@ -160,8 +160,8 @@ function kindChips(filter, at = listHref, list = "insertions") {
     return KIND_TIPS[k] ? [KIND_TIPS[k], `${pre}${detail}`] : `${pre}${detail}`;
   };
   const chips = [chip("All", { href: at(b), count: sizeOf(list, b), current: !f.kind, key: "kind-", val: "", list })];
-  if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); if (nb || sizeOf(list, { ...NO_FILTER, kind: "bio" }) || f.kind === "bio") chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list, tip: KIND_TIPS.bio })); }
-  for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); if (n || sizeOf(list, { ...NO_FILTER, kind: k }) || cur.includes(k)) chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list, tip: kindTip(k) })); }
+  if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list, tip: KIND_TIPS.bio })); }
+  for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list, tip: kindTip(k) })); }
   return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
 }
 function donorChips(filter, at = listHref, list = "insertions") {
@@ -241,8 +241,8 @@ function facetChips(enabled, label, fld, order, labels, tips, f, at, list, match
     chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f[fld], key: `${fld}-`, val: "", list }),
     present.map(k => mChip(labels[k] ?? k, fld, k, cur, rest, at, nOf(k), { list, tip: tips?.[k] }, fld === "proof" ? null : present)));
 }
-const modChips = (f, at = listHref, list = "insertions") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_MOD.get(n) ?? "bulk") === k), k => [...SAMPLE_MOD.values()].includes(k));
-const ctxChips = (f, at = listHref, list = "insertions") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_CTX.get(n) ?? "other") === k), k => [...SAMPLE_CTX.values()].includes(k));
+const modChips = (f, at = listHref, list = "insertions") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_MOD.get(n) ?? "bulk") === k), k => activeModKeys().includes(k));
+const ctxChips = (f, at = listHref, list = "insertions") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_CTX.get(n) ?? "other") === k), k => activeCtxKeys().includes(k));
 const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PROOFS, "Proof", "proof", PROOF_ORDER, PROOF_LABEL, PROOF_TIPS, f, at, list, (t, k) => transferProofs(t).includes(k), k => TRANSFERS.some(t => transferProofs(t).includes(k)));
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);

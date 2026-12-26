@@ -14,16 +14,23 @@ function sampleAgeChips(f, at) {
   const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`), c = (t, k, tgt, on, n) => h("a", { class: "chip", href: at({ ...rest, age: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, t, h("small", null, number(n)));
   return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Age"), c("All", "", "", !f.age, SAMPLES.length), keys.map(k => { const nx = toggleIn(cur, k); return c(lbl(k), k, nx.length === std.length && std.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, k)).length); }));
 }
-function sampleFacetBar(on, label, fld, order, labels, tips, f, at, getVal) {
+function sampleFacetBar(on, label, fld, order, labels, tips, f, at, getVal, keysFn) {
   if (!on) return null;
   f = tidy(f); const rest = without(f, fld), cur = curOf(f[fld]);
-  const present = order.filter(k => SAMPLES.some(s => getVal(s) === k) || cur.includes(k));
+  const allowed = keysFn ? keysFn() : order.filter(k => SAMPLES.some(s => getVal(s) === k));
+  const present = order.filter(k => allowed.includes(k) || cur.includes(k));
   if (present.length < 2 && !cur.length) return null;
-  const c = (t, k, tgt, act, n, tip) => { const el = h("a", { class: "chip", href: at({ ...rest, [fld]: tgt }), "aria-current": act ? "true" : undefined, "data-val": k }, t, h("small", null, number(n))); return tip ? tipOn(el, tip) : el; };
+  const c = (t, k, tgt, act, n, tip) => {
+    const inside = [t, " ", h("small", null, number(n))];
+    const el = !n && !act
+      ? h("span", { class: "chip zero", title: tip ? undefined : "No samples yet" }, inside)
+      : h("a", { class: "chip", href: at({ ...rest, [fld]: tgt }), "aria-current": act ? "true" : undefined, "data-val": k }, inside);
+    return tip ? tipOn(el, tip) : el;
+  };
   return h("div", { class: "choice", role: "group", "aria-label": label }, h("span", { class: "label" }, label === "Tissue context" ? "Context" : label), c("All", "", "", !f[fld], SAMPLES.length), present.map(k => { const nx = toggleIn(cur, k); return c(labels[k] ?? k, k, nx.length === present.length && present.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => getVal(s) === k).length, tips?.[k]); }));
 }
-const sampleModBar = (f, at) => sampleFacetBar(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, s => SAMPLE_MOD.get(s.name) ?? "bulk");
-const sampleCtxBar = (f, at) => sampleFacetBar(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, s => SAMPLE_CTX.get(s.name) ?? "other");
+const sampleModBar = (f, at) => sampleFacetBar(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, s => SAMPLE_MOD.get(s.name) ?? "bulk", activeModKeys);
+const sampleCtxBar = (f, at) => sampleFacetBar(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, s => SAMPLE_CTX.get(s.name) ?? "other", activeCtxKeys);
 function sentinelBlock(sample) {
   const sen = sample?.sentinel, sb = sentinelBadge(sample);
   if (!sen || !sb) return null;
