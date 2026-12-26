@@ -620,6 +620,12 @@ class Run:
                 merged["study"] = each.study
             if each.note:
                 merged["description"] = each.note
+            if each.modality and each.modality != "bulk":
+                merged.setdefault("modality", each.modality)
+            if each.wga:
+                merged["wga"] = True
+            if each.tissue_context:
+                merged.setdefault("tissue_context", each.tissue_context)
             if merged:
                 sample_meta[each.name] = merged
         return Findings(
