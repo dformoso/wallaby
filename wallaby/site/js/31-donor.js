@@ -14,7 +14,7 @@ function badge(svg, x, y, letter, kind = "solid") {
 //     stretch: {kind, from, to, boxes?: [[from, to]]}, lanes, aria, contig: the donor sequence to draw (the first when not said), arrows: strands on the genes, sequence: draw it as a clickable map}
 function donorTrack(host, o = {}) {
   host.replaceChildren();
-  const contig = o.contig ?? CONTIGS[0], length = contig?.length || DONOR.length, label = contig?.label ?? DONOR.name;
+  const contig = o.contig ?? CONTIGS[0], length = contig?.length != null ? contig.length : DONOR.length, label = contig?.label ?? DONOR.name;
   if (!length) { host.append(h("p", { class: "muted" }, "Donor length unavailable.")); return; }
   const width = widthOf(host), left = o.junctions || o.depth ? 42 : o.pins ? 34 : 10, right = o.pins ? 34 : 12, plot = width - left - right;
   const x = base => left + (base - 0.5) / length * plot;

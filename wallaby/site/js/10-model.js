@@ -716,6 +716,20 @@ function buildContigs(doc) {
   const listed = [...(doc.donor?.contigs ?? [])], seen = new Set(listed.map(each => each.name));
   const library = new Map((doc.library ?? []).map(each => [each.name, each])), screened = new Map((doc.screen?.donors ?? []).map(each => [each.name, each]));
   for (const each of [...(doc.library ?? []), ...(doc.screen?.donors ?? [])]) if (!seen.has(each.name)) { seen.add(each.name); listed.push(each); }
+  if (listed.length !== 1) {
+    const synthDonor = name => {
+      if (name === "assembled_unknown") return { name, label: "Unclassified contig", kind: "donor", length: 0, circular: false, info: { Description: "Ref-free assembled contig with no database hit" } };
+      if (name.startsWith("VIRAL|")) { const acc = name.slice(6); return { name, label: acc, kind: "virus", length: 0, circular: false, info: { Description: "Ref-free assembled contig (MMseqs2 viral RefSeq)", Accession: acc } }; }
+      if (name.startsWith("V3|")) { const id = name.slice(3), ref = library.get(id) ?? screened.get(id); return { name, label: ref?.label ? `${ref.label} (assembled)` : id, kind: ref?.kind ?? "donor", length: ref?.length ?? 0, circular: Boolean(ref?.circular), info: { ...(ref?.info ?? {}), Description: ref?.info?.Description || "Ref-free assembled contig (MMseqs2 screen_v3)" } }; }
+      if (name.startsWith("V4ADDON|")) { const id = name.slice(8); return { name, label: id, kind: "donor", length: 0, circular: false, info: { Description: "Ref-free assembled contig (MMseqs2 add-on library)", Accession: id } }; }
+      if (name.startsWith("SENTINEL_")) { const bar = name.indexOf("|"), bucket = bar > 9 ? name.slice(9, bar) : "sentinel", acc = bar >= 0 ? name.slice(bar + 1) : name; return { name, label: `${bucket}: ${acc}`, kind: "control", length: 0, circular: false, info: { Description: `Ref-free assembled contig (MMseqs2 ${bucket} sentinel)`, Accession: acc } }; }
+      return { name, label: name, kind: "donor", length: 0, circular: false, info: { Description: "Add-on library donor sequence", Accession: name } };
+    };
+    for (const t of doc.transfers ?? []) {
+      const name = t.virus || t.breakpoint?.donor_chrom || t.joins?.find(j => j.donor_chrom)?.donor_chrom;
+      if (name && !seen.has(name)) { seen.add(name); listed.push(synthDonor(name)); }
+    }
+  }
   if (!listed.length && DONOR.length) listed.push({ name: DONOR.name, label: DONOR.name, length: DONOR.length, circular: DONOR.circular });
   MULTI = listed.length > 1;
   SCREEN = doc.screen?.donors?.length ? doc.screen : null;

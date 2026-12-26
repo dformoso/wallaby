@@ -1659,7 +1659,16 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const byVal = (node, v) => linksOf(node).find(n => (n.attrs["data-val"] ?? "") === v);
     const qOf = a => new URLSearchParams((a.attrs.href ?? "").split("?")[1] ?? "");
 
-    // Evidence tier multi-select: 1 -> 1,3 -> 3; 1+2 -> ""; 1+2+3 -> +4 -> "all"
+    // Evidence tier multi-select (no combined chip; 1+2 both active by default)
+    const tDef = dom.levelChips({});
+    assert.ok(!linksOf(tDef).some(n => n.textContent.includes("Confirmed and probable")), "combined Confirmed and probable chip removed");
+    same(linksOf(tDef).filter(n => n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["1", "2"]);
+    assert.equal(qOf(byVal(tDef, "1")).get("tier"), "2");
+    assert.equal(qOf(byVal(tDef, "2")).get("tier"), "1");
+    assert.equal(qOf(byVal(tDef, "3")).get("tier"), "1,2,3");
+    const tAll = dom.levelChips({ tier: "all" });
+    same(linksOf(tAll).filter(n => n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["all"]);
+    assert.equal(qOf(byVal(tAll, "2")).get("tier"), "2");
     const t1 = dom.levelChips({ tier: "1" });
     assert.equal(qOf(byVal(t1, "3")).get("tier"), "1,3");
     assert.equal(byVal(t1, "3").attrs["data-count"], undefined, "union toggle omits mismatched data-count");
@@ -1769,6 +1778,51 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(sgBar.findAll(n => n.attrs["data-val"] === "cohort").every(hasTip), "sampleGroupBar attaches hover tips");
     const cols = dom.insertionColumns({});
     assert.ok(cols.find(c => c.key === "pairs")?.tip && cols.find(c => c.key === "checks")?.tip, "insertionColumns defines Pairs and Checks hover tips");
+  });
+  check("add-on and assembled transfer donors missing from library are synthesized into CONTIGS and charts", () => {
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 2 }), virus: "HIV-1", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 2 }), virus: "VIRAL|NC_032111.1", source: "assembled", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(3, { tier: 2 }), virus: "assembled_unknown", source: "assembled", samples: ["S2"], n_samples: 1 },
+        { ...engineCall(4, { tier: 2 }), virus: "SENTINEL_insect|NC_024511.2", source: "assembled", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(5, { tier: 2 }), virus: "EU351020.1", samples: ["S2"], n_samples: 1 },
+      ]),
+      donor: { name: "screen_v3", length: 18000, genes: [], contigs: [
+        { name: "HIV-1", label: "HIV-1", kind: "virus", length: 9719, circular: false },
+        { name: "KSHV", label: "KSHV", kind: "virus", length: 137969, circular: true },
+      ] },
+      samples: [
+        { name: "S1", stage: "done", cell_line: "HeLa" },
+        { name: "S2", stage: "done", tissue: "whole blood", donor_age_years: 40 },
+      ],
+    });
+    const dc = dom.donorChoices({ tier: "2" }).map(r => r.name);
+    for (const dName of ["HIV-1", "VIRAL|NC_032111.1", "assembled_unknown", "SENTINEL_insect|NC_024511.2", "EU351020.1"]) {
+      assert.ok(dc.includes(dName), `missing synthesized donor in donorChoices: ${dName}`);
+    }
+    const kc = dom.kindChips({ tier: "2" });
+    assert.ok(kc.textContent.includes("Viruses & phages 2"), `expected 2 virus calls in kindChips, got: ${kc.textContent}`);
+    assert.ok(kc.textContent.includes("Negative controls 1"), `expected 1 sentinel control call in kindChips, got: ${kc.textContent}`);
+    assert.ok(kc.textContent.includes("Other sequences 2"), `expected 2 donor calls in kindChips, got: ${kc.textContent}`);
+    dom.overviewState.tab = "cohort";
+    const ov = dom.overviewBlock({ tier: "2" });
+    const ovTxt = ov.textContent;
+    for (const lbl of ["NC_032111.1", "Unclassified", "insect: NC_02", "EU351020.1"]) {
+      assert.ok(ovTxt.includes(lbl), `expected ${lbl} in Groups × Donors matrix, got: ${ovTxt}`);
+    }
+    const dv = dom.viewDonor({ args: ["VIRAL|NC_032111.1"], query: new URLSearchParams() }).node;
+    assert.ok(!dv.textContent.includes("0 bases"), `synthesized donor must not render '0 bases': ${dv.textContent.slice(0, 200)}`);
+    assert.ok(dv.textContent.includes("NC_032111.1"), "synthesized donor view renders clean accession label");
+
+    // Single-donor document with mismatched transfer virus name stays non-MULTI
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "other_name", samples: ["S1"], n_samples: 1 }]),
+      donor: { name: "HPV16", length: 7906, genes: [], circular: true },
+      samples: [{ name: "S1", stage: "done" }],
+    });
+    assert.equal(dom.donorChoices({ tier: "1" }).length, 1);
+    assert.equal(vm.runInContext("MULTI", domContext), false, "single-donor document must stay non-MULTI");
   });
   check("UI decluttering: no #live-more/gauges, no bottom Views nav, overview notices suppression, legacy warning filter, donor chip tips, and filter.group-driven age scope", () => {
     const html = readFileSync(join(root, "wallaby/site/index.html"), "utf8");
