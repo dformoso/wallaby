@@ -56,7 +56,7 @@ function viewDonors(route) {
       h("div", { class: "menus line" }, famMenu, donorSearch(ask, at))));
   root.append(rows.length ? sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { tier: ask.tier }) }, donorShortLabel(row.contig.name, 42)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
-    { key: "kind", label: "Kind", render: row => upper(KIND_WORD[row.contig.kind] ?? row.contig.kind), value: row => row.contig.kind },
+    { key: "kind", label: "Kind", render: row => hTip(upper(KIND_WORD[row.contig.kind] ?? row.contig.kind), () => KIND_TIPS[row.contig.kind] || ""), value: row => row.contig.kind },
     { key: "found", label: "Calls", numeric: true, render: row => tally({ tier: ask.tier, donor: [row.contig.name] }), value: row => row.found },
     { key: "samples", label: "Samples", numeric: true, tip: `Samples with reads. Reads without calls mean unjoined DNA (episome, vector, or contamination).`, render: row => (row.samples ? number(row.samples) : h("span", { class: "muted" }, SAMPLES.some(sample => onlyShort(row.contig.name, sample.name)) ? "only short matches" : "none")), value: row => row.samples },
     { key: "rate", label: "Peak RPM", numeric: true, tip: "Highest reads per million sequenced pairs in any single sample", render: row => perMillion(row.peak, row.reads), value: row => row.peak },
@@ -183,7 +183,7 @@ function viewDonor(route) {
   const reads = donorReads(name), info = Object.entries(contig.info ?? {}).filter(([key]) => !["length", "accession", "name"].includes(key.toLowerCase())), sample = BY_SAMPLE.has(query.get("sample")) ? query.get("sample") : "", site = BY_ID.get(Number(query.get("site"))), root = h("div", { class: "stack" });
   const listed = tidy({ ...filter, sample: "" }); // "sample" says here whose reads come first; it does not narrow the list
   if (MULTI) root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("donors") }, icon("left"), "All donors"), site ? h("a", { class: "back", href: insertionHref(site) }, `Back to insertion ${site.id}`) : null));
-  root.append(h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Donor ${shortLabel}`), h("p", { class: "sub" }, [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), plural(contig.length, "base"), contig.circular ? "circular" : "linear", name !== label ? name : ""].filter(Boolean).join(" · "))));
+  root.append(h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Donor ", hTip(shortLabel, () => donorHoverLines(name))), h("p", { class: "sub" }, [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), plural(contig.length, "base"), contig.circular ? "circular" : "linear", name !== label ? name : ""].filter(Boolean).join(" · "))));
   const all = count({ ...fixed_, tier: "all" }), mainOnes = count(fixed_);
   root.append(h("p", { class: "sentence" }, reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(SAMPLES.length, "sample")}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? `, but no insertion: ${unjoinedNote(contig)}.` : "."));
 
@@ -216,7 +216,7 @@ function viewDonor(route) {
   if (holders.length) {
     const drawn = holders.filter(row => depthOfDonor(name, row.sample)).slice(0, 16);
     root.append(block("The samples that have it", { id: "holders" }, sortableTable([
-      { key: "sample", label: "Sample", render: row => h("a", { class: "main", href: sampleHref(row.sample) }, row.sample), value: row => row.sample },
+      { key: "sample", label: "Sample", render: row => tipOn(h("a", { class: "main", href: sampleHref(row.sample) }, row.sample), () => sampleHoverLines(row.sample)), value: row => row.sample },
       { key: "found", label: "Calls", numeric: true, render: row => tally({ ...fixed_, tier: listed.tier, sample: row.sample }), value: row => row.found },
       { key: "reads", label: "Reads", numeric: true, render: row => readsCell(name, row.sample), value: row => row.reads?.reads ?? 0 },
       { key: "rate", label: "RPM", tip: "Reads per million sequenced pairs", numeric: true, render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
@@ -240,6 +240,7 @@ function depthStrips(host, contig, rows, chosen) {
     if (row.sample === chosen) link.append(s("rect", { x: 0, y: y0 - 3, width, height: line - 4, rx: 4, fill: "var(--tint-2)" }));
     link.append(s("text", { x: 4, y: y0 + 15, class: "strong" }, short(row.sample, width < 560 ? 11 : 16)), s("path", { d: `M${x(bin / 2)} ${y0 + tall}L${points.join("L")}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y0 + tall}Z`, class: "depth donor" }), s("path", { d: `M${points.join("L")}`, class: "depthline donor" }),
       s("line", { class: "axis", x1: left, x2: width - right, y1: y0 + tall, y2: y0 + tall }), s("text", { x: width - right, y: y0 + 9, "text-anchor": "end", class: "num halo" }, `${compact(peak)}×`));
+    tipOn(link, () => [...sampleHoverLines(row.sample), `Peak depth on ${contig.label}: ${compact(peak)}×`]);
     svg.append(link);
   });
   for (const tick of ticks(0, length, plot, 90)) svg.append(s("line", { class: "axis", x1: x(tick || 1), x2: x(tick || 1), y1: height - 20, y2: height - 16 }), s("text", { x: x(tick || 1), y: height - 6, "text-anchor": tick ? "middle" : "start", class: "num" }, tick ? number(tick) : "1"));

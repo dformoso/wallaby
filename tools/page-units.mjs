@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2107,6 +2107,73 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.doesNotMatch(css, /\.heatmap,\s*\.cohort-matrix\s*\{[^}]*min-width:\s*min\(100%,\s*420px\)/, "heatmap must not force 420px dead gap");
     assert.match(css, /\.hm-r\s*\{/, "defines .hm-r");
     assert.match(css, /\.hm-pill\s*\{/, "defines .hm-pill");
+  });
+  check("hover pop-ups appear on gene names, donor/recipient names, chromosomes, samples, studies, tags, and tiers across views", () => {
+    const contigs = [
+      { name: "NC_009333.1", label: "KSHV", kind: "virus", length: 137969, circular: true },
+      { name: "is_x", label: "ISX1", kind: "bacterial_te", length: 1100, circular: false, info: { Family: "IS1" } },
+    ];
+    const bpL = { flank: "L", recipient: 108689368, donor: 137618, donor_chrom: "NC_009333.1", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [60, 60] };
+    const mkDetail = [[0, "SRR1.r1", [[108689310, 108689368, 0, 50, "+"]], [[137618, 137668, 50, 0, "+", "NC_009333.1"]], 3]];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(9483, { tier: 1 }), virus: "NC_009333.1", chr: "chr12", start: 108689300, stop: 108689400, genes: "CORO1C", where: "intron", samples: ["SRR1"], n_samples: 1, breakpoint: bpL, joins: [bpL], loci: ["SRR1:1"] },
+        { ...engineCall(9484, { tier: 2 }), virus: "is_x", chr: "chr12", start: 108690000, stop: 108690200, genes: "CORO1C", where: "intron", samples: ["SRR1"], n_samples: 1, outside_known_human_te: true, loci: ["SRR1:2"] },
+      ]),
+      donor: { name: "screen_v3", length: 139069, genes: [], contigs },
+      recipient: { name: "hg38", chromosomes: [["chr12", 133275309]] },
+      samples: [{ name: "SRR1", stage: "done", cell_line: "BC-3", study: "PRJNA42", study_title: "KSHV PEL study", sequenced: 410_000_000, read_length: 150 }, { name: "SRR2", stage: "done" }],
+      gene_info: { CORO1C: { name: "coronin 1C", type: "gene with protein product", location: "12q24.11" } },
+      hotspots: [{ chr: "chr12", start: 108689300, stop: 108690200, transfers: [9483, 9484] }],
+      loci: [
+        { key: "SRR1:1", id: 1, chr: "chr12", start: 108689300, stop: 108689400, sample: "SRR1", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, breakpoints: [bpL], detail: mkDetail },
+        { key: "SRR1:2", id: 2, chr: "chr12", start: 108690000, stop: 108690200, sample: "SRR1", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, breakpoints: [], detail: [] },
+        { key: "SRR1:9", id: 9, chr: "chr12", start: 500000, stop: 500300, sample: "SRR1", pairs: 3, fragments: 3, split: 0, discordant: 3, shared: 0, genes: "CORO1C", viruses: { "NC_009333.1": 3 }, breakpoints: [], detail: [] },
+      ],
+    });
+    // viewInsertion header (KSHV in CORO1C, chr12) + sub + verdict + reads tabs + genomeHead
+    const ins = dom.viewInsertion({ args: ["9483"], query: new URLSearchParams() }).node;
+    const h1 = ins.findAll(n => n.tag === "h1")[0];
+    assert.match(readTip(h1.findAll(n => n.textContent === "KSHV")[0]), /Kaposi's sarcoma-associated herpesvirus/);
+    assert.match(readTip(h1.findAll(n => n.tag === "a" && n.textContent === "CORO1C")[0]), /coronin 1C/);
+    assert.match(readTip(h1.findAll(n => n.textContent === "chr12")[0]), /chr12 \(hg38\).*133,275,309 bp/s);
+    const sub = ins.findAll(n => (n.attrs.class ?? "").includes("sub"))[0];
+    assert.match(readTip(sub.findAll(n => n.tag === "a" && n.textContent === "SRR1")[0]), /BC-3.*PRJNA42: KSHV PEL study/s);
+    assert.match(readTip(sub.findAll(n => (n.attrs.class ?? "").includes("dtag"))[0]), /Lab cell lines/);
+    assert.match(readTip(ins.findAll(n => (n.attrs.class ?? "") === "level")[0]), /Confirmed/);
+    const vHost = ins.findAll(n => n.tag === "a" && n.attrs["data-key"] === "view-human")[0];
+    const vDonor = ins.findAll(n => n.tag === "a" && n.attrs["data-key"] === "view-donor")[0];
+    assert.match(readTip(vHost), /Recipient: hg38/);
+    assert.match(readTip(vDonor), /Kaposi's sarcoma-associated herpesvirus/);
+    assert.match(readTip(dom.statusTag(dom.TRANSFERS.find(t => t.id === 9484))), /No RepeatMasker human TE/);
+    const r1 = dom.readsOf(dom.TRANSFERS.find(t => t.id === 9483), "SRR1"), f1 = dom.frameOf(r1);
+    const gh = dom.genomeHead(dom.layoutOf(r1.pairs, f1, 800), f1, r1);
+    assert.ok(gh.findAll(n => (n.attrs.class ?? "") === "genome human" && /chr12/.test(readTip(n))).length >= 1, "genomeHead human bar carries chr hover tip");
+    assert.ok(gh.findAll(n => (n.attrs.class ?? "") === "genome donor" && /Kaposi/.test(readTip(n))).length >= 1, "genomeHead donor bar carries donor hover tip");
+
+    // datasetLine Recipient + insertionsTable Chr & Evidence
+    const dl = dom.datasetLine();
+    assert.ok(dl.findAll(n => n.textContent === "hg38" && /Recipient: hg38.*1 chromosome/s.test(readTip(n))).length === 1, "datasetLine Recipient carries hover tip");
+    const insList = dom.viewInsertions({ query: new URLSearchParams() }).node;
+    assert.ok(insList.findAll(n => (n.attrs.class ?? "") === "ev" && /Confirmed/.test(readTip(n))).length >= 1, "Evidence cell carries tier rule hover tip");
+    assert.ok(insList.findAll(n => (n.attrs.class ?? "") === "h-tip" && n.textContent === "chr12" && /133,275,309 bp/.test(readTip(n))).length >= 1, "Chr column carries hover tip");
+
+    // viewGenes, viewGene, viewDonor, viewSamples, viewQualityOf, viewPlaces
+    const gList = dom.viewGenes({ query: new URLSearchParams() }).node;
+    assert.ok(gList.findAll(n => n.tag === "a" && n.textContent === "CORO1C" && /coronin 1C/.test(readTip(n))).length >= 1, "Hotspots Genes column links with hover tip");
+    const gOne = dom.viewGene({ args: ["CORO1C"], query: new URLSearchParams() }).node;
+    assert.match(readTip(gOne.findAll(n => n.tag === "h1")[0].findAll(n => n.textContent === "CORO1C")[0]), /coronin 1C/);
+    assert.match(readTip(gOne.findAll(n => (n.attrs.class ?? "").includes("sub"))[0].findAll(n => n.textContent === "chr12")[0]), /133,275,309 bp/);
+    const dOne = dom.viewDonor({ args: ["NC_009333.1"], query: new URLSearchParams() }).node;
+    assert.match(readTip(dOne.findAll(n => n.tag === "h1")[0].findAll(n => n.textContent === "KSHV")[0]), /Kaposi's sarcoma-associated herpesvirus/);
+    const sList = dom.viewSamples({ query: new URLSearchParams() }).node;
+    assert.ok(sList.findAll(n => n.textContent === "PRJNA42" && /KSHV PEL study/.test(readTip(n))).length >= 1, "Samples Study column carries hover tip");
+    const qOne = dom.viewQualityOf({ args: ["SRR1"], query: new URLSearchParams() }).node;
+    assert.match(readTip(qOne.findAll(n => n.tag === "h1")[0].findAll(n => n.textContent === "SRR1")[0]), /BC-3/);
+    const pList = dom.viewPlaces({ query: new URLSearchParams() }).node;
+    assert.ok(pList.findAll(n => n.textContent === "CORO1C" && /coronin 1C/.test(readTip(n))).length >= 1, "viewPlaces Gene carries hover tip");
+    assert.ok(pList.findAll(n => n.textContent === "chr12" && /133,275,309 bp/.test(readTip(n))).length >= 1, "viewPlaces Chr carries hover tip");
+    assert.ok(pList.findAll(n => n.textContent === "SRR1" && /BC-3/.test(readTip(n))).length >= 1, "viewPlaces Sample carries hover tip");
   });
 }
 

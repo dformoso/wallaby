@@ -239,7 +239,7 @@ const sampleGroupLabel = c => (!c ? "" : c === "cohort" ? "Cohort only" : c === 
 const sampleGroupMatches = (c, w) => !w || String(w).split(",").some(k => (k === "cohort" || k === "control" ? sampleGroupInfo(c)?.role === k : c === k));
 function sampleGroupTag(s, { quietNormal = false } = {}) {
   const c = typeof s === "string" ? SAMPLE_GROUP.get(s) ?? "" : SAMPLE_GROUP.get(s?.name) ?? classifySampleGroup(s), g = sampleGroupInfo(c);
-  return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : h("small", { class: `dtag ${g.cls}` }, quietNormal ? g.short : g.label);
+  return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : tipOn(h("small", { class: `dtag ${g.cls}`, tabindex: "0" }, quietNormal ? g.short : g.label), () => [g.label, SG_TIPS[c] || ""].filter(Boolean));
 }
 function sampleDepthX(s) {
   if (!s || META?.library === "rna") return null;
@@ -467,6 +467,23 @@ function donorNameList(names, max = 3) {
   if (rest.length) parts.push(", ", tipOn(h("span", { class: "tipq", tabindex: "0" }, `+${number(rest.length)} more`), () => rest.map(donorCommonName)));
   return h("span", null, parts);
 }
+function chrHoverLines(chr) {
+  if (!chr) return [];
+  const info = CHROM.get(chr), hits = BY_CHR.get(chr) ?? [], main = hits.filter(t => !MAIN || MAIN.includes(t.v.tier));
+  return [`${upper(HOST())} ${chr}${RECIP.name ? ` (${RECIP.name})` : ""}`, info?.length ? `${distance(info.length)} (${number(info.length)} bp)` : "", hits.length ? `${plural(main.length, "main call")} · ${plural(hits.length, "call")} total` : ""].filter(Boolean);
+}
+function recipientHoverLines() {
+  const meta = [CHROM.size ? plural(CHROM.size, "chromosome") : "", GENOME ? `${fixed(GENOME / 1e9, 2)} Gb` : "", ANNOTATED ? "gene-annotated" : "unannotated"].filter(Boolean).join(" · ");
+  return [`Recipient: ${RECIP.name || HOST()}`, ...(meta ? [meta] : [])];
+}
+function geneListTips(names, max = 3, filter = null) {
+  const uniq = unique((names ?? []).filter(Boolean));
+  if (!uniq.length) return "–";
+  const shown = uniq.slice(0, max), rest = uniq.slice(max), ask = filter ? askOf(filter) : null;
+  const parts = shown.flatMap((g, i) => [i ? ", " : "", ask ? tipOn(h("a", { href: geneHref(g, ask) }, g), () => geneHoverLines(g)) : hTip(g, () => geneHoverLines(g, { link: false }))]);
+  if (rest.length) parts.push(", ", hTip(`+${number(rest.length)} more`, () => rest.map(g => { const info = geneInfoOf(g); return info?.name ? `${g} — ${info.name}` : g; })));
+  return h("span", null, parts);
+}
 function donorShortLabel(name, max = 24) {
   const raw = String(donorLabel(name) ?? "").trim();
   let s = raw
@@ -525,7 +542,7 @@ function geneInfoOf(name) {
   if (!key) return null;
   return DOC?.gene_info?.[key] ?? DOC?.gene_info?.[key.toUpperCase()] ?? GENE_FALLBACK[key.toUpperCase()] ?? null;
 }
-function geneHoverLines(geneName) {
+function geneHoverLines(geneName, { link = true } = {}) {
   const name = String(geneName ?? "").trim();
   if (!name) return [];
   const up = name.toUpperCase();
@@ -559,7 +576,7 @@ function geneHoverLines(geneName) {
     }
   }
   if (watch.names.includes(up)) lines.push("On your watchlist");
-  lines.push("Click to open gene page");
+  if (link) lines.push("Click to open gene page");
   return lines;
 }
 function sampleDonorFacts(sample) {

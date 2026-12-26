@@ -61,7 +61,7 @@ function viewQualityOf(route) {
   const sample = BY_SAMPLE.get(route.args[0]);
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0]} in these results.`, h("a", { href: qualityHref() }, "Quality of all samples"), "samples");
   const name = sample.name, root = h("div", { class: "stack" }), fact = (key, note) => { const column = QC_COLUMNS().find(each => each.key === key); return { label: column.label, term: column.term, value: sample[key] == null ? null : column.format(sample[key]), odd: isOdd(sample, key), note: isOdd(sample, key) ? `unlike most samples (median ${column.format(qcReport()[key].median)})` : note }; };
-  fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Quality control of ${name}`), h("p", { class: "sub" }, formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "Sample overview"))), stageNotice(sample)]);
+  fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Quality control of ", hTip(name, () => sampleHoverLines(sample))), h("p", { class: "sub" }, formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "Sample overview"))), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "quality");
 
   const kept = sample.trimmed != null && sample.sequenced ? `${number(sample.trimmed)} after trimming (${percent(sample.trimmed / sample.sequenced)})` : "";

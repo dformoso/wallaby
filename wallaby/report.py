@@ -28,6 +28,8 @@ LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
 _REGEX_PREFIX_WORDS = frozenset({"return", "throw", "case", "delete", "void", "typeof", "yield", "await", "in", "instanceof", "new", "of", "do", "else", "export", "default", "extends"})
 _COND_WORDS = frozenset({"if", "while", "for", "with"})
 _REGEX_AFTER_PUNCT = frozenset("([{,;:=!?~&|^+-*%<>}")
+_JS_COMPACT_PUNCT = frozenset(",=:&|")
+_JS_OP_GUARD = frozenset("+-*/%<>&|^!?=")
 
 
 def _line_blank_before(out):
@@ -148,9 +150,20 @@ def strip_js_comments(text):
             elif ch in " \t\r":
                 if line_start:
                     indent += ch
+                    i += 1
                 else:
-                    out.append(ch)
-                i += 1
+                    j = i + 1
+                    while j < n and text[j] in " \t\r":
+                        j += 1
+                    prev = _last_char(out)
+                    after = text[j] if j < n else ""
+                    if after in ("", "\n"):
+                        pass
+                    elif (prev in _JS_COMPACT_PUNCT or after in _JS_COMPACT_PUNCT) and not (prev in _JS_OP_GUARD and after in _JS_OP_GUARD):
+                        pass
+                    else:
+                        out.append(" ")
+                    i = j
             elif ch == "/" and nxt == "/":
                 end = text.find("\n", i + 2)
                 if end == -1:

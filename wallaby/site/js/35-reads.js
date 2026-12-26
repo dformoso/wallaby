@@ -486,9 +486,11 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
   const high = tsd && !pillInline ? 82 : 66, svg = s("svg", { class: "rhead", width, height: high, viewBox: `0 0 ${width} ${high}`, role: "img", "aria-label": headWords(frame, reads) });
   const text = (at, high_, words, anchor, name = "") => svg.append(s("text", { x: inside(at, anchor, words), y: high_, "text-anchor": anchor, class: name }, words));
   // human on the left and on the right; hollow where no end was found
+  const hTipFn = () => chrHoverLines(reads.chr), dTipFn = () => donorHoverLines(frame.joinDonor ?? reads.donor);
   for (const [on, a, b] of [[has.hl, from, humanL], [has.hr, humanR, to]]) {
-    svg.append(s("rect", { x: a, y, width: Math.max(0, b - a), height: bar, class: on ? "genome human" : "genome none" }));
-    if (on && b - a > 60) text((a + b) / 2, 15, narrow ? upper(HOST()) : `${upper(HOST())}, ${reads.chr}`, "middle", "strong");
+    const r = s("rect", { x: a, y, width: Math.max(0, b - a), height: bar, class: on ? "genome human" : "genome none" });
+    svg.append(on ? tipOn(r, hTipFn) : r);
+    if (on && b - a > 60) { const t = text((a + b) / 2, 15, narrow ? upper(HOST()) : `${upper(HOST())}, ${reads.chr}`, "middle", "strong"); tipOn(t, hTipFn); }
     else if (!on) { text((a + b) / 2, 15, narrow ? "?" : upper(HOST()), "middle"); if (!narrow) text((a + b) / 2, y + bar + 16, "end not found", "middle"); }
   }
   if (tsd) {
@@ -498,14 +500,14 @@ function genomeHead({ x, k, humanL, humanR, has, width, narrow, farL, farR, zone
     if (has.hr && to > humanR) svg.append(cap(humanR, Math.min(tw, to - humanR)));
   }
   for (const [on, at] of [[farL, zone / 2 - 3], [farR, width - zone / 2 + 3]]) if (on) text(at, y + bar - 1, narrow ? "…" : "elsewhere", "middle");
-  const stretch = (a, b, name = "") => { if (b > a) svg.append(s("rect", { x: a, y, width: b - a, height: bar, class: `genome donor ${name}`.trim() })); };
+  const stretch = (a, b, name = "") => { if (b > a) svg.append(tipOn(s("rect", { x: a, y, width: b - a, height: bar, class: `genome donor ${name}`.trim() }), dTipFn)); };
   if (frame.whole) stretch(x.donorL, x.donorR);
   else {
     if (frame.left) stretch(x.donorL, x.middle0);
     if (frame.right) stretch(x.middle1, x.donorR);
     stretch(x.middle0, x.middle1, "gap");
   }
-  text((x.left + x.right) / 2, 15, short(label, narrow ? 12 : 30), "middle", "strong");
+  tipOn(text((x.left + x.right) / 2, 15, short(label, narrow ? 12 : 30), "middle", "strong"), dTipFn);
   // a notch every 100 bases, counted from the join
   const notch = (start, way, room) => { for (let at = 100; at < room; at += 100) svg.append(s("line", { x1: start + way * at * k, x2: start + way * at * k, y1: y + bar - 4, y2: y + bar, class: "notch" })); };
   if (has.hl) notch(humanL, -1, (humanL - from) / k);

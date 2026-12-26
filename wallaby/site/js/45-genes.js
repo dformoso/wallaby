@@ -94,7 +94,7 @@ function viewGenes(route) {
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
       { key: "found", label: "Calls", numeric: true, render: row => tally({ ...filter, region: row.area }), value: row => row.rows.length },
       { key: "span", label: "Length", numeric: true, render: row => distance(row.spot.stop - row.spot.start), value: row => row.spot.stop - row.spot.start },
-      { key: "genes", label: "Genes", wrap: true, render: row => listOf(unique(row.rows.flatMap(transfer => transfer.v.genes)), 5) || (ANNOTATED ? "none" : "–"), value: row => row.spot.genes ?? "" },
+      { key: "genes", label: "Genes", wrap: true, render: row => (unique(row.rows.flatMap(transfer => transfer.v.genes)).length ? geneListTips(unique(row.rows.flatMap(transfer => transfer.v.genes)), 5, filter) : ANNOTATED ? "none" : "–"), value: row => row.spot.genes ?? "" },
       { key: "best", label: "Best", render: row => evidence(least(row.rows.map(transfer => transfer.v.tier || 4))), value: row => least(row.rows.map(transfer => transfer.v.tier || 4)) },
     ], spots, { id: "hotspots", list: "hotspots", limit: 50, rowHref: row => listHref({ ...filter, region: row.area }), label: "Hotspots" })));
   return finish(ANNOTATED ? "Genes hit" : "Hotspots", root, "genes");
@@ -117,8 +117,8 @@ function viewGene(route) {
   const gInfo = geneInfoOf(sym);
   const idParts = [gInfo?.ncbi ? `NCBI Gene ${gInfo.ncbi}` : "", gInfo?.ensembl ? `Ensembl ${gInfo.ensembl}` : ""].filter(Boolean);
   root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("genes", { tier: askOf(filter).tier }) }, icon("left"), "All genes hit")),
-    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, `Gene ${sym}`),
-      h("p", { class: "sub" }, [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location, `On ${unique(all.map(transfer => transfer.chr)).join(", ")}`].filter(Boolean).join(" · ")),
+    h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Gene ", hTip(sym, () => geneHoverLines(sym, { link: false }))),
+      h("p", { class: "sub" }, [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p", { class: "sub small" }, gInfo.group) : null,
       idParts.length ? h("p", { class: "sub small" }, idParts.join(" · ")) : null),
     h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)),

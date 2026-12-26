@@ -6,22 +6,23 @@ const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such a
 // `fixed`: what the page of the table is about, and so does not need a column of its own
 function statusTag(transfer) {
   const kind = CONTIG.get(transfer.v.donor)?.kind;
-  if (transfer.is_control || kind === "control") return h("small", { class: "dtag bad" }, "Control");
-  if (transfer.is_vector || kind === "vector") return h("small", { class: "dtag muted" }, "Vector");
-  if (transfer.human_repeat?.inside && (kind === "shared_te" || kind === "bacterial_te")) return h("small", { class: "dtag warn" }, "Known human TE");
+  const tag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip);
+  if (transfer.is_control || kind === "control") return tag("bad", "Control", "Negative control element — unexpected in human DNA; inspect for artifact");
+  if (transfer.is_vector || kind === "vector") return tag("muted", "Vector", "Lab vector, plasmid or sequencing adapter decoy");
+  if (transfer.human_repeat?.inside && (kind === "shared_te" || kind === "bacterial_te")) return tag("warn", "Known human TE", () => ["Inside annotated human repeat", `${transfer.human_repeat.family || "TE"}${transfer.human_repeat.name ? ` (${transfer.human_repeat.name})` : ""}`]);
   const fp = transfer.te_fingerprint;
-  if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion") return h("small", { class: "dtag ok" }, fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓");
-  if (fp?.verdict === "terminus_matched" || (fp?.termini_ok && !fp?.vector_risk)) return h("small", { class: "dtag ok" }, fp.terminal === "LTR" ? "LTR end" : fp.terminal === "TIR" ? "TIR end" : "TIR/LTR end");
-  if (transfer.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te")) return h("small", { class: "dtag ok" }, "Outside human TE");
+  if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion") return tag("ok", fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓", () => ["Canonical transposition", [fp.observed_tsd_bp != null ? `${fp.observed_tsd_bp} bp TSD` : "", fp.terminal ? `${fp.terminal} end matched` : ""].filter(Boolean).join(" · ")]);
+  if (fp?.verdict === "terminus_matched" || (fp?.termini_ok && !fp?.vector_risk)) return tag("ok", fp.terminal === "LTR" ? "LTR end" : fp.terminal === "TIR" ? "TIR end" : "TIR/LTR end", "Breakpoint falls at the element's terminal repeat end");
+  if (transfer.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te")) return tag("ok", "Outside human TE", "No RepeatMasker human TE within 500 bp of breakpoint");
   return null;
 }
 function insertionColumns(fixed = {}) {
   const small = text => (text ? h("small", null, text) : null);
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : ""; const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, dx ? small(dx) : null, sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, v.nsamples > 1 ? small(`and ${number(v.nsamples - 1)} more`) : null, studies >= 2 ? h("small", { class: "stag" }, `${number(studies)} studies`) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+      : { key: "sample", label: "Sample", render: transfer => { const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : ""; const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–"; return [tag, dx ? small(dx) : null, sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, v.nsamples > 1 ? tipOn(h("small", null, `and ${number(v.nsamples - 1)} more`), () => v.samples.slice(1, 10).map(s => `${s}${formatDepthX(s) ? ` (${formatDepthX(s)})` : ""}`)) : null, studies >= 2 ? tipOn(h("small", { class: "stag" }, `${number(studies)} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean))) : null]; }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
-    { key: "chr", label: "Chr", render: ({ chr }) => breakable(chr), value: ({ v }) => v.position },
+    { key: "chr", label: "Chr", render: ({ chr }) => hTip(breakable(chr), () => chrHoverLines(chr)), value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
     { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
@@ -46,7 +47,7 @@ function fingerprint(checks) {
 function geneCell(transfer) {
   const { genes, where, nearest } = transfer.v;
   if (!genes.length) return [h("span", { class: "muted" }, "between genes"), nearest ? [" ", tipOn(h("small", null, `near ${nearest}`), () => geneHoverLines(nearest))] : null];
-  return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", null, short(genes[0], 22)), () => geneHoverLines(genes[0])), " ", h("small", null, [WHERE[where] ?? where, genes.length > 1 ? `and ${plural(genes.length - 1, "more gene")}` : ""].filter(Boolean).join(" "))];
+  return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", null, short(genes[0], 22)), () => geneHoverLines(genes[0])), " ", h("small", null, WHERE[where] ?? where, genes.length > 1 ? [WHERE[where] || where ? " " : "", tipOn(h("span", null, `and ${plural(genes.length - 1, "more gene")}`), () => genes.slice(1).map(g => { const info = geneInfoOf(g); return info?.name ? `${g} — ${info.name}` : g; }))] : null)];
 }
 
 // Last viewed list for previous/next navigation
@@ -83,7 +84,17 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
   const f = tidy(filter), found = count(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
   return h("div", { class: "listhead" },
     h("p", { role: "status", "data-total": found }, bold(number(found)), ` ${insertionWord(found)}`, GRADED ? `: ${tierWords(f)}` : ""),
-    loose.map(({ field, text }) => { const pill = h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (f.donor.length === 1 ? donorHoverLines(f.donor[0]) : f.donor.map(donorCommonName))) : pill; }),
+    loose.map(({ field, text }) => {
+      const pill = h("a", { class: "pill", href: at(without(f, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x"));
+      const tipFn = field === "donor" ? () => (f.donor.length === 1 ? donorHoverLines(f.donor[0]) : f.donor.map(donorCommonName))
+        : field === "sample" ? () => sampleHoverLines(f.sample)
+        : field === "gene" ? () => geneHoverLines(f.gene, { link: false })
+        : field === "family" ? () => familyHoverLines(f.family)
+        : field === "chr" ? () => chrHoverLines(f.chr)
+        : field === "group" ? () => SG_TIPS[f.group] || sampleGroupLabel(f.group)
+        : field === "kind" ? () => KIND_TIPS[f.kind] || "" : null;
+      return tipFn && typeof pill?.addEventListener === "function" ? tipOn(pill, tipFn) : pill;
+    }),
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
     found ? tipOn(h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Sort: engine · switch to checks" : "Sort: checks · switch to engine"), f.order ? "Currently sorted by engine tier/rank — click to sort by checks" : "Currently sorted by fewest failed checks — click to sort by engine tier") : null,
     found ? h("div", { class: "row end" },
@@ -222,8 +233,8 @@ function howToRead() {
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
-  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${DONOR.name} (${number(CONTIGS.length)} seqs)`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : DONOR.name;
-  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", RECIP.name));
+  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${DONOR.name} (${number(CONTIGS.length)} seqs)`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
+  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
 }
 
 function viewInsertions(route) {
@@ -253,12 +264,12 @@ function viewPlaces(route) {
   root.append(pageHead("Excluded multi-map places", `Multi-mapping ${HOST()}/donor clusters excluded from calls.`),
     h("div", { class: "listhead" }, h("p", { role: "status", "data-total": rows.length }, bold(number(rows.length)), ` ${rows.length === 1 ? "place" : "places"}`), asked.map(({ field, text }) => { const pill = h("a", { class: "pill", href: placesHref(without(filter, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (filter.donor.length === 1 ? donorHoverLines(filter.donor[0]) : filter.donor.map(donorCommonName))) : pill; })),
     rows.length ? sortableTable([
-      { key: "sample", label: "Sample", render: locus => breakable(locus.sample), value: locus => locus.sample },
-      { key: "chr", label: "Chr", render: locus => breakable(locus.chr), value: locus => (CHROM.get(locus.chr)?.index ?? 999) * 1e10 + locus.start },
+      { key: "sample", label: "Sample", render: locus => hTip(breakable(locus.sample), () => sampleHoverLines(locus.sample)), value: locus => locus.sample },
+      { key: "chr", label: "Chr", render: locus => hTip(breakable(locus.chr), () => chrHoverLines(locus.chr)), value: locus => (CHROM.get(locus.chr)?.index ?? 999) * 1e10 + locus.start },
       { key: "start", label: "Start", numeric: true, render: locus => number(locus.start), value: locus => locus.start },
       { key: "end", label: "End", numeric: true, render: locus => number(locus.stop), value: locus => locus.stop },
       { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: locus => number(locus.pairs), value: locus => locus.pairs },
-      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: locus => (locus.genes ? short(locus.genes, 40) : h("span", { class: "muted" }, locus.nearest ? `near ${locus.nearest}` : "between genes")), value: locus => locus.genes || `~${locus.nearest ?? ""}` }] : []),
+      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: locus => (locus.genes ? geneListTips(geneNames(locus.genes), 3) : locus.nearest ? h("span", { class: "muted" }, "near ", hTip(locus.nearest, () => geneHoverLines(locus.nearest, { link: false }))) : h("span", { class: "muted" }, "between genes")), value: locus => locus.genes || `~${locus.nearest ?? ""}` }] : []),
       ...(MULTI ? [{ key: "donor", label: "Donor", render: locus => tipOn(h("span", null, donorShortLabel(donorOfLocus(locus))), () => donorHoverLines(donorOfLocus(locus))), value: locus => donorLabel(donorOfLocus(locus)) }] : []),
       { key: "reads", label: "", render: locus => h("a", { class: "see", href: placeHref(locus) }, "Reads") },
     ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Places that do not count as insertions" })

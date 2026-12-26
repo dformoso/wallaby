@@ -266,7 +266,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
     bodyRows.push(h("tr", { class: "hm-inter" },
       h("th", { scope: "row", class: "hm-row" },
         h("span", { class: "hm-r" },
-          h("a", { class: "main", href: listHref(interFilter), "data-count": intergenicCount, "data-list": "insertions" }, "Between genes"),
+          tipOn(h("a", { class: "main", href: listHref(interFilter), "data-count": intergenicCount, "data-list": "insertions" }, "Between genes"), "Intergenic insertions outside annotated genes"),
           " ",
           h("small", { class: "hm-pill" }, `${number(intergenicCount)} total`))),
       cols.shown.map((col, ci) => {
@@ -385,7 +385,7 @@ function drawOverviewFamilies(host, filter, rows) {
         const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
         return [
           tipOn(h("a", { class: "main", href: listHref(famFilter) }, row.family), () => familyHoverLines(row.family, row.kind, [...row.donors], [`${plural(row.n, "insertion")} · ${plural(row.samples.size, "sample")}`])),
-          kindName(row.kind),
+          hTip(kindName(row.kind), () => KIND_TIPS[row.kind] || ""),
           `${number(row.donors.size)} / ${number(totalInLib)}`,
           row.samples.size,
           row.studies.size,
@@ -909,13 +909,13 @@ function drawOverviewHotspots(host, filter, rows) {
       ? (recurrent.length
         ? tableFrom({
             head: ["Place", ANNOTATED ? "Gene" : "Donor", "Samples", ...(hasStudy ? ["Studies"] : []), "Evidence"],
-            rows: recurrent.map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.nsamples, ...(hasStudy ? [studyCountOf(t)] : []), evidence(t.v.tier)]),
+            rows: recurrent.map(t => [tipOn(h("a", { href: insertionHref(t) }, t.v.locusText), () => chrHoverLines(t.chr)), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.nsamples, ...(hasStudy ? [studyCountOf(t)] : []), evidence(t.v.tier)]),
           })
         : h("p", { class: "muted" }, "No shared sites (2+ samples)."))
       : (rows.length
         ? tableFrom({
             head: ["Place", ANNOTATED ? "Gene" : "Donor", "Pairs", "Evidence"],
-            rows: rows.slice(0, 10).map(t => [h("a", { href: insertionHref(t) }, t.v.locusText), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.crossing, evidence(t.v.tier)]),
+            rows: rows.slice(0, 10).map(t => [tipOn(h("a", { href: insertionHref(t) }, t.v.locusText), () => chrHoverLines(t.chr)), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.crossing, evidence(t.v.tier)]),
           })
         : h("p", { class: "muted" }, "None match.")));
 
@@ -928,7 +928,7 @@ function drawOverviewHotspots(host, filter, rows) {
             h("a", { href: listHref({ ...filter, region: row.area }) }, region(row.spot.chr, row.spot.start, row.spot.stop)),
             row.samples,
             tally({ ...filter, region: row.area }),
-            ANNOTATED ? (listOf(unique(row.rows.flatMap(t => t.v.genes)), 3) || "none") : distance(row.spot.stop - row.spot.start),
+            ANNOTATED ? (unique(row.rows.flatMap(t => t.v.genes)).length ? geneListTips(unique(row.rows.flatMap(t => t.v.genes)), 3, filter) : "none") : distance(row.spot.stop - row.spot.start),
           ]),
         })
       : h("p", { class: "muted" }, "No 50 kb hotspots."),

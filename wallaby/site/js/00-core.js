@@ -163,6 +163,7 @@ function tipOn(node, content) {
   return node;
 }
 const tipQ = (label, lines) => tipOn(h("span", { class: "tipq", tabindex: "0" }, label), lines);
+const hTip = (label, lines) => tipOn(h("span", { class: "h-tip", tabindex: "0" }, label), lines);
 
 // ---------- The few words that need explaining ----------
 
