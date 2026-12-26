@@ -1,11 +1,13 @@
-# Instructions for AI agents working in this repository (Gemini and others)
+# Instructions for AI agents working in this repository
 
-You are taking over the whole Wallaby project from another AI agent (Claude). Read `HANDOVER.md` in this folder first. It covers everything: the Python engine, the donor library and the human reference, the multi-sample runs (a long one has stopped), the results website, the original WDL pipeline, the history of what the owner asked for, and the decisions that wait for the owner.
+Read `HANDOVER.md` first. It is the live operational map for the Wallaby rewrite: active daemons, Docker containers, ports, cohort/archive state, standing instructions, test commands, and hazards.
+
+**Keep `HANDOVER.md` up to date** whenever you start or stop a daemon, change a schedule or limit, rebuild a live service, or receive new standing instructions from the owner.
 
 Before you touch anything:
 
-1. The rewrite is committed on the branch `rewrite-2026-12`. Stay on it (or merge it): `git switch master` removes the rewrite from the working tree. `outputs/` is git-ignored and holds the real results, 32 GB of SRA files and the Docker backup: never run `git clean -fdx`. A verified copy of the code and the small results is in `outputs/rescue_2026-12-23/` (check it with its `verify.ps1`).
-2. The 32-genome run has ended on 2026-12-24 at 19:55 (second pass): 31 done, 1 failed, 32 in all (summary: `outputs\virus_wgs\FINISHED.txt`). Do not stop other people's processes: the owner's other AI session ("Rollie v2") shares this PC.
-3. The owner's latest words, and what they change for you, are in `HANDOVER.md` section 0. The owner's own messages, in order, are in `docs/handover/history/owner-messages.md`.
-
-Use PowerShell 5.1 syntax for shell commands (this is Windows 11) and `python3.14`, not `python`.
+1. **Git safety:** Stay on branch `rewrite-2026-12` (`git switch master` hides the rewrite). **NEVER `git push`** without explicit owner approval (`origin` is PUBLIC). **NEVER `git clean -fdx`** (`outputs/` is git-ignored and holds live results and backups). Do not commit `outputs/*`, local dataset/queue/metadata files under `datasets/`, large local DBs under `data/`, or `docs/handover/history/`.
+2. **Active 5,000-WGS run & shared PC:** Five host PowerShell daemons (`keep-going.ps1`, `watch_archive.ps1`, `bandwidth-schedule.ps1`, `run_longread_cohort.ps1`, Docker Desktop keep-alive) and two Docker containers (`wallaby-engine-run*` and `wallaby-static` on `http://127.0.0.1:8770/`) may be running. Do **NOT** stop or restart them unasked, and never kill processes by name (`Rollie v2` shares this PC).
+3. **Schedules & storage policy:** Respect the `07:00–23:00` **50 Mbps daytime download cap** (`outputs/.download_limit_kbps`), `23:00–07:00` **night-only long-read download window**, full **5,000 WGS target** (`4,950` Illumina + `50` HiFi/ONT), and **Profile B** `.wra.cram` archiving to `D:\wallaby_archive`.
+4. **Environment & tooling:** Windows 11 **PowerShell 5.1** (`;` not `&&`, single-quoted `@' ... '@ | python3.14 -` for inline Python), host `python3.14` (not `python`), Docker image `dformoso/wallaby-engine:2026.12` (`:2026.12-gpu` for runs) with `-e PYTHONPATH=/wallaby`.
+5. **UI budget & owner preferences:** Single-file website (`wallaby/report.py`, `wallaby/site/`) with hard cap `PAGE_CODE_LIMIT = 640,000 B`; plain English, concise, no walls of text; details in `HANDOVER.md` §0 and `docs/handover/history/owner-messages.md`.
