@@ -54,8 +54,11 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
             dn_class = {**dn, "sites": sites, "loci": denovo.sites_to_loci(sample, sites)}
             _write_json_atomic(sdir / "denovo.classified.json", dn_class)
             for loc in dn_class["loci"]:
+                cls_status = ((loc.get("assembly") or {}).get("classification") or {}).get("status")
+                if cls_status != "known_match":
+                    continue
                 viruses = loc.get("viruses") or {}
-                foreign = {k: v for k, v in viruses.items() if k and not str(k).startswith("HUMAN_SELF|")}
+                foreign = {k: v for k, v in viruses.items() if k and k != "assembled_unknown" and not str(k).startswith("HUMAN_SELF|")}
                 if foreign:
                     loc["viruses"] = foreign
                     extra_loci.append(loc)

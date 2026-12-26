@@ -129,11 +129,12 @@ function viewMatrix(route) {
       found ? `${number(found)} ${insertionWord(found)}` : "no insertion",
     ]);
   };
-  const limit = matrixAll ? rows.length : 60;
-  root.append(rows.length ? h("div", { class: "tablewrap" }, h("table", { class: `squares${SAMPLES.length > 24 ? " many" : ""}`, "aria-label": "Each donor in each sample" },
-    h("thead", null, h("tr", null, h("th", { scope: "col" }, "Donor"), SAMPLES.map(sample => h("th", { class: "turned", scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th", { class: "r", scope: "col" }, "Samples"), h("th", { class: "r", scope: "col" }, "Insertions"))),
+  const limit = matrixAll ? rows.length : 60, cols = SAMPLES.slice(0, 80);
+  root.append(rows.length ? h("div", { class: "tablewrap" }, h("table", { class: `squares${cols.length > 24 ? " many" : ""}`, "aria-label": "Each donor in each sample" },
+    h("thead", null, h("tr", null, h("th", { scope: "col" }, "Donor"), cols.map(sample => h("th", { class: "turned", scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th", { class: "r", scope: "col" }, "Samples"), h("th", { class: "r", scope: "col" }, "Insertions"))),
     h("tbody", null, rows.slice(0, limit).map(row => h("tr", null, h("th", { scope: "row" }, h("span", { class: "hm-r" }, tipOn(h("a", { class: "main", href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? [" ", unjoinedTag(row.contig)] : null)),
-      SAMPLES.map(sample => h("td", { class: "sq" }, square(row.contig, sample))), h("td", { class: "r" }, row.samples ? number(row.samples) : "–"), h("td", { class: "r" }, tally({ tier: ask.tier, donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p", { class: "ways" }, h("a", { class: "btn", href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
+      cols.map(sample => h("td", { class: "sq" }, square(row.contig, sample))), h("td", { class: "r" }, row.samples ? number(row.samples) : "–"), h("td", { class: "r" }, tally({ tier: ask.tier, donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p", { class: "ways" }, h("a", { class: "btn", href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
+  if (SAMPLES.length > 80) root.append(h("p", { class: "note" }, `Showing 80 of ${number(SAMPLES.length)} samples.`));
   if (rows.length > limit) root.append(h("div", { class: "pager" }, h("span", null, `${number(limit)} of ${number(rows.length)} shown`), h("button", { class: "btn", type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
   root.append(h("div", { class: "legend" }, h("span", null, tipQ("Donor DNA in sample (reads / M):", RPM_TIP)), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": shadeOf(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = inserted in human DNA")));
   return finish("Every donor in every sample", root, "donors");
@@ -215,7 +216,9 @@ function viewDonor(route) {
   if (all) root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, `Putative insertions of ${shortLabel}`), h("div", { class: "filters" }, levelChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
     genesHit ? h("p", { class: "note" }, "Genes hit: ", tally(ofMap(listed), found => plural(found, `${HOST()} gene`), { list: "genes" })) : null));
 
-  const holders = SAMPLES.map(each => ({ sample: each.name, reads: READS.get(name)?.get(each.name), found: count({ ...fixed_, tier: listed.tier, sample: each.name }) })).filter(row => row.reads || row.found).sort((a, b) => (b.sample === sample) - (a.sample === sample) || b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
+  const foundBySample = new Map();
+  for (const t of select({ ...fixed_, tier: listed.tier, sample: "" })) for (const sn of t.v.samples) foundBySample.set(sn, (foundBySample.get(sn) ?? 0) + 1);
+  const holders = SAMPLES.map(each => ({ sample: each.name, reads: READS.get(name)?.get(each.name), found: foundBySample.get(each.name) ?? 0 })).filter(row => row.reads || row.found).sort((a, b) => (b.sample === sample) - (a.sample === sample) || b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   if (holders.length) {
     const drawn = holders.filter(row => depthOfDonor(name, row.sample)).slice(0, 16);
     root.append(block("The samples that have it", { id: "holders" }, sortableTable([

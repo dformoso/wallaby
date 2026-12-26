@@ -88,7 +88,8 @@ def test_build_sentinel_index_skip_mask_and_merge_addon_sidecars(tmp_path):
         "supported_contig": True, "q_mode": "drop", "baseq_mean": None, "contig_id": "c_foreign",
     }
     site_chrm = {**site_foreign, "left_pos": 2004, "right_pos": 2001, "contig_id": "c_chrm"}
-    (sdir / "denovo.json").write_text(json.dumps({"sample": "S1", "sites": [site_foreign, site_chrm], "loci": []}), encoding="utf-8")
+    site_unk = {**site_foreign, "left_pos": 3004, "right_pos": 3001, "contig_id": "c_unknown"}
+    (sdir / "denovo.json").write_text(json.dumps({"sample": "S1", "sites": [site_foreign, site_chrm, site_unk], "loci": []}), encoding="utf-8")
     (sdir / "mmseqs.tsv").write_text("c_foreign\tVIRAL|NC_001\t99.0\t32\t1e-12\t64\nc_chrm\tHUMAN_SELF|chrM\t100.0\t32\t1e-15\t70\n", encoding="utf-8")
     (sdir / "rescan_v4.json").write_text(json.dumps({"sample": "S1", "loci": [{"key": "S1:rs1", "sample": "S1", "id": 1}]}), encoding="utf-8")
     lr_root = tmp_path / "lr"
@@ -97,9 +98,10 @@ def test_build_sentinel_index_skip_mask_and_merge_addon_sidecars(tmp_path):
 
     rep = mmod.merge_sidecars(out_root, lr_root)
     assert rep["samples_sentinel"] == 1
-    assert rep["denovo_total_sites"] == 2
-    assert rep["denovo_foreign_loci"] == 1  # HUMAN_SELF|chrM excluded!
+    assert rep["denovo_total_sites"] == 3
+    assert rep["denovo_foreign_loci"] == 1  # HUMAN_SELF|chrM and assembled_unknown excluded!
     assert rep["rescan_v4_loci"] == 1
     assert rep["longread_calls"] == 1
     extra = json.loads((out_root / "addons" / "merged_extra_loci.json").read_text(encoding="utf-8"))
     assert len(extra["loci"]) == 2
+    assert all("assembled_unknown" not in (loc.get("viruses") or {}) for loc in extra["loci"])

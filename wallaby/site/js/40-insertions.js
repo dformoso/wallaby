@@ -197,7 +197,13 @@ function ageChips(filter, at = listHref, list = "insertions") {
 // A menu of one field of the filter: everything, then each value with the rows it would leave
 function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {
   const f = tidy(filter), rest = without(f, field);
-  const fast = list === "insertions" && FACET_FIELDS.has(field) ? facetCounts(f, field) : null;
+  let gFast = null;
+  if (list === "genes" && field === "sample") {
+    const allG = new Set(), byS = new Map();
+    for (const t of select(rest)) for (const g of t.v.genes) { const u = g.toUpperCase(); allG.add(u); for (const sn of t.v.samples) { let st = byS.get(sn); if (!st) byS.set(sn, st = new Set()); st.add(u); } }
+    gFast = { total: allG.size, counts: new Map([...byS].map(([sn, st]) => [sn, st.size])) };
+  }
+  const fast = gFast ?? (list === "insertions" && FACET_FIELDS.has(field) ? facetCounts(f, field) : null);
   const countOf = value => (fast ? (fast.counts.get(String(value)) ?? 0) : sizeOf(list, { ...f, [field]: value }));
   const totalCount = fast ? fast.total : sizeOf(list, rest);
   const options = [{ text: everything, href: at(rest), count: totalCount, current: !f[field] }, ...values.map(({ value, text }) => ({ text, href: at({ ...f, [field]: value }), count: countOf(value), current: String(f[field]) === String(value) }))];

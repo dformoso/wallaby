@@ -75,3 +75,8 @@ def test_round10_is_prunable_reads_nested_filter_and_blocks_missing_group(tmp_pa
     for meta in (None, {}, {"tissue": "whole blood"}):
         ok, reason = pa.is_prunable(clean_cram, meta, sentinel_done=True, denovo_done=True)
         assert ok is False and reason == "protected_non_blood_group", (meta, reason)
+    # [R11 C2] Non-dict JSON sidecar ([], null) returns protected_unreadable_sidecar instead of AttributeError
+    for raw in ("[]", "null"):
+        clean_cram.with_name("NO_META.wra.json").write_text(raw, encoding="utf-8")
+        ok, reason = pa.is_prunable(clean_cram, {"sample_group": "primary_blood"}, sentinel_done=True, denovo_done=True)
+        assert ok is False and reason == "protected_unreadable_sidecar", (raw, reason)

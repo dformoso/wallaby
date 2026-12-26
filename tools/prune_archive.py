@@ -42,6 +42,8 @@ def is_prunable(cram_path, sample_meta=None, has_roi_hit=False, sentinel_done=Fa
     if sidecar.exists():
         try:
             sc = json.loads(sidecar.read_text(encoding="utf-8"))
+            if not isinstance(sc, dict):
+                return False, "protected_unreadable_sidecar"
             flt = sc.get("filter") if isinstance(sc.get("filter"), dict) else sc
             total = max(1, int(flt.get("total_pairs", 0) or 0))
             unmapped = int((flt.get("reasons") or {}).get("unmapped", 0) or 0)

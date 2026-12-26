@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -3312,6 +3312,52 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       const cv = ch.findAll(n => n.tag === "canvas")[0];
       assert.ok(cv.width * cv.height <= 268e6, `canvas area=${cv.width * cv.height} (>268e6)`);
     } finally { domContext.document.createElement = origCE; domContext.window.devicePixelRatio = prevDpr; }
+  });
+  check("Round 11 regressions: V1 qcStrip O(S), V2 fieldMenu genes single-pass, V3 viewDonor holders single-pass, V4 viewMatrix 80-col cap", () => {
+    // [V1] qcStrip handles 5,000 samples fast with finite bar rects (and handles 0 positive shares)
+    const s5k = Array.from({ length: 5000 }, (_, i) => ({ name: `S${i}`, stage: "done", sequenced: 1000 + i, viral_fraction: i % 10 ? 0.001 * (i + 1) : 0 }));
+    const qh = new FakeNode("div"); qh.clientWidth = 900;
+    const t0 = performance.now();
+    dom.qcStrip(qh, s5k);
+    const dt = performance.now() - t0;
+    const qRects = qh.findAll(n => n.tag === "rect" && n.attrs.fill !== "transparent");
+    assert.ok(dt < 1000 && qRects.length > 0 && qRects.every(r => Number.isFinite(Number(r.attrs.height))), `qcStrip 5k dt=${dt.toFixed(0)}ms`);
+    const qz = new FakeNode("div"); qz.clientWidth = 400;
+    dom.qcStrip(qz, [{ name: "S0", stage: "done", sequenced: 100, viral_fraction: 0 }]);
+    assert.ok(qz.findAll(n => n.tag === "svg").length === 1);
+    // [V2] fieldMenu("Sample", "sample", ..., "genes") computes exact per-sample distinct gene counts in one pass
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), genes: "G1, G2", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 1 }), genes: "G2, G3", samples: ["S1", "S2"], n_samples: 2 },
+      ]),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, annotated: true },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }, { name: "S3", stage: "done" }],
+    });
+    const fm = dom.fieldMenu("Sample", "sample", "All samples", ["S1", "S2", "S3"].map(v => ({ value: v, text: v })), { tier: "all" }, () => "#", "genes");
+    assert.ok(fm.textContent.includes("All samples") && fm.textContent.includes("3") && fm.textContent.includes("S1") && fm.textContent.includes("S2") && !fm.textContent.includes("S3"), `fieldMenu genes: ${fm.textContent}`);
+    // [V3] viewDonor holders counts match exact calls per sample
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "d1", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 1 }), virus: "d1", samples: ["S1", "S2"], n_samples: 2 },
+      ]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000, genes: [] }, { name: "d2", label: "D2", kind: "virus", length: 1000, genes: [] }] },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
+    });
+    const vdNode = dom.viewDonor({ args: ["d1"], query: new URLSearchParams() }).node;
+    const hRows = vdNode.findAll(n => n.attrs.id === "holders")[0]?.findAll(n => n.tag === "tbody")[0]?.findAll(n => n.tag === "tr") ?? [];
+    assert.ok(hRows.length === 2 && hRows[0].textContent.includes("S1") && hRows[0].textContent.includes("2") && hRows[1].textContent.includes("S2") && hRows[1].textContent.includes("1"), `viewDonor holders: ${hRows.map(r => r.textContent).join(" | ")}`);
+    // [V4] viewMatrix caps displayed sample columns at 80 and notes truncation
+    const s500 = Array.from({ length: 500 }, (_, i) => ({ name: `S${i}`, stage: "done" }));
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "d1", samples: ["S0"], n_samples: 1 }]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000, genes: [] }, { name: "d2", label: "D2", kind: "virus", length: 1000, genes: [] }] },
+      samples: s500,
+    });
+    const vmNode = dom.viewMatrix({ query: new URLSearchParams() }).node;
+    const turned = vmNode.findAll(n => n.tag === "th" && n.attrs.class === "turned");
+    assert.ok(turned.length === 80 && vmNode.textContent.includes("Showing 80 of 500 samples."), `viewMatrix cols=${turned.length}`);
   });
 }
 

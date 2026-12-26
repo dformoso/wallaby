@@ -348,10 +348,14 @@ function qcStrip(host, samples) {
   const column = (width - left - right) / Math.max(1, count), barWidth = clamp(column * 0.68, 3, 22);
   const reads = samples.map(sample => sample.sequenced), shares = samples.map(sample => sample.viral_fraction);
   const oddReads = outliers(reads, { log: true, floor: 0.2 }), oddShares = outliers(shares, { log: true, floor: 0.35 });
+  let maxR = 1, minS = Infinity, maxS = -Infinity;
+  for (const v of reads) if (finite(v) && v > maxR) maxR = v;
+  for (const v of shares) if (finite(v) && v > 0) { if (v < minS) minS = v; if (v > maxS) maxS = v; }
+  const lowS = minS < Infinity ? Math.log10(minS / 2) : 0, spanS = minS < Infinity ? Math.max(1e-6, Math.log10(maxS) - lowS) : 1;
   const panels = [
-    { title: "Sequenced pairs", values: reads, odd: oddReads, y: 24, format: value => `${fixed(value / 1e6, 0)} M`, scale: value => value / Math.max(1, top(reads.filter(finite))) },
+    { title: "Sequenced pairs", values: reads, odd: oddReads, y: 24, format: value => `${fixed(value / 1e6, 0)} M`, scale: value => value / maxR },
     { title: "Donor read share (log₁₀)", tip: "Share of sequenced pairs matching a donor; each step up is 10×.", values: shares, odd: oddShares, y: 24 + panelHeight + gap, format: fractionText,
-      scale: value => { const known = shares.filter(share => finite(share) && share > 0), low = Math.log10(Math.min(...known) / 2), high = Math.log10(Math.max(...known)); return value > 0 ? (Math.log10(value) - low) / Math.max(1e-6, high - low) : 0; } },
+      scale: value => (value > 0 && minS < Infinity ? (Math.log10(value) - lowS) / spanS : 0) },
   ];
   for (const panel of panels) {
     const titleEl = s("text", { x: left, y: panel.y - 8, class: "strong" }, panel.title);
