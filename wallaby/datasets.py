@@ -43,7 +43,8 @@ class Dataset:
     donor_title: str = ""  # what the page calls the donor, such as "viruses and transposons"; the file's name when empty
     recipient_title: str = ""  # and the recipient, such as "human (hg38)"
     recipient_repeats: Path | None = None  # optional UCSC RepeatMasker TE BED.gz for non-reference filtering
-    cohort_target: int = 0  # optional multi-batch cohort target (e.g. 300) shown on the site
+    cohort_target: int = 0  # optional multi-batch cohort target (e.g. 5000) shown on the site
+    dataset_title: str = ""  # optional display name shown on the site instead of internal `name`
 
 
 def open_text(path):
@@ -179,7 +180,8 @@ def from_toml(file):
                    donor_info=info or None, library=values.get("library", "dna"), donor_title=values.get("donor_title", ""),
                    recipient_title=values.get("recipient_title", ""),
                    recipient_repeats=path(values.get("recipient_repeats")),
-                   cohort_target=int(values.get("cohort_target", 0) or 0))
+                   cohort_target=int(values.get("cohort_target", 0) or 0),
+                   dataset_title=values.get("dataset_title", ""))
 
 
 def from_simulation(folder):

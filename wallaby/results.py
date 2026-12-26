@@ -242,7 +242,8 @@ class Findings:
     donor_library: list = field(default_factory=list)  # the same with what is known of each and its bases: [{..., info, sequence}]
     sample_meta: dict = field(default_factory=dict)  # {name: {study, description}} from the dataset manifest
     repeats: object = None  # optional Repeats index from UCSC RepeatMasker TE BED.gz
-    cohort_target: int = 0  # optional multi-batch cohort target (e.g. 300) shown on the site
+    cohort_target: int = 0  # optional multi-batch cohort target (e.g. 5000) shown on the site
+    dataset_title: str = ""  # optional display name shown on the site instead of internal `dataset`
 
 
 _HGNC_CACHE = None
@@ -379,6 +380,7 @@ def assemble(found):
         "meta": {
             "title": f"{found.donor_name} into {found.recipient_name}", "headline": headline, "summary": sentence,
             "dataset": found.dataset, "library": found.library, "note": RNA_NOTE if found.library == "rna" else "",
+            **({"dataset_title": found.dataset_title} if found.dataset_title else {}),
             "warnings": warnings, "calling": asdict(found.calling), "annotated": found.genes is not None,
             "tiers": legend(found.calling),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),

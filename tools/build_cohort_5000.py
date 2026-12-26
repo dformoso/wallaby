@@ -42,10 +42,14 @@ from find_te_cohort import (  # noqa: E402
 
 MIN_BASES = 60_000_000_000
 MAX_BASES = 260_000_000_000
+FALLBACK_MIN_BASES = 45_000_000_000
+FALLBACK_MAX_BASES = 360_000_000_000
 VIRUS_MIN_BASES = 45_000_000_000
 TARGET_BASES = 102_000_000_000
 MIN_BYTES = 10_000_000_000
 MAX_BYTES = 140_000_000_000
+FALLBACK_MIN_BYTES = 8_000_000_000
+FALLBACK_MAX_BYTES = 180_000_000_000
 
 VIRUS_QUERY_SPECS = [
     ("HPV", '(study_title="*HPV*" OR sample_title="*HPV*" OR description="*HPV*" OR study_title="*papillomavirus*" OR study_title="*cervical*")'),
@@ -206,7 +210,7 @@ def classify_mece_group(ena_row, bs_row=None, virus_family=""):
     return "Blood / saliva"
 
 
-def valid_candidate(row, seen_acc, seen_sample, *, min_bases=MIN_BASES, max_bases=MAX_BASES):
+def valid_candidate(row, seen_acc, seen_sample, *, min_bases=MIN_BASES, max_bases=MAX_BASES, min_bytes=MIN_BYTES, max_bytes=MAX_BYTES):
     acc = row.get("run_accession", "")
     sa = row.get("sample_accession") or ""
     if not acc or acc in seen_acc or acc in BLOCKLIST:
@@ -222,7 +226,7 @@ def valid_candidate(row, seen_acc, seen_sample, *, min_bases=MIN_BASES, max_base
         return None
     if sz == 0:
         sz = int(bc * 0.45)  # SRA-only run lacking ENA fastq_bytes mirror
-    elif not (MIN_BYTES <= sz <= MAX_BYTES):
+    elif not (min_bytes <= sz <= max_bytes):
         return None
     if exclusion_reason(row) is not None:
         return None
@@ -384,6 +388,30 @@ def main(argv=None):
         print(f"  [virus:{vfam}] {len(rows)} rows, +{added} new, +{tagged} tagged (pool={len(pool):,})", file=sys.stderr, flush=True)
         time.sleep(0.15)
 
+    # Phase 1c: Fallback deep-WGS top-up (45-60 Gb ~15-19.5x and 260-360 Gb ~84-115x) so we reach exact 5,000
+    print("\n=== Phase 1c: Fallback ENA top-up (45-60 Gb and 260-360 Gb) ===", file=sys.stderr, flush=True)
+    for label, clause in (
+        ("45-60 Gb", f"base_count>={FALLBACK_MIN_BASES} AND base_count<{MIN_BASES}"),
+        ("260-360 Gb", f"base_count>{MAX_BASES} AND base_count<={FALLBACK_MAX_BASES}"),
+    ):
+        rows = ena_query_raw(clause, limit=6000)
+        added = 0
+        for row in rows:
+            res = valid_candidate(
+                row, seen_acc, seen_sample,
+                min_bases=FALLBACK_MIN_BASES, max_bases=FALLBACK_MAX_BASES,
+                min_bytes=FALLBACK_MIN_BYTES, max_bytes=FALLBACK_MAX_BYTES,
+            )
+            if not res:
+                continue
+            sz, bc, sa = res
+            key = sa or row["run_accession"]
+            if key not in pool:
+                pool[key] = (sz, bc, sa, row, "")
+                added += 1
+        print(f"  [fallback:{label}] {len(rows):,} rows, +{added:,} clean (pool={len(pool):,})", file=sys.stderr, flush=True)
+        time.sleep(0.15)
+
     prefix_cnt = Counter((sa[:4] if sa else "NONE") for _, _, sa, _, _ in pool.values())
     print(f"  Combined clean pool: {len(pool):,} unique samples {dict(prefix_cnt)}", file=sys.stderr, flush=True)
 
@@ -421,7 +449,7 @@ def main(argv=None):
                     dropped_bs += 1
                     continue
         mece = classify_mece_group(row, bs_row, virus_family=vfam)
-        depth_rank = abs(bc - TARGET_BASES)
+        depth_rank = (0 if MIN_BASES <= bc <= MAX_BASES else 1, abs(bc - TARGET_BASES))
         item = (depth_rank, sa, sz, bc, row, bs_row, vfam, age_y, mece)
         if vfam:
             virus_cands[vfam].append(item)
@@ -550,7 +578,7 @@ def main(argv=None):
         "Solid tissue": int(args.target * 0.27),
         "Primary tumor": int(args.target * 0.26),
     }
-    for study_cap in (35, 60, 120, 300, 1000):
+    for study_cap in (35, 60, 120, 300, 1000, 5000):
         if len(selected) >= need_new:
             break
         progressed = True

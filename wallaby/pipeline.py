@@ -634,7 +634,8 @@ class Run:
             usage=earlier["usage"] if earlier else telemetry.summary(*span), versions=versions, machine=machine,
             library=self.dataset.library, warnings=list(self.warnings), circular=bool(self.dataset.donor_circular),
             contigs=[dict(each) for each in self.contigs], donor_library=self.library,
-            sample_meta=sample_meta, repeats=self.repeats, cohort_target=self.dataset.cohort_target)
+            sample_meta=sample_meta, repeats=self.repeats, cohort_target=self.dataset.cohort_target,
+            dataset_title=self.dataset.dataset_title)
 
     def keys(self, sample, donor, recipient):
         """What each step of a sample is made from. A step is redone when its key is not the one it was stamped with."""

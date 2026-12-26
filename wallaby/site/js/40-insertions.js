@@ -98,8 +98,8 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
     loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
     found ? tipOn(h("a", { class: "small order", href: at({ ...f, order: f.order ? "" : "engine" }), "data-key": "order" }, f.order ? "Sort: engine · switch to checks" : "Sort: checks · switch to engine"), f.order ? "Currently sorted by engine tier/rank — click to sort by checks" : "Currently sorted by fewest failed checks — click to sort by engine tier") : null,
     found ? h("div", { class: "row end" },
-      tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track"),
-      tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
+      tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track"),
+      tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
 }
 
 const DONOR_CHIPS = 5, toggleIn = (l, x) => (l.includes(x) ? l.filter(y => y !== x) : [...l, x]), curOf = (v, ...p) => (!v || p.includes(v) ? [] : v.split(","));
@@ -226,7 +226,8 @@ function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
   const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${DONOR.name} (${number(CONTIGS.length)} seqs)`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
-  return h("dl", { class: "dataset" }, META.dataset ? part("Dataset", META.dataset) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
+  const dsName = META.dataset_title || META.dataset;
+  return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
 }
 
 function viewInsertions(route) {
