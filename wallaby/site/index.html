@@ -8,6 +8,7 @@
 <style>
 {{style}}
 </style>
+<script>document.documentElement.classList.add("js");try{var t=JSON.parse(localStorage.getItem("wallaby.theme"));if(t&&t!=="auto")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the results</a>
@@ -47,8 +48,8 @@
   <div class="wrap" id="view">
     <div class="prelude" id="prelude">
       {{prelude}}
-      <p class="loading" id="loading">Reading the results…</p>
     </div>
+    <p class="loading" id="loading">Loading results…</p>
     <noscript><p>This page needs JavaScript to draw the reads. The table above lists the first insertions in the engine's order.</p></noscript>
   </div>
 </main>

@@ -653,9 +653,11 @@ svg text.num { font-variant-numeric: tabular-nums; }
 
 /* ---------- Before the script has run ---------- */
 .prelude { display: grid; gap: var(--s-4); }
+.js .prelude { display: none; }
 .prelude h1 { font-size: var(--f-5); }
 .prelude .levels { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); }
-.loading { color: var(--ink-2); }
+.loading { display: none; color: var(--ink-2); }
+.js .loading { display: block; }
 .foot { padding-block: var(--s-5); border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--f-1); }
 .foot p { max-width: none; }
 

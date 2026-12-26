@@ -144,6 +144,7 @@ def test_the_answer_is_written_into_the_page_for_a_reader_without_the_script(tmp
     report.write_page(tiny(), tmp_path / "index.html")
     text = without_data((tmp_path / "index.html").read_text(encoding="utf-8"))
     assert '<b data-plain="">1</b> putative insertion in 1 sample' in text
+    assert 'document.documentElement.classList.add("js")' in text and ".js .prelude{display:none;}" in text
     assert "<td>S1</td><td>1</td><td>chr1</td><td>100</td><td>900</td>" in text and "<td>MCL1</td>" in text and "<td>Confirmed</td>" in text
 
 
