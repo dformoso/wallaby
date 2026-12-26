@@ -480,7 +480,10 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
     if not transfer.get("significant", True):
         flags.append({"code": "could_be_chance", "text": "This many fragments is within what chance gives in a sample with this "
                                                          "much stray donor DNA."})
-    unique = sum(each["unique"] for each in members)
+    by_samp = {}
+    for each in members:
+        by_samp.setdefault(each["sample"], []).append(each)
+    unique = sum(dedup_sample_counts(sl)["unique"] for sl in by_samp.values())
     if transfer["fragments"] and unique < 0.5 * transfer["fragments"]:
         flags.append({"code": "low_uniqueness", "text": "Most of the reads could belong to more than one place."})
     if transfer.get("shared_end"):
@@ -573,6 +576,12 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                       "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "chimera_dup", "kitome_demoted"):
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
+        by_samp = {}
+        for each in members:
+            by_samp.setdefault(each["sample"], []).append(each)
+        s_counts = [dedup_sample_counts(sl) for sl in by_samp.values()]
+        dedup_frags = sum(c["fragments"] for c in s_counts)
+        dedup_uniq = sum(c["unique"] for c in s_counts)
         point_now = transfer["breakpoint"]
         if resolved(point_now):
             places = max(ends[(sample, point_now["donor_chrom"], point_now["donor"])] for sample in transfer["samples"]) - 1
@@ -581,7 +590,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         point = transfer["breakpoint"]
         transfer["n_samples"] = len(transfer["samples"])
         transfer["n_studies"] = len({(sample_studies or {}).get(s) or s for s in transfer["samples"]})
-        transfer["fragments"] = sum(each["fragments"] for each in members)
+        transfer["fragments"] = dedup_frags
         transfer["resolved"] = resolved(point)
         transfer["both_flanks"] = has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"])
         transfer["orientation"] = point.get("orientation") if point else None
@@ -646,7 +655,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         clipped_mates = bool(not transfer["resolved"] and clipped_island(members))
         if clipped_mates:
             transfer["clipped_mates"] = True
-        low_uniq = bool(transfer["fragments"] and sum(each["unique"] for each in members) < 0.5 * transfer["fragments"])
+        low_uniq = bool(dedup_frags and dedup_uniq < 0.5 * dedup_frags)
         shared_te_inside = bool(contig_kind == "shared_te" and transfer.get("human_repeat") and transfer["human_repeat"].get("inside"))
         mh_val = (point or {}).get("microhomology")
         long_mh_cap = bool(resolved(point) and isinstance(mh_val, (int, float)) and not isinstance(mh_val, bool) and mh_val > 20)
@@ -682,7 +691,6 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         control = donor_control(members, transfer.get("virus"), strong, calling)
         sample_cap = 4 if kitome_t4 else 3 if artifact_cap else (2 if (is_assembled and not has_lr_span) else None)
         transfer["by_sample"] = per_sample(members, calling, noise, {each[0] for each in control}, cap_tier=sample_cap)
-        transfer["fragments"] = sum(row["fragments"] for row in transfer["by_sample"])
         checked = real_pairs(members)
         if checked["pairs"] is not None and checked["pairs"] < transfer["discordant"]:
             transfer["counted_pairs"] = checked["pairs"]

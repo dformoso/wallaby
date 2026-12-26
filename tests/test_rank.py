@@ -995,3 +995,20 @@ def test_round2_rank_and_loci_regressions():
     t_k = transfer([ka, kb], chr="chr1", virus="ISFn1", split=12, discordant=2, breakpoint=strong_sp, joins=[strong_sp])
     r_k = rank_transfers([t_k], [ka, kb], CALLING, 2, "panel", contigs=contigs, sample_reports={"s1": rep_low, "s2": rep_clean}, sample_meta={"s1": {"tissue": "whole blood"}, "s2": {"tissue": "whole blood"}})[0]
     assert r_k["kitome_demoted"] == 3 and r_k["tier"] == 3
+
+    # [C6 rework] rank_transfers uses deduped fragments/unique for contig_unverified and low_uniq
+    b1 = [0, "BR1", [[950, 1000, 0, 0, "+"]], [[10, 60, 0, 0, "+"]], UNIQUE]
+    b2 = [0, "BR2", [[952, 1002, 0, 0, "+"]], [[12, 62, 0, 0, "+"]], UNIQUE]
+    bp_l = {**point(1000, 3, donor=10, flank="L", orientation="+"), "reach": [70, 70]}
+    bp_r = {**point(1004, 3, donor=90, flank="R", orientation="+"), "reach": [70, 70]}
+    a1 = locus("s1", 10, [bp_l], chr="chr5", start=900, stop=1050, reads=3, fragments=3, split=3, discordant=0, unique=3, detail=[b1, b2])
+    a2 = locus("s1", 11, [bp_r], chr="chr5", start=1380, stop=1500, reads=3, fragments=3, split=3, discordant=0, unique=3, detail=[b1, b2])
+    t_asm = transfer([a1, a2], chr="chr5", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r], source="assembled",
+                     assembly={"consensus_ok": True, "classification": {"status": "known_match"}})
+    r_asm = rank_transfers([t_asm], [a1, a2], CALLING, 1, "panel")[0]
+    assert r_asm["fragments"] == 4 and r_asm.get("contig_unverified") is True and r_asm["tier"] == 3
+    # low_uniq uses deduped unique (2 - 2 = 0 of 4) and emits low_uniqueness in warn()
+    u1 = locus("s1", 12, [bp_l], chr="chr6", start=900, stop=1050, reads=3, fragments=3, split=3, discordant=0, unique=2, detail=[b1, b2])
+    u2 = locus("s1", 13, [bp_r], chr="chr6", start=1380, stop=1500, reads=3, fragments=3, split=3, discordant=0, unique=1, detail=[b1, b2])
+    r_lu = rank_transfers([transfer([u1, u2], chr="chr6", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r])], [u1, u2], CALLING, 1, "panel")[0]
+    assert r_lu["fragments"] == 4 and r_lu["tier"] == 3 and "low_uniqueness" in {f["code"] for f in r_lu["flags"]}
