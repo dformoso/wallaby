@@ -241,15 +241,22 @@ a.main { color: var(--ink); font-weight: 600; text-decoration-color: var(--line-
 tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { opacity: 1; }
 .copy-locus:hover { border-color: var(--line-2); background: var(--tint-2); color: var(--ink); }
 .sheet .tablewrap thead th { position: sticky; top: 0; z-index: 1; background: var(--bg); }
-.cohort-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--s-3); }
-.cs-card { display: grid; gap: var(--s-2); align-content: start; padding: var(--s-3); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }
+.cohort-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: var(--s-3); align-items: stretch; }
+.cs-card { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }
 .cs-card h3 { font-size: var(--f-2); }
-.age-chart { width: 100%; max-width: 520px; height: auto; }
-.age-chart .age-n { fill: var(--ink-2); font-size: 11px; }
-.age-chart .age-lbl { fill: var(--ink-3); font-size: 11px; }
+.age-chart { flex: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; align-items: end; padding-top: 4px; }
+.age-col { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px 2px; border-radius: 6px; }
 .age-col.go { cursor: pointer; }
-.age-col.go:hover rect:nth-of-type(2), .age-col.active rect:nth-of-type(2) { filter: brightness(0.92); }
+.age-col.go:hover { background: var(--tint-2); }
+.age-col.active .age-bar { outline: 2px solid var(--ink); outline-offset: 1px; }
+.age-n { min-height: 16px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.age-well { width: 100%; height: 96px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
+.age-bar { position: relative; width: min(38px, 68%); border-radius: 4px 4px 0 0; background: var(--line-2); overflow: hidden; }
+.age-hit { position: absolute; inset: auto 0 0 0; background: var(--t2); }
+.age-lbl { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .age-jump { margin-left: auto; color: var(--link); }
+.cs-foot { margin-top: auto; padding-top: var(--s-2); border-top: 1px solid var(--line); }
+.sg-rows .reg-row { grid-template-columns: minmax(128px, 160px) 1fr auto; }
 .age-panel { display: grid; gap: var(--s-2); }
 .age-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .age-badge { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line-2); background: var(--tint-2); color: var(--ink); }
@@ -274,7 +281,6 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .src-bar a{display:block;height:100%}
 .sg-ctl-cell{--sg:var(--sg-ctl-cell)}.sg-ctl-prim{--sg:var(--sg-ctl-prim)}.sg-blood{--sg:var(--sg-blood)}.sg-solid{--sg:var(--sg-solid)}.sg-tumor{--sg:var(--sg-tumor)}
 i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{background:var(--sg)}
-.sg-leg{display:inline-flex;align-items:center;gap:5px;color:inherit;text-decoration:none}.sg-leg:hover{text-decoration:underline}
 .dtag:is(.sg-ctl-cell,.sg-ctl-prim,.sg-blood,.sg-solid,.sg-tumor){background:color-mix(in srgb,var(--sg) 15%,transparent);color:var(--sg)}
 .src-unknown { background: var(--line-2); }
 .src-total { background: var(--line-2); }
@@ -325,7 +331,6 @@ i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{backgrou
 .reg-link { display: inline-flex; align-items: center; gap: 7px; color: inherit; text-decoration: none; }
 .reg-link:hover { color: var(--link); text-decoration: underline; }
 .genes-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: stretch; }
-.genes-summary .cs-card:first-child { display: flex; flex-direction: column; }
 .reg-rows, .top-genes-chart { display: grid; gap: 3px; }
 .reg-row, .tg-row { display: grid; grid-template-columns: minmax(96px, 136px) 1fr auto; align-items: center; gap: 10px; padding: 3px 6px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: var(--f-1); font-variant-numeric: tabular-nums; }
 .reg-row:hover, .tg-row:hover { background: var(--tint-2); }
@@ -726,14 +731,6 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .chr-unplaced summary::-webkit-details-marker { display: none; }
 .chr-bars-extra { margin-top: var(--s-2); grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .chr-bars-extra .chr-bar { grid-template-columns: minmax(84px, 132px) 1fr auto; }
-
-/* ---------- How it works summary card ---------- */
-.how-card { padding: var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--tint); }
-.how-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3); }
-.how-step { padding: var(--s-3); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
-.how-step b { display: block; margin-bottom: 4px; color: var(--ink); }
-.how-step p { font-size: var(--f-1); color: var(--ink-2); }
-.how-def { font-size: var(--f-1); }
 
 /* ---------- Narrow screens: the table of insertions becomes a list of cards, everything else scrolls inside its own frame ---------- */
 @media (max-width: 860px) {

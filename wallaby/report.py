@@ -94,7 +94,7 @@ def strip_css_comments(text):
             out.append(ch)
             i += 1
     css = "".join(out)
-    # Collapse redundant whitespace outside quoted strings while keeping spaces around `:`, `+`, `-`, `(`, `)`.
+    # Collapse redundant whitespace outside quoted strings while keeping spaces before `:`, and around `+`, `-`, `(`, `)`.
     comp, j, m = [], 0, len(css)
     while j < m:
         ch = css[j]
@@ -116,7 +116,7 @@ def strip_css_comments(text):
                 k += 1
             prev = comp[-1][-1] if comp and comp[-1] else ""
             nxt = css[k] if k < m else ""
-            if prev not in "{};,>" and nxt not in "{};,>" and prev and nxt:
+            if prev not in "{};,>:" and nxt not in "{};,>" and prev and nxt:
                 comp.append(" ")
             j = k
         else:

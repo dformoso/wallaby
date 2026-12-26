@@ -893,8 +893,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     dom.adopt(doc);
     const byS = new Map([["S1", [doc.transfers[0]]], ["S2", [doc.transfers[1]]]]);
     const cs = dom.cohortSummaryBlock({}, byS);
-    assert.ok(cs && cs.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-chart")).length === 1, "cohortSummaryBlock renders age SVG chart");
-    assert.ok(cs.textContent.includes("Blood / saliva (1)") && cs.textContent.includes("Control (cell line) (1)") && cs.textContent.includes("PRJNA1 (2)"));
+    assert.ok(cs && cs.findAll(n => (n.attrs.class ?? "").includes("age-chart")).length === 1, "cohortSummaryBlock renders age chart");
+    assert.equal(cs.findAll(n => (n.attrs.class ?? "").includes("age-col")).length, 6, "cohortSummaryBlock renders 6 age columns");
+    assert.equal(cs.findAll(n => n.attrs.class === "reg-row").length, 3, "cohortSummaryBlock renders per-group bar rows");
+    assert.ok(cs.textContent.includes("Blood / saliva") && cs.textContent.includes("Control (cell line)") && cs.textContent.includes("PRJNA1 (2)"));
     const pace = dom.cohortPaceBlock();
     assert.ok(pace && pace.textContent.includes("2 / 300 WGS") && pace.textContent.includes("2 samples/h") && pace.textContent.includes("Batch ETA") && pace.textContent.includes("Cohort ETA (/300)"));
     const readsCol = dom.insertionColumns({}).find(c => c.key === "reads");
@@ -1399,7 +1401,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(bar && bar.textContent.includes("Cohort only") && bar.textContent.includes("Blood / saliva") && bar.textContent.includes("Solid tissue"));
     const byS = new Map(dom.TRANSFERS.map(t => [t.v.samples[0], [t]]));
     const cs = dom.cohortSummaryBlock({}, byS);
-    assert.ok(cs && cs.textContent.includes("Control (cell line) (1)") && cs.textContent.includes("Control (primary) (1)") && cs.textContent.includes("Blood / saliva (1)") && cs.textContent.includes("Solid tissue (1)") && cs.textContent.includes("Primary tumor (2)"));
+    assert.equal(cs.findAll(n => n.attrs.class === "reg-row").length, 5, "all 5 sample groups render bar rows");
+    assert.ok(cs && cs.textContent.includes("Control (cell line)") && cs.textContent.includes("Control (primary)") && cs.textContent.includes("Blood / saliva") && cs.textContent.includes("Solid tissue") && cs.textContent.includes("Primary tumor") && cs.textContent.includes("1 (17%)") && cs.textContent.includes("2 (33%)"));
 
     dom.overviewState.tab = "cohort"; dom.overviewState.groupBy = "group"; dom.overviewState.collapsed = false;
     const ov = dom.overviewBlock({});

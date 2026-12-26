@@ -285,7 +285,8 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
         "/* full-line CSS comment */\n"
         "/* multi-line\n   CSS comment */\n"
         ".a { border: 1px/*sep*/solid red; content: \"/* keep css string */\"; }\n"
-        ".b { color: blue; /* inline CSS comment */ }\n",
+        ".b { color: blue; /* inline CSS comment */ }\n"
+        ".c :hover { color: red; }\n",
         encoding="utf-8",
     )
     (fake / "js" / "05-pack.js").write_text(
@@ -317,7 +318,7 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
     style = re.search(r"<style>(.*?)</style>", html_text, re.S)[1]
     script = re.search(r'<script type="module">(.*?)</script>', html_text, re.S)[1]
     assert "full-line CSS comment" not in style and "multi-line" not in style and "inline CSS comment" not in style
-    assert 'content: "/* keep css string */"' in style and "border: 1px solid red;" in style
+    assert 'content:"/* keep css string */"' in style and "border:1px solid red;" in style and ".c :hover{color:red;}" in style
     assert "// leading JS comment" not in script and "// indented JS comment" not in script and "// trailing JS comment" not in script
     assert "// comment right after escaped-backslash template close" not in script
     assert "function inflate(x) { return x; } // keep inline comment" in script

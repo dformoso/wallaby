@@ -21,7 +21,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
   if (!hasMeta) return null;
 
   const brackets = [...AGE_GROUPS.map(g => ({ key: g.key, label: g.label, total: 0, withIns: 0, ins: 0 })), { key: "unknown", label: "Unrecorded", total: 0, withIns: 0, ins: 0 }];
-  const gCounts = new Map();
+  const gCounts = new Map(), gHits = new Map();
   const studyMap = new Map();
   for (const sample of SAMPLES) {
     const hits = bySampleFiltered.get(sample.name)?.length ?? 0;
@@ -36,6 +36,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
     brackets[idx].ins += hits;
     const gCode = SAMPLE_GROUP.get(sample.name) ?? "";
     gCounts.set(gCode, (gCounts.get(gCode) ?? 0) + 1);
+    if (hits) gHits.set(gCode, (gHits.get(gCode) ?? 0) + 1);
     if (sample.study) {
       let st = studyMap.get(sample.study);
       if (!st) { st = { study: sample.study, title: sample.study_title || "", count: 0, tissues: new Set(), ages: [] }; studyMap.set(sample.study, st); }
@@ -46,52 +47,56 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
     }
   }
 
-  const maxB = Math.max(1, top(brackets.map(b => b.total)));
-  const svgW = 380, svgH = 112, left = 4, right = 4, plotW = svgW - left - right, colW = plotW / brackets.length, barW = Math.min(36, colW - 10), baseY = 82, maxH = 62;
-  const ageSvg = s("svg", { class: "chart age-chart", width: svgW, height: svgH, viewBox: `0 0 ${svgW} ${svgH}`, role: "img", "aria-label": "Cohort samples by donor age bracket, highlighting samples with matching putative insertions" });
-  ageSvg.append(s("line", { class: "axis", x1: left, x2: svgW - right, y1: baseY, y2: baseY }));
-  brackets.forEach((b, i) => {
-    const cx = left + i * colW + colW / 2, x = cx - barW / 2;
-    const totalH = b.total ? Math.max(3, b.total / maxB * maxH) : 0;
-    const hitH = b.withIns ? Math.max(2, b.withIns / maxB * maxH) : 0;
-    const active = filter.age === b.key;
-    const g = s("g", { class: `age-col${b.total ? " go" : ""}${active ? " active" : ""}` });
-    if (b.total) {
-      g.setAttribute("role", "button");
-      g.setAttribute("tabindex", "0");
-      g.setAttribute("aria-label", `Filter samples to age ${b.label} (${b.total})`);
+  const maxB = Math.max(1, top(brackets.map(b => b.total))), maxH = 90;
+  const ageChart = h("div", { class: "age-chart", role: "img", "aria-label": "Cohort samples by donor age bracket, highlighting samples with matching putative insertions" },
+    brackets.map(b => {
+      const totalH = b.total ? Math.max(4, Math.round(b.total / maxB * maxH)) : 0;
+      const hitH = b.withIns ? Math.min(totalH, Math.max(3, Math.round(b.withIns / maxB * maxH))) : 0;
+      const active = filter.age === b.key;
       const open = () => goTo(address("samples", askOf(ofPage({ ...filter, age: active ? "" : b.key }))));
-      g.addEventListener("click", open);
-      g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } });
-    }
-    g.append(s("rect", { x: left + i * colW, y: 10, width: colW, height: baseY - 10, fill: "transparent" }));
-    if (totalH) g.append(s("rect", { x, y: baseY - totalH, width: barW, height: totalH, rx: 3, fill: "var(--line-2)", stroke: active ? "var(--ink)" : "none", "stroke-width": active ? 1.8 : 0 }));
-    if (hitH) g.append(s("rect", { x, y: baseY - hitH, width: barW, height: hitH, rx: 3, fill: "var(--t2)" }));
-    if (b.total) g.append(s("text", { x: cx, y: baseY - totalH - 5, "text-anchor": "middle", class: "num age-n" }, number(b.total)));
-    g.append(s("text", { x: cx, y: baseY + 16, "text-anchor": "middle", class: "age-lbl" }, b.label));
-    tipOn(g, () => [
-      `Age ${b.label}`,
-      `${plural(b.total, "sample")}`,
-      b.total ? `${number(b.withIns)} with ≥1 matching insertion (${percent(b.withIns / b.total)})` : "No samples",
-      b.ins ? `${plural(b.ins, "matching insertion")}` : "",
-      b.total ? (active ? "Click to clear age filter" : "Click to filter samples") : "",
-    ].filter(Boolean));
-    ageSvg.append(g);
-  });
+      const col = h("div", {
+        class: `age-col${b.total ? " go" : ""}${active ? " active" : ""}`,
+        ...(b.total ? { role: "button", tabindex: "0", "aria-label": `Filter samples to age ${b.label} (${b.total})`, onclick: open, onkeydown: ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } } } : {}),
+      },
+        h("span", { class: "age-n" }, b.total ? number(b.total) : ""),
+        h("div", { class: "age-well", "aria-hidden": "true" },
+          totalH ? h("div", { class: "age-bar", style: { height: `${totalH}px` } },
+            hitH ? h("i", { class: "age-hit", style: { height: `${hitH}px` } }) : null) : null),
+        h("span", { class: "age-lbl" }, b.label));
+      return tipOn(col, () => [
+        `Age ${b.label}`,
+        `${plural(b.total, "sample")}`,
+        b.total ? `${number(b.withIns)} with ≥1 matching insertion (${percent(b.withIns / b.total)})` : "No samples",
+        b.ins ? `${plural(b.ins, "matching insertion")}` : "",
+        b.total ? (active ? "Click to clear age filter" : "Click to filter samples") : "",
+      ].filter(Boolean));
+    }));
 
   const tot = SAMPLES.length;
   const sources = [
-    ...SAMPLE_GROUPS.map(g => ({ key: g.key, lbl: g.label, n: gCounts.get(g.key) ?? 0, cls: g.cls })),
-    { key: "", lbl: "Unclassified", n: gCounts.get("") ?? 0, cls: "src-unknown" },
+    ...SAMPLE_GROUPS.map(g => ({ key: g.key, lbl: g.label, n: gCounts.get(g.key) ?? 0, withIns: gHits.get(g.key) ?? 0, cls: g.cls })),
+    { key: "", lbl: "Unclassified", n: gCounts.get("") ?? 0, withIns: gHits.get("") ?? 0, cls: "src-unknown" },
   ].filter(s => s.n > 0);
-  const topStudies = [...studyMap.values()].sort((a, b) => b.count - a.count || a.study.localeCompare(b.study)).slice(0, 5);
+  const allStudies = [...studyMap.values()].sort((a, b) => b.count - a.count || a.study.localeCompare(b.study));
+  const topStudies = allStudies.slice(0, 5), restStudies = allStudies.slice(5);
 
   const grpHref = k => address("samples", askOf(ofPage({ ...filter, group: toggleIn(curOf(filter.group, "cohort", "control"), k).join(",") })));
+  const grpRows = h("div", { class: "reg-rows sg-rows", role: "list", "aria-label": "Sample counts by group" }, sources.map(s => {
+    const share = s.n / tot * 100;
+    const body = [
+      h("span", { class: "reg-lbl" }, h("i", { class: `sw ${s.cls}`, "aria-hidden": "true" }), s.lbl),
+      h("span", { class: "tg-track", "aria-hidden": "true" }, h("i", { class: s.cls, style: { width: `${Math.max(3, share).toFixed(1)}%` } })),
+      h("span", { class: "tg-val" }, `${number(s.n)} (${percent(s.n / tot)})`),
+    ];
+    const row = s.key ? h("a", { class: "reg-row", role: "listitem", href: grpHref(s.key) }, body)
+      : h("div", { class: "reg-row", role: "listitem" }, body);
+    return tipOn(row, () => [s.lbl, SG_TIPS[s.key] || "", `${plural(s.n, "sample")} (${percent(s.n / tot)})${s.withIns ? ` · ${number(s.withIns)} with ≥1 insertion` : ""}`].filter(Boolean));
+  }));
   return h("section", { class: "cohort-summary", "aria-label": "Cohort composition and donor age" },
     h("div", { class: "cs-card" },
       h("h3", null, "Donor age distribution"),
-      ageSvg,
-      h("div", { class: "legend small" },
+      ageChart,
+      h("div", { class: "legend small cs-foot" },
         h("span", null, h("i", { class: "sw src-total" }), "All samples"),
         h("span", null, h("i", { class: "sw t2" }), "With ≥1 matching insertion"),
         HAS_AGES && TRANSFERS.length ? h("a", { class: "age-jump", href: listHref(filter), onclick: () => { overviewState.tab = "age"; overviewState.collapsed = false; } }, "Open Age Analysis chart →") : null)),
@@ -99,9 +104,8 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
       h("h3", null, "Sample groups & studies"),
       h("div", { class: "src-bar", role: "img", "aria-label": sources.map(s => `${s.lbl}: ${s.n}`).join(", ") },
         sources.map(s => h(s.key ? "a" : "i", { class: s.cls, style: { width: `${(s.n / tot * 100).toFixed(1)}%` }, ...(s.key ? { href: grpHref(s.key), title: `${s.lbl} (${number(s.n)})` } : {}) }))),
-      h("div", { class: "legend small" },
-        sources.map(s => h(s.key ? "a" : "span", s.key ? { class: "sg-leg", href: grpHref(s.key) } : null, h("i", { class: `sw ${s.cls}` }), `${s.lbl} (${number(s.n)})`))),
-      studyMap.size ? h("div", { class: "cs-studies" },
+      grpRows,
+      studyMap.size ? h("div", { class: "cs-studies cs-foot" },
         h("span", { class: "muted small" }, `${plural(studyMap.size, "BioProject")}: `),
         topStudies.map(st => {
           const ageSpan = st.ages.length ? `Age ${Math.round(least(st.ages))}${top(st.ages) !== least(st.ages) ? `–${Math.round(top(st.ages))}` : ""}` : "";
@@ -109,7 +113,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
           tipOn(badge, () => [st.study, st.title ? short(st.title, 90) : "", [plural(st.count, "sample"), st.tissues.size ? listOf([...st.tissues], 3) : "", ageSpan].filter(Boolean).join(" · ")].filter(Boolean));
           return badge;
         }),
-        studyMap.size > topStudies.length ? h("span", { class: "muted small" }, `+${number(studyMap.size - topStudies.length)} more`) : null) : null));
+        restStudies.length ? tipOn(h("span", { class: "muted small tipq", tabindex: "0" }, `+${number(restStudies.length)} more`), () => [...restStudies.slice(0, 15).map(st => `${st.study} (${number(st.count)})`), ...(restStudies.length > 15 ? [`…and ${number(restStudies.length - 15)} more`] : [])]) : null) : null));
 }
 
 function viewSamples(route) {
