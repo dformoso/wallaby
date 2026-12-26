@@ -408,6 +408,30 @@ function teFingerprintDiagram(teFp) {
   return svg;
 }
 
+function methCard(meth) {
+  if (!meth) return null;
+  const tag = meth.cgi_masked ? ["CGI-masked", "muted"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : ["Insufficient CpG", "muted"];
+  const bar = (lbl, pct, cls) => h("div", { class: "meth-row" }, h("span", { class: "meth-lbl" }, lbl), h("span", { class: "meth-track", "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span", { class: "meth-val" }, pct != null ? `${fixed(pct, 1)}%` : "n/a"));
+  return block("Long-read 5mC methylation", { id: "meth-card", hint: [h("small", { class: `dtag ${tag[1]}` }, tag[0]), ` · ${number(meth.n_cpg ?? 0)} CpG · ${number(meth.n_span ?? 0)} spanning (${number(meth.n_duplex ?? 0)} duplex, ${number(meth.n_simplex_q20 ?? 0)} Q20+)`] },
+    h("div", { class: "meth-bars", role: "img", "aria-label": `5mC methylation: host ${meth.host_pct ?? "n/a"}%, insert ${meth.ins_pct ?? "n/a"}%` },
+      bar("Left host flank", meth.host_pct, "human"), bar("Inserted DNA", meth.ins_pct, "donor"), bar("Right host flank", meth.host_pct, "human")));
+}
+function assemblyCard(transfer) {
+  const asm = transfer.assembly;
+  if (transfer.source !== "assembled" && !asm) return null;
+  const cls = asm?.classification, seq = asm?.contig_seq || "", fasta = seq ? `>wallaby_${transfer.id}_${transfer.chr}_${transfer.start}\n${seq}` : "";
+  return block("Ref-free assembled contig", { id: "assembly-card", hint: cls?.top_hit ? `MMseqs2: ${cls.top_hit}` : "Unclassified overhang contig", actions: fasta ? h("button", { class: "btn quiet", type: "button", onclick: () => copyText(fasta, "Contig FASTA copied") }, icon("copy"), "Copy FASTA") : null },
+    facts([
+      asm?.assembly_mode ? { label: "Assembly mode", value: String(asm.assembly_mode).replaceAll("_", " "), note: asm.merged ? "merged" : "flank stubs" } : null,
+      asm?.contig_len ? { label: "Contig length", value: `${number(asm.contig_len)} bp` } : null,
+      asm?.tsd_bp != null ? { label: "TSD / overhang", value: `${number(asm.tsd_bp)} bp` } : null,
+      asm?.max_depth ? { label: "Depth / consensus", value: `${number(asm.max_depth)}×`, note: `${Math.round((asm.mean_agreement ?? 0) * 100)}% agreement${asm.low_complexity ? " · low complexity" : ""}` } : null,
+      cls?.top_hit ? { label: "Top match", value: cls.top_hit, note: `${cls.source ?? "mmseqs2"}${cls.pident != null ? ` · ${fixed(cls.pident, 1)}% id` : ""}` } : { label: "Classification", value: "Novel / unclassified" },
+      cls?.evalue != null ? { label: "E-value / bits", value: Number(cls.evalue).toExponential(1), note: cls.bits != null ? `${number(cls.bits)} bits` : "" } : null,
+    ]),
+    seq ? h("pre", { class: "asm-seq" }, seq) : null);
+}
+
 function viewInsertion(route) {
   const transfer = BY_ID.get(Number(route.args[0]));
   if (!transfer) return notFound("There is no such insertion", `These results have no insertion with the locus ID ${route.args[0] ?? ""}.`, h("a", { href: listHref({}) }, "All putative insertions"), "insertions");
@@ -445,6 +469,10 @@ function viewInsertion(route) {
     transfer.meth ? { label: "Long reads / 5mC", value: `${number(transfer.meth.n_span ?? 0)} span (${number(transfer.meth.n_duplex ?? 0)} duplex, ${number(transfer.meth.n_simplex_q20 ?? 0)} Q20+)`, note: transfer.meth.cgi_masked ? `CGI-masked · ${number(transfer.meth.n_cpg ?? 0)} CpG` : `5mC host ${transfer.meth.host_pct ?? "–"}% vs ins ${transfer.meth.ins_pct ?? "–"}% · ${number(transfer.meth.n_cpg ?? 0)} CpG${transfer.meth.ok === true ? " ✓" : transfer.meth.ok === false ? " (discordant)" : ""}` } : null,
     transfer.grade === "publication_proven" || transfer.hic?.cis_confirmed ? { label: "Orthogonal proof", value: transfer.grade === "publication_proven" ? "Publication-grade Proven" : "cis Hi-C confirmed", note: transfer.hic?.cis_confirmed ? `cis ${number(transfer.hic.cis_contacts)} vs trans ${number(transfer.hic.trans_contacts)} (${transfer.hic.ratio}×)` : "clonal PCR + Sanger" } : null,
   ])));
+  const mCard = methCard(transfer.meth);
+  if (mCard) root.append(mCard);
+  const aCard = assemblyCard(transfer);
+  if (aCard) root.append(aCard);
 
   const jmp = (href, txt, tip) => h("li", null, tipOn(h("a", { class: "pill", href }, txt), tip));
   root.append(h("div", { class: "goon" }, h("h2", null, "Jump to"), h("ul", null,

@@ -523,6 +523,25 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             sample["insertions"] = [t["id"] for t in mine]
             sample["tiers"] = {str(tier): own_tiers.count(tier) for tier in LABELS}
 
+    if sample_reports:
+        from .sentinel import expected_flora_for_sample
+        ord_ = {"high": 2, "moderate": 1, "low": 0}
+        for sample in samples:
+            rep = sample_reports.get(sample.get("name"))
+            if not rep:
+                continue
+            exp_set = expected_flora_for_sample(sample)
+            expected, unexpected = [], []
+            for sp, info in (rep.get("species") or {}).items():
+                row = {"sp": sp, "reads": info.get("reads", 0), "frac": info.get("fraction", 0.0), "risk": info.get("risk", "low")}
+                (expected if sp in exp_set else unexpected).append(row)
+            mu = max((ord_.get(x["risk"], 0) for x in unexpected), default=0)
+            me = max((ord_.get(x["risk"], 0) for x in expected), default=0)
+            status = "kitome_high" if mu >= 2 else "kitome_mod" if mu == 1 else "flora" if me >= 1 else "clean"
+            sample["sentinel"] = {"checked": rep.get("checked", 0), "status": status, "expected": expected[:4], "unexpected": unexpected[:4]}
+    if sample_reports or extra_loci or longread_sidecar or hic_sidecar:
+        meta["enriched"] = True
+
     cohort_target = (document.get("cohort") or {}).get("cohort_target") or meta.get("cohort_target") or 0
     document["cohort"] = {**cohort_summary(transfers, samples, tables),
                           **({"cohort_target": cohort_target} if cohort_target > 0 else {})}

@@ -663,6 +663,8 @@ def sites_to_loci(sample_name, sites, start_id=1):
                 "consensus_ok": site.get("consensus_ok", False),
                 "supported_contig": site.get("supported_contig", False),
                 "tsd_bp": site.get("tsd_bp", 0),
+                "contig_len": merged_len or max(l_len, r_len),
+                "contig_seq": (site.get("merged_contig") or site.get("left_contig") or site.get("right_contig") or "")[:600],
                 "classification": cls,
             },
         })

@@ -462,29 +462,35 @@ function drawAcross(host, reads, pairs, whole = pairs, { band = null, onSpread =
       pickers.push({ pick: pickRows(host, svg, weak, row, each => pairLines(each.pair, reads)), count: weak.length });
     }
   }
-  if (reads.longReads?.length) {
-    const lrH = 22, lrSvg = s("svg", { class: "rrows lr-rows", width: full, height: reads.longReads.length * lrH, viewBox: `0 0 ${full} ${reads.longReads.length * lrH}`, role: "img", "aria-label": `${plural(reads.longReads.length, "single-molecule long read")}` }), lrFill = arrows(lrSvg, lrH, 12);
-    reads.longReads.forEach((lr, idx) => {
-      const [name, rLen, hL, dSpan, hR, dx, bins = ""] = lr, y = idx * lrH + lrH / 2, len = Math.max(1, rLen || 1), px = q => 6 + (q / len) * (width - 12);
-      const g = s("g");
-      readBar(g, { x0: px(hL[0]), x1: px(hL[1]), y, bar: 12, genome: "human", fill: lrFill(hL[2] !== "-") });
-      readBar(g, { x0: px(dSpan[0]), x1: px(dSpan[1]), y, bar: 12, genome: "donor", fill: lrFill(dSpan[2] !== "-") });
-      readBar(g, { x0: px(hR[0]), x1: px(hR[1]), y, bar: 12, genome: "human", fill: lrFill(hR[2] !== "-") });
-      for (let bi = 0; bi < bins.length; bi++) {
-        const ch = bins[bi];
-        if (ch === ".") continue;
-        const lv = Number(ch) / 9;
-        g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * (width - 12)).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
-      }
-      if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "dx"));
-      tipOn(g, [name, `${number(len)} bp · ${dx ? "ONT duplex (dx:i:1)" : "Q20+ single-molecule"}`, bins ? `5mC CpG bins: ${bins}` : "no CpG bins"]);
-      lrSvg.append(g);
-    });
-    graph.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Single-molecule long reads"), "Continuous host→donor→host spanning reads with mammalian 5mC CpG ticks"), h("span", { class: "n" }, number(reads.longReads.length))), lrSvg);
-  }
+  appendLongReads(graph, reads, width, full);
   stepRows(graph, pickers);
   host.append(graph);
   return { frame, layout };
+}
+function appendLongReads(graph, reads, width, full) {
+  const list = reads.longReads;
+  if (!list?.length) return;
+  const lrH = 22, lrSvg = s("svg", { class: "rrows lr-rows", width: full, height: list.length * lrH, viewBox: `0 0 ${full} ${list.length * lrH}`, role: "img", "aria-label": `${plural(list.length, "single-molecule long read")}` }), lrFill = arrows(lrSvg, lrH, 12);
+  const fmtBp = bp => (bp >= 1000 ? `${fixed(bp / 1000, 1)} kb` : `${number(Math.round(bp))} bp`);
+  const medIns = median(list.map(lr => Math.max(0, lr[3][1] - lr[3][0]))), medL = median(list.map(lr => Math.max(0, lr[2][1] - lr[2][0]))), medR = median(list.map(lr => Math.max(0, lr[4][1] - lr[4][0]))), nDx = list.filter(lr => lr[5]).length;
+  list.forEach((lr, idx) => {
+    const [name, rLen, hL, dSpan, hR, dx, bins = ""] = lr, y = idx * lrH + lrH / 2, len = Math.max(1, rLen || 1), px = q => 6 + (q / len) * (width - 12);
+    const g = s("g");
+    readBar(g, { x0: px(hL[0]), x1: px(hL[1]), y, bar: 12, genome: "human", fill: lrFill(hL[2] !== "-") });
+    readBar(g, { x0: px(dSpan[0]), x1: px(dSpan[1]), y, bar: 12, genome: "donor", fill: lrFill(dSpan[2] !== "-") });
+    readBar(g, { x0: px(hR[0]), x1: px(hR[1]), y, bar: 12, genome: "human", fill: lrFill(hR[2] !== "-") });
+    for (let bi = 0; bi < bins.length; bi++) {
+      const ch = bins[bi];
+      if (ch === ".") continue;
+      const lv = Number(ch) / 9;
+      g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * (width - 12)).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
+    }
+    if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "dx"));
+    tipOn(g, [name, `${number(len)} bp · ins ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex (dx:i:1)" : "Q20+ single-molecule"}`, bins ? `5mC CpG bins: ${bins}` : "no CpG bins"]);
+    lrSvg.append(g);
+  });
+  const sumTxt = `median ${fmtBp(medIns)} insert · flanks ${fmtBp(medL)} / ${fmtBp(medR)}${nDx ? ` · ${number(nDx)} duplex` : ""}`;
+  graph.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Single-molecule long reads"), "Continuous host→donor→host spanning reads with mammalian 5mC CpG ticks"), h("span", { class: "n" }, `${number(list.length)} · ${sumTxt}`)), lrSvg);
 }
 // The ground that the rows lie on: a tint for each genome, and a line at each join
 function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
@@ -594,7 +600,11 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
   host.replaceChildren();
   const everyone = whole.flatMap(item => item.members ?? [item]); // the depth counts every pair, the copies of a row too
   const width = Math.max(280, Math.floor(host.clientWidth || 800)), own = genome === "human", frame = frameOf(reads), pileDonor = frame.joinDonor ?? reads.donor, stretches = stretchesOf(reads, genome, everyone, pileDonor), { row, bar } = rowHeight(pairs.length);
-  if (!stretches.length) { host.append(h("p", { class: "note" }, "No reads on this genome.")); return; }
+  if (!stretches.length) {
+    if (reads.longReads?.length) { const g = h("div", { class: "rgraph pile" }); appendLongReads(g, reads, width, width); host.append(g); return; }
+    host.append(h("p", { class: "note" }, "No reads on this genome."));
+    return;
+  }
   const gap = 18, bases = sum(stretches, each => each.to - each.from + 1), k = (width - gap * (stretches.length - 1)) / bases;
   let at = 0;
   for (const each of stretches) { each.x0 = at; each.x1 = at + (each.to - each.from + 1) * k; each.x = base => each.x0 + (base - each.from) * k; at = each.x1 + gap; }
@@ -688,26 +698,7 @@ function drawPile(host, reads, pairs, genome, { genes = [], whole = pairs } = {}
     graph.append(groupHeading({ ...group, name, rows: mine }, reads, whole), svg);
     pickers.push({ pick: pickRows(host, svg, lines, row, line => line.items.length === 1 ? pairLines(line.items[0].pair, reads) : [plural(line.items.length, "read pair"), ...line.items.slice(0, 4).map(item => `${item.pair.name}: ${number(item.parts[0][0])}–${number(item.parts.at(-1)[1])}`)]), count: lines.length });
   }
-  if (reads.longReads?.length) {
-    const lrH = 22, lrSvg = s("svg", { class: "rrows lr-rows", width: full, height: reads.longReads.length * lrH, viewBox: `0 0 ${full} ${reads.longReads.length * lrH}`, role: "img", "aria-label": `${plural(reads.longReads.length, "single-molecule long read")}` }), lrFill = arrows(lrSvg, lrH, 12);
-    reads.longReads.forEach((lr, idx) => {
-      const [name, rLen, hL, dSpan, hR, dx, bins = ""] = lr, y = idx * lrH + lrH / 2, len = Math.max(1, rLen || 1), px = q => 6 + (q / len) * (width - 12);
-      const g = s("g");
-      readBar(g, { x0: px(hL[0]), x1: px(hL[1]), y, bar: 12, genome: "human", fill: lrFill(hL[2] !== "-") });
-      readBar(g, { x0: px(dSpan[0]), x1: px(dSpan[1]), y, bar: 12, genome: "donor", fill: lrFill(dSpan[2] !== "-") });
-      readBar(g, { x0: px(hR[0]), x1: px(hR[1]), y, bar: 12, genome: "human", fill: lrFill(hR[2] !== "-") });
-      for (let bi = 0; bi < bins.length; bi++) {
-        const ch = bins[bi];
-        if (ch === ".") continue;
-        const lv = Number(ch) / 9;
-        g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * (width - 12)).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
-      }
-      if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "dx"));
-      tipOn(g, [name, `${number(len)} bp · ${dx ? "ONT duplex (dx:i:1)" : "Q20+ single-molecule"}`, bins ? `5mC CpG bins: ${bins}` : "no CpG bins"]);
-      lrSvg.append(g);
-    });
-    graph.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Single-molecule long reads"), "Continuous host→donor→host spanning reads with mammalian 5mC CpG ticks"), h("span", { class: "n" }, number(reads.longReads.length))), lrSvg);
-  }
+  appendLongReads(graph, reads, width, width);
   stepRows(graph, pickers);
   const track = genesUnder(stretches, genes, width, { own });
   if (track) graph.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, own ? "Genes" : `Genes of ${shortDonor}`)), track);

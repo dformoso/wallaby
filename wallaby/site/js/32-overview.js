@@ -620,6 +620,9 @@ function cellStatsForSamples(samples, donorName, donorTransfers) {
 }
 
 const sampleGroupBuckets = (samples = SAMPLES) => SAMPLE_GROUPS.map(g => ({ key: `sg:${g.key}`, label: g.label, sub: g.role === "control" ? "positive control" : "cohort", samples: samples.filter(s => SAMPLE_GROUP.get(s.name) === g.key) })).filter(g => g.samples.length).map(g => ({ ...g, single: g.samples.length === 1 }));
+const bucketBy = (samples, pfx, order, labels, fn) => order.map(k => ({ key: `${pfx}:${k}`, label: labels[k] ?? k, sub: "", samples: samples.filter(s => fn(s) === k) })).filter(g => g.samples.length).map(g => ({ ...g, single: g.samples.length === 1 }));
+const modalityBuckets = (samples = SAMPLES) => bucketBy(samples, "mod", MOD_ORDER, MOD_LABEL, s => SAMPLE_MOD.get(s.name) ?? "bulk");
+const contextBuckets = (samples = SAMPLES) => bucketBy(samples, "ctx", CTX_ORDER, CTX_LABEL, s => SAMPLE_CTX.get(s.name) ?? "other");
 
 function drawCohortDonorMatrix(host, filter, rows, redraw) {
   const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: true, filter });
@@ -629,9 +632,9 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   }
   const transfersByDonor = groupedBy(rows, transfer => transfer.v.donor);
   const canStudy = SAMPLES.some(sample => sample.study) || SAMPLES.length > 24;
-  const grpOpts = [...(HAS_SAMPLE_GROUPS ? [["group", "By group"]] : []), ...(canStudy ? [["study", "By study"]] : []), ["sample", "By sample"]];
+  const grpOpts = [...(HAS_SAMPLE_GROUPS ? [["group", "By group"]] : []), ...(HAS_MODALITIES ? [["modality", "By modality"]] : []), ...(HAS_CONTEXTS ? [["context", "By context"]] : []), ...(canStudy ? [["study", "By study"]] : []), ["sample", "By sample"]];
   if (!grpOpts.some(([k]) => k === overviewState.groupBy)) overviewState.groupBy = grpOpts[0][0];
-  const groups = overviewState.groupBy === "group" ? sampleGroupBuckets(SAMPLES) : studyGroups(SAMPLES);
+  const groups = overviewState.groupBy === "group" ? sampleGroupBuckets(SAMPLES) : overviewState.groupBy === "modality" ? modalityBuckets(SAMPLES) : overviewState.groupBy === "context" ? contextBuckets(SAMPLES) : studyGroups(SAMPLES);
   const grouped = overviewState.groupBy !== "sample";
 
   const controls = h("div", { class: "overview-tools" },
@@ -648,7 +651,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   }
 
   const head = h("tr", null,
-    h("th", { scope: "col", class: "cm-row" }, overviewState.groupBy === "group" ? "Group / sample" : overviewState.groupBy === "study" ? "Study / sample" : "Sample"),
+    h("th", { scope: "col", class: "cm-row" }, ({ group: "Group / sample", modality: "Modality / sample", context: "Context / sample", study: "Study / sample" })[overviewState.groupBy] ?? "Sample"),
     donors.map((contig, ci) => {
       const link = h("a", { href: donorHref(contig.name) }, h("span", { class: "hm-rot" }, donorShortLabel(contig.name, 14)));
       tipOn(link, () => donorHoverLines(contig.name));

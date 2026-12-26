@@ -129,6 +129,7 @@ if (Test-Path $tmpRoot) { Remove-Item -Recurse -Force $tmpRoot -ErrorAction Sile
 New-Item -ItemType Directory -Force $RoiDir | Out-Null
 Set-Content -Path $pidFile -Value $PID -Encoding ascii
 Say "longread-runner started (pid $PID, runs=$($runs.Count), threads=$Threads, roi=$RoiDir)"
+try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
 
 $repoMount = "${repo}:/wallaby"
 $workMount = "wallaby_scratch:/work"
@@ -219,6 +220,7 @@ foreach ($r in $runs) {
         } else {
             Say "[$acc] WARN longread-scan exit $LASTEXITCODE"
         }
+        try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
     } finally {
         docker rm -f $dlName 2>$null | Out-Null
         if (-not $keepPartial) {

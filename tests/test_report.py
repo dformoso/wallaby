@@ -136,8 +136,8 @@ def test_the_page_fetches_nothing_from_the_network(tmp_path):
     code = code.replace("http://www.w3.org/2000/svg", "")  # a name in the markup of drawings, never fetched
     assert not re.search(r"https?://", code), "an address is written into the page"
     assert not re.search(r"<link\b|@import|\bsrc=\"|\burl\((?!#)", code)
-    # the page may ask for files beside it (status.json, results.json) but nothing else
-    assert set(re.findall(r'fetch\(\s*([^,)]+)', code)) <= {"url"}
+    # the page may ask for files beside it (status.json, results.json, addons_status.json) but nothing else
+    assert set(re.findall(r'fetch\(\s*([^,)]+)', code)) <= {"url", '"addons_status.json"'}
 
 
 def test_the_answer_is_written_into_the_page_for_a_reader_without_the_script(tmp_path):
@@ -307,10 +307,11 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
         "const pathLike = \"chrUn/*_random/*_alt\";\n"
         "const neg = -1; const ok = re1 && !re2;\n"
         "const frac = ok ? .5 : 1;\n"
+        "const ltNeg = neg < -2; const fn = (a) => a > 0 ? a : -a;\n"
         "// trailing JS comment after tricky tokens\n",
         encoding="utf-8",
     )
-    (fake / "app.js").write_text("export { inflate, ns, tpl, tpl2, re1, re2, pathLike, neg, ok, frac };\n", encoding="utf-8")
+    (fake / "app.js").write_text("export { inflate, ns, tpl, tpl2, re1, re2, pathLike, neg, ok, frac, ltNeg, fn };\n", encoding="utf-8")
     monkeypatch.setattr(report, "SITE", fake)
     document = json.loads(REAL.read_text(encoding="utf-8"))
     out = tmp_path / "synthetic.html"
@@ -322,7 +323,7 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
     assert 'content:"/* keep css string */"' in style and "border:1px solid red;" in style and ".c :hover{color:red;}" in style
     assert "// leading JS comment" not in script and "// indented JS comment" not in script and "// trailing JS comment" not in script
     assert "// comment right after escaped-backslash template close" not in script
-    assert "function inflate(x) { return x; } // keep inline comment" in script
+    assert "function inflate(x) { return x; }" in script and "// keep inline comment" not in script
     assert "http://www.w3.org/2000/svg" in script
     assert "\n// keep inside template\n  // keep indented inside template\n" in script
     assert "\\` // still inside template \\\\\n" in script

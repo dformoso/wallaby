@@ -28,7 +28,7 @@ LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
 _REGEX_PREFIX_WORDS = frozenset({"return", "throw", "case", "delete", "void", "typeof", "yield", "await", "in", "instanceof", "new", "of", "do", "else", "export", "default", "extends"})
 _COND_WORDS = frozenset({"if", "while", "for", "with"})
 _REGEX_AFTER_PUNCT = frozenset("([{,;:=!?~&|^+-*%<>}")
-_JS_COMPACT_PUNCT = frozenset(",=:&|?")
+_JS_COMPACT_PUNCT = frozenset(",=:&|?(<>")
 _JS_OP_GUARD = frozenset("+-*/%<>&|^!?=.")
 
 
@@ -126,7 +126,7 @@ def strip_css_comments(text):
 
 
 def strip_js_comments(text):
-    """Removes full-line JS // comments outside backtick template literals, strings, regex literals, and block comments."""
+    """Removes JS // and /* ... */ comments outside backtick template literals, strings, and regex literals."""
     out, i, n = [], 0, len(text)
     state, brace_stack, paren_cond = "code", [], []
     line_start, indent = True, ""
@@ -172,14 +172,15 @@ def strip_js_comments(text):
                     indent = ""
                     i = end + (1 if end < n else 0)
                 else:
-                    flush()
-                    out.append(text[i:end])
+                    _trim_blank_tail(out)
                     i = end
             elif ch == "/" and nxt == "*":
-                flush()
                 end = text.find("*/", i + 2)
                 end = n if end == -1 else end + 2
-                out.append(text[i:end])
+                prev = _last_char(out)
+                after = text[end] if end < n else ""
+                if not line_start and prev and after and ((prev.isalnum() or prev in "_$") and (after.isalnum() or after in "_$") or (prev in _JS_OP_GUARD and after in _JS_OP_GUARD)):
+                    out.append(" ")
                 i = end
             elif ch == "'":
                 flush()

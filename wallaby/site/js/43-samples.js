@@ -1,6 +1,6 @@
 // 43-samples: sample holdings, shared insertions, matrix, and sample page.
 
-const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age }); // what a page of totals can be asked
+const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age, mod: filter.mod, ctx: filter.ctx }); // what a page of totals can be asked
 
 function sampleGroupBar(f, at) {
   if (!HAS_SAMPLE_GROUPS) return null;
@@ -14,10 +14,28 @@ function sampleAgeChips(f, at) {
   const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`), c = (t, k, tgt, on, n) => h("a", { class: "chip", href: at({ ...rest, age: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, t, h("small", null, number(n)));
   return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Age"), c("All", "", "", !f.age, SAMPLES.length), keys.map(k => { const nx = toggleIn(cur, k); return c(lbl(k), k, nx.length === std.length && std.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, k)).length); }));
 }
+function sampleFacetBar(on, label, fld, order, labels, tips, f, at, getVal) {
+  if (!on) return null;
+  f = tidy(f); const rest = without(f, fld), cur = curOf(f[fld]);
+  const present = order.filter(k => SAMPLES.some(s => getVal(s) === k) || cur.includes(k));
+  if (present.length < 2 && !cur.length) return null;
+  const c = (t, k, tgt, act, n, tip) => { const el = h("a", { class: "chip", href: at({ ...rest, [fld]: tgt }), "aria-current": act ? "true" : undefined, "data-val": k }, t, h("small", null, number(n))); return tip ? tipOn(el, tip) : el; };
+  return h("div", { class: "choice", role: "group", "aria-label": label }, h("span", { class: "label" }, label === "Tissue context" ? "Context" : label), c("All", "", "", !f[fld], SAMPLES.length), present.map(k => { const nx = toggleIn(cur, k); return c(labels[k] ?? k, k, nx.length === present.length && present.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => getVal(s) === k).length, tips?.[k]); }));
+}
+const sampleModBar = (f, at) => sampleFacetBar(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, s => SAMPLE_MOD.get(s.name) ?? "bulk");
+const sampleCtxBar = (f, at) => sampleFacetBar(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, s => SAMPLE_CTX.get(s.name) ?? "other");
+function sentinelBlock(sample) {
+  const sen = sample?.sentinel, sb = sentinelBadge(sample);
+  if (!sen || !sb) return null;
+  const listRows = (arr, kind) => arr.map(x => h("li", null, h("small", { class: `dtag ${kind === "unexp" ? (x.risk === "high" ? "bad" : x.risk === "moderate" ? "warn" : "muted") : "info"}` }, kind === "unexp" ? "Unexpected" : "Flora"), " ", bold(x.sp), ` — ${number(x.reads)} reads (${(x.frac * 100).toFixed(x.frac >= 0.01 ? 2 : 3)}%, ${x.risk})`));
+  const items = [...listRows(sen.unexpected ?? [], "unexp"), ...listRows(sen.expected ?? [], "exp")];
+  return block("Sentinel background screen", { id: "sentinel", hint: [h("small", { class: `dtag ${sb.cls}` }, sb.label), ` · ${number(sen.checked)} unmapped reads checked`] },
+    items.length ? h("ul", { class: "ev-bullets" }, items) : h("p", { class: "muted small" }, "No diagnostic non-human organism k-mers detected."));
+}
 
 function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
   if (SAMPLES.length < 2) return null;
-  const hasMeta = SAMPLES.some(sample => sample.donor_age || sample.donor_age_years != null || sample.cell_line || sample.tissue || sample.study);
+  const hasMeta = SAMPLES.some(sample => sample.donor_age || sample.donor_age_years != null || sample.cell_line || sample.tissue || sample.study) || HAS_MODALITIES || HAS_SENTINEL;
   if (!hasMeta) return null;
 
   const brackets = [...AGE_GROUPS.map(g => ({ key: g.key, label: g.label, total: 0, withIns: 0, ins: 0 })), { key: "unknown", label: "Unrecorded", total: 0, withIns: 0, ins: 0 }];
@@ -113,7 +131,10 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
           tipOn(badge, () => [st.study, st.title ? short(st.title, 90) : "", [plural(st.count, "sample"), st.tissues.size ? listOf([...st.tissues], 3) : "", ageSpan].filter(Boolean).join(" · ")].filter(Boolean));
           return badge;
         }),
-        restStudies.length ? tipOn(h("span", { class: "muted small tipq", tabindex: "0" }, `+${number(restStudies.length)} more`), () => [...restStudies.slice(0, 15).map(st => `${st.study} (${number(st.count)})`), ...(restStudies.length > 15 ? [`…and ${number(restStudies.length - 15)} more`] : [])]) : null) : null));
+        restStudies.length ? tipOn(h("span", { class: "muted small tipq", tabindex: "0" }, `+${number(restStudies.length)} more`), () => [...restStudies.slice(0, 15).map(st => `${st.study} (${number(st.count)})`), ...(restStudies.length > 15 ? [`…and ${number(restStudies.length - 15)} more`] : [])]) : null) : null,
+      HAS_MODALITIES || HAS_SENTINEL ? h("div", { class: "mod-strip small" },
+        HAS_MODALITIES ? MOD_ORDER.map(k => [k, SAMPLES.filter(s => (SAMPLE_MOD.get(s.name) ?? "bulk") === k).length]).filter(([, n]) => n > 0).map(([k, n]) => h("a", { class: "study-badge", href: address("samples", askOf(ofPage({ ...filter, mod: k }))) }, `${MOD_LABEL[k]} (${number(n)})`)) : null,
+        HAS_SENTINEL ? h("span", { class: "muted" }, `Sentinel: ${number(SAMPLES.filter(s => s.sentinel).length)}/${number(SAMPLES.length)}`) : null) : null));
 }
 
 function viewSamples(route) {
@@ -136,11 +157,15 @@ function viewSamples(route) {
     }
   }
   const donorIdsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => transfer.v.donor));
-  const shownSamples = SAMPLES.filter(sample => (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)));
+  const shownSamples = SAMPLES.filter(sample => (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)) && (!filter.mod || modMatches(SAMPLE_MOD.get(sample.name) ?? "bulk", filter.mod)) && (!filter.ctx || ctxMatches(SAMPLE_CTX.get(sample.name) ?? "other", filter.ctx)));
   const groupBar = sampleGroupBar(filter, at);
   if (groupBar) root.append(groupBar);
   const ageBar = sampleAgeChips(filter, at);
   if (ageBar) root.append(ageBar);
+  const modBar = sampleModBar(filter, at);
+  if (modBar) root.append(modBar);
+  const ctxBar = sampleCtxBar(filter, at);
+  if (ctxBar) root.append(ctxBar);
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
   root.append(sortableTable([
@@ -234,6 +259,8 @@ function viewSample(route) {
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4].filter(tier => own[tier]);
   if (SAMPLES.length > 1 && mine.length) root.append(h("p", { class: "note" }, tipOn(h("span", { class: "tipq", tabindex: "0" }, "From this sample alone"), "Listed levels pool reads across samples; this shows tiers from this sample alone."), `: ${mine.map(tier => `${number(own[tier])} ${tierWord(tier)}`).join(", ")}.`));
   if (MULTI) root.append(donorsHere(sample, filter));
+  const senBlk = sentinelBlock(sample);
+  if (senBlk) root.append(senBlk);
   const jobs = (RUN.jobs ?? []).filter(job => job.sample === name);
   if (jobs.length) root.append(h("div", { class: "folds" }, fold("Its steps in the run", () => { const host = h("div"); registerDraw(() => sampleTimeline(host, jobs), host); return h("div", null, host, tableFrom(jobsTable(jobs))); }, { id: "steps", hint: duration(wallTime(name)) })));
   return finish(name, root, "samples");

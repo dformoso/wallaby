@@ -110,6 +110,9 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
         : field === "family" ? () => familyHoverLines(f.family)
         : field === "chr" ? () => chrHoverLines(f.chr)
         : field === "group" ? () => SG_TIPS[f.group] || sampleGroupLabel(f.group)
+        : field === "mod" ? () => MOD_TIPS[f.mod] || modFilterLabel(f.mod)
+        : field === "ctx" ? () => `Barrier / tissue context: ${ctxFilterLabel(f.ctx)}`
+        : field === "proof" ? () => PROOF_TIPS[f.proof] || proofFilterLabel(f.proof)
         : field === "kind" ? () => KIND_TIPS[f.kind] || "" : null;
       return tipFn && typeof pill?.addEventListener === "function" ? tipOn(pill, tipFn) : pill;
     }),
@@ -228,9 +231,23 @@ function watchField() {
     ...watch.names.map(name => h("button", { class: "pill", type: "button", "aria-label": `Stop watching ${name}`, onclick: () => { watch.remove(name); render({ keep: true }); } }, icon("star"), name, icon("x"))));
   return box;
 }
+function facetChips(enabled, label, fld, order, labels, tips, f, at, list, matchFn, allKeysFn) {
+  if (!enabled) return null;
+  f = tidy(f); const rest = without(f, fld), cur = curOf(f[fld]);
+  const present = order.filter(k => allKeysFn(k) || cur.includes(k));
+  if (present.length < (fld === "proof" ? 1 : 2) && !cur.length) return null;
+  const base = list === "insertions" ? select(rest) : null;
+  const nOf = k => (base ? base.filter(t => matchFn(t, k)).length : sizeOf(list, { ...rest, [fld]: k }));
+  return h("div", { class: "choice", role: "group", "aria-label": label }, h("span", { class: "label" }, label === "Tissue context" ? "Context" : label),
+    chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f[fld], key: `${fld}-`, val: "", list }),
+    present.map(k => mChip(labels[k] ?? k, fld, k, cur, rest, at, nOf(k), { list, tip: tips?.[k] }, fld === "proof" ? null : present)));
+}
+const modChips = (f, at = listHref, list = "insertions") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_MOD.get(n) ?? "bulk") === k), k => [...SAMPLE_MOD.values()].includes(k));
+const ctxChips = (f, at = listHref, list = "insertions") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_CTX.get(n) ?? "other") === k), k => [...SAMPLE_CTX.values()].includes(k));
+const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PROOFS, "Proof", "proof", PROOF_ORDER, PROOF_LABEL, PROOF_TIPS, f, at, list, (t, k) => transferProofs(t).includes(k), k => TRANSFERS.some(t => transferProofs(t).includes(k)));
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at),
+  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 
@@ -248,7 +265,11 @@ function datasetLine() {
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
   const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${DONOR.name} (${number(CONTIGS.length)} seqs)`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
   const dsName = META.dataset_title || META.dataset;
-  return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
+  const isHttp = location.protocol === "http:" || location.protocol === "https:";
+  const p = isHttp ? String(location.pathname ?? "") : "", inEnriched = META.enriched || /\/out_enriched(\/|$)/.test(p), inOut = !inEnriched && /\/out(\/|$)/.test(p);
+  const viewSwitch = inEnriched ? part("View", h("span", null, h("small", { class: "dtag info" }, "Enriched"), ...(isHttp && /\/out_enriched(\/|$)/.test(p) ? [" ", h("a", { href: "../out/" }, "Live Illumina →")] : [])))
+    : inOut ? part("View", h("span", null, "Live Illumina · ", h("a", { href: "../out_enriched/" }, "Enriched →"))) : null;
+  return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, viewSwitch, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
 }
 
 function viewInsertions(route) {

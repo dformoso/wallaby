@@ -28,6 +28,7 @@ let PAIRS = new Map(), READS = new Map(), SAMPLE_READS = new Map(), DEPTH_BY_SAM
 const EMPTY_READS = { samples: 0, reads: 0, perMillion: 0, peak: 0 };
 let BY_ID = new Map(), BY_KEY = new Map(), BY_SAMPLE = new Map(), COUNTED = new Set(); // COUNTED: the loci that are part of an insertion
 let SAMPLE_AGE = new Map(), HAS_AGES = false, SAMPLE_GROUP = new Map(), HAS_SAMPLE_GROUPS = false, SAMPLE_DEPTH = new Map(), HAS_DEPTH = false;
+let SAMPLE_MOD = new Map(), SAMPLE_CTX = new Map(), HAS_MODALITIES = false, HAS_CONTEXTS = false, HAS_PROOFS = false, HAS_SENTINEL = false;
 const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
 
 const tierInfo = tier => TIERS.find(each => each.tier === tier) ?? { tier, label: LABELS[tier] ?? "Not graded", rule: "" };
@@ -85,6 +86,8 @@ function adopt(packed) {
   SAMPLE_GROUP = new Map();
   SAMPLE_DEPTH = new Map();
   HAS_DEPTH = false;
+  SAMPLE_MOD = new Map();
+  SAMPLE_CTX = new Map();
   for (const sample of SAMPLES) {
     const a = sampleAgeYears(sample);
     SAMPLE_AGE.set(sample.name, a);
@@ -93,10 +96,16 @@ function adopt(packed) {
     if (g) SAMPLE_GROUP.set(sample.name, g);
     const dx = sampleDepthX(sample);
     if (dx) { SAMPLE_DEPTH.set(sample.name, dx); HAS_DEPTH = true; }
+    SAMPLE_MOD.set(sample.name, sampleModality(sample) || "bulk");
+    SAMPLE_CTX.set(sample.name, sampleContext(sample) || "other");
   }
   HAS_SAMPLE_GROUPS = SAMPLES.length >= 2 && new Set(SAMPLE_GROUP.values()).size >= 1;
+  HAS_MODALITIES = new Set(SAMPLE_MOD.values()).size > 1;
+  HAS_CONTEXTS = [...SAMPLE_CTX.values()].some(v => v !== "other");
+  HAS_SENTINEL = SAMPLES.some(s => Boolean(s.sentinel));
   const list = [...(doc.transfers ?? [])];
   list.forEach((transfer, index) => { transfer.v = prepare(transfer, index); });
+  HAS_PROOFS = list.some(t => transferProofs(t).length > 0);
   if (window.__boot) window.__boot.prepared = Math.round(performance.now());
   TRANSFERS = list.sort((a, b) => byChecks(a, b) || a.v.index - b.v.index); // the page's own order: the fewest failed checks first (13-checks.js)
   TRANSFERS.forEach((transfer, at) => { transfer.v.place = at + 1; }); // where it stands in that order; v.rank is the engine's
@@ -292,6 +301,39 @@ function sampleContext(s) {
 function sampleContextTag(s) {
   const rec = typeof s === "string" ? BY_SAMPLE.get(s) : s, k = sampleContext(rec), hit = CTX_RE.find(([id]) => id === k);
   return hit ? tipOn(h("small", { class: `dtag ${hit[2]}`, tabindex: "0" }, hit[1]), `Barrier / infection context: ${hit[1]}`) : null;
+}
+const MOD_ORDER = ["bulk", "clonal", "hifi", "ont", "wga"], MOD_LABEL = { bulk: "Bulk WGS", clonal: "Clonal", hifi: "HiFi", ont: "ONT", wga: "WGA" }, MOD_TIPS = { bulk: "Standard bulk short-read WGS", clonal: MOD_INFO.clonal[2], hifi: MOD_INFO.hifi[2], ont: MOD_INFO.ont[2], wga: MOD_INFO.wga[2] };
+const CTX_ORDER = ["mucosal", "oral", "inflamed", "intracellular", "other"], CTX_LABEL = { mucosal: "Mucosal", oral: "Oral", inflamed: "Inflamed", intracellular: "Intracellular", other: "Other" };
+const PROOF_ORDER = ["proven", "longread", "meth_ok", "assembled"], PROOF_LABEL = { proven: "Proven", longread: "Long-read", meth_ok: "5mC ✓", assembled: "Assembled" }, PROOF_TIPS = { proven: GLOSSARY.proven[1], longread: "Spanned by ≥1 uninterrupted single-molecule long read", meth_ok: "Host-concordant mammalian 5mC CpG methylation", assembled: "Ref-free assembled overhang contig from .wra.cram" };
+const cleanCsv = (r, order, present) => {
+  const t = csvOf(r).filter(k => order.includes(k));
+  return !t.length || (present?.length && present.every(k => t.includes(k))) ? "" : t.sort((a, b) => order.indexOf(a) - order.indexOf(b)).join(",");
+};
+const cleanModFilter = r => cleanCsv(r, MOD_ORDER, MOD_ORDER.filter(k => [...SAMPLE_MOD.values()].includes(k)));
+const cleanCtxFilter = r => cleanCsv(r, CTX_ORDER, CTX_ORDER.filter(k => [...SAMPLE_CTX.values()].includes(k)));
+const cleanProofFilter = r => cleanCsv(r, PROOF_ORDER);
+const csvMatches = (v, w) => !w || String(w).split(",").includes(v);
+const modMatches = csvMatches, ctxMatches = csvMatches;
+const modFilterLabel = c => listOf(c.split(",").map(k => MOD_LABEL[k] ?? k), 4);
+const ctxFilterLabel = c => listOf(c.split(",").map(k => CTX_LABEL[k] ?? k), 4);
+const proofFilterLabel = c => listOf(c.split(",").map(k => PROOF_LABEL[k] ?? k), 4);
+function transferProofs(t) {
+  const out = [];
+  if (t.grade === "publication_proven") out.push("proven");
+  if ((t.meth?.n_span ?? 0) > 0 || (t.v?.loci ?? []).some(l => l.long_reads?.length)) out.push("longread");
+  if (t.meth?.ok === true) out.push("meth_ok");
+  if (t.source === "assembled") out.push("assembled");
+  return out;
+}
+const proofMatches = (t, w) => { if (!w) return true; const p = transferProofs(t); return String(w).split(",").some(k => p.includes(k)); };
+const SENT_SPEC = { clean: ["Clean", "ok"], flora: ["Flora", "info"], kitome_mod: ["Kitome mod", "warn"], kitome_high: ["Kitome high", "bad"] };
+function sentinelBadge(s) {
+  const sen = typeof s === "string" ? BY_SAMPLE.get(s)?.sentinel : s?.sentinel;
+  if (!sen) return null;
+  const [label, cls] = SENT_SPEC[sen.status] ?? [sen.status, "muted"];
+  const fmt = x => `${x.sp}: ${number(x.reads)} (${(x.frac * 100).toFixed(x.frac >= 0.01 ? 2 : 3)}%, ${x.risk})`;
+  const tip = [`Sentinel: ${label} (${number(sen.checked)} reads)`, ...(sen.unexpected?.length ? ["Unexpected: " + sen.unexpected.map(fmt).join("; ")] : []), ...(sen.expected?.length ? ["Expected flora: " + sen.expected.map(fmt).join("; ")] : [])];
+  return { label, cls, status: sen.status, tip };
 }
 function sampleDepthX(s) {
   if (!s || META?.library === "rna") return null;
@@ -661,6 +703,8 @@ function sampleHoverLines(sampleOrName) {
     sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} donor RPM` : "",
   ].filter(Boolean).join(" · ");
   if (stats) lines.push(stats);
+  const sb = sentinelBadge(sample);
+  if (sb) lines.push(sb.tip[0]);
   return lines;
 }
 

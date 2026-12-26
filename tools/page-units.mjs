@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2386,6 +2386,65 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
     assert.match(css, /\.exp-ico\b/, "style.css must define .exp-ico");
     assert.doesNotMatch(css, /\.fold\s*>\s*summary::before/, "style.css must remove .fold > summary::before");
+  });
+  check("Phase 1 & 2 add-ons: modality/context/proof filters, overview modes, long-read/5mC/assembly cards, sentinel QC, and Run add-ons panel", () => {
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 100, stop: 300, samples: ["S1"], n_samples: 1, loci: ["L1"], grade: "publication_proven", meth: { n_span: 3, n_duplex: 2, n_simplex_q20: 1, host_pct: 64.2, ins_pct: 58.1, n_cpg: 24, ok: true, cgi_masked: false } },
+        { ...engineCall(2, { tier: 2 }), virus: "kshv", chr: "chr2", start: 500, stop: 700, samples: ["S2"], n_samples: 1, loci: [], source: "assembled", assembly: { assembly_mode: "two_flank_stubs", merged: false, contig_len: 320, tsd_bp: 5, max_depth: 11, mean_agreement: 0.95, contig_seq: "ACGTACGTACGT", classification: { status: "known_match", top_hit: "VIRAL|NC_032111.1", pident: 93.4, evalue: 1.2e-24, bits: 115, source: "mmseqs2" } } },
+        { ...engineCall(3, { tier: 2 }), virus: "hiv1", chr: "chr3", start: 800, stop: 900, samples: ["S3"], n_samples: 1, loci: [] },
+      ]),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, enriched: true, calling: { alpha: 0.05 } },
+      donor: { name: "panel", length: 10000, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }, { name: "kshv", label: "KSHV", kind: "virus", length: 130000 }] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 10000], ["chr2", 10000], ["chr3", 10000]] },
+      samples: [
+        { name: "S1", stage: "done", sequenced: 1000, sample_group: "primary_solid", modality: "ont", tissue_context: "mucosal", sentinel: { checked: 50000, status: "flora", expected: [{ sp: "mucosal_gut", reads: 40, frac: 0.0008, risk: "moderate" }], unexpected: [] } },
+        { name: "S2", stage: "done", sequenced: 1000, sample_group: "primary_solid", modality: "clonal", tissue_context: "mucosal", sentinel: { checked: 50000, status: "kitome_mod", expected: [], unexpected: [{ sp: "mouse", reads: 30, frac: 0.0006, risk: "moderate" }] } },
+        { name: "S3", stage: "done", sequenced: 1000, sample_group: "primary_blood", sentinel: { checked: 50000, status: "clean", expected: [], unexpected: [] } },
+      ],
+      loci: [{ key: "L1", sample: "S1", chr: "chr1", start: 100, stop: 300, pairs: 5, fragments: 5, split: 3, discordant: 2, unique: 5, shared: 0, reads: 5, viruses: { hiv1: 5 }, long_reads: [["r1", 12000, [0, 5000, "+"], [5000, 6800, "+", 0], [6800, 12000, "+"], 1, "888....22"], ["r2", 10000, [0, 4000, "+"], [4000, 5800, "+", 0], [5800, 10000, "+"], 0, "777....11"]] }],
+      run: { telemetry: [{ t: 0, cpu: 20, cores: [20], memory_gb: 4 }], jobs: [] },
+    });
+    assert.equal(dom.count({ mod: "clonal" }), 1);
+    assert.equal(dom.count({ mod: "ont,clonal" }), 2);
+    assert.equal(dom.count({ ctx: "mucosal" }), 2);
+    assert.equal(dom.count({ proof: "longread" }), 1);
+    assert.equal(dom.count({ proof: "meth_ok" }), 1);
+    assert.equal(dom.count({ proof: "proven" }), 1);
+    assert.equal(dom.count({ proof: "assembled" }), 1);
+    assert.ok(dom.modChips({ tier: "all" }).textContent.includes("ONT") && dom.modChips({ tier: "all" }).textContent.includes("Clonal"));
+    assert.ok(dom.ctxChips({ tier: "all" }).textContent.includes("Mucosal"));
+    assert.ok(dom.proofChips({ tier: "all" }).textContent.includes("Assembled") && dom.proofChips({ tier: "all" }).textContent.includes("Long-read"));
+    dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = "modality";
+    const ovMod = dom.overviewBlock({ tier: "all" }).textContent;
+    assert.ok(ovMod.includes("By modality") && ovMod.includes("By context") && ovMod.includes("Modality / sample"), `overview missing modality mode: ${ovMod.slice(0, 200)}`);
+    dom.overviewState.groupBy = "context";
+    assert.ok(dom.overviewBlock({ tier: "all" }).textContent.includes("Context / sample"));
+    const mc = dom.methCard({ n_span: 3, n_duplex: 2, n_simplex_q20: 1, host_pct: 64.2, ins_pct: 58.1, n_cpg: 24, ok: true, cgi_masked: false }).textContent;
+    assert.ok(mc.includes("64.2%") && mc.includes("58.1%") && mc.includes("Concordant"), `methCard missing values: ${mc}`);
+    const ac = dom.assemblyCard({ id: 2, chr: "chr2", start: 500, source: "assembled", assembly: { assembly_mode: "two_flank_stubs", contig_len: 320, tsd_bp: 5, max_depth: 11, mean_agreement: 0.95, contig_seq: "ACGTACGTACGT", classification: { top_hit: "VIRAL|NC_032111.1", pident: 93.4, evalue: 1.2e-24, bits: 115, source: "mmseqs2" } } }).textContent;
+    assert.ok(ac.includes("VIRAL|NC_032111.1") && ac.includes("Copy FASTA") && ac.includes("ACGTACGTACGT"), `assemblyCard missing fields: ${ac}`);
+    const qText = dom.viewQuality({ args: [] }).node.textContent;
+    assert.ok(qText.includes("Sentinel") && qText.includes("Flora") && qText.includes("Kitome mod"), `viewQuality missing Sentinel col: ${qText.slice(0, 300)}`);
+    assert.ok(dom.viewSample({ args: ["S2"], query: new URLSearchParams() }).node.textContent.includes("Sentinel background screen"));
+    assert.ok(dom.viewSamples({ query: new URLSearchParams() }).node.textContent.includes("Sentinel: 3/3"));
+    const lrHost = new FakeNode("div");
+    const lrReads = dom.readsOf(dom.TRANSFERS[0], "S1");
+    dom.drawPile(lrHost, lrReads, lrReads.pairs, "human", { whole: lrReads.pairs });
+    assert.ok(lrHost.textContent.includes("median 1.8 kb insert") && lrHost.textContent.includes("1 duplex"), `long-read summary missing: ${lrHost.textContent}`);
+    dom.setLiveAddons({ longread: { target: 50, hifi: 13, ont: 37, done: 2, roi_bams: 1, running: true, note: "SRR1: 20 MiB/s" }, archive: { crams: 4, cram_gb: 9.1, disk_total_gb: 3844, watcher_running: true, sentinel: 4, denovo: 4, mmseqs: 4, rescan_v4: 4, screened: 4 }, enriched: { ready: true, updated: "2026-12-27T06:00:00+11:00" } });
+    const prevCreate2 = domContext.document.createElement;
+    domContext.document.createElement = tag => { const n = prevCreate2(tag); if (tag === "canvas") n.getContext = () => ({ scale() {}, fillRect() {}, fillText() {} }); return n; };
+    try {
+      const rText = dom.viewRun().node.textContent;
+      assert.ok(rText.includes("Long-read & offline add-ons") && rText.includes("2 / 50") && rText.includes("4 files"), `run add-ons panel missing: ${rText.slice(0, 400)}`);
+      dom.setLiveAddons({ longread: { target: 50, hifi: 13, ont: 37, done: 5, roi_bams: 2, running: true, note: "SRR2: 18 MiB/s" }, archive: { crams: 6, cram_gb: 14.2, disk_total_gb: 3844, watcher_running: true, sentinel: 6, denovo: 6, mmseqs: 6, rescan_v4: 6, screened: 6 }, enriched: { ready: true, updated: "2026-12-27T06:05:00+11:00" } });
+      assert.equal(dom.updateRunAddons(), true);
+    } finally {
+      domContext.document.createElement = prevCreate2;
+      dom.setLiveAddons(null);
+    }
+    assert.ok(dom.datasetLine().textContent.includes("Enriched"), "datasetLine missing Enriched view indicator");
   });
 }
 

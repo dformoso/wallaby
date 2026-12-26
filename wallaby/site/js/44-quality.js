@@ -49,6 +49,7 @@ function viewQuality(route) {
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
+    ...(HAS_SENTINEL ? [{ key: "sentinel", label: "Sentinel", tip: "Organism background / kitome screen", render: sample => { const sb = sentinelBadge(sample); return sb ? tipOn(h("small", { class: `dtag ${sb.cls}`, tabindex: "0" }, sb.label), sb.tip) : "–"; }, value: sample => ({ kitome_high: 3, kitome_mod: 2, flora: 1, clean: 0 })[sample.sentinel?.status] ?? -1 }] : []),
     ...QC_COLUMNS().map(column => { const show = column.cell ?? column.format; return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: sample => sample[column.key] ?? -1,
       render: sample => (isOdd(sample, column.key) ? h("span", { class: "oddone", title: `Unlike most samples, whose median is ${show(qcReport()[column.key].median)}` }, icon("warn"), show(sample[column.key])) : show(sample[column.key])) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
@@ -77,6 +78,8 @@ function viewQualityOf(route) {
     { label: "Read pairs that cross", term: "crossing", value: number(sample.crossing) }, { label: "Chimeric reads", term: "chimeric", value: number(sample.split), note: "pre-calling" },
     fact("alone", "noise"), { label: "Candidate loci", value: number(sample.loci) },
     { label: "Putative insertions", value: tally({ sample: name }), note: tierWords({}) }])));
+  const senBlk = sentinelBlock(sample);
+  if (senBlk) root.append(senBlk);
   return finish(`Quality of ${name}`, root, "samples");
 }
 

@@ -45,7 +45,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
+const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
 const FIELDS = Object.keys(NO_FILTER);
 
 // Canonical filter shape for equality comparison
@@ -67,6 +67,9 @@ function tidy(filter = {}) {
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
   f.group = cleanGroupFilter(f.group);
   f.age = cleanAgeFilter(f.age);
+  f.mod = cleanModFilter(f.mod);
+  f.ctx = cleanCtxFilter(f.ctx);
+  f.proof = cleanProofFilter(f.proof);
   f.source = f.source === "assembled" || f.source === "library" ? f.source : "";
   f.comp = f.comp === "mitochondrial" || f.comp === "nuclear" ? f.comp : "";
   f.shared = Boolean(f.shared);
@@ -79,7 +82,7 @@ function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
     tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
-    sample: get("sample"), group: get("group"), age: get("age"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
+    sample: get("sample"), group: get("group"), age: get("age"), mod: get("mod"), ctx: get("ctx"), proof: get("proof"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
   });
 }
 // The filter as the parts of an address, without what is not asked
@@ -104,6 +107,9 @@ const TESTS = {
   sample: f => (f.sample ? transfer => transfer.v.samples.includes(f.sample) : null),
   group: f => (!f.group ? null : transfer => transfer.v.samples.some(name => sampleGroupMatches(SAMPLE_GROUP.get(name) ?? "", f.group))),
   age: f => (!f.age ? null : transfer => transfer.v.samples.some(name => ageMatches(SAMPLE_AGE.get(name) ?? null, f.age))),
+  mod: f => (!f.mod ? null : t => t.v.samples.some(n => modMatches(SAMPLE_MOD.get(n) ?? "bulk", f.mod))),
+  ctx: f => (!f.ctx ? null : t => t.v.samples.some(n => ctxMatches(SAMPLE_CTX.get(n) ?? "other", f.ctx))),
+  proof: f => (!f.proof ? null : t => proofMatches(t, f.proof)),
   chr: f => (f.chr ? transfer => transfer.chr === f.chr : null),
   where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
   gene: f => { const wanted = f.gene.toUpperCase(); return wanted ? transfer => transfer.v.genes.some(name => name.toUpperCase() === wanted) : null; },
@@ -147,12 +153,12 @@ const count = filter => select(filter).length;
 // Loci that do not form an insertion (no tier; other filters still apply)
 const donorOfLocus = locus => Object.entries(locus.viruses ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? CONTIGS[0]?.name ?? "";
 function selectPlaces(filter) {
-  const f = tidy({ ...filter, tier: "", caution: "", shared: false }), key = `places ${address("", askOf(f))}`;
+  const f = tidy({ ...filter, tier: "", proof: "", caution: "", shared: false }), key = `places ${address("", askOf(f))}`;
   if (!kept.has(key)) {
     const area = f.region ? parseRegion(f.region) : null, word = wordTest(f.q), wanted = f.where.split(",").filter(Boolean), gene = f.gene.toUpperCase();
     kept.set(key, LOCI.filter(locus => {
       const ld = donorOfLocus(locus), lk = CONTIG.get(ld)?.kind, ls = locus.source === "assembled" ? "assembled" : "library", lc = MITOCHONDRIAL.test(locus.chr ?? "") ? "mitochondrial" : "nuclear";
-      return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.group || sampleGroupMatches(SAMPLE_GROUP.get(locus.sample) ?? "", f.group)) && (!f.age || ageMatches(SAMPLE_AGE.get(locus.sample) ?? null, f.age)) && (!f.donor.length || f.donor.includes(ld))
+      return !COUNTED.has(locus.key) && (!f.sample || locus.sample === f.sample) && (!f.group || sampleGroupMatches(SAMPLE_GROUP.get(locus.sample) ?? "", f.group)) && (!f.age || ageMatches(SAMPLE_AGE.get(locus.sample) ?? null, f.age)) && (!f.mod || modMatches(SAMPLE_MOD.get(locus.sample) ?? "bulk", f.mod)) && (!f.ctx || ctxMatches(SAMPLE_CTX.get(locus.sample) ?? "other", f.ctx)) && (!f.donor.length || f.donor.includes(ld))
         && kindMatches(lk, f.kind) && (!f.source || ls === f.source) && (!f.comp || lc === f.comp)
         && (!f.family || donorFamily(ld).toLowerCase() === f.family.toLowerCase())
         && (!f.chr || locus.chr === f.chr)
@@ -195,6 +201,9 @@ function conditions(filter) {
   if (f.sample) put("sample", f.sample);
   if (f.group) put("group", sampleGroupLabel(f.group));
   if (f.age) put("age", ageFilterLabel(f.age));
+  if (f.mod) put("mod", modFilterLabel(f.mod));
+  if (f.ctx) put("ctx", ctxFilterLabel(f.ctx));
+  if (f.proof) put("proof", proofFilterLabel(f.proof));
   if (f.chr) put("chr", f.chr);
   if (f.gene) put("gene", `gene ${f.gene}`);
   if (f.where) put("where", f.where.split(",").map(where => WHERE[where] ?? where).join(" or "));

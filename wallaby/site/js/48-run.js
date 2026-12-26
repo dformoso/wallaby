@@ -91,6 +91,29 @@ function updateRunLive() {
   return true;
 }
 
+function addonsBlock(data) {
+  if (!data) return null;
+  const lr = data.longread ?? {}, ar = data.archive ?? {}, en = data.enriched ?? {};
+  const lrPct = lr.target ? ` (${fixed(clamp((lr.done ?? 0) / lr.target * 100, 0, 100), 1)}%)` : "";
+  const disk = ar.disk_total_gb ? `${fixed(ar.cram_gb ?? 0, 1)} / ${number(ar.disk_total_gb)} GB` : `${fixed(ar.cram_gb ?? 0, 1)} GB`;
+  const isHttp = location.protocol === "http:" || location.protocol === "https:";
+  const enHref = isHttp && /\/out(\/|$)/.test(String(location.pathname ?? "")) ? "../out_enriched/" : "";
+  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched →") : null },
+    facts([
+      { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
+      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} ROI BAMs` : "0 ROI BAMs" } : null,
+      { label: "Archive (.wra.cram)", value: `${number(ar.crams ?? 0)} files`, note: disk },
+      { label: "Offline screening", value: `${number(ar.screened ?? 0)} done`, note: `sen ${number(ar.sentinel ?? 0)} · dn ${number(ar.denovo ?? 0)} · mm2 ${number(ar.mmseqs ?? 0)} · v4 ${number(ar.rescan_v4 ?? 0)}` },
+      en.ready ? { label: "Enriched report", value: "Ready", note: en.updated ? en.updated.slice(0, 16).replace("T", " ") : "" } : null,
+    ]));
+}
+function updateRunAddons() {
+  if (!runLive?.addonsHost || runLive.root.isConnected === false) return false;
+  const blk = addonsBlock(typeof liveAddons !== "undefined" ? liveAddons : META.addons);
+  runLive.addonsHost.hidden = !blk;
+  runLive.addonsHost.replaceChildren(...(blk ? [blk] : []));
+  return true;
+}
 function viewRun() {
   const root = h("div", { class: "stack" }), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
   const liveMore = liveTelemetry.length > 0 && readings.length > (RUN.telemetry?.length ?? 0), head = pageHead("Run & machine", runSub(used, liveMore));
@@ -102,6 +125,10 @@ function viewRun() {
   else root.append(empty("No machine readings", "Not recorded for this run."));
   const pace = cohortPaceBlock(used, readings);
   if (pace) root.append(pace);
+  const addonsHost = h("div"), ab = addonsBlock(typeof liveAddons !== "undefined" ? liveAddons : META.addons);
+  addonsHost.hidden = !ab;
+  if (ab) addonsHost.append(ab);
+  root.append(addonsHost);
   root.append(runFacts());
   const steps = stepTimes();
   if (steps.length) {
@@ -117,7 +144,7 @@ function viewRun() {
   }
   const [jb, sig] = jobsBlock(jobs);
   if (jb) root.append(jb);
-  runLive = charts ? { root, sub: head.querySelector?.(".sub") ?? head.children?.[0]?.children?.[1], tiles, charts, pace, jobs: jb, sig } : null;
+  runLive = charts ? { root, sub: head.querySelector?.(".sub") ?? head.children?.[0]?.children?.[1], tiles, charts, pace, addonsHost, jobs: jb, sig } : null;
   return finish("The run", root, "run");
 }
 

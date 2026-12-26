@@ -862,3 +862,6 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .m-cdl dt{display:grid;gap:4px}.m-cm{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:400}.m-dot-h{cursor:help}
 @media (max-width:760px){.m-page{gap:var(--s-5)}.m-cl li{grid-template-columns:22px 1fr}.m-cl li code,.m-cl li span:last-child{grid-column:2}}
 @media print{.m-nav,.m-ct{display:none!important}}
+.meth-bars{display:grid;gap:6px;max-width:520px}.meth-row{display:grid;grid-template-columns:120px 1fr 48px;align-items:center;gap:10px;font-size:var(--f-1)}.meth-lbl{color:var(--ink-2)}.meth-track{height:12px;border-radius:999px;background:var(--tint-2);overflow:hidden}.meth-track i{display:block;height:100%;border-radius:999px}.meth-track i.human{background:var(--human)}.meth-track i.donor{background:var(--donor)}.meth-val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.asm-seq{max-height:140px;overflow:auto;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mod-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:4px}

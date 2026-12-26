@@ -152,6 +152,7 @@ function Rebuild-Enriched {
     } else {
         Say "WARN rerank exit $LASTEXITCODE"
     }
+    try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
 }
 
 $firstPass = $true
@@ -164,6 +165,8 @@ while ($true) {
     $enrichedIndex = Join-Path $repo (Join-Path $OutRoot "out_enriched\index.html")
     if ($didAny -or ($firstPass -and -not (Test-Path $enrichedIndex))) {
         Rebuild-Enriched
+    } else {
+        try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
     }
     $firstPass = $false
     if (-not $Watch) { break }

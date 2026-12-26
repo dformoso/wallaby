@@ -193,7 +193,7 @@ function drawFoot() {
 // ---------- A run in progress: status.json each second, and results.json when it has changed ----------
 
 const served = location.protocol === "http:" || location.protocol === "https:";
-let changed = performance.now(), lastTime = null, moving = false, pendingRender = false, lastRunPaint = 0; // moving: the time in status.json has changed while this page watched
+let changed = performance.now(), lastTime = null, moving = false, pendingRender = false, lastRunPaint = 0, liveAddons = null; // moving: the time in status.json has changed while this page watched
 const SKEW = 120; // seconds that the clock of the reader's machine may differ from the engine's, and that a busy run may be silent
 
 // How long the run has been silent, in seconds. A page that has just been opened has only the engine's own time to go by. Once that time has been seen
@@ -358,8 +358,20 @@ wireBar();
 wireSearch();
 drawFoot();
 render();
+function pollAddons() {
+  if (!served) return;
+  const tick = async () => {
+    try {
+      const r = await fetch("addons_status.json", { cache: "no-store" });
+      if (r.ok) { liveAddons = await r.json(); if (route.name === "run" && typeof updateRunAddons === "function") updateRunAddons(); }
+    } catch { /* optional file */ }
+    setTimeout(tick, 15000);
+  };
+  setTimeout(tick, 0);
+}
 window.__boot.firstView = Math.round(performance.now()); // milliseconds since the page began to load
 follow();
+pollAddons();
 
 // On paper every fold is open and the drawings are as wide as the paper (A4 or Letter, upright): they are made again for it, and once more for the screen
 addEventListener("beforeprint", () => {
