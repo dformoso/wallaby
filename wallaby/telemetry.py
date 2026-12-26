@@ -164,10 +164,12 @@ class Telemetry:
         if not window:
             return {}
         cpu = sorted(each["cpu"] for each in window)
+        p = 0.95 * (len(cpu) - 1)
+        lo, hi = int(p), min(len(cpu) - 1, int(p) + 1)
         result = {
             "seconds": round(window[-1]["t"] - window[0]["t"], 1),
             "cpu_mean": round(sum(cpu) / len(cpu), 1),
-            "cpu_p95": cpu[int(0.95 * (len(cpu) - 1))],
+            "cpu_p95": round(cpu[lo] + (cpu[hi] - cpu[lo]) * (p - lo), 1),
             "cpu_over_90_share": round(sum(each > 90 for each in cpu) / len(cpu), 2),
             "memory_peak_gb": max(each["memory_gb"] for each in window),
             "read_mb_peak": max(each["read_mb_s"] for each in window),
@@ -209,8 +211,8 @@ class Telemetry:
         thinned = []
         for at in range(0, len(samples), step):
             chunk = samples[at:at + step]
-            keys = [key for key in chunk[0] if key not in ("cores", "t") and all(key in each for each in chunk)]
-            merged = {key: round(sum(each[key] for each in chunk) / len(chunk), 1) for key in keys}
+            keys = sorted({key for each in chunk for key in each if key not in ("cores", "t")})
+            merged = {key: round(sum(each[key] for each in chunk if key in each) / sum(key in each for each in chunk), 1) for key in keys}
             merged["t"] = chunk[0]["t"]
             merged["cores"] = [round(sum(core) / len(chunk)) for core in zip(*(each["cores"] for each in chunk))]
             thinned.append(merged)

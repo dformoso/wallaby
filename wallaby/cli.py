@@ -534,7 +534,7 @@ def command_rescan_archive(arguments):
                     hit_qnames.add(rec.query_name)
         if not hit_qnames:
             found_loci = []
-            totals = {"donor_pairs": 0, "crossing": 0, "split": 0, "alone": 0}
+            totals = {"pairs": 0, "crossing": 0, "split": 0}
         else:
             r1_hit, r2_hit = td / "r1_hit.fq", td / "r2_hit.fq"
             for src_fq, dst_fq in ((r1, r1_hit), (r2, r2_hit)):

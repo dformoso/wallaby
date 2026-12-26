@@ -11,24 +11,29 @@ Retention invariants:
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 USABLE_DECIMAL_GB = 3844.0
 DEFAULT_FLOOR_GB = 150.0
 HIGH_UNMAPPED_FRAC = 0.05
+_NEGATED_RE = re.compile(r"\b(?:non[- ]?(?:cancer\w*|tumou?r\w*|ibd|mucosal)|tumou?r[- ]?free|cancer[- ]?free|(?:hiv|hpv|hbv|ebv|kshv|htlv)[- ]?(?:neg(?:ative)?|uninfected))\b", re.I)
+_MUCOSAL_RE = re.compile(r"\b(?:saliva|buccal|oral|colon|gastric|mucosal|ibd|cf|cystic fibrosis|lung|chlamydia|salmonella|mycobacterium|rickettsia|pylori)\b", re.I)
+_TUMOR_RE = re.compile(r"\b(?:tumou?r\w*|cancer\w*|carcinoma|leuka?emia|lymphoma|glioma|sarcoma|melanoma)\b", re.I)
+_VIRUS_RE = re.compile(r"\b(?:hpv|hbv|ebv|kshv|htlv|hiv)(?:[- ]?(?:pos(?:itive)?|\d+[a-z]?))?\b", re.I)
 
 
 def is_prunable(cram_path, sample_meta=None, has_roi_hit=False, sentinel_done=False, denovo_done=False):
     """Returns `(can_prune: bool, reason: str)` for one `.wra.cram` archive."""
     meta = sample_meta or {}
     grp = str(meta.get("sample_group") or "")
-    blob = " ".join(str(meta.get(k) or "") for k in ("tissue", "tissue_context", "disease", "sample_title", "description")).lower()
-    if any(w in blob for w in ("saliva", "buccal", "oral", "colon", "gastric", "mucosal", "ibd", "cf", "lung", "chlamydia", "salmonella", "mycobacterium", "rickettsia", "pylori")):
+    blob = _NEGATED_RE.sub(" ", " ".join(str(meta.get(k) or "") for k in ("tissue", "tissue_context", "disease", "sample_title", "description")))
+    if _MUCOSAL_RE.search(blob):
         return False, "protected_mucosal_or_infection"
-    if grp in ("primary_tumor", "primary_solid") or "tumor" in blob or "cancer" in blob:
+    if grp in ("primary_tumor", "primary_solid") or _TUMOR_RE.search(blob):
         return False, "protected_tumor_or_solid"
-    if meta.get("virus_positive") or any(v in blob for v in ("hpv", "hbv", "ebv", "kshv", "htlv", "hiv")):
+    if meta.get("virus_positive") or _VIRUS_RE.search(blob):
         return False, "protected_virus_positive"
     if has_roi_hit:
         return False, "protected_roi_hit"
@@ -58,8 +63,8 @@ def scan_archive(archive_dir, metadata=None, roi_samples=(), sentinel_dir=None, 
     plan = []
     for cram in sorted(adir.glob("*.wra.cram")):
         sample = cram.name[:-len(".wra.cram")]
-        s_done = bool(sentinel_dir and (Path(sentinel_dir) / f"{sample}.sentinel.json").exists())
-        d_done = bool(denovo_dir and (Path(denovo_dir) / f"{sample}.denovo.json").exists())
+        s_done = bool(sentinel_dir and ((Path(sentinel_dir) / sample / "sentinel.json").exists() or (Path(sentinel_dir) / f"{sample}.sentinel.json").exists()))
+        d_done = bool(denovo_dir and ((Path(denovo_dir) / sample / "denovo.json").exists() or (Path(denovo_dir) / f"{sample}.denovo.json").exists()))
         can, reason = is_prunable(cram, meta_map.get(sample), sample in roi_set, s_done, d_done)
         plan.append({
             "sample": sample,

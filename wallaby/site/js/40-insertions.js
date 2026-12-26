@@ -64,7 +64,7 @@ function fingerprint(checks) {
 }
 function geneCell(transfer) {
   const { genes, where, nearest } = transfer.v;
-  if (!genes.length) return [h("span", { class: "muted" }, "between genes"), nearest ? [" ", tipOn(h("small", null, `near ${nearest}`), () => geneHoverLines(nearest))] : null];
+  if (!genes.length) return [h("span", { class: "muted" }, where === "intergenic" ? "between genes" : "unannotated"), nearest ? [" ", tipOn(h("small", null, `near ${nearest}`), () => geneHoverLines(nearest))] : null];
   return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", null, short(genes[0], 22)), () => geneHoverLines(genes[0])), " ", h("small", null, WHERE[where] ?? where, genes.length > 1 ? [WHERE[where] || where ? " " : "", tipOn(h("span", null, `and ${plural(genes.length - 1, "more gene")}`), () => genes.slice(1).map(g => { const info = geneInfoOf(g); return info?.name ? `${g} — ${info.name}` : g; }))] : null)];
 }
 
@@ -181,17 +181,18 @@ function sampleGroupChips(f, at = listHref, list = "insertions") {
   return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Group"),
     chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f.group, key: "group-", val: "", list }),
     p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", val: "cohort", list, tip: SG_TIPS.cohort }) : null,
+    f.group === "control" ? chip("Controls only", { href: at(rest), count: nOf("control"), current: true, key: "group-control", val: "control", list }) : null,
     p.map(g => mChip(g.label, "group", g.key, cur, rest, at, nOf(g.key), { mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), list, tip: SG_TIPS[g.key] })));
 }
 function ageChips(filter, at = listHref, list = "insertions") {
   if (!HAS_AGES) return null;
   const f = tidy(filter), rest = without(f, "age"), cur = curOf(f.age, "known"), std = [...AGE_GROUPS.map(g => g.key), ...(SAMPLES.some(s => SAMPLE_AGE.get(s.name) == null) ? ["unknown"] : [])], keys = unique([...std, ...cur]), counts = new Map(keys.map(k => [k, 0]));
-  let total = 0;
-  if (list === "insertions") { const base = select(rest); total = base.length; for (const t of base) { const ages = t.v.samples.map(n => SAMPLE_AGE.get(n) ?? null); for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1); } }
-  else { total = sizeOf(list, rest); for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k })); }
+  let total = 0, nKnown = 0;
+  if (list === "insertions") { const base = select(rest); total = base.length; for (const t of base) { const ages = t.v.samples.map(n => SAMPLE_AGE.get(n) ?? null); if (ages.some(a => ageMatches(a, "known"))) nKnown++; for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1); } }
+  else { total = sizeOf(list, rest); if (f.age === "known") nKnown = sizeOf(list, { ...rest, age: "known" }); for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k })); }
   const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
   return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Age"),
-    chip("All", { href: at(rest), count: total, current: !f.age, key: "age-", val: "", list }), keys.map(k => mChip(lbl(k), "age", k, cur, rest, at, counts.get(k) ?? 0, { list }, std)));
+    chip("All", { href: at(rest), count: total, current: !f.age, key: "age-", val: "", list }), f.age === "known" ? chip(lbl("known"), { href: at(rest), count: nKnown, current: true, key: "age-known", val: "known", list }) : null, keys.map(k => mChip(lbl(k), "age", k, cur, rest, at, counts.get(k) ?? 0, { list }, std)));
 }
 // A menu of one field of the filter: everything, then each value with the rows it would leave
 function fieldMenu(label, field, everything, values, filter, at, list = "insertions") {

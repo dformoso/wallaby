@@ -665,7 +665,7 @@ function geneHoverLines(geneName, { link = true } = {}) {
   if (hits.length) {
     const sampleSet = new Set(hits.flatMap(t => t.v.samples));
     const studySet = new Set([...sampleSet].map(s => BY_SAMPLE.get(s)?.study || s));
-    const best = least(hits.map(t => t.v.tier || 4));
+    const best = least(hits.map(t => t.v.tier || 9)) % 9;
     const wheres = unique(hits.map(t => WHERE[t.v.where] ?? t.v.where).filter(Boolean));
     lines.push(`${plural(hits.length, "putative insertion")} in ${plural(sampleSet.size, "sample")}${studySet.size > 1 ? ` (${plural(studySet.size, "study", "studies")})` : ""} · best ${tierInfo(best).label}${wheres.length ? ` · ${wheres.join("/")}` : ""}`);
     if (MULTI) {

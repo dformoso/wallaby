@@ -103,25 +103,25 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   const dense = placed.length > 250;
   const binTip = (chr, b) => {
     const mixed = b.chrs?.size > 1, lbl = mixed ? [...b.chrs].map(chromosomeLabel).join("/") : chr;
-    const counts = [1, 2, 3, 4].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${tierInfo(t).label.toLowerCase()}`).join(" · ");
+    const counts = [1, 2, 3, 4, 0].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${tierInfo(t).label.toLowerCase()}`).join(" · ");
     const topLine = b.top ? `Top: ${donorShortLabel(b.top.v.donor, 26)}${b.top.v.genes[0] ? ` in ${b.top.v.genes[0]}` : ""}` : "";
     return [`${lbl} · ${plural(b.count, "insertion")}`, ...(counts ? [counts] : []), ...(topLine ? [topLine] : []), mixed ? "Spans multiple chromosomes" : "Click to filter this chromosome"];
   };
   const makeBin = (x, y, w, h, chr, b) => {
     const ok = !(b.chrs?.size > 1) && chr;
-    const r = s("rect", { class: "chr-hit dense-bin", x, y, width: w, height: h, rx: 1, fill: tierFill(b.bestTier), "fill-opacity": 0.85, ...(ok ? { "data-chr": chr } : {}) });
+    const r = s("rect", { class: "chr-hit dense-bin", x, y, width: w, height: h, rx: 1, fill: tierFill(b.bestTier % 9), "fill-opacity": 0.85, ...(ok ? { "data-chr": chr } : {}) });
     tipOn(r, () => binTip(chr, b));
     if (ok) r.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr })));
     return r;
   };
   const addIntoBin = (bins, bi, t) => {
     let b = bins.get(bi);
-    if (!b) { b = { count: 0, bestTier: 4, chr: t.chr, chrs: new Set(), top: t, tiers: [0, 0, 0, 0, 0] }; bins.set(bi, b); }
+    if (!b) { b = { count: 0, bestTier: 9, chr: t.chr, chrs: new Set(), top: t, tiers: [0, 0, 0, 0, 0] }; bins.set(bi, b); }
     b.count++;
     b.chrs.add(t.chr);
     b.chr = b.chrs.size === 1 ? t.chr : "";
-    const tr = t.v.tier || 4;
-    b.tiers[tr] = (b.tiers[tr] ?? 0) + 1;
+    const tr = t.v.tier || 9;
+    b.tiers[tr % 9] = (b.tiers[tr % 9] ?? 0) + 1;
     if (tr < b.bestTier) b.bestTier = tr;
     if (t.v.rank < b.top.v.rank) b.top = t;
   };

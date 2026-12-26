@@ -571,7 +571,7 @@ def summary(pairs, passed, totals, quality, molecules, donor, seconds, gpu=False
         "pairs": pairs, "passed": passed, "bases": totals[:, 1].tolist(), "mean_length": [round(each, 2) for each in lengths],
         "gc": round(gc / max(1, sampled), 5), "q30": round(good / max(1, sampled), 5),
         "quality": [[round(total / count - 33, 2) for total, count in zip(*mate.tolist()) if count] for mate in quality],
-        "duplication": round(1 - len(distinct(molecules)) / max(1, len(molecules)), 5),
+        "duplication": round(1 - len(distinct(molecules)) / len(molecules), 5) if len(molecules) else 0.0,
         "sampled_one_in": SAMPLE, "k": donor.k, "donor_kmers": len(donor.kmers),
         "expected_by_chance": round(donor.by_chance([round(each) for each in lengths]), 6),
         "seconds": round(seconds, 2), "cpu_seconds": round(used.ru_utime + used.ru_stime, 2),

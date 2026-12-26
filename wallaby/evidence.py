@@ -75,7 +75,7 @@ def start_of(segment):
     return (segment.chrom, segment.strand, segment.start if segment.strand == "+" else segment.end)
 
 
-def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None, mismatch_rate=0.0, baseq_mean=0.0, overhang_mismatch_rate=None):
+def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None, mismatch_rate=0.0, baseq_mean=0.0, overhang_mismatch_rate=None, donor_cigars=None):
     """Evidence for one pair, or None when it neither crosses nor contains a junction.
 
     `donor` and `recipient` each hold the segments of mate 1 and mate 2. `kind` fixes the pair's kind
@@ -94,8 +94,8 @@ def classify(sample, name, donor, recipient, passed, rules=Rules(), kind=None, m
         lengths = dict(rules.circular)
         found = [each._replace(donor=fold(each.donor, lengths[each.donor_chrom])) if each.donor_chrom in lengths else each
                  for each in found]
-        donor = tuple(tuple(part for each in mate for part in (unwrap(each, lengths[each.chrom]) if each.chrom in lengths else [each]))
-                      for mate in donor)
+        donor = tuple(tuple(part for i, each in enumerate(mate) for part in (unwrap(each, lengths[each.chrom], donor_cigars.get((mi, i)) if donor_cigars else None) if each.chrom in lengths else [each]))
+                      for mi, mate in enumerate(donor))
     primary = [each for each in (*donor[0], *donor[1], *recipient[0], *recipient[1]) if each.primary]
     return Evidence(
         sample, name, kind, found, donor, recipient,
@@ -179,9 +179,16 @@ def read_evidence(sample, donor_bam, recipient_bam, rules=Rules(), q_mode="keep"
         else:
             quals = [q for rec in primaries if rec is not None and rec.query_qualities for q in rec.query_qualities]
             bq_mean = round(sum(quals) / len(quals), 1) if quals else 0.0
+        donor_cigars, seg_idx = {}, [0, 0]
+        for rec in group:
+            if not rec.is_unmapped:
+                mi = 1 if rec.is_read2 else 0
+                donor_cigars[(mi, seg_idx[mi])] = rec.cigarstring
+                seg_idx[mi] += 1
         evidence = classify(
             sample, name, donor, recipient, passed, rules,
             mismatch_rate=mm_rate, baseq_mean=bq_mean, overhang_mismatch_rate=donor_mm_rate,
+            donor_cigars=donor_cigars,
         )
         if evidence:
             found.append(evidence)

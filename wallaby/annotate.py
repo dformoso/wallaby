@@ -132,9 +132,11 @@ def load_genes(path):
             exons[chrom].append((start, end, name))
             low, high = from_exons[chrom].get(name, (start, end))
             from_exons[chrom][name] = (min(low, start), max(high, end))
-    if not bodies:  # no gene lines, as in some UCSC files: a gene runs from its first exon to its last
-        for chrom, found in from_exons.items():
-            bodies[chrom] = [(low, high, name, ".") for name, (low, high) in found.items()]
+    for chrom, found in from_exons.items():  # synthesize bodies for genes lacking explicit gene lines (incl. mixed GTF/GFF3)
+        have = {name for _, _, name, _ in bodies[chrom]}
+        for name, (low, high) in found.items():
+            if name not in have:
+                bodies[chrom].append((low, high, name, "."))
     return Genes(bodies, exons)
 
 

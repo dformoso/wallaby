@@ -515,14 +515,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     set textContent(value) { this.text = String(value); this.children = []; }
     findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
   }
-  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "47-sequence", "48-run", "49-help"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "47-sequence", "48-run", "49-help", "90-check"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -2987,6 +2987,93 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // [V12] app.js pollAddons prefers ../out/addons_status.json on /out_enriched/ with fallback
     const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
     assert.ok(appSrc.includes("../out/addons_status.json") && appSrc.includes('fetch("addons_status.json"') && appSrc.includes("out_enriched"));
+  });
+  check("Round 4 regressions: C4 rawRow/belongs parity, V1 chips, V2 unannotated, V3 teFold TSD, V4 lazy donor_junctions, V5 ungraded tier0, V6 mStats exact", () => {
+    // [C4] rawRow falls back to breakpoint.donor_chrom and belongs does not allow empty raw.donor to match
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: undefined, breakpoint: joinFor(100, { donor_chrom: "NC_002" }) }]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "NC_001", label: "D1", kind: "virus", length: 1000 }, { name: "NC_002", label: "D2", kind: "virus", length: 1000 }] },
+    });
+    assert.equal(dom.rawRow(dom.TRANSFERS[0]).donor, "NC_002");
+    assert.equal(dom.belongs(dom.TRANSFERS[0], dom.tidy({ donor: ["NC_001"] })), false);
+    assert.equal(dom.belongs(dom.TRANSFERS[0], dom.tidy({ donor: ["NC_002"] })), true);
+    // [V1] sampleGroupChips(?group=control) & ageChips(?age=known) emit aria-current="true"
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
+      samples: [
+        { name: "S1", stage: "done", donor_age: "30", sample_group: "primary_solid" },
+        { name: "S2", stage: "done", donor_age: "40", sample_group: "control_cell_line" },
+      ],
+    });
+    const igCtl = dom.sampleGroupChips({ group: "control" }, f => `#/insertions?group=${f.group ?? ""}`);
+    assert.equal(igCtl.findAll(n => n.attrs["aria-current"] === "true" && n.attrs["data-val"] === "control").length, 1, "insertions control chip active");
+    const iaKnown = dom.ageChips({ age: "known" }, f => `#/insertions?age=${f.age ?? ""}`);
+    assert.equal(iaKnown.findAll(n => n.attrs["aria-current"] === "true" && n.attrs["data-val"] === "known").length, 1, "insertions known age chip active");
+    // [V2] empty genes & empty where renders unannotated, not between genes
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), genes: "", where: "" },
+        { ...engineCall(2, { tier: 1 }), genes: "", where: "intergenic" },
+      ]),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, annotated: true },
+    });
+    assert.equal(dom.geneCell(dom.TRANSFERS[0])[0].textContent, "unannotated");
+    assert.equal(dom.geneCell(dom.TRANSFERS[1])[0].textContent, "between genes");
+    const ovHot = new FakeNode("div");
+    dom.drawOverviewHotspots(ovHot, { tier: "all" }, dom.TRANSFERS);
+    assert.ok(ovHot.textContent.includes("unannotated") && ovHot.textContent.includes("between genes"), `drawOverviewHotspots: ${ovHot.textContent}`);
+    // [V3] teFold shows single expected TSD value when [5, 5]
+    dom.adopt(documentOf(NEW_LEGEND, [{
+      ...engineCall(1, { tier: 1 }),
+      te_fingerprint: { family: "HIV-1", class: "retrovirus", verdict: "canonical_transposition", terminal: "LTR", termini_ok: true, left_at_end: true, right_at_end: true, observed_tsd_bp: 5, expected_tsd: [5, 5], vector_risk: false },
+    }]));
+    const insNode = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    const teFoldEl = insNode.findAll(n => n.tag === "details" && n.textContent.includes("Mechanistic fingerprint"))[0];
+    teFoldEl.make?.();
+    const teFoldText = teFoldEl.textContent;
+    assert.ok(teFoldText.includes("expected 5 bp") && !teFoldText.includes("5–5"), `teFold TSD: ${teFoldText}`);
+    // [V4] viewDonors library fold computes joins lazily when opened
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
+      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000, genes: [] }, { name: "d2", label: "D2", kind: "virus", length: 1000, genes: [] }] },
+      donor_junctions: [{ transfer: 1, contig: "d1", pos: 10, flank: "L", orientation: "+", fragments: 3 }],
+    });
+    const donorsNode = dom.viewDonors({ args: [], query: new URLSearchParams() }).node;
+    const libFold = donorsNode.findAll(n => n.tag === "details" && n.textContent.includes("The whole library in numbers"))[0];
+    assert.ok(libFold, "library fold present");
+    libFold.make?.();
+    assert.ok(libFold.textContent.includes("Joins read through1") && libFold.textContent.includes("on 1 donor"), `library fold joins: ${libFold.textContent}`);
+    // [V5] ungraded tier 0 stays Not graded (not Weak) in viewGenes hotspots, geneHoverLines, and genomeStrip
+    const doc0 = {
+      ...documentOf(null, [
+        { ...engineCall(1, { tier: 0 }), chr: "chr1", start: 100, stop: 200, genes: "G0", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 0 }), chr: "chr1", start: 300, stop: 400, genes: "G0", samples: ["S2"], n_samples: 1 },
+      ]),
+      meta: { annotated: true, finished: true, graded: false },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
+      recipient: { name: "hg38", chromosomes: [["chr1", 10000]] },
+      hotspots: [{ chr: "chr1", start: 100, stop: 400, transfers: [1, 2] }],
+    };
+    dom.adopt(doc0);
+    assert.ok(dom.geneHoverLines("G0").some(l => l.includes("Not graded")), `geneHoverLines tier 0: ${dom.geneHoverLines("G0")}`);
+    const vg0 = dom.viewGenes({ args: [], query: new URLSearchParams() }).node;
+    assert.ok(vg0.textContent.includes("Not graded") && !vg0.textContent.includes("Weak"), `viewGenes tier 0: ${vg0.textContent}`);
+    // dense genomeStrip bin tip
+    const dense0 = Array.from({ length: 260 }, (_, i) => ({ ...engineCall(i + 1, { tier: 0 }), chr: "chr1", start: 100 + i, stop: 120 + i, samples: ["S1"], n_samples: 1 }));
+    dom.adopt({ ...doc0, transfers: dense0 });
+    const gs0 = new FakeNode("div"); gs0.clientWidth = 400;
+    dom.genomeStrip(gs0, dom.TRANSFERS, "band");
+    const db0 = gs0.findAll(n => (n.attrs.class ?? "").includes("dense-bin"))[0];
+    assert.ok(readTip(db0).includes("not graded") && !readTip(db0).includes("weak"), `genomeStrip tier 0 bin tip: ${readTip(db0)}`);
+    // [V6] mStats marks median depth exact only when every defined SAMPLE_DEPTH entry is exact
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      samples: [
+        { name: "S1", stage: "done", sequenced: 310_000_000, read_length: 150 },
+        { name: "S2", stage: "done", estimated_depth_x: 32 },
+      ],
+    });
+    assert.ok(dom.mStats().medDepth.startsWith("~"), `mixed cohort mStats medDepth should have ~, got ${dom.mStats().medDepth}`);
   });
 }
 

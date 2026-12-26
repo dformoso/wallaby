@@ -249,6 +249,16 @@ def test_the_command_line(tmp_path):
     assert done.returncode == 1 and done.stderr.startswith("gate: ") and "is it complete?" in done.stderr and "Traceback" not in done.stderr
 
 
+def test_summary_duplication_is_zero_when_no_molecules_sampled():
+    from types import SimpleNamespace
+    import numpy as np
+    totals = np.zeros((2, 5), dtype=np.int64)
+    quality = np.zeros((2, 2, 10), dtype=np.int64)
+    donor = SimpleNamespace(k=15, kmers=[1], by_chance=lambda _: 0.0)
+    stats = g.summary(0, 0, totals, quality, np.empty(0, dtype=np.uint64), donor, 0.1)
+    assert stats["duplication"] == 0.0
+
+
 @pytest.mark.skipif(not all(shutil.which(each) for each in ("fastp", "bwa-mem2", "samtools")), reason="needs the engine's tools")
 def test_every_pair_that_the_whole_scan_keeps_gets_through(tmp_path):
     """On simulated reads with planted transfers: trimming and aligning all the reads finds no pair that the gate drops."""

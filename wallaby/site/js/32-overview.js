@@ -934,13 +934,13 @@ function drawOverviewHotspots(host, filter, rows) {
       ? (recurrent.length
         ? tableFrom({
             head: ["Place", ANNOTATED ? "Gene" : "Donor", "Samples", ...(hasStudy ? ["Studies"] : []), "Evidence"],
-            rows: recurrent.map(t => [tipOn(h("a", { href: insertionHref(t) }, t.v.locusText), () => chrHoverLines(t.chr)), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.nsamples, ...(hasStudy ? [studyCountOf(t)] : []), evidence(t.v.tier)]),
+            rows: recurrent.map(t => [tipOn(h("a", { href: insertionHref(t) }, t.v.locusText), () => chrHoverLines(t.chr)), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : t.v.where === "intergenic" ? "between genes" : "unannotated") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.nsamples, ...(hasStudy ? [studyCountOf(t)] : []), evidence(t.v.tier)]),
           })
         : h("p", { class: "muted" }, "No shared sites (2+ samples)."))
       : (rows.length
         ? tableFrom({
             head: ["Place", ANNOTATED ? "Gene" : "Donor", "Pairs", "Evidence"],
-            rows: rows.slice(0, 10).map(t => [tipOn(h("a", { href: insertionHref(t) }, t.v.locusText), () => chrHoverLines(t.chr)), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : "between genes") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.crossing, evidence(t.v.tier)]),
+            rows: rows.slice(0, 10).map(t => [tipOn(h("a", { href: insertionHref(t) }, t.v.locusText), () => chrHoverLines(t.chr)), ANNOTATED ? (t.v.genes[0] ? tipOn(h("a", { href: geneHref(t.v.genes[0], askOf(filter)) }, t.v.genes[0]), () => geneHoverLines(t.v.genes[0])) : t.v.where === "intergenic" ? "between genes" : "unannotated") : tipOn(h("span", null, donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), t.v.crossing, evidence(t.v.tier)]),
           })
         : h("p", { class: "muted" }, "None match.")));
 

@@ -102,7 +102,7 @@ function viewGenes(route) {
       { key: "found", label: "Calls", numeric: true, render: row => tally({ ...filter, region: row.area }), value: row => row.rows.length },
       { key: "span", label: "Length", numeric: true, render: row => distance(row.spot.stop - row.spot.start), value: row => row.spot.stop - row.spot.start },
       { key: "genes", label: "Genes", wrap: true, render: row => (unique(row.rows.flatMap(transfer => transfer.v.genes)).length ? geneListTips(unique(row.rows.flatMap(transfer => transfer.v.genes)), 5, filter) : ANNOTATED ? "none" : "–"), value: row => row.spot.genes ?? "" },
-      { key: "best", label: "Best", render: row => evidence(least(row.rows.map(transfer => transfer.v.tier || 4))), value: row => least(row.rows.map(transfer => transfer.v.tier || 4)) },
+      { key: "best", label: "Best", render: row => evidence(least(row.rows.map(transfer => transfer.v.tier || 9)) % 9), value: row => least(row.rows.map(transfer => transfer.v.tier || 9)) },
     ], spots, { id: "hotspots", list: "hotspots", limit: 50, rowHref: row => listHref({ ...filter, region: row.area }), label: "Hotspots" })));
   return finish(ANNOTATED ? "Genes hit" : "Hotspots", root, "genes");
 }

@@ -90,3 +90,17 @@ def test_overlapping_handles_nested_long_and_boundary_intervals():
     assert found.overlapping("exon", "chr1", 506, 520) == []
     assert found.overlapping("exon", "chr1", 505, 505) == ["SHORT"]
     assert found.overlapping("gene", "chr9", 10, 20) == []
+
+
+def test_load_genes_synthesizes_bodies_for_missing_chrom_in_mixed_gtf(tmp_path):
+    from wallaby.annotate import load_genes
+    gtf = tmp_path / "mixed.gtf"
+    gtf.write_text(
+        "chr1\tsrc\tgene\t100\t500\t.\t+\t.\tgene_name \"G1\";\n"
+        "chr1\tsrc\texon\t100\t200\t.\t+\t.\tgene_name \"G1\";\n"
+        "chr2\tsrc\texon\t300\t400\t.\t+\t.\tgene_name \"G2\";\n",
+        encoding="utf-8",
+    )
+    loaded = load_genes(gtf)
+    assert loaded.has("chr1") and loaded.has("chr2")
+    assert loaded.context("chr2", 320, 350) == {"genes": ["G2"], "where": "exon"}

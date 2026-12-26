@@ -319,7 +319,7 @@ def gate_usable():
 def gate_threads(granted):
     """Threads for the gate, fastp, the aligner and samtools in a scan that starts with the gate."""
     unpacking = 4 if granted >= 6 else 2 if granted >= 3 else 1
-    return unpacking, 1, max(1, granted - unpacking - 1), 1
+    return unpacking, 1, max(1, granted - unpacking - 2), 1
 
 
 def told(report, first_file):

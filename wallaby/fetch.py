@@ -40,7 +40,7 @@ def parse_report(text, accession):
     for url, md5, size in files:
         for number in "12":
             if url.endswith(f"_{number}.fastq.gz"):
-                mates[number] = ("https://" + url, md5, int(size))
+                mates[number] = ("https://" + url, md5, int(size or 0))
     return [mates["1"], mates["2"]] if len(mates) == 2 else []
 
 

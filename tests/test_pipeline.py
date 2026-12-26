@@ -48,3 +48,10 @@ def test_the_page_data_is_complete(run):
     assert results["version"] == 3 and results["meta"]["headline"]
     assert all(each["stage"] == "done" for each in results["samples"])
     assert results["run"]["usage"]["seconds"] > 0 and results["run"]["jobs"]
+
+
+def test_gate_threads_does_not_oversubscribe():
+    from wallaby.pipeline import gate_threads
+    for granted in (7, 8, 10, 16):
+        assert sum(gate_threads(granted)) <= granted, (granted, gate_threads(granted))
+    assert gate_threads(10) == (4, 1, 4, 1)

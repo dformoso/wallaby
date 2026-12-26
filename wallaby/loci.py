@@ -329,8 +329,8 @@ def best_join(points, calling):
 
 def dedup_sample_counts(sample_loci):
     """Sums counts for one sample's loci, subtracting bridging pairs shared across `detail`."""
-    totals = {k: sum(l[k] for l in sample_loci) for k in ("reads", "fragments", "split", "discordant")}
-    totals["unique"] = sum(l.get("unique", l["fragments"]) for l in sample_loci)
+    totals = {k: sum(l.get(k, l.get("reads", 0) if k == "fragments" else 0) for l in sample_loci) for k in ("reads", "fragments", "split", "discordant")}
+    totals["unique"] = sum(l.get("unique", l.get("fragments", l.get("reads", 0))) for l in sample_loci)
     totals["dup_d"] = 0
     with_det = [l for l in sample_loci if l.get("detail")]
     if len(with_det) < 2:

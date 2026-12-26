@@ -65,10 +65,12 @@ function viewDonors(route) {
     { key: "genes", label: "Genes", numeric: true, render: row => (row.contig.genes.length ? number(row.contig.genes.length) : "–"), value: row => row.contig.genes.length },
   ], rows, { id: "donors", list: "donors", rowHref: row => donorHref(row.contig.name, { tier: ask.tier }), label: "Donor sequences" })
     : h("div", { "data-list": "donors", "data-rows": 0 }, empty("No donor by that name", h("p", { class: "ways" }, h("a", { class: "btn", href: address("donors", { all: true }) }, `Show all ${number(CONTIGS.length)}`)))));
-  const joins = CONTIGS.flatMap(contig => (byDonor.has(contig.name) ? joinsAlong(contig.name, { tier: ask.tier }) : []));
-  root.append(h("div", { class: "folds" }, fold("The whole library in numbers", () => facts([{ label: "Sequences", value: number(CONTIGS.length), note: KINDS.map(kind => `${number(CONTIGS.filter(contig => contig.kind === kind).length)} ${kindName(kind).toLowerCase()}`).join(", ") },
-    { label: "Bases in all", value: number(sum(CONTIGS, "length")), note: `carried in this page for ${number(CONTIGS.filter(contig => contig.sequence).length)} of them` }, { label: "Genes marked", value: number(sum(CONTIGS, contig => contig.genes.length)) },
-    { label: "Joins read through", value: number(joins.length), note: `of the ${levelled({ tier: ask.tier })}, on ${plural(unique(joins.map(join => join.contig)).length, "donor")}` }]), { id: "library" })));
+  root.append(h("div", { class: "folds" }, fold("The whole library in numbers", () => {
+    const ids = new Set(select({ tier: ask.tier }).map(t => t.id)), joins = (DOC?.donor_junctions ?? TRANSFERS.flatMap(t => t.v.joins.filter(j => j.donor != null).map(j => ({ transfer: t.id, contig: j.donor_chrom ?? t.v.donor })))).filter(j => ids.has(j.transfer) && CONTIG.has(j.contig));
+    return facts([{ label: "Sequences", value: number(CONTIGS.length), note: KINDS.map(kind => `${number(CONTIGS.filter(contig => contig.kind === kind).length)} ${kindName(kind).toLowerCase()}`).join(", ") },
+      { label: "Bases in all", value: number(sum(CONTIGS, "length")), note: `carried in this page for ${number(CONTIGS.filter(contig => contig.sequence).length)} of them` }, { label: "Genes marked", value: number(sum(CONTIGS, contig => contig.genes.length)) },
+      { label: "Joins read through", value: number(joins.length), note: `of the ${levelled({ tier: ask.tier })}, on ${plural(unique(joins.map(join => join.contig)).length, "donor")}` }]);
+  }, { id: "library" })));
   return finish("Donors", root, "donors");
 }
 

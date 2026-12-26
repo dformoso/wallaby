@@ -141,3 +141,20 @@ def test_a_hard_clip_beside_a_soft_one_counts_with_it():
     assert (both.before, both.read_start, both.read_end) == (15, 15, 65)
     after = segment_of("chr", 100, 0, "50M10S5H", 60)
     assert (after.after, after.read_start, after.read_end) == (15, 0, 50)
+
+
+def test_unwrap_handles_indels_with_cigar_and_clamps_without_cigar():
+    # 1 bp deletion before circular origin (7905): 20M1D80M spans 7855..7955 (101 ref, 100 read)
+    fwd = seg("donor", 7855, 7955, "+", 0, 100)
+    f1, f2 = unwrap(fwd, 7905, cigar="20M1D80M")
+    assert (f1.read_start, f1.read_end) == (0, 50)
+    assert (f2.read_start, f2.read_end) == (50, 100)
+    # 1 bp insertion before origin: 20M1I79M spans 7855..7953 (99 ref, 100 read)
+    fi1, fi2 = unwrap(seg("donor", 7855, 7953, "+", 0, 100), 7905, cigar="20M1I79M")
+    assert (fi1.read_start, fi1.read_end) == (0, 52)
+    assert (fi2.read_start, fi2.read_end) == (52, 100)
+    # Extreme 11 bp deletion without cigar clamps instead of emitting negative lengths
+    for strand in ("+", "-"):
+        a, b = unwrap(seg("donor", 7885, 7915, strand, 0, 20), 7905)
+        assert a.length >= 0 and b.length >= 0
+        assert a.read_start >= 0 and b.read_start >= 0 and a.read_end <= 20 and b.read_end <= 20

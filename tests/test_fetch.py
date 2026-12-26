@@ -224,3 +224,12 @@ def test_run_restarts_aria2c_when_download_limit_changes(tmp_path, monkeypatch):
     assert "--max-overall-download-limit" not in calls[1].cmd
     assert calls[1].cmd[calls[1].cmd.index("-x") + 1] == "16"
     assert calls[1].cmd[calls[1].cmd.index("-s") + 1] == "64"
+
+
+def test_parse_report_handles_empty_fastq_bytes():
+    rep = ("run_accession\tfastq_ftp\tfastq_md5\tfastq_bytes\n"
+           "SRR1\tftp.x/SRR1_1.fastq.gz;ftp.x/SRR1_2.fastq.gz\ta;b\t;123\n")
+    assert fetch.parse_report(rep, "SRR1") == [
+        ("https://ftp.x/SRR1_1.fastq.gz", "a", 0),
+        ("https://ftp.x/SRR1_2.fastq.gz", "b", 123),
+    ]

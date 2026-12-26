@@ -35,7 +35,7 @@ function Is-Daytime {
     return ($h -ge $StartHour) -or ($h -lt $EndHour)
 }
 function Get-TargetKbps {
-    return [math]::Max(100, [int][math]::Floor($DayMbps * 1000.0 / 8.0 / [math]::Max(1, $Downloads)))
+    return [math]::Max(100, [int][math]::Floor($DayMbps * 1000000.0 / 8.0 / 1024.0 / [math]::Max(1, $Downloads)))
 }
 function Read-LimitFile {
     if (-not (Test-Path $limitFile)) { return $null }

@@ -51,17 +51,37 @@ def fold(position, length):
     return (position - 1) % length + 1
 
 
-def unwrap(segment, length):
+def unwrap(segment, length, cigar=None):
     """The segment of a circular genome as one or two segments that stay within 1..length.
 
     The genome was aligned with its first bases repeated at the end, so that a read that runs over
     the end and on to the start matches in one piece. Such a segment is cut at the end here.
+    When `cigar` is supplied, the split walks CIGAR ops so indels before `length` do not shift read coordinates.
     """
     if segment.start > length:
         return [segment._replace(start=segment.start - length, end=segment.end - length)]
     if segment.end <= length:
         return [segment]
-    inside = length - segment.start + 1  # bases of the segment before the end of the genome
+    if cigar:
+        ref_pos, inside = segment.start, 0
+        for size_s, op in CIGAR.findall(cigar):
+            size = int(size_s)
+            if op in "M=X":
+                if ref_pos + size - 1 <= length:
+                    inside += size
+                    ref_pos += size
+                else:
+                    inside += max(0, length - ref_pos + 1)
+                    break
+            elif op in "DN":
+                ref_pos += size
+                if ref_pos > length:
+                    break
+            elif op == "I" and ref_pos <= length:
+                inside += size
+    else:
+        inside = length - segment.start + 1  # bases of the segment before the end of the genome
+    inside = max(0, min(segment.length, inside))
     if segment.strand == "+":  # the read runs along the genome, so it meets the end part first
         cut = segment.read_start + inside
         before_end, after_end = (segment.read_start, cut), (cut, segment.read_end)

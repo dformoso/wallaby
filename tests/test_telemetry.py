@@ -96,3 +96,17 @@ def test_down_mbps_sampling_summary_and_series(monkeypatch):
     assert summary["down_mbps_mean"] == 16.7
     thinned = each.series(points=1)
     assert len(thinned) == 1 and thinned[0]["down_mbps"] == 16.7
+
+
+def test_summary_p95_interpolates_and_series_unions_partial_keys():
+    each = telemetry()
+    each.samples = [
+        {"t": 0.0, "cpu": 10.0, "memory_gb": 2.0, "read_mb_s": 0.0, "write_mb_s": 0.0, "cores": [10]},
+        {"t": 10.0, "cpu": 20.0, "memory_gb": 2.0, "read_mb_s": 0.0, "write_mb_s": 0.0, "cores": [20]},
+    ]
+    each.host = [(each.begun_epoch, {"gpu": 50.0})]
+    s = each.summary()
+    assert s["cpu_p95"] == 19.5
+    assert s["gpu_mean"] == 50.0
+    thinned = each.series(points=1)
+    assert thinned[0]["gpu"] == 50.0
