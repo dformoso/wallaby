@@ -2338,6 +2338,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       assert.equal(liveRun.findAll(n => n.tag === "svg")[0], firstSvg, "updateRunLive reuses SVG node");
       assert.match(liveRun.textContent, /Download112\.5 Mbps/, "updateRunLive updates live download value in place");
       assert.ok(app.includes("updateRunLive()"), "app.js uses updateRunLive() inside paintStatus");
+      assert.ok(app.includes('"../out/status.json"') && app.includes('first.endsWith("status.json")'), "app.js routes out_enriched status.json polling to ../out/status.json");
       dom.setLiveTelemetry([]);
       const foldDetails = liveRun.findAll(n => n.tag === "details" && (n.textContent ?? "").includes("Machine usage table"))[0];
       assert.ok(foldDetails, "Machine usage table fold missing");

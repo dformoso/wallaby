@@ -216,7 +216,8 @@ function follow() {
   if (!served || META.finished !== false || following) return;
   following = true;
   $("live").hidden = false;
-  poll("status.json", 1000, paintStatus);
+  const statusUrl = /\/out_enriched(\/|$)/.test(String(location.pathname ?? "")) ? "../out/status.json" : "status.json";
+  poll(statusUrl, 1000, paintStatus, statusUrl !== "status.json" ? { instead: "status.json" } : undefined);
   poll("results.page.json", 4000, update, { ask: true, instead: "results.json" }); // the packed form of results.json; a run that does not write it, or not yet, has the whole results.json instead
   render({ keep: true });
 }
@@ -247,13 +248,13 @@ function poll(first, every, use, { ask = false, instead = "" } = {}) {
     if (META.finished !== false) return;
     const found = (await read(first)) || (instead !== "" && (await read(instead)));
     trouble = found ? 0 : trouble + 1;
-    if (first === "status.json") {
+    if (first.endsWith("status.json")) {
       $("live").classList.toggle("lost", trouble > 2);
       if (trouble > 2) { say($("live-state"), "No contact"); say($("live-count"), ""); say($("live-active"), "The run cannot be followed: status.json cannot be read, so this may be a saved copy of a run that has stopped. Trying again."); }
     }
     setTimeout(tick, trouble > 2 ? 5000 : every);
   };
-  setTimeout(tick, first === "status.json" ? 0 : every);
+  setTimeout(tick, first.endsWith("status.json") ? 0 : every);
 }
 
 function paintStatus(status) {
