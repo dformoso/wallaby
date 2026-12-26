@@ -303,6 +303,7 @@ i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{backgrou
 .ctx-out { background: var(--ok); }
 .ctx-in { background: var(--warn); }
 .ctx-bio { background: var(--k-virus); }
+.ctx-other { background: var(--edge); }
 .ctx-vec { background: var(--k-vec); }
 .ctx-ctrl { background: var(--k-ctrl); }
 .te-diagram { width: 100%; max-width: 560px; height: auto; }

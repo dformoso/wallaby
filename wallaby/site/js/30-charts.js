@@ -91,31 +91,39 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   if (!CHROM.size) { host.append(h("p", { class: "muted" }, "Chromosome lengths unavailable.")); return; }
   const placed = transfers.filter(transfer => CHROM.has(transfer.chr));
   const placedIds = new Set(placed.map(transfer => transfer.id));
-  const activeSpots = (DOC?.hotspots ?? []).filter(spot => CHROM.has(spot.chr) && (spot.transfers ?? []).filter(id => placedIds.has(id)).length >= 2);
+  const activeSpots = (DOC?.hotspots ?? []).filter(spot => {
+    if (!CHROM.has(spot.chr)) return false;
+    const hit = (spot.transfers ?? []).map(id => BY_ID.get(id)).filter(t => t && placedIds.has(t.id));
+    return hit.length >= 2 && new Set(hit.flatMap(t => t.v.samples)).size >= 2;
+  });
   const off = transfers.length - placed.length;
   const width = widthOf(host), narrow = width < 560;
   const marks = [];
   let svg;
   const dense = placed.length > 250;
   const binTip = (chr, b) => {
+    const mixed = b.chrs?.size > 1, lbl = mixed ? [...b.chrs].map(chromosomeLabel).join("/") : chr;
     const counts = [1, 2, 3, 4].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${tierInfo(t).label.toLowerCase()}`).join(" · ");
     const topLine = b.top ? `Top: ${donorShortLabel(b.top.v.donor, 26)}${b.top.v.genes[0] ? ` in ${b.top.v.genes[0]}` : ""}` : "";
-    return [`${chr} · ${plural(b.count, "insertion")}`, ...(counts ? [counts] : []), ...(topLine ? [topLine] : []), "Click to filter this chromosome"];
+    return [`${lbl} · ${plural(b.count, "insertion")}`, ...(counts ? [counts] : []), ...(topLine ? [topLine] : []), mixed ? "Spans multiple chromosomes" : "Click to filter this chromosome"];
   };
   const makeBin = (x, y, w, h, chr, b) => {
-    const r = s("rect", { class: "chr-hit dense-bin", x, y, width: w, height: h, rx: 1, fill: tierFill(b.bestTier), "fill-opacity": 0.85, "data-chr": chr });
+    const ok = !(b.chrs?.size > 1) && chr;
+    const r = s("rect", { class: "chr-hit dense-bin", x, y, width: w, height: h, rx: 1, fill: tierFill(b.bestTier), "fill-opacity": 0.85, ...(ok ? { "data-chr": chr } : {}) });
     tipOn(r, () => binTip(chr, b));
-    r.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr })));
+    if (ok) r.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr })));
     return r;
   };
   const addIntoBin = (bins, bi, t) => {
     let b = bins.get(bi);
-    if (!b) { b = { count: 0, bestTier: 4, chr: t.chr, top: t, tiers: [0, 0, 0, 0, 0] }; bins.set(bi, b); }
+    if (!b) { b = { count: 0, bestTier: 4, chr: t.chr, chrs: new Set(), top: t, tiers: [0, 0, 0, 0, 0] }; bins.set(bi, b); }
     b.count++;
+    b.chrs.add(t.chr);
+    b.chr = b.chrs.size === 1 ? t.chr : "";
     const tr = t.v.tier || 4;
     b.tiers[tr] = (b.tiers[tr] ?? 0) + 1;
     if (tr < b.bestTier) b.bestTier = tr;
-    if (t.v.rank < b.top.v.rank) { b.top = t; b.chr = t.chr; }
+    if (t.v.rank < b.top.v.rank) b.top = t;
   };
   if (mode === "tracks") {
     const canon = [...CHROM.keys()].filter(name => /^(?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M|MT)$/i.test(name));

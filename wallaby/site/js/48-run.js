@@ -22,28 +22,41 @@ function effectiveRunReadings() {
   return extra.length ? [...base, ...extra] : base;
 }
 
-function effectiveRunUsage(readings) {
-  const used = RUN.usage ?? {};
-  if (!readings.length) return used;
-  const downs = readings.map(r => r.down_mbps).filter(finite);
-  const net = downs.length ? { down_mbps_now: downs.at(-1), down_mbps_mean: downs.reduce((a, b) => a + b, 0) / downs.length, down_mbps_peak: top(downs) } : {};
-  const lastT = readings.at(-1).t;
-  if (used.seconds != null && used.seconds >= lastT - 5 && used.cpu_mean != null) return { ...used, ...net };
-  const cpus = readings.map(r => r.cpu).filter(finite).sort((a, b) => a - b);
-  const gpus = readings.map(r => r.gpu).filter(finite);
-  const gmem = readings.map(r => r.gpu_memory_gb).filter(finite);
-  const computed = {
-    seconds: lastT,
-    cpu_mean: cpus.length ? cpus.reduce((a, b) => a + b, 0) / cpus.length : null,
-    cpu_over_90_share: cpus.length ? cpus.filter(v => v >= 90).length / cpus.length : null,
-    cpu_p95: cpus.length ? cpus[Math.min(cpus.length - 1, Math.floor((cpus.length - 1) * 0.95))] : null,
-    memory_peak_gb: top(readings.map(r => r.memory_gb ?? 0)),
-    read_mb_peak: top(readings.map(r => r.read_mb_s ?? 0)),
-    write_mb_peak: top(readings.map(r => r.write_mb_s ?? 0)),
-    ...(gpus.length ? { gpu_mean: gpus.reduce((a, b) => a + b, 0) / gpus.length, gpu_peak: top(gpus) } : {}),
-    ...(gmem.length ? { gpu_memory_peak_gb: top(gmem) } : {}),
+const maxFin = a => { const f = a.filter(finite); return f.length ? Math.max(...f) : null; };
+function effectiveRunUsage(r) {
+  const u = RUN.usage ?? {};
+  if (!r.length) return u;
+  const lastT = r.at(-1).t, t0 = r[0].t, dn = r.map(x => x.down_mbps).filter(finite).at(-1);
+  const avgW = (rows, ws, fn, b, bw = 0) => {
+    let v0 = finite(b) ? b : null, same = 1, s = v0 != null ? v0 * bw : 0, tw = v0 != null ? bw : 0;
+    for (let i = 0; i < rows.length; i++) { const v = fn(rows[i]); if (finite(v)) { if (v0 == null) v0 = v; else if (v !== v0) same = 0; s += v * ws[i]; tw += ws[i]; } }
+    return tw > 0 ? (same ? v0 : s / tw) : null;
   };
-  return { ...used, ...computed, ...net };
+  const dts = a => { const w = a.map((x, i) => (i ? Math.max(0, x.t - a[i - 1].t) : 1)); if (a.length > 1) w[0] = median(w.slice(1).filter(d => d > 0)) || 1; return w; };
+  const over90 = x => (finite(x.cpu) ? +(x.cpu > 90) : null), pk = (a, f) => maxFin(a.map(x => x[f]));
+  if (u.seconds != null && u.cpu_mean != null) {
+    const be = t0 + u.seconds, bw = Math.max(0, u.seconds), ex = r.filter(x => finite(x.t) && x.t > be + 0.5);
+    let p = be; const ew = ex.map(x => { const d = Math.max(0, x.t - p); p = x.t; return d; }), o = { ...u };
+    if (ex.length) {
+      o.seconds = Math.max(u.seconds, lastT - t0);
+      o.cpu_mean = avgW(ex, ew, x => x.cpu, u.cpu_mean, bw);
+      o.cpu_over_90_share = avgW(ex, ew, over90, u.cpu_over_90_share, bw);
+      for (const [k, f] of [["memory_peak_gb", "memory_gb"], ["read_mb_peak", "read_mb_s"], ["write_mb_peak", "write_mb_s"], ["gpu_peak", "gpu"], ["gpu_memory_peak_gb", "gpu_memory_gb"]]) { const m = maxFin([u[k], ...ex.map(x => x[f])]); if (m != null) o[k] = m; }
+      const g = avgW(ex, ew, x => x.gpu, u.gpu_mean, bw); if (g != null) o.gpu_mean = g;
+    }
+    if (u.down_mbps_mean != null) {
+      if (ex.length) o.down_mbps_mean = avgW(ex, ew, x => x.down_mbps, u.down_mbps_mean, bw);
+      const dp = maxFin([u.down_mbps_peak, ...ex.map(x => x.down_mbps)]); if (dp != null) o.down_mbps_peak = dp;
+    } else if (dn != null) { const rw = dts(r); o.down_mbps_mean = avgW(r, rw, x => x.down_mbps); o.down_mbps_peak = pk(r, "down_mbps"); }
+    if (dn != null) o.down_mbps_now = dn;
+    return o;
+  }
+  const rw = dts(r), cs = r.map(x => x.cpu).filter(finite).sort((a, b) => a - b), gm = avgW(r, rw, x => x.gpu), gp = pk(r, "gpu"), gmp = pk(r, "gpu_memory_gb");
+  return { ...u, seconds: lastT, cpu_mean: avgW(r, rw, x => x.cpu), cpu_over_90_share: avgW(r, rw, over90),
+    cpu_p95: cs.length ? cs[Math.min(cs.length - 1, Math.floor((cs.length - 1) * 0.95))] : null,
+    memory_peak_gb: pk(r, "memory_gb"), read_mb_peak: pk(r, "read_mb_s"), write_mb_peak: pk(r, "write_mb_s"),
+    ...(gm != null ? { gpu_mean: gm, gpu_peak: gp } : {}), ...(gmp != null ? { gpu_memory_peak_gb: gmp } : {}),
+    ...(dn != null ? { down_mbps_now: dn, down_mbps_mean: avgW(r, rw, x => x.down_mbps), down_mbps_peak: pk(r, "down_mbps") } : {}) };
 }
 
 function effectiveRunJobs(readings) {
@@ -144,7 +157,7 @@ function viewRun() {
       { key: "mean", label: "Mean time", numeric: true, render: row => duration(row.mean), value: row => row.mean },
       { key: "total", label: "Total time", numeric: true, render: row => h("span", { class: "step-total" }, h("span", { class: "step-bar", "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(2, row.total / totalStepSec * 100).toFixed(1)}%` } })), duration(row.total)), value: row => row.total },
       { key: "cpu", label: "Processor time", numeric: true, render: row => (row.cpu ? duration(row.cpu) : "–"), value: row => row.cpu },
-      { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory / 1000)} GB` : "–"), value: row => row.memory },
+      { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory * 1048576 / 1e9)} GB` : "–"), value: row => row.memory },
     ], steps, { initial: { key: "total", descending: true }, limit: 30, label: "Time by step", id: "steps-table" })));
   }
   const [jb, sig] = jobsBlock(jobs);
@@ -186,7 +199,8 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const walls = doneSamples.map(sample => wallTime(sample.name)).filter(finite);
   const meanWall = walls.length ? sum(walls, x => x) / walls.length : null;
   const elapsedSec = used.seconds || (readings.at(-1)?.t ?? 0);
-  const ratePerHour = elapsedSec > 60 ? done / (elapsedSec / 3600) : null;
+  const freshDone = doneSamples.filter(s => !s.reused);
+  const ratePerHour = elapsedSec > 60 && freshDone.length ? freshDone.length / (elapsedSec / 3600) : null;
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
   const etaCohort = target > SAMPLES.length && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
   const items = [
@@ -410,10 +424,11 @@ function foldedTables(getR, getJ) {
   const foldT = (title, build) => fold(title, () => tableFrom(build()), { id: title });
   box.append(foldT("Machine usage table", () => {
     const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps));
-    const avg = (c, f) => c.reduce((a, x) => a + (x[f] ?? 0), 0) / c.length, pk = (c, f) => top(c.map(x => x[f] ?? 0)), rows = [];
+    const avg = (c, f) => { const v = c.map(x => x[f]).filter(finite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const pk = (c, f) => maxFin(c.map(x => x[f])), fmt = (v, u, d = 1) => (v == null ? "–" : `${fixed(v, d)}${u}`), rows = [];
     for (let i = 0; i < r.length; i += step) {
       const c = r.slice(i, i + step);
-      rows.push([clock(c[0].t), clock(r[Math.min(r.length - 1, i + step)].t), `${fixed(avg(c, "cpu"))}%`, `${fixed(pk(c, "cpu"))}%`, `${fixed(pk(c, "memory_gb"))} GB`, ...(dn ? [`${fixed(avg(c, "down_mbps"), 1)} Mbps`, `${fixed(pk(c, "down_mbps"), 1)} Mbps`] : []), ...(gpu ? [`${fixed(avg(c, "gpu"))}%`, `${fixed(pk(c, "gpu_memory_gb"))} GB`] : [])]);
+      rows.push([clock(c[0].t), clock(c.at(-1).t), fmt(avg(c, "cpu"), "%"), fmt(pk(c, "cpu"), "%"), fmt(pk(c, "memory_gb"), " GB"), ...(dn ? [fmt(avg(c, "down_mbps"), " Mbps"), fmt(pk(c, "down_mbps"), " Mbps")] : []), ...(gpu ? [fmt(avg(c, "gpu"), "%"), fmt(pk(c, "gpu_memory_gb"), " GB")] : [])]);
     }
     return { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(dn ? ["Down avg", "Down peak"] : []), ...(gpu ? ["GPU average", "VRAM peak"] : [])], rows };
   }));

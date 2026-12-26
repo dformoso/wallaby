@@ -150,7 +150,7 @@ function overviewBlock(filter) {
 
 function geneHeatFill(n, bestTier, maxCount) {
   const share = clamp(0.24 + 0.76 * Math.log1p(n) / Math.log1p(Math.max(1, maxCount)), 0.24, 1);
-  return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${Math.round(share * 100)}%, var(--tint))`, hi: bestTier <= 2 && share >= 0.62, lo: bestTier >= 3 && share >= 0.72 };
+  return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${Math.round(share * 100)}%, var(--tint))`, hi: bestTier >= 1 && bestTier <= 2 && share >= 0.62, lo: bestTier >= 3 && share >= 0.72 };
 }
 
 function drawGeneDonorHeatmap(host, filter, rows, redraw) {
@@ -178,13 +178,13 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
     return;
   }
   const colKeyOf = transfer => (cols.isFamily ? donorFamily(transfer.v.donor) : transfer.v.donor);
-  const colFilterOf = (baseFilter, col) => (col.isFamily ? { ...baseFilter, family: col.key, donor: [] } : { ...baseFilter, donor: MULTI ? [col.key] : [] });
+  const colFilterOf = (baseFilter, col) => (col.isFamily ? { ...baseFilter, family: col.key } : { ...baseFilter, donor: MULTI ? [col.key] : [] });
 
-  const allGenes = ANNOTATED ? selectGenes(filter).sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length || a.best - b.best || a.gene.localeCompare(b.gene)) : [];
+  const allGenes = ANNOTATED ? [...selectGenes(filter)].sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length || a.best - b.best || a.gene.localeCompare(b.gene)) : [];
   const limit = overviewState.geneLimit > 0 ? overviewState.geneLimit : allGenes.length;
   const shownGenes = allGenes.slice(0, limit);
   const restGenes = allGenes.slice(shownGenes.length);
-  const intergenicCount = ANNOTATED ? count({ ...filter, where: "intergenic" }) : 0;
+  const intergenicCount = ANNOTATED && (!filter.where || filter.where.split(",").includes("intergenic")) ? count({ ...filter, where: "intergenic" }) : 0;
 
   // Build lookup: gene -> colKey -> { count, bestTier }
   const matrix = new Map();
@@ -195,7 +195,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
       const ck = colKeyOf(transfer);
       const cur = cellMap.get(ck) ?? { n: 0, best: 9 };
       cur.n++;
-      cur.best = Math.min(cur.best, transfer.v.tier || 4);
+      cur.best = Math.min(cur.best, transfer.v.tier || 9);
       cellMap.set(ck, cur);
       if (cur.n > maxCell) maxCell = cur.n;
     }
@@ -231,16 +231,16 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         if (!cell) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
         const cellFilter = colFilterOf({ ...filter, gene: row.gene }, col);
         const n = count(cellFilter);
-        const fill = geneHeatFill(n, cell.best, maxCell);
+        const bt = cell.best % 9, fill = geneHeatFill(n, bt, maxCell);
         const link = h("a", {
           class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`,
           href: listHref(cellFilter),
           "data-count": n,
           "data-list": "insertions",
           style: { "--hm-bg": fill.bg },
-          "aria-label": `${row.gene} with ${col.label}: ${plural(n, "insertion")}, best ${tierWord(cell.best)}`,
+          "aria-label": `${row.gene} with ${col.label}: ${plural(n, "insertion")}, best ${tierWord(bt)}`,
         }, number(n));
-        tipOn(link, () => [`${row.gene} × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cell.best)}`]);
+        tipOn(link, () => [`${row.gene} × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(bt)}`]);
         return h("td", { class: "hm-td", "data-col": ci }, link);
       })));
   }
@@ -278,7 +278,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         const cellFilter = colFilterOf(interFilter, col);
         const n = count(cellFilter);
         if (!n) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
-        const cellBest = least(select(cellFilter).map(transfer => transfer.v.tier || 4));
+        const cellBest = least(select(cellFilter).map(transfer => transfer.v.tier || 9)) % 9;
         const fill = geneHeatFill(n, cellBest, Math.max(maxCell, n));
         const link = h("a", {
           class: `hm-cell${fill.hi ? " hi" : ""}${fill.lo ? " lo" : ""}`,
@@ -318,14 +318,15 @@ function drawFamilyBars(barHost, filter, items, libCounts) {
   const width = widthOf(barHost), narrow = width < 520;
   const maxLbl = top(items.map(each => short(each.family, narrow ? 16 : 24).length));
   const left = clamp(Math.round(maxLbl * 7.2 + 16), 84, narrow ? 136 : 186);
-  const right = narrow ? 88 : 118, barH = 14, rowH = 21, topPad = 4;
+  const fmtVal = r => `${number(r.n)} (${r.samples.size} ${r.samples.size === 1 ? "sample" : "samples"})`;
+  const right = Math.max(narrow ? 88 : 118, Math.ceil(top(items.map(r => fmtVal(r).length)) * 6.8 + 18)), barH = 14, rowH = 21, topPad = 4;
   const plotW = Math.max(60, width - left - right);
   const height = topPad + items.length * rowH + 4;
   const maxN = Math.max(1, top(items.map(each => each.n)));
   const svg = s("svg", { class: "chart family-bars", width, height, viewBox: `0 0 ${width} ${height}`, role: "group", "aria-label": `Top ${plural(items.length, "donor family", "donor families")} by putative insertions` });
   items.forEach((row, at) => {
     const y = topPad + at * rowH;
-    const famFilter = { ...filter, kind: row.kind, family: row.family, donor: [] };
+    const famFilter = { ...filter, kind: row.kind, family: row.family };
     const totalInLib = libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size;
     const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
     const barW = Math.max(3, row.n / maxN * plotW);
@@ -366,7 +367,7 @@ function drawOverviewFamilies(host, filter, rows) {
       cur.studies.add(BY_SAMPLE.get(sName)?.study || sName);
     }
     for (const g of transfer.v.genes) cur.genes.set(g, (cur.genes.get(g) ?? 0) + 1);
-    cur.best = Math.min(cur.best, transfer.v.tier || 4);
+    cur.best = Math.min(cur.best, transfer.v.tier || 9);
   }
   const bioFirst = kindBioFirst(filter?.kind);
   const ordered = [...byFam.values()].sort((a, b) => (bioFirst ? (isBioKind(a.kind) ? 0 : 1) - (isBioKind(b.kind) ? 0 : 1) : 0)
@@ -384,7 +385,7 @@ function drawOverviewFamilies(host, filter, rows) {
     tableFrom({
       head: ["Family", "Kind", "Donors hit", "Samples", "Studies", "Insertions", "Best", ANNOTATED ? "Top genes" : ""].filter(Boolean),
       rows: shown.map(row => {
-        const famFilter = { ...filter, kind: row.kind, family: row.family, donor: [] };
+        const famFilter = { ...filter, kind: row.kind, family: row.family };
         const n = count(famFilter);
         const totalInLib = libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size;
         const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
@@ -404,10 +405,10 @@ function drawOverviewFamilies(host, filter, rows) {
 
 function drawOverviewSignal(host, filter, rows) {
   const total = Math.max(1, rows.length);
-  const width = Math.max(280, Math.floor((widthOf(host) - 24) / 2));
+  const full = widthOf(host), width = full >= 864 ? Math.max(280, Math.floor((full - 24) / 2)) : Math.max(280, full);
 
   // Panel 1: Repeat & biological context (clickable filter links where applicable)
-  const ctx = { out: 0, inTe: 0, bioOther: 0, vec: 0, ctrl: 0 };
+  const ctx = { out: 0, inTe: 0, bioOther: 0, other: 0, vec: 0, ctrl: 0 };
   let bioOtherVirus = false, bioOtherNonVirus = false;
   for (const t of rows) {
     const kind = CONTIG.get(t.v.donor)?.kind;
@@ -417,7 +418,7 @@ function drawOverviewSignal(host, filter, rows) {
       if (t.outside_known_human_te) ctx.out++;
       else if (t.human_repeat) ctx.inTe++;
       else { ctx.bioOther++; if (kind === "virus") bioOtherVirus = true; else bioOtherNonVirus = true; }
-    } else { ctx.bioOther++; bioOtherNonVirus = true; }
+    } else ctx.other++;
   }
   const hasBio = KINDS.some(isBioKind);
   const bioOtherTarget = bioOtherVirus && !bioOtherNonVirus && KINDS.includes("virus") ? { ...filter, kind: "virus" } : hasBio ? { ...filter, kind: "bio" } : null;
@@ -425,6 +426,7 @@ function drawOverviewSignal(host, filter, rows) {
     ["Bio — outside human TE", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "filter to biological donors"],
     ["Bio — inside/near human TE", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "filter to biological donors"],
     ["Bio — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? `filter to ${kindName("virus").toLowerCase()}` : "filter to biological donors"],
+    ["Other / unclassified", ctx.other, "ctx-other", KINDS.includes("donor") ? { ...filter, kind: "donor" } : null, "filter to other sequences"],
     ["Lab vectors", ctx.vec, "ctx-vec", KINDS.includes("vector") ? { ...filter, kind: "vector" } : null, "filter to lab vectors"],
     ["Negative controls", ctx.ctrl, "ctx-ctrl", KINDS.includes("control") ? { ...filter, kind: "control" } : null, "filter to negative controls"],
   ].filter(([, n]) => n > 0);
@@ -453,7 +455,8 @@ function drawOverviewSignal(host, filter, rows) {
     rightBody = h("p", { class: "muted small" }, "No cautions.");
   } else {
     const maxLbl = top(topFlags.map(([code]) => short(upper(cautionWord(code)), 21).length));
-    const cLeft = clamp(Math.round(maxLbl * 6.5 + 14), 92, 152), cRight = 98, cRowH = 21, cBarH = 13, cPlotW = Math.max(60, width - cLeft - cRight);
+    const cFmt = cnt => `${number(cnt)} (${percent(cnt / total)})`;
+    const cLeft = clamp(Math.round(maxLbl * 6.5 + 14), 92, 152), cRight = Math.max(98, Math.ceil(top(topFlags.map(([, cnt]) => cFmt(cnt).length)) * 7.2 + 18)), cRowH = 21, cBarH = 13, cPlotW = Math.max(60, width - cLeft - cRight);
     const cSvg = s("svg", { class: "chart signal-cautions", width, height: 8 + topFlags.length * cRowH, viewBox: `0 0 ${width} ${8 + topFlags.length * cRowH}`, role: "group", "aria-label": "Top cautions across matching insertions" });
     topFlags.forEach(([code, cnt], i) => {
       const y = 4 + i * cRowH;
@@ -532,7 +535,7 @@ function drawOverviewScatter(host, filter, rows) {
     const kind = CONTIG.get(t.v.donor)?.kind ?? "donor";
     const px = xPos(xRaw(t)), py = yPos(yRaw(t));
     const r = clamp(3.8 + Math.log2(Math.max(1, t.v.nsamples)) * 1.8, 3.8, 10.5);
-    const accented = studyCountOf(t) >= 2 || Boolean(t.te_fingerprint?.termini_ok);
+    const accented = studyCountOf(t) >= 2 || Boolean(t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk);
     if (accented) svg.append(s("circle", { class: "ev-ring", cx: px, cy: py, r: r + 2.5, fill: "none", stroke: "var(--ink)", "stroke-width": 1.2, opacity: 0.72 }));
     svg.append(s("circle", { class: "ev-pt", cx: px, cy: py, r, fill: KIND_FILL[kind] ?? "var(--edge)", "fill-opacity": 0.82, stroke: "var(--bg)", "stroke-width": 1.5 }));
     marks.push({ transfer: t, x: px, y: py, r });
@@ -543,7 +546,7 @@ function drawOverviewScatter(host, filter, rows) {
     const status = [
       t.is_control ? "Negative control" : "",
       t.human_repeat?.inside ? "Known human TE site" : t.outside_known_human_te ? "Outside known human TE" : "",
-      t.te_fingerprint?.verdict === "canonical_te_insertion" ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok ? "TIR/LTR end matched" : "",
+      t.te_fingerprint?.verdict === "canonical_te_insertion" ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk ? "TIR/LTR end matched" : "",
       t.source === "assembled" ? "Ref-free assembled" : "",
       t.grade === "publication_proven" ? "Publication-grade Proven" : "",
       t.meth?.n_span ? `${t.meth.n_span} long read${t.meth.n_span === 1 ? "" : "s"}${t.meth.cgi_masked ? " · CGI-masked" : t.meth.ok === true ? " · 5mC ✓" : t.meth.ok === false ? " · 5mC ✕" : ""}` : "",
@@ -603,10 +606,11 @@ function drawOverviewScatter(host, filter, rows) {
 // ---------- Tab 2: Groups × Donors cohort matrix ----------
 
 function cellStatsForSamples(samples, donorName, donorTransfers) {
-  let maxRpm = 0, sumRpm = 0, readSamples = 0, readsTotal = 0;
+  let maxRpm = 0, sumRpm = 0, readSamples = 0, readsTotal = 0, seqCount = 0;
   const sampleSet = new Set(samples.map(sample => sample.name));
   const dReads = READS.get(donorName);
   for (const sample of samples) {
+    if (sample.sequenced != null && sample.sequenced > 0) seqCount++;
     const info = dReads?.get(sample.name);
     if (info) {
       readSamples++;
@@ -616,7 +620,7 @@ function cellStatsForSamples(samples, donorName, donorTransfers) {
     }
   }
   const insertions = donorTransfers.filter(transfer => transfer.v.samples.some(name => sampleSet.has(name))).length;
-  return { maxRpm, meanRpm: readSamples ? sumRpm / samples.length : 0, readSamples, readsTotal, insertions };
+  return { maxRpm, meanRpm: readSamples ? sumRpm / Math.max(readSamples, seqCount) : 0, readSamples, readsTotal, insertions };
 }
 
 const sampleGroupBuckets = (samples = SAMPLES) => SAMPLE_GROUPS.map(g => ({ key: `sg:${g.key}`, label: g.label, sub: g.role === "control" ? "positive control" : "cohort", samples: samples.filter(s => SAMPLE_GROUP.get(s.name) === g.key) })).filter(g => g.samples.length).map(g => ({ ...g, single: g.samples.length === 1 }));
@@ -670,8 +674,9 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
           sDx ? [" ", h("small", { class: "hm-pill" }, sDx)] : null)),
       donors.map((contig, ci) => {
         const info = READS.get(contig.name)?.get(sample.name);
+        const inF = (!filter.sample || filter.sample === sample.name) && (!filter.donor.length || filter.donor.includes(contig.name));
         const cellFilter = { ...filter, sample: sample.name, donor: MULTI ? [contig.name] : [] };
-        const n = count(cellFilter);
+        const n = inF ? count(cellFilter) : 0;
         if (!info && !n) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
         const level = info ? rpmShade(info.per_million) : 0;
         const link = h("a", {
@@ -780,10 +785,9 @@ function drawCohortCanvas(host, filter, donors) {
   if (!ctx) { host.append(h("p", { class: "muted" }, "Canvas drawing is unavailable in this browser.")); return; }
   ctx.scale(dpr, dpr);
 
-  const styles = getComputedStyle(document.documentElement);
   const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
-  const colText = styles.getPropertyValue("--ink-2").trim() || (dark ? "#b0b4bc" : "#50555e");
-  const colInk = styles.getPropertyValue("--ink").trim() || (dark ? "#ecedf0" : "#17181c");
+  const colText = css("--ink-2") || (dark ? "#b0b4bc" : "#50555e");
+  const colInk = css("--ink") || (dark ? "#ecedf0" : "#17181c");
   const colEmpty = dark ? "#1b1c20" : "#f2f3f6";
   const donorRGB = dark ? [236, 116, 52] : [232, 112, 42];
   const baseRGB = dark ? [27, 28, 32] : [246, 247, 249];
@@ -960,8 +964,6 @@ function drawOverviewHotspots(host, filter, rows) {
 
 // ---------- Tab: Age Analysis ----------
 
-const TUMOR_SAMPLE_RE = /tumor|tumour|cancer|carcinoma|leukemia|leukaemia|lymphoma|melanoma|glioma|glioblastoma|sarcoma|myeloma|metastatic|neoplasm/i;
-const isTumorSample = sample => TUMOR_SAMPLE_RE.test(`${sample.disease ?? ""} ${sample.description ?? ""} ${sample.study_title ?? ""}`);
 const fmtP = p => (p == null ? "–" : p < 0.001 ? "< 0.001" : fixed(p, p < 0.01 ? 3 : 2));
 const fmtSigned = (v, d = 2) => (v == null || !Number.isFinite(v) ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fixed(Math.abs(v), d)}`);
 const metricFmt = (v, metric) => (v == null || !Number.isFinite(v) ? "–" : metric === "count" ? fixed(v, v >= 10 || Number.isInteger(v) ? 0 : 1) : metric === "rate" ? fixed(v, v >= 10 ? 1 : 2) : perMillion(v));
@@ -976,11 +978,9 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   const baseFilter = without(filter, "age");
   const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
   const basePool = (doneSamples.length ? doneSamples : SAMPLES).filter(sample => SAMPLE_AGE.get(sample.name) != null);
-  const poolSamples = filter.group
-    ? basePool.filter(sample => sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group))
-    : basePool.filter(sample => sampleGroupInfo(SAMPLE_GROUP.get(sample.name))?.role !== "control");
+  const poolSamples = (filter.group ? basePool.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", filter.group)) : basePool.filter(s => sampleGroupInfo(SAMPLE_GROUP.get(s.name))?.role !== "control")).filter(s => (!filter.sample || s.name === filter.sample) && (!filter.mod || modMatches(SAMPLE_MOD.get(s.name) ?? "bulk", filter.mod)) && (!filter.ctx || ctxMatches(SAMPLE_CTX.get(s.name) ?? "other", filter.ctx)));
   if (!poolSamples.length) {
-    host.append(h("p", { class: "muted overview-empty" }, filter.group ? "No aged samples in this group." : "No aged samples yet."));
+    host.append(h("p", { class: "muted overview-empty" }, filter.group || filter.sample || filter.mod || filter.ctx ? "No aged samples match." : "No aged samples yet."));
     return;
   }
   const hasControls = (!filter.group || filter.group === "cohort") && SAMPLES.some(s => sampleGroupInfo(SAMPLE_GROUP.get(s.name))?.role === "control");
@@ -1004,10 +1004,7 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   const pts = poolSamples.map(sample => {
     const x = SAMPLE_AGE.get(sample.name), count_ = insBySample.get(sample.name) ?? 0;
     let y = count_;
-    if (metric === "rate") {
-      const dx = SAMPLE_DEPTH.get(sample.name)?.x;
-      y = dx > 0 ? count_ / (dx / 30) : sample.sequenced > 0 ? count_ / (sample.sequenced / 3e8) : count_;
-    }
+    if (metric === "rate") { const dx = SAMPLE_DEPTH.get(sample.name)?.x; y = dx > 0 ? count_ / (dx / 30) : count_; }
     else if (metric === "rpm") {
       y = 0;
       const sr = SAMPLE_READS.get(sample.name);
@@ -1064,11 +1061,11 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   });
 
   // Chart dimensions
+  const niceAx = m => { const r = Math.max(1e-6, m) / 4, p = 10 ** Math.floor(Math.log10(r)), st = [1, 2, 5, 10].map(k => k * p).find(v => v >= r), max = Math.ceil(Math.max(m, st) / st) * st, dec = st < 0.25 ? 2 : st < 1 ? 1 : 0, list = []; for (let v = 0; v <= max + st * 1e-6; v += st) list.push(Number(v.toFixed(dec))); return { max, list, dec }; };
   const totalW = widthOf(host), wide = totalW >= 740;
   const chartW = wide ? Math.max(330, Math.floor((totalW - 20) / 2)) : Math.max(300, totalW - 8);
   const maxX = Math.max(90, Math.ceil(stats.maxX / 10) * 10);
-  const maxYRaw = Math.max(1, ...pts.map(p => p.y), ...decades.map(d => d.mean));
-  const maxY = maxYRaw <= 1 ? 1 : maxYRaw <= 5 ? Math.ceil(maxYRaw) : Math.ceil(maxYRaw * 1.15);
+  const spAx = niceAx(Math.max(1, ...pts.map(p => p.y), ...decades.map(d => d.mean))), maxY = spAx.max;
 
   // Graph 1: Scatter plot (per-sample burden vs age)
   const spH = 204, mL = 42, mR = 16, mT = 18, mB = 34;
@@ -1081,10 +1078,10 @@ function drawOverviewAge(host, filter, _rows, redraw) {
     const bx0 = sx(band[0]), bx1 = sx(band[1] === Infinity ? maxX : band[1]);
     scSvg.append(s("rect", { x: bx0, y: mT, width: Math.max(2, bx1 - bx0), height: pH, fill: "var(--t2)", "fill-opacity": 0.1 }));
   }
-  for (let i = 0; i <= 4; i++) {
-    const yv = maxY * i / 4, yy = sy(yv);
+  for (const yv of spAx.list) {
+    const yy = sy(yv);
     scSvg.append(s("line", { class: "grid", x1: mL, x2: mL + pW, y1: yy, y2: yy }));
-    scSvg.append(s("text", { x: mL - 6, y: yy + 3.5, "text-anchor": "end", class: "num age-ax" }, fixed(yv, maxY < 4 ? 1 : 0)));
+    scSvg.append(s("text", { x: mL - 6, y: yy + 3.5, "text-anchor": "end", class: "num age-ax" }, fixed(yv, spAx.dec)));
   }
   for (let xv = 0; xv <= maxX; xv += maxX > 100 ? 25 : 20) {
     scSvg.append(s("text", { x: sx(xv), y: mT + pH + 16, "text-anchor": "middle", class: "num age-ax" }, String(xv)));
@@ -1097,15 +1094,10 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   const meanPts = decades.filter(d => d.n > 0).map(d => `${sx(d.midX).toFixed(1)},${sy(d.mean).toFixed(1)}`);
   if (meanPts.length >= 2) scSvg.append(s("polyline", { points: meanPts.join(" "), fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.6, "stroke-opacity": 0.6 }));
 
-  // OLS linear trend line
   if (stats.n >= 3 && !stats.zeroVar) {
-    const x0 = stats.minX, x1 = stats.maxX;
-    const y0 = clamp(stats.intercept + stats.slope * x0, 0, maxY), y1 = clamp(stats.intercept + stats.slope * x1, 0, maxY);
-    scSvg.append(s("line", {
-      x1: sx(x0), y1: sy(y0), x2: sx(x1), y2: sy(y1),
-      stroke: "var(--t1)", "stroke-width": 2,
-      "stroke-dasharray": stats.pPearson != null && stats.pPearson < 0.05 ? "none" : "5 4",
-    }));
+    let x0 = stats.minX, x1 = stats.maxX, y0 = stats.intercept + stats.slope * x0, y1 = stats.intercept + stats.slope * x1;
+    const cl = (b, hi) => { if (Math.abs(stats.slope) < 1e-12) return; const xb = (b - stats.intercept) / stats.slope; if (hi ? y0 > b : y0 < b) { x0 = xb; y0 = b; } if (hi ? y1 > b : y1 < b) { x1 = xb; y1 = b; } };
+    if (!((y0 < 0 && y1 < 0) || (y0 > maxY && y1 > maxY))) { cl(0, 0); cl(maxY, 1); if (x0 < x1) scSvg.append(s("line", { x1: sx(x0), y1: sy(y0), x2: sx(x1), y2: sy(y1), stroke: "var(--t1)", "stroke-width": 2, "stroke-dasharray": stats.pPearson != null && stats.pPearson < 0.05 ? "none" : "5 4" })); }
   }
 
   const kindColor = { control_cell_line: "var(--sg-ctl-cell)", control_primary: "var(--sg-ctl-prim)", primary_blood: "var(--sg-blood)", primary_solid: "var(--sg-solid)", primary_tumor: "var(--sg-tumor)" };
@@ -1129,14 +1121,13 @@ function drawOverviewAge(host, filter, _rows, redraw) {
   // Graph 2: Decade comparison bars (mean metric + % positive)
   const dcH = 204, dL = 42, dR = 10, dT = 22, dB = 46;
   const dw = chartW - dL - dR, dh = dcH - dT - dB, colW = dw / decades.length, bW = Math.min(28, colW - 8);
-  const dcMax = Math.max(1, ...decades.map(d => d.mean));
-  const dcMaxNice = dcMax <= 1 ? 1 : dcMax <= 5 ? Math.ceil(dcMax) : Math.ceil(dcMax * 1.15);
+  const dcAx = niceAx(Math.max(1, ...decades.map(d => d.mean))), dcMaxNice = dcAx.max;
   const dcSvg = s("svg", { class: "chart age-decades", width: chartW, height: dcH, viewBox: `0 0 ${chartW} ${dcH}`, role: "img", "aria-label": `Average ${metricLabel} by donor age decade` });
   dcSvg.append(s("line", { class: "axis", x1: dL, x2: dL + dw, y1: dT + dh, y2: dT + dh }));
-  for (let i = 0; i <= 4; i++) {
-    const yv = dcMaxNice * i / 4, yy = dT + dh - (yv / dcMaxNice) * dh;
+  for (const yv of dcAx.list) {
+    const yy = dT + dh - (yv / dcMaxNice) * dh;
     dcSvg.append(s("line", { class: "grid", x1: dL, x2: dL + dw, y1: yy, y2: yy }));
-    dcSvg.append(s("text", { x: dL - 6, y: yy + 3.5, "text-anchor": "end", class: "num age-ax" }, fixed(yv, dcMaxNice < 4 ? 1 : 0)));
+    dcSvg.append(s("text", { x: dL - 6, y: yy + 3.5, "text-anchor": "end", class: "num age-ax" }, fixed(yv, dcAx.dec)));
   }
   decades.forEach((d, i) => {
     const cx = dL + i * colW + colW / 2, x = cx - bW / 2, active = filter.age === d.key;

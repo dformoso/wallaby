@@ -23,7 +23,7 @@ function extraTags(transfer) {
   const m = transfer.meth;
   if (m) {
     const lbl = m.cgi_masked ? "5mC ?" : m.ok === true ? "5mC ✓" : m.ok === false ? "5mC ✕" : "5mC ?";
-    const cls = m.ok === true ? "ok" : m.ok === false ? "warn" : "muted";
+    const cls = m.cgi_masked ? "muted" : m.ok === true ? "ok" : m.ok === false ? "warn" : "muted";
     const tip = m.cgi_masked ? `CpG-island masked (${number(m.n_cpg ?? 0)} CpG)` : `${m.host_pct != null ? `Host ${m.host_pct}%` : "Host n/a"} vs ${m.ins_pct != null ? `ins ${m.ins_pct}%` : "ins n/a"} (${number(m.n_cpg ?? 0)} CpG)`;
     out.push(tag(cls, lbl, tip));
   }
@@ -152,7 +152,7 @@ function kindChips(filter, at = listHref, list = "insertions") {
     let detail = "";
     if (k === "virus") detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;
     else if (k === "bacterial_te") detail = `${plural(unique(matched.map(t => donorFamily(t.v.donor))).length, "family", "families")} · ${plural(samplesHit, "sample")}`;
-    else if (k === "shared_te") detail = `${number(matched.filter(t => t.outside_known_human_te).length)} outside human TE · ${number(matched.filter(t => t.human_repeat).length)} inside`;
+    else if (k === "shared_te") detail = `${number(matched.filter(t => t.outside_known_human_te).length)} outside human TE · ${number(matched.filter(t => t.human_repeat?.inside).length)} inside`;
     else if (k === "vector") detail = `decoy sink (${plural(donorsHit.length, "vector")})`;
     else if (k === "control") detail = n === 0 ? "0 hits (clean)" : `${plural(n, "hit")} — check artifact`;
     else detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;

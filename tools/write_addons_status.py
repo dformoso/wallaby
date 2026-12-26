@@ -82,13 +82,13 @@ def build_status() -> dict:
                 lr_note = f"{active_dl[0].parent.name}: {dl_tail}"
 
     crams = list(ARCHIVE_DIR.glob("*.wra.cram")) if ARCHIVE_DIR.exists() else []
-    cram_gb = round(sum(p.stat().st_size for p in crams if p.is_file()) / (1024 ** 3), 1)
+    cram_gb = round(sum(p.stat().st_size for p in crams if p.is_file()) / 1e9, 1)
     disk_total_gb = disk_free_gb = None
     try:
         if ARCHIVE_DIR.drive and pathlib.Path(ARCHIVE_DIR.drive + "\\").exists():
             du = shutil.disk_usage(ARCHIVE_DIR.drive + "\\")
-            disk_total_gb = round(du.total / (1024 ** 3))
-            disk_free_gb = round(du.free / (1024 ** 3))
+            disk_total_gb = round(du.total / 1e9)
+            disk_free_gb = round(du.free / 1e9)
     except Exception:
         pass
 

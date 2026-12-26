@@ -161,7 +161,7 @@ const AGE_90_RE = /^(?:>=\s*90|>\s*89|>\s*90|90\s*\+|over\s+89|over\s+90|90\s+or
 const AGE_YM_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|yo|y)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\b/i;
 const AGE_MD_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:months?|mos?|mo|m)\s*(?:,|and)?\s*(\d+(?:\.\d+)?)\s*(?:days?|d)\b/i;
 const AGE_ZERO_RE = /^0+(?:\.0+)?\s*(?:years?|yrs?|yo|y)?$/i;
-const AGE_RANGE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)\s*(.*)$/i;
+const AGE_RANGE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(?:[-–]|\bto\b)\s*(\d+(?:\.\d+)?)\s*(.*)$/i;
 const AGE_ONE_RE = /^[~≈]?\s*(\d+(?:\.\d+)?)\s*(.*)$/i;
 
 function parseAgeYears(raw, unit = "") {
@@ -176,10 +176,10 @@ function parseAgeYears(raw, unit = "") {
   const convert = (num, sfx) => {
     const t = sfx.trim();
     if (/(?:year|yr|yo)/.test(t) || /^y\b/.test(t)) return num;
-    const h = `${t} ${u}`.trim();
-    if (/(?:month|mos|mo)/.test(h) || /^m\b/.test(t)) return num / 12;
-    if (/(?:week|wks|wk)/.test(h) || /^w\b/.test(t)) return num / 52;
-    if (/(?:day|days)/.test(h) || /^d\b/.test(t)) return num / 365;
+    const h = `${t} ${u}`.trim(), sh = t || u;
+    if (/(?:month|mos|mo)/.test(h) || /^m\b/.test(sh)) return num / 12;
+    if (/(?:week|wks|wk)/.test(h) || /^w\b/.test(sh)) return num / 52;
+    if (/(?:day|days)/.test(h) || /^d\b/.test(sh)) return num / 365;
     if (/(?:hour|hrs|hr)/.test(h)) return num / 8760;
     return num;
   };
@@ -190,12 +190,12 @@ function parseAgeYears(raw, unit = "") {
   else {
     const rng = AGE_RANGE_RE.exec(s);
     if (rng) {
-      const a = Number(rng[1]), b = Number(rng[2]);
-      if (b < a || b - a > 10) return null;
-      y = convert((a + b) / 2, rng[3]);
+      const a = Number(rng[1]), b = Number(rng[2]), ay = convert(a, rng[3]), by = convert(b, rng[3]);
+      if (b < a || by - ay > 10) return null;
+      y = (ay + by) / 2;
     } else {
       const one = AGE_ONE_RE.exec(s);
-      if (!one) return null;
+      if (!one || (one[2] && !/^(?:[+*\s-]|(?:years?|yrs?|yo|y|months?|mos?|m|weeks?|wks?|wk|w|days?|d|hours?|hrs?|hr|h)\b)/i.test(one[2]))) return null;
       y = convert(Number(one[1]), one[2]);
     }
   }
@@ -345,10 +345,11 @@ function sampleDepthX(s) {
     const bm = new Map(), add = q => q.points?.length && bm.set(q.mate, Math.max(bm.get(q.mate) ?? 0, top(q.points.map(p => p[0]))));
     for (const q of s.quality ?? []) if (!q.trimmed) add(q);
     if (!bm.size) for (const q of s.quality ?? []) add(q);
-    const vs = [...bm.values()], bp = vs.length === 1 ? vs[0] * 2 : vs.reduce((a, b) => a + b, 0);
+    const mod = sampleModality(s), se = s.paired === false || mod === "hifi" || mod === "ont";
+    const vs = [...bm.values()], bp = vs.length === 1 && !se ? vs[0] * 2 : vs.reduce((a, b) => a + b, 0);
     return { x: s.sequenced * (bp || 300) / (GENOME >= 2.5e9 ? GENOME : 3.1e9), exact: bp > 0 };
   }
-  const d = String(s.description ?? ""), m = [...d.matchAll(/\|\s*~?(\d+(?:\.\d+)?)\s*[x×]\b/gi)].at(-1) ?? [...d.matchAll(/(?:^|[\s(|,;])~?(\d+(?:\.\d+)?)\s*[x×](?=$|[\s),;])(?!\s*(?:genomics|chromium))/gi)].at(-1), v = m ? Number(m[1]) : 0;
+  const d = String(s.description ?? ""), m = [...d.matchAll(/\|\s*~?(\d+(?:\.\d+)?)\s*[x×]\b/gi)].at(-1) ?? [...d.matchAll(/(?:^|[\s(|,;])~?(\d+(?:\.\d+)?)\s*[x×](?=$|[\s),;])(?!\s*(?:genomics|chromium|visium|pbmc|single.?cell|buffer|master\s*mix|tris|pbs|ssc|tbe))/gi)].at(-1), v = m ? Number(m[1]) : 0;
   return v >= 0.1 && v <= 1000 ? { x: v, exact: false } : null;
 }
 function formatDepthX(s) {
@@ -425,7 +426,7 @@ function pearsonOf(xs, ys) {
   const meanX = sx / n, meanY = sy / n;
   let sxx = 0, syy = 0, sxy = 0;
   for (let i = 0; i < n; i++) { const dx = xs[i] - meanX, dy = ys[i] - meanY; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
-  if (sxx <= 1e-15 || syy <= 1e-15) return { r: 0, zeroVar: syy <= 1e-15, meanX, meanY, slope: 0, intercept: meanY };
+  if (sxx <= 1e-15 || syy <= 1e-15) return { r: 0, zeroVar: true, meanX, meanY, slope: 0, intercept: meanY };
   const slope = sxy / sxx;
   return { r: clamp(sxy / Math.sqrt(sxx * syy), -1, 1), zeroVar: false, meanX, meanY, slope, intercept: meanY - slope * meanX };
 }
@@ -699,12 +700,8 @@ function sampleHoverLines(sampleOrName) {
   lines.push(facts || "Donor age/sex/tissue not recorded in BioSample");
   if (sample.study || sample.study_title) lines.push([sample.study, sample.study_title ? short(sample.study_title, 78) : ""].filter(Boolean).join(": "));
   else if (sample.description) lines.push(short(sample.description.split("|")[0].trim(), 84));
-  const stats = [
-    sample.biosample || "",
-    formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "",
-    sample.sequenced ? `${number(sample.sequenced)} pairs` : "",
-    sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} donor RPM` : "",
-  ].filter(Boolean).join(" · ");
+  const rpmTxt = SCREEN?.cells ? (sample.sequenced != null ? `${(st => st?.reads ? perMillion(st.rpm, st.reads) : "0")(sampleStrongRpm(sample))} donor RPM` : "") : (sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} all-pair RPM` : "");
+  const stats = [sample.biosample || "", formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "", sample.sequenced ? `${number(sample.sequenced)} pairs` : "", rpmTxt].filter(Boolean).join(" · ");
   if (stats) lines.push(stats);
   const sb = sentinelBadge(sample);
   if (sb) lines.push(sb.tip[0]);
@@ -842,6 +839,7 @@ function buildRelations() {
 const onlyShort = (donor, sample) => !READS.get(donor)?.has(sample) && (DEPTH_BY_SAMPLE.get(sample)?.get(donor)?.reads ?? 0) > 0;
 // How much of a donor the samples hold: {samples: with reads of it, reads, perMillion: added over the samples, peak: the most in one}
 const donorReads = name => DONOR_READS_CACHE.get(name) ?? EMPTY_READS;
+const sampleStrongRpm = s => { const sr = SAMPLE_READS.get(s?.name); if (!sr) return null; let reads = 0, rpm = 0; for (const x of sr.values()) { reads += x.reads ?? 0; rpm += x.per_million ?? 0; } return { reads, rpm }; };
 const studyCountOf = transfer => transfer.n_studies ?? unique(transfer.v.samples.map(s => BY_SAMPLE.get(s)?.study || s)).length;
 
 // What is worked out once for each insertion, and kept in `transfer.v`. What takes longer to make (the joins, each sample's share, the cautions and the reasons in
@@ -951,19 +949,20 @@ function joinsOf(transfer) {
   const towards = join => (join.flank === "L") === ((join.orientation ?? orientation) === "+"); // the inserted DNA lies at higher donor bases than this join
   let stretch = null;
   const [first, last] = transfer.donor ?? [0, 0];
+  const contig = contigOf(left?.donor_chrom ?? right?.donor_chrom ?? transfer.v.donor) ?? CONTIGS[0] ?? null;
   if (left?.donor != null && right?.donor != null && (left.orientation ?? orientation)) {
     const forward = (left.orientation ?? orientation) === "+", [from, to] = [left.donor, right.donor];
-    // forward the DNA runs up from the left join to the right one, reversed it runs down; when that goes against the numbers, it wraps past the end
-    stretch = (forward ? from <= to : from >= to) ? { kind: "span", from: Math.min(from, to), to: Math.max(from, to) } : { kind: "wrap", from: forward ? from : to, to: forward ? to : from };
+    const isSpan = forward ? from <= to : from >= to;
+    stretch = isSpan || !contig?.circular ? { kind: "span", from: Math.min(from, to), to: Math.max(from, to) } : { kind: "wrap", from: forward ? from : to, to: forward ? to : from };
   } else if (solved.length) {
     const join = solved[0], up = towards(join);
     stretch = { kind: "rough", from: up ? join.donor : Math.min(first || join.donor, join.donor), to: up ? Math.max(last, join.donor) : join.donor };
   } else if (last > 0) stretch = { kind: "rough", from: first, to: last };
-  return { left, right, solved, stretch, towards, contig: contigOf(left?.donor_chrom ?? right?.donor_chrom ?? transfer.v.donor) ?? CONTIGS[0] ?? null };
+  return { left, right, solved, stretch, towards, contig };
 }
 function genesInStretch(stretch, contig = CONTIGS[0]) {
   if (!stretch) return [];
-  const spans = stretch.kind === "wrap" ? [[stretch.from, contig?.length || DONOR.length], [1, stretch.to]] : [[stretch.from, stretch.to]];
+  const spans = stretch.kind === "wrap" && contig?.circular ? [[stretch.from, contig.length || DONOR.length], [1, stretch.to]] : [[Math.min(stretch.from, stretch.to), Math.max(stretch.from, stretch.to)]];
   return (contig?.genes ?? []).filter(gene => gene.kind !== "LTR" && spans.some(([a, b]) => gene.pieces.some(([first, last]) => last >= a && first <= b))).sort((a, b) => a.start - b.start);
 }
 // The donor's own parts at a position: "in gag", "in the 5' LTR"
