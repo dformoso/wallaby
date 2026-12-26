@@ -44,7 +44,7 @@ function verdict(transfer) {
   } else {
     say_.push(`Crossing pairs at `, tipOn(bold(region(transfer.chr, transfer.start, transfer.stop)), () => chrHoverLines(transfer.chr)), `${where} · ${countsText} · join not resolved${samplesText}`);
   }
-  const bal = evidenceBalance(transfer), tot = Math.max(1, bal.rows.length);
+  const bal = evidenceBalance(transfer), tot = Math.max(1, bal.forCount + bal.neutralCount + bal.againstCount);
   const segs = [["ok", bal.forCount], ["neut", bal.neutralCount], ["warn", bal.againstCount]].filter(([, n]) => n > 0);
   const agRows = bal.rows.filter(r => r.againstText);
   const neutRow = !agRows.length ? bal.rows.find(r => !r.forText && !r.againstText && r.note) : null;
@@ -188,20 +188,19 @@ function readsLegend(reads, view, { weak = false, farOther = false, farAway = fa
 // ---------- What stands behind the folds ----------
 
 function evidenceVisuals(transfer, bal) {
-  const v = transfer.v, seen = v.detail.pairs, res = v.checks.resolved, X = 178, W = 352, H = 16;
-  const tot = Math.max(1, bal.rows.length), els = [];
+  const v = transfer.v, seen = v.detail.pairs, res = v.checks.resolved, X = 148, W = 304, H = 16;
+  const tot = Math.max(1, bal.forCount + bal.neutralCount + bal.againstCount), els = [];
   let y = 14;
-  // Row 1: MECE balance strip
-  els.push(s("text", { x: X - 10, y: y + 12, "text-anchor": "end", class: "strong" }, "MECE balance"));
+  els.push(s("text", { x: X - 10, y: y + 12, "text-anchor": "end", class: "strong" }, "Evidence summary"));
   let cx = X;
-  for (const [col, n] of [["var(--ok)", bal.forCount], ["var(--line-2)", bal.neutralCount], ["var(--warn)", bal.againstCount]]) {
+  for (const [col, n, lbl] of [["var(--ok)", bal.forCount, "For"], ["var(--line-2)", bal.neutralCount, "Neutral"], ["var(--warn)", bal.againstCount, "Against"]]) {
     if (!n) continue;
     const sw = (n / tot) * W;
-    els.push(s("rect", { x: cx.toFixed(1), y, width: Math.max(2, sw).toFixed(1), height: H, rx: 3, fill: col }));
+    els.push(tipOn(s("rect", { x: cx.toFixed(1), y, width: Math.max(2, sw).toFixed(1), height: H, rx: 3, fill: col }), `${lbl}: ${number(n)}`));
     cx += sw;
   }
-  const bLbl = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neut` : ""}`;
-  els.push(s("text", { x: X + W + 10, y: y + 12, class: "num" }, bLbl));
+  const bLbl = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neutral` : ""}`;
+  els.push(s("text", { x: X + W + 12, y: y + 12, class: "num" }, bLbl));
   y += 26;
   const barRow = (label, val, max, thr, thrLbl, ok, valLbl) => {
     const bw = clamp(max > 0 ? (val / max) * W : 0, 0, W), tx = X + clamp(max > 0 ? (thr / max) * W : 0, 0, W);
@@ -211,7 +210,7 @@ function evidenceVisuals(transfer, bal) {
       s("rect", { x: X, y: y + 2, width: bw.toFixed(1), height: 12, rx: 3, fill: ok ? "var(--ok)" : "var(--warn)" }),
       s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 1, y2: y + 16, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
       s("text", { x: tx.toFixed(1), y: y - 3, "text-anchor": "middle", class: "ev-thr" }, thrLbl),
-      s("text", { x: X + W + 10, y: y + 12, class: "num" }, valLbl),
+      s("text", { x: X + W + 12, y: y + 12, class: "num" }, valLbl),
     );
     y += 25;
   };
@@ -267,9 +266,9 @@ function whyInside(transfer) {
   const v = transfer.v, bal = evidenceBalance(transfer), words = tidyChance(transfer.chance ?? (transfer.log10_e != null ? chanceWords(transfer.log10_e) : "")), noise = v.rows.map(row => BY_SAMPLE.get(row.sample)?.alone).filter(value => value != null), info = tierInfo(v.tier);
   const notes = v.why.filter(text => !/^unrelated fragments/.test(text));
   return h("div", { class: "stack-s why-full" },
-    h("h3", null, "Evidence balance & proof thresholds"),
+    h("h3", null, "Evidence summary & proof thresholds"),
     evidenceVisuals(transfer, bal),
-    h("h3", null, "Factor-by-factor assessment (7-factor MECE)"),
+    h("h3", null, "For & against breakdown"),
     evidenceBalanceTable(transfer, bal),
     h("h3", null, `What ${info.label} requires`),
     tierCriteriaList(transfer, bal),

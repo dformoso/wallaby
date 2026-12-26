@@ -1802,6 +1802,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(insNoLoose.textContent.includes("RNA-seq note kept"));
     assert.ok(!insNoLoose.textContent.includes("S_FAIL") && !insNoLoose.textContent.includes("Real run warning"));
     assert.ok(!insNoLoose.textContent.includes("Views:"), "viewInsertions removes bottom Views: nav");
+    assert.ok(!insNoLoose.textContent.includes("Quick guide") && insNoLoose.findAll(n => n.attrs.id === "how").length === 0, "viewInsertions removes Quick guide fold");
     assert.equal(insNoLoose.findAll(n => (n.attrs.class ?? "").includes("after")).length, 0, "viewInsertions omits .after when loose === 0");
     const samplesNoNoise = dom.viewSamples({ query: new URLSearchParams() }).node;
     assert.ok(samplesNoNoise.textContent.includes("RNA-seq note kept"), "viewSamples keeps META.note");
@@ -1957,6 +1958,29 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(b5.rows.find(r => r.id === "other")?.againstText, "Custom warning text");
     assert.equal(b5.rows.find(r => r.id === "scar")?.forText, "");
     assert.equal(b5.rows.find(r => r.id === "scar")?.note, "19 bp host deletion at join");
+
+    // Factor with BOTH forText and againstText (significant + shared_junction) plus neutral structure must never overflow bar
+    const bothCall = {
+      ...engineCall(6, { tier: 1, flags: [flag("shared_junction", "Same join"), flag("one_sided", "One end")] }),
+      virus: "hpv18", chr: "chr8", start: 1000, stop: 1100, samples: ["S1", "S2"], n_samples: 2, both_flanks: false,
+      breakpoint: { flank: "L", recipient: 1050, donor: 10, donor_chrom: "hpv18", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [60, 60] },
+      joins: [{ flank: "L", recipient: 1050, donor: 10, donor_chrom: "hpv18", orientation: "+", fragments: 10, split: 10, clipped: 0, reach: [60, 60] }],
+    };
+    dom.adopt({ ...documentOf(NEW_LEGEND, [bothCall]), donor: { name: "screen_v3", length: 7857, genes: [], contigs: [{ name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] }, samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }] });
+    const t6 = dom.TRANSFERS.find(t => t.id === 6), b6 = dom.evidenceBalance(t6);
+    assert.ok(b6.forCount + b6.neutralCount + b6.againstCount > b6.rows.length, "test fixture covers overlapping for+against factor");
+    const w6 = dom.whyInside(t6);
+    assert.ok(w6.textContent.includes("Evidence summary") && !w6.textContent.includes("MECE balance"), "uses plain-English Evidence summary label");
+    assert.ok(w6.textContent.includes(`${b6.neutralCount} neutral`) && !/\bneut\b/.test(w6.textContent), "spells neutral without clipping");
+    const evSvg = w6.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg"))[0];
+    const row1Rects = evSvg.findAll(n => n.tag === "rect" && Number(n.attrs.y) === 14);
+    const sumW = row1Rects.reduce((a, r) => a + Number(r.attrs.width), 0);
+    const lblX = Number(evSvg.findAll(n => n.tag === "text" && n.textContent.includes("neutral"))[0].attrs.x);
+    assert.ok(sumW <= 304.5 && 148 + sumW < lblX, `summary bar overflowed: sumW=${sumW}, lblX=${lblX}`);
+    const v6 = dom.verdict(t6);
+    const meter = v6.findAll(n => (n.attrs.class ?? "") === "ev-meter")[0];
+    const pctSum = meter.children.reduce((a, el) => a + parseFloat(el.style?.width || "0"), 0);
+    assert.ok(pctSum <= 100.2, `.ev-meter overflowed: ${pctSum}%`);
   });
   check("virus/family hover popups resolve hyphenated IDs, include plain-English blurbs, and attach on By family, Samples, and Genes", () => {
     const contigs = [

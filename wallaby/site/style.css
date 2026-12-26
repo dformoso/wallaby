@@ -182,12 +182,6 @@ h1 .h-tip { color: inherit; }
 .fold > .inside { padding: var(--s-2) 0 var(--s-4) 22px; }
 .folds > .fold { border-top: 1px solid var(--line); }
 .folds > .fold:last-child { border-bottom: 1px solid var(--line); }
-#how { padding: 0 var(--s-3); border-radius: 10px; background: var(--tint); font-size: var(--f-1); }
-#how > summary { padding: 7px 0; }
-#how > .inside { padding: 0 0 var(--s-2) 2px; }
-.how { display: grid; gap: var(--s-1); counter-reset: step; }
-.how li { position: relative; max-width: none; padding-left: 26px; counter-increment: step; }
-.how li::before { content: counter(step); position: absolute; left: 0; color: var(--ink-3); font-weight: 650; }
 .plain { display: grid; gap: var(--s-2); }
 .plain li { position: relative; max-width: 92ch; padding-left: 16px; }
 .plain li::before { content: ""; position: absolute; left: 3px; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }

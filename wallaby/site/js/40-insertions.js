@@ -222,14 +222,6 @@ function headline() {
   return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
 const HELD_ALL = { caution: "held", tier: "all" };
-function howToRead() {
-  const host = HOST(), donors = MULTI ? "a donor" : DONOR.name;
-  return fold("Quick guide", () => h("ol", { class: "how" },
-    h("li", null, bold("Rows: "), `candidate ${donors} insertions in ${host} DNA.`),
-    h("li", null, bold("Evidence: "), "opens with ", levelled({}), "; pills multi-select."),
-    h("li", null, bold("Checks: "), `filled = pass, dashed = fail, bar = n/a${PROVEN_BY_ENGINE ? " (engine + page)" : ""}.`),
-    h("li", null, bold("Reads: "), `click any row for ${upper(host)} | Donor | ${upper(host)} alignments. `, h("a", { href: address("help") }, "Full methods →"))), { id: "how", remember: "how", hint: "evidence, checks & reads" });
-}
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
@@ -243,7 +235,6 @@ function viewInsertions(route) {
     MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null));
   const warn = notices({ overview: true });
   if (warn) root.append(warn);
-  root.append(howToRead());
   if (TRANSFERS.length) {
     root.append(filterBar(filter));
     const overview = overviewBlock(filter);
