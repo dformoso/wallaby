@@ -83,10 +83,11 @@ def classify_sample_group(info):
     return "primary_solid"
 
 
-def timeline(jobs):
+def timeline(jobs, now=None):
     """The scheduled jobs, with the ones still going given an end of now."""
-    now = max((job["end"] or job["start"] for job in jobs), default=0)
-    return [{**job, "end": round(job["end"] if job["end"] is not None else now, 2), "start": round(job["start"], 2)}
+    end_now = max([now or 0, *(job["end"] or job["start"] for job in jobs)])
+    return [{**job, "end": round(job["end"] if job["end"] is not None else end_now, 2), "start": round(job["start"], 2),
+             **({"live": True} if job["end"] is None else {})}
             for job in jobs]
 
 
@@ -402,7 +403,7 @@ def assemble(found):
         "screen": screen_table(found, samples, transfers),
         "library": found.donor_library,
         "failures": found.failures,
-        "run": {**found.settings, "jobs": timeline(found.jobs), "telemetry": found.series, "usage": found.usage},
+        "run": {**found.settings, "jobs": timeline(found.jobs, now=found.series[-1]["t"] if found.series else None), "telemetry": found.series, "usage": found.usage},
     }
 
 

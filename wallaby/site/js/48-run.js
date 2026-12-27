@@ -97,16 +97,16 @@ function effectiveRunUsage(r) {
 }
 
 function effectiveRunJobs(readings) {
-  const base = [...(RUN.jobs ?? [])];
+  const base = (RUN.jobs ?? []).map(j => ({ ...j }));
   if (!liveStages.size || !readings.length) return base;
-  const nowT = readings.at(-1).t;
-  const stageKind = { reading: "download", scanning: "scan", archiving: "archive", aligning: "recipient", evidence: "evidence" };
-  for (const [sampleName, info] of liveStages) {
-    const kind = stageKind[info.stage];
-    if (!kind) continue;
-    if (base.some(job => job.sample === sampleName && jobKind(job) === kind && (job.end ?? 0) >= nowT - 10)) continue;
+  const nowT = readings.at(-1).t, sk = { reading: "download", scanning: "scan", archiving: "archive", aligning: "recipient", evidence: "evidence" };
+  for (const [sn, info] of liveStages) {
+    const k = sk[info.stage];
+    if (!k) continue;
+    const m = base.findLast(j => j.sample === sn && jobKind(j) === k);
+    if (m) { m.end = Math.max(m.end ?? 0, nowT); m.live = true; continue; }
     const start = clamp(finite(info.since) ? info.since : 0, 0, nowT);
-    base.push({ job: `${kind} (live)`, sample: sampleName, start, end: Math.max(nowT, start + 1), threads: kind === "download" ? 0 : (RUN.scan_threads || 1), live: true });
+    base.push({ job: k, sample: sn, start, end: Math.max(nowT, start + 1), threads: k === "download" ? 0 : (RUN.scan_threads || 1), live: true });
   }
   return base;
 }
@@ -293,9 +293,9 @@ function stepTimes() {
 function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const holder = block("Machine usage", { id: "machine" });
   const readout = h("output", { class: "readout", "aria-live": "polite" }, "Hover or use ←/→ to inspect.");
-  const stack = h("div", { class: "rungraph", tabindex: "0", role: "group", "aria-label": "Charts of the run over time, aligned: processor, memory, graphics card, schedule of jobs and each processor thread. Left and right arrow keys read a moment in time." });
-  const lines = s("svg", { role: "img", "aria-label": "Processor, memory and graphics card use over the run" }), gantt = s("svg", { role: "img", "aria-label": "Schedule of jobs over the run" });
-  const legend = h("ul", { class: "legend", style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Time since the run began" }), cursor = h("div", { class: "cursor", hidden: "" });
+  const stack = h("div", { class: "rungraph", tabindex: "0", role: "group", "aria-label": "Run charts over time (use arrow keys to inspect)" });
+  const lines = s("svg", { role: "img", "aria-label": "Machine usage over the run" }), gantt = s("svg", { role: "img", "aria-label": "Jobs timeline" });
+  const legend = h("ul", { class: "legend", style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Run time" }), cursor = h("div", { class: "cursor", hidden: "" });
   stack.append(lines, gantt, legend, heat, axis, cursor);
   holder.append(readout, stack);
   let frame = null, cursorAt = 0;
@@ -376,10 +376,10 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
         const bar = s("rect", { x: from, y: 26 + index * 22, width: to - from, height: 17, rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
         tipOn(bar, () => {
           const st = frame.startEpoch, spanTxt = st != null ? `${wallClock(st + job.start)}–${wallClock(st + job.end)}` : `${clock(job.start)}–${clock(job.end)}`;
-          return [`${job.job}${job.sample ? ` ${job.sample}` : ""}`, `${spanTxt}, ${wait ? "0 threads (network-bound)" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean);
+          return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}`, `${spanTxt}, ${wait ? "network" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean);
         });
         gantt.append(bar);
-        if (jobKind(job) === "scan" && job.sample && to - from > job.sample.length * 7 + 16) gantt.append(s("text", { x: from + 8, y: 38 + index * 22, style: { fill: "#191919" }, class: "strong" }, job.sample));
+        if (job.sample && to - from > job.sample.length * 6.5 + 12) gantt.append(s("text", { x: from + 6, y: 38 + index * 22, style: { fill: wait ? "var(--ink)" : "#191919" }, class: "strong" }, job.sample));
       }
     });
     legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => h("li", null, h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind))));
@@ -422,7 +422,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       });
     });
     context.globalAlpha = 1;
-    heat.setAttribute("aria-label", `Busy share of each of ${threads} processor threads over the run, one row per thread. The average over all threads was ${fixed(used.cpu_mean ?? 0)} percent.`);
+    heat.setAttribute("aria-label", `Per-thread CPU busy share (${threads} threads, avg ${fixed(used.cpu_mean ?? 0)}%)`);
   };
   const drawAxis = () => {
     axis.replaceChildren();
@@ -457,7 +457,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const words = [`${when}: CPU ${fixed(reading.cpu)}%`, `RAM ${fixed(reading.memory_gb)} GB`];
     if (finite(reading.down_mbps)) words.push(`Down ${fixed(reading.down_mbps, 1)} Mbps`);
     if (reading.gpu != null) words.push(`GPU ${fixed(reading.gpu)}%`, `VRAM ${fixed(reading.gpu_memory_gb ?? 0)} GB`);
-    const named = busy.slice(0, 4).map(job => `${job.job}${job.sample ? ` ${job.sample}` : ""} (${job.threads === 0 ? "no threads" : plural(job.threads, "thread")})`);
+    const named = busy.slice(0, 4).map(job => `${jobLabel(job)}${job.sample ? ` ${job.sample}` : ""} (${job.threads === 0 ? "network" : plural(job.threads, "thread")})`);
     readout.textContent = `${words.join(", ")}. ${busy.length ? `Running: ${named.join(", ")}${busy.length > 4 ? ` and ${busy.length - 4} more` : ""}.` : "No job running."}`;
     return moment;
   };
@@ -495,7 +495,7 @@ function foldedTables(getR, getJ) {
   }));
   if (fn(getJ).length) box.append(foldT("Jobs table", () => {
     const all = fn(getJ), r = fn(getR), st = runStartEpoch(r), multiDay = st != null && all.length > 0 && wallDayKey(st) !== wallDayKey(st + top(all.map(j => j.end ?? 0))), fmtT = t => (st != null ? wallClock(st + t, { withDate: multiDay }) : clock(t));
-    return { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: all.slice(0, 300).map(j => [j.job, j.sample || "–", j.threads, fmtT(j.start), fmtT(j.end), clock(j.end - j.start)]), note: all.length > 300 ? `The first 300 of ${number(all.length)} jobs.` : undefined };
+    return { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: all.slice(0, 300).map(j => [jobLabel(j), j.sample || "–", j.threads, fmtT(j.start), fmtT(j.end), clock(j.end - j.start)]), note: all.length > 300 ? `The first 300 of ${number(all.length)} jobs.` : undefined };
   }));
   return box;
 }

@@ -176,3 +176,94 @@ def test_budget_can_grant_the_whole_memory_more_than_once():
         return budget.free_memory
 
     assert abs(asyncio.run(scenario()) - 3.3) < 1e-6
+
+
+def test_index_size_gb_ignores_minimap2_mmi(tmp_path):
+    from wallaby.pipeline import Index
+
+    fa = tmp_path / "ref.fa"
+    fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    idx = Index(fa, tmp_path / "cache", "bwa")
+    idx.folder.mkdir(parents=True)
+    idx.prefix.write_bytes(b"x" * 1_000_000)
+    (idx.folder / "ref.fa.bwt").write_bytes(b"b" * 5_000_000)
+    (idx.folder / "ref.sr.mmi").write_bytes(b"m" * 10_000_000)
+    (idx.folder / "ref.sr.mmi.done").write_text("ok\n", encoding="utf-8")
+    (idx.folder / "ref.sr.mmi.tmp").write_bytes(b"t" * 2_000_000)
+    (idx.folder / "ref.fa.fai").write_text("chr1\t4\t6\t4\t5\n", encoding="utf-8")
+    (idx.folder / "index.log").write_text("done\n", encoding="utf-8")
+    assert abs(idx.size_gb() - 0.005) < 1e-9
+
+
+def test_budget_backfills_light_jobs_when_head_is_blocked_by_active_archive():
+    from wallaby.scheduler import Budget
+
+    async def scenario():
+        budget = Budget(32, 24)
+        events = []
+
+        async def archive():
+            async with budget.reserve("archive", least=16, most=24, memory_gb=14):
+                events.append("archive-start")
+                await asyncio.sleep(0.08)
+                events.append("archive-end")
+
+        async def recipient():
+            async with budget.reserve("recipient", least=4, most=32, memory_gb=12):
+                events.append("recipient")
+
+        async def scan():
+            async with budget.reserve("scan", least=4, most=10, memory_gb=3):
+                events.append("scan-start")
+                await asyncio.sleep(0.01)
+                events.append("scan-end")
+
+        a = asyncio.create_task(archive())
+        await asyncio.sleep(0.01)
+        r = asyncio.create_task(recipient())
+        await asyncio.sleep(0.01)
+        s = asyncio.create_task(scan())
+        await asyncio.gather(a, r, s)
+        return events, budget.free_threads, budget.free_memory, list(budget.active), list(budget.queue)
+
+    events, free_t, free_m, active, queue = asyncio.run(scenario())
+    assert events == ["archive-start", "scan-start", "scan-end", "archive-end", "recipient"]
+    assert free_t == 32 and abs(free_m - 24) < 1e-6 and not active and not queue
+
+
+def test_budget_does_not_backfill_past_head_when_head_can_fit_alongside_archive():
+    from wallaby.scheduler import Budget
+
+    async def scenario():
+        budget = Budget(32, 29)
+        events = []
+
+        async def archive():
+            async with budget.reserve("archive", least=16, most=16, memory_gb=14):
+                await asyncio.sleep(0.12)
+
+        async def scan1():
+            async with budget.reserve("scan", least=10, most=10, memory_gb=9):
+                events.append("scan1-start")
+                await asyncio.sleep(0.05)
+                events.append("scan1-end")
+
+        async def recipient():
+            async with budget.reserve("recipient", least=4, most=32, memory_gb=7):
+                events.append("recipient")
+
+        async def scan2():
+            async with budget.reserve("scan", least=4, most=10, memory_gb=3):
+                events.append("scan2")
+
+        a = asyncio.create_task(archive())
+        s1 = asyncio.create_task(scan1())
+        await asyncio.sleep(0.01)
+        r = asyncio.create_task(recipient())
+        await asyncio.sleep(0.01)
+        s2 = asyncio.create_task(scan2())
+        await asyncio.gather(a, s1, r, s2)
+        return events
+
+    events = asyncio.run(scenario())
+    assert events == ["scan1-start", "scan1-end", "recipient", "scan2"]

@@ -482,3 +482,14 @@ def test_round10_standalone_extra_loci_does_not_collide_sidecar_id():
     by_chr = {t["chr"]: t for t in doc["transfers"]}
     assert by_chr["chr1"]["meth"]["n_cpg"] == 10 and by_chr["chr1"]["hic"]["cis_confirmed"] is True
     assert "meth" not in by_chr["chr2"] and "hic" not in by_chr["chr2"]
+
+
+def test_timeline_extends_open_jobs_to_now():
+    from wallaby.results import timeline
+
+    out = timeline([
+        {"job": "scan", "sample": "S1", "threads": 10, "start": 10.0, "end": 50.0},
+        {"job": "archive", "sample": "S1", "threads": 20, "start": 50.0, "end": None},
+    ], now=120.5)
+    assert out[0]["end"] == 50.0 and "live" not in out[0]
+    assert out[1]["end"] == 120.5 and out[1]["live"] is True

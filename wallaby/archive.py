@@ -730,8 +730,10 @@ async def archive_sample(
 
     archive_feed = None
     try:
+        arch_least = min(max(6, settings.threads // 2), settings.threads)
+        arch_most = max(arch_least, min(24, settings.threads - (8 if settings.threads >= 24 else 0)))
         async with budget.reserve(
-            "archive", name, least=min(6, settings.threads), most=min(28, settings.threads), memory_gb=14
+            "archive", name, least=arch_least, most=arch_most, memory_gb=14
         ) as granted:
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2

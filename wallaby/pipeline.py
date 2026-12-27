@@ -289,9 +289,11 @@ class Index:
         return self
 
     def size_gb(self):
-        """What the aligner loads: the index files, without the genome's own copy."""
+        """What the aligner loads: the index files, without the genome's own copy or sibling minimap2 indexes."""
         return sum(each.stat().st_size for each in self.folder.iterdir()
-                   if each.is_file() and not each.is_symlink() and each != self.prefix and each.suffix not in (".fai", ".log")) / 1e9
+                   if each.is_file() and not each.is_symlink() and each != self.prefix
+                   and each.suffix not in (".fai", ".log", ".mmi", ".done", ".tmp")
+                   and ".mmi." not in each.name) / 1e9
 
     def chromosomes(self):
         """[(name, length)] from the index's .fai file."""

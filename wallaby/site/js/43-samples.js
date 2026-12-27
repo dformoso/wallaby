@@ -146,7 +146,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
 
 function viewSamples(route) {
   const filter = ofPage(filterFrom(route.query)), at = other => address("samples", askOf(ofPage(other))), root = h("div", { class: "stack" });
-  const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stage}`).join(", ");
+  const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stageWord(stage)}`).join(", ");
   const target = META.cohort_target > SAMPLES.length ? ` (${number(done)}/${number(META.cohort_target)} target)` : "";
   const sub = !SAMPLES.length ? "No samples." : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all done${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(done)} done${target}`), state)];
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", askOf(filter)), true], ["Quality Control", qualityHref(), false]]),
@@ -245,7 +245,7 @@ function sampleSteps(sample, href, all, text) {
 function stageNotice(sample) {
   const stage = stageOf(sample);
   if (stage === "failed") return notice("bad", h("p", null, bold("This sample failed. "), "Nothing of it is in the results."), h("pre", null, messageOf(sample) || "No message was recorded."));
-  if (stage !== "done") return notice("note", h("p", null, `${stalled ? "This sample was not finished when the run was last heard of" : "This sample is still being worked on"} (${stage}${noteOf(sample) ? `, ${noteOf(sample)}` : ""}). What it holds will appear here when it is done.`));
+  if (stage !== "done") return notice("note", h("p", null, `${stalled ? "This sample was not finished when the run was last heard of" : "This sample is still being worked on"} (${stageWord(stage)}${noteOf(sample) ? `, ${noteOf(sample)}` : ""}). What it holds will appear here when it is done.`));
   return null;
 }
 
@@ -299,6 +299,7 @@ const JOBS = {
   recipient: ["Alignment to human", "var(--human)"], evidence: ["Evidence and places", "var(--ink)"], index: ["Genome index", "var(--edge)"],
 };
 const jobKind = job => job.job.split(" ")[0];
+const jobLabel = j => (JOBS[jobKind(j)]?.[0] ?? j.job) + (j.live ? " (live)" : "");
 const wallTime = name => { const jobs = (RUN.jobs ?? []).filter(job => job.sample === name); return jobs.length ? top(jobs.map(job => job.end)) - least(jobs.map(job => job.start)) : null; };
 function sampleTimeline(host, jobs) {
   host.replaceChildren();

@@ -527,7 +527,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, jobLabel });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -3493,6 +3493,43 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const placeNode = dom.viewPlace({ args: ["S1:1"], query: new URLSearchParams() }).node;
     const pFolds = placeNode.findAll(n => n.tag === "details" && (n.attrs.class ?? "").split(/\s+/).includes("fold"));
     assert.ok(pFolds.length >= 1 && pFolds.every(f => "open" in f.attrs), "viewPlace folds should be open by default");
+  });
+  check("effectiveRunJobs extends matching jobs, drawGantt labels wide bars, and stageWord translates reading", () => {
+    assert.equal(dom.stageWord("reading"), "downloading");
+    assert.equal(dom.stageWord("waiting"), "queued");
+    assert.equal(dom.stageMark("reading").textContent, "downloading");
+    assert.equal(dom.jobLabel({ job: "archive", live: true }), "Cleaned archive (CRAM) (live)");
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      samples: [{ name: "SRR13805670", stage: "archiving" }, { name: "SRR13823320", stage: "reading" }],
+      run: {
+        threads: 32, memory_gb: 30, scan_threads: 5, usage: {},
+        telemetry: [{ t: 0, cpu: 10, memory_gb: 4, cores: [10] }, { t: 5000, cpu: 90, memory_gb: 20, cores: [90] }],
+        jobs: [
+          { job: "download", sample: "SRR13823320", threads: 0, start: 0, end: 4000 },
+          { job: "archive", sample: "SRR13805670", threads: 28, start: 500, end: 4000 },
+        ],
+      },
+    });
+    dom.setLiveStages(new Map([["SRR13823320", { stage: "reading", since: 0 }], ["SRR13805670", { stage: "archiving", since: 500 }]]));
+    const jobs = dom.effectiveRunJobs(dom.effectiveRunReadings());
+    assert.equal(jobs.length, 2, "extends existing jobs in place without duplicating");
+    assert.ok(jobs.every(j => j.end === 5000 && j.live === true), `expected extended live jobs: ${JSON.stringify(jobs)}`);
+    const origCE = domContext.document.createElement;
+    domContext.document.createElement = tag => {
+      const node = origCE(tag);
+      if (tag === "canvas") node.getContext = () => ({ setTransform() {}, scale() {}, clearRect() {}, fillRect() {}, fillText() {} });
+      return node;
+    };
+    try {
+      const rc = dom.runCharts(dom.effectiveRunReadings(), jobs, {});
+      dom.redrawAll();
+      const ganttTexts = rc.findAll(n => n.tag === "text").map(n => n.textContent);
+      assert.ok(ganttTexts.includes("SRR13823320") && ganttTexts.includes("SRR13805670"), "labels wide download and archive bars");
+    } finally {
+      domContext.document.createElement = origCE;
+      dom.setLiveStages(new Map());
+    }
   });
   check("Groups x Donors and Genes x Donors scale donor columns to available width and respect manual selector", () => {
     const prevTab = dom.overviewState.tab, prevLim = dom.overviewState.donorLimit, prevMode = dom.overviewState.donorMode, prevGrp = dom.overviewState.groupBy, prevCol = dom.overviewState.collapsed;

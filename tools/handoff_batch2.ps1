@@ -16,7 +16,7 @@ param(
     [int]$Threads = 32,
     [double]$DiskGB = 1000,
     [int]$Downloads = 6,
-    [int]$InFlight = 8,
+    [int]$InFlight = 12,
     [string]$ArchiveMount = 'D:\wallaby_archive',
     [string]$ArchiveDir = '/archive',
     [switch]$Status,

@@ -80,7 +80,7 @@ function insertionsTable(filter, { at = listHref, fixed = {}, limit = 100 } = {}
 function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
   const f = tidy(filter), ways = waysOut(f, fixed), asked = conditions(f).map(each => each.text), sample = f.sample && BY_SAMPLE.get(f.sample), text = [];
   if (f.sample && !sample) text.push(`No sample is called ${f.sample} in these results.`);
-  else if (sample && stageOf(sample) !== "done") text.push(stageOf(sample) === "failed" ? "This sample failed, so nothing of it is in the results." : `This sample is not finished yet (${stageOf(sample)}).`);
+  else if (sample && stageOf(sample) !== "done") text.push(stageOf(sample) === "failed" ? "This sample failed, so nothing of it is in the results." : `This sample is not finished yet (${stageWord(stageOf(sample))}).`);
   for (const name of f.donor) if (!CONTIG.has(name)) text.push(`No donor is called ${name} in these results.`);
   if (!TRANSFERS.length) { // nothing at all: say what was looked at
     const done = SAMPLES.filter(each => stageOf(each) === "done");

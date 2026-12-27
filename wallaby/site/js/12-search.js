@@ -18,7 +18,7 @@ function searchAll(text) {
   for (const sample of SAMPLES) {
     const name = sample.name.toLowerCase(), accession = (sample.accession ?? "").toLowerCase(), study = (sample.study ?? "").toLowerCase(), cellLine = (sample.cell_line ?? "").toLowerCase();
     if (!name.includes(query) && !accession.includes(query) && !study.includes(query) && !cellLine.includes(query)) continue;
-    const all = fastSaid(SAMPLE_MAIN_COUNTS.get(sample.name) ?? 0, bySample.get(sample.name)?.length ?? 0, stageOf(sample) === "done" ? "no insertion" : stageOf(sample));
+    const all = fastSaid(SAMPLE_MAIN_COUNTS.get(sample.name) ?? 0, bySample.get(sample.name)?.length ?? 0, stageOf(sample) === "done" ? "no insertion" : stageWord(stageOf(sample)));
     add("Sample", sample.name, sample.cell_line ? `${sample.cell_line} · ${all.sub}` : all.sub, address(`sample/${encodeURIComponent(sample.name)}`, { tier: all.tier }), name.startsWith(query) ? 1 : study === query ? 2 : 3, all.count);
   }
   if (MULTI) {

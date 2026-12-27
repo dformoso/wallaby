@@ -296,11 +296,11 @@ function paintStatus(status) {
     const segment = bar.children[index];
     segment.firstElementChild.style.setProperty("--fill", each.stage === "failed" ? 0 : Math.max(0, STAGES.indexOf(each.stage)) / (STAGES.length - 1));
     segment.classList.toggle("failed", each.stage === "failed");
-    segment.title = `${name}: ${each.stage}${each.note ? `, ${each.note}` : ""}`;
+    segment.title = `${name}: ${stageWord(each.stage)}${each.note ? `, ${each.note}` : ""}`;
   });
-  bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${count_(stage)} ${stage}`).join(", ")}.`);
+  bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${count_(stage)} ${stageWord(stage)}`).join(", ")}.`);
   const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["waiting", "done", "failed"].includes(each.stage), quiet = performance.now() - changed > 8000, open = total - done - failed;
-  const words = ([name, each]) => `${name} ${each.stage}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
+  const words = ([name, each]) => `${name} ${stageWord(each.stage)}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
   say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(", ") || (done + failed === total && total ? "Finishing up." : "Starting."));
   // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed
   const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);

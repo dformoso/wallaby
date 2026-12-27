@@ -23,9 +23,27 @@ class Budget:
         self.free_memory = memory_gb
         self.condition = asyncio.Condition()
         self.queue = deque()  # the jobs that wait, the oldest first
+        self.active = []  # (ticket, label, granted_threads, memory_gb) currently running
         self.clock = clock
         self.begun = clock()
         self.jobs = []  # one dict per finished or running job, for the timeline
+
+    def _can_start(self, entry):
+        _, label, least, memory_gb = entry
+        if self.free_threads < least or self.free_memory + EPSILON < memory_gb:
+            return False
+        head = self.queue[0]
+        if head is entry:
+            return True
+        if label == "archive":
+            return False
+        arch_thr = sum(t for _, lbl, t, _ in self.active if lbl == "archive")
+        arch_mem = sum(m for _, lbl, _, m in self.active if lbl == "archive")
+        if not arch_thr and not arch_mem:
+            return False
+        _, _, h_least, h_mem = head
+        # Backfill only when the head job cannot possibly fit until the active archive finishes.
+        return (self.memory_gb - arch_mem + EPSILON < h_mem) or (self.threads - arch_thr < h_least)
 
     @asynccontextmanager
     async def reserve(self, label, sample="", least=1, most=None, memory_gb=0.0, **extra):
@@ -34,23 +52,27 @@ class Budget:
         Jobs are served in the order in which they asked: a job that fits is not let past an older one that does not (yet). Otherwise a large request,
         such as the alignment of reads to a human genome, which needs most of the memory, would wait for as long as small ones kept coming and
         taking the memory a piece at a time: the first four samples of a run waited that way, with their reads scanned, while the scans of
-        every sample behind them went ahead.
+        every sample behind them went ahead. The one exception is when the head job cannot fit until a running archive finishes: lighter
+        non-archive jobs that fit in the remaining headroom backfill instead of idling the machine behind the archive.
         """
         most = max(least, most or least)
         if least > self.threads or memory_gb > self.memory_gb:
             raise ValueError(f"{label} needs {least} threads and {memory_gb} GB, more than the {self.threads} threads "
                              f"and {self.memory_gb} GB this run may use")
         ticket = object()
+        entry = (ticket, label, least, memory_gb)
         async with self.condition:
-            self.queue.append(ticket)
+            self.queue.append(entry)
             try:
-                await self.condition.wait_for(lambda: self.queue[0] is ticket and self.free_threads >= least and self.free_memory + EPSILON >= memory_gb)
+                await self.condition.wait_for(lambda: self._can_start(entry))
             except BaseException:  # given up while waiting: the jobs behind it must not wait for it
-                self.queue.remove(ticket)
+                self.queue.remove(entry)
                 self.condition.notify_all()
                 raise
-            self.queue.popleft()
+            self.queue.remove(entry)
             granted = min(most, self.free_threads)
+            act = (ticket, label, granted, memory_gb)
+            self.active.append(act)
             self.free_threads -= granted
             self.free_memory = max(0.0, self.free_memory - memory_gb)
             self.condition.notify_all()  # the job behind it may fit in what is left
@@ -61,6 +83,7 @@ class Budget:
         finally:
             job["end"] = self.clock() - self.begun
             async with self.condition:
+                self.active.remove(act)
                 self.free_threads += granted
                 self.free_memory = min(self.memory_gb, self.free_memory + memory_gb)
                 self.condition.notify_all()
