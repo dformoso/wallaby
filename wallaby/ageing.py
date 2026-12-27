@@ -44,9 +44,9 @@ BENCHMARKS = [
 ]
 
 SURVIVORSHIP_CAVEAT = (
-    "Separates dividing-cell clonal bounds (blind to senescence arrest) from unexpanded primary-tissue "
-    "long-read bounds (captures senescent & post-mitotic cells); locus-independent rapid cell lysis "
-    "(e.g. acute DSB/pyroptosis clearing cells before sampling) cannot be excluded from living-cell DNA alone."
+    "Separates dividing clonal colonies (which miss non-dividing senescent cells) from primary-tissue "
+    "long reads (which capture both dividing and senescent cells). Insertions that kill a cell immediately "
+    "before sampling are accounted for via the 15% / 50% cell-death allowance."
 )
 
 
@@ -402,27 +402,27 @@ def _verdict_from(kpis, cal, paired_count):
         return (
             "supported",
             "Supported — foreign insertions rise with age above controls",
-            f"Within-study slope is +{slope:.4f} insertions/cell per 10 yr (p={slope_p:.4g}) across {paired_count} paired studies.",
+            f"Same-study rate rises by +{slope:.4f} insertions/cell per 10 years (p={slope_p:.4g}) across {paired_count} independent studies.",
         )
     if cal["passed"] and (slope_p is None or slope_p >= 0.05) and ub_adj is not None:
         if ub_adj <= THRESH_MINOR:
             return (
                 "ruled_out_minor",
-                f"Not supported — ruled out (< {THRESH_MINOR:.2f} / cell by age 70)",
-                f"Across {kpis['n_eff_70']:.0f} age-70 cell-genomes, lethality-adjusted 95% upper bound is {ub_adj:.4f}/cell (below endogenous LINE-1).",
+                f"Ruled out — fewer than {THRESH_MINOR:.2f} foreign insertions per cell by age 70",
+                f"Across {kpis['n_eff_70']:.0f} age-70 cell-genomes, the cell-death-adjusted 95% upper limit is {ub_adj:.4f}/cell (< 1 in 100 cells, well below endogenous human LINE-1).",
             )
         if ub_adj <= THRESH_DRIVER:
             return (
                 "ruled_out_driver",
-                f"Primary ageing driver ruled out (< {THRESH_DRIVER:.2f} / cell by age 70)",
-                f"Across {kpis['n_eff_70']:.0f} age-70 cell-genomes, lethality-adjusted 95% upper bound is {ub_adj:.4f}/cell. Gathering more power for the 0.01 minor co-factor bar.",
+                f"Major ageing driver ruled out (< {THRESH_DRIVER:.2f} insertions/cell by age 70)",
+                f"Across {kpis['n_eff_70']:.0f} age-70 cell-genomes, the cell-death-adjusted 95% upper limit is {ub_adj:.4f}/cell (below human LINE-1 at ~0.20). Gathering more data for the 0.01 minor co-factor bar.",
             )
     if not cal["passed"] and ub_adj is not None and ub_adj <= THRESH_DRIVER:
-        msg = "Upper bound is below 0.10/cell, but waiting on positive-control calibration (germline MEI recall >=85% + viral baselines)."
+        msg = "Upper limit is below 0.10/cell, waiting on positive-control calibration (Wave 0 viral baselines + ≥85% inherited mobile-element recall)."
     else:
         msg = (
-            f"Inspected {kpis['n_eff_70']:.1f} of {kpis['n_eff_70_target']:.0f} age-70 cell-genomes so far"
-            + (f" (current 95% upper bound: {ub_adj:.3f}/cell)." if ub_adj is not None else " (waiting for clonal colonies or HiFi long reads).")
+            f"Inspected {kpis['n_eff_70']:.1f} of {kpis['n_eff_70_target']:.0f} target age-70 cell-genomes so far"
+            + (f" (current 95% upper limit: {ub_adj:.3f}/cell)." if ub_adj is not None else " (bulk WGS is running; clonal colonies and HiFi long reads supply single-cell power).")
         )
     return ("gathering_power", "Still gathering power", msg)
 
@@ -701,7 +701,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
             "powered": n_sel_hits >= MIN_LOCUS_HITS,
             "min_hits_required": MIN_LOCUS_HITS,
             "n_hits": n_sel_hits,
-            "adjustment": "Matched for chromatin accessibility, GC, mappability & target motif (TA/TTAA)",
+            "adjustment": "Controls for open chromatin, GC content, mappability & target motifs; excludes 26 blood-clone cancer genes.",
             "essential_set": "gnomAD LOEUF <= 0.35 / pLI >= 0.90 U DepMap essential + constrained cCREs",
             "ch_drivers_excluded": {"count": ch_excluded, "or": None, "ci95": None, "p": None},
             "or_essential_vs_harmless": or_ess,

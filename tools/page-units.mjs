@@ -520,14 +520,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     set textContent(value) { this.text = String(value); this.children = []; }
     findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
   }
-  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "47-sequence", "48-run", "49-help", "90-check"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const domFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "41-ageing", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "47-sequence", "48-run", "49-help", "90-check"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
   const parseHashMatch = app.slice(app.indexOf("function parseHash("), app.indexOf("\nconst pathOf ="));
   const domContext = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNode, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new FakeNode(tag), createElementNS: (_, tag) => new FakeNode(tag), createTextNode: text => new FakeNode("#text", text), body: new FakeNode("body"), documentElement: Object.assign(new FakeNode("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, datasetProgressBlock, jobLabel });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewAgeing, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, datasetProgressBlock, jobLabel });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -3526,6 +3526,76 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     } finally {
       dom.setLiveStages(new Map());
     }
+  });
+  check("viewAgeing explains mapping to Wallaby in plain English and viewHelp includes #m-ageing", () => {
+    const baseContigs = [
+      { name: "v1", label: "HPV16", kind: "virus", length: 7906 },
+      { name: "fe1", label: "Mariner", kind: "foreign_euk_te", length: 1200 },
+      { name: "bm1", label: "IS1", kind: "bacterial_mge", length: 800 },
+      { name: "em1", label: "Candida", kind: "euk_microbe_diet", length: 5000 },
+      { name: "nc1", label: "Archaea", kind: "negative_control", length: 1000 },
+    ];
+    // Early gathering_power state (0 hits)
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      donor: { name: "screen_v5", length: 16000, genes: [], contigs: baseContigs },
+      samples: [
+        { name: "B1", stage: "done", modality: "bulk", sample_group: "primary_blood", donor_age_years: 45 },
+        { name: "C1", stage: "queued", modality: "clonal", sample_group: "primary_blood", donor_age_years: 70, wga: true },
+        { name: "H1", stage: "queued", modality: "hifi", sample_group: "primary_blood", donor_age_years: 65 },
+      ],
+      ageing: {
+        verdict: { status: "gathering_power", headline: "Still gathering power", summary: "Inspected 0.0 of 600 target age-70 cell-genomes so far.", survivorship_caveat: "Separates dividing clonal colonies from primary-tissue long reads." },
+        calibration: { passed: false, germline_mei_recall: null, viral_pos_ctrl_ok: false },
+        kpis: { n_eff_70: 0, n_eff_70_target: 600, n_eff_70_clonal: 0, n_eff_70_direct_lr: 0, foreign_k: 0, neg_ctrl_k: 0, n_samples_aged: 1, n_studies_paired: 0, bound_method: "garwood_exact", ub95_70_lethal_adj: null, ub95_70_lethal_50: null },
+        paired_strata: [],
+        upper_bound_only_strata: [{ study: "S1", tissue: "blood", modality: "bulk", n_samples: 1, n_donors: 1, n_eff_70: 0, foreign_k: 0, neg_ctrl_k: 0 }],
+        power_curve: { target: { n_eff_70: 600, ub95_70_lethal_adj: 0.0059 }, current: { n_eff_70: 0 }, points: [{ n_eff_70: 1, ub95_70: 2.996, ub95_70_lethal_adj: 3.524, ub95_70_lethal_50: 5.991 }], by_modality: [] },
+        locus_selection: { powered: false, min_hits_required: 30, n_hits: 0, bins: [], ch_drivers_excluded: { count: 0 } },
+        mechanism_matrix: { rows: ["canonical_te", "break_capture", "chimera_artifact", "human_paralog", "unresolved"], cols: ["foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "virus", "human_te_control", "negative_control"], all: [[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]], young: [[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]], old: [[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]] },
+      },
+    });
+    const early = dom.viewAgeing({ query: new URLSearchParams() }).node;
+    for (const n of early.findAll(() => true)) n.isConnected = true;
+    dom.redrawAll();
+    const earlyTxt = early.textContent;
+    assert.ok(early.findAll(n => n.attrs.id === "ageing-map").length === 1, "renders #ageing-map bridge block");
+    assert.ok(earlyTxt.includes("Does foreign DNA accelerate human ageing?") && earlyTxt.includes("How this page maps to the rest of Wallaby"), "plain-English titles present");
+    assert.ok(earlyTxt.includes("Clonal colonies / organoids") && earlyTxt.includes("1 WGA excl.") && earlyTxt.includes("Major driver ruled out"), "modality credit, WGA excl., and verdict rules shown");
+    assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("#/insertions")).length >= 1, "links to #/insertions");
+    assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("part=m-ageing")).length >= 1, "links to #/help?part=m-ageing");
+    assert.doesNotMatch(earlyTxt, /\b(?:Tier\s*[1-4]|T[1-4]|3-regime survivorship|Garwood UB)\b/, "early Ageing tab contains no jargon");
+
+    // Populated ruled_out_minor + powered locus_selection + paired_strata state
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "fe1", samples: ["H1"], n_samples: 1 }]),
+      donor: { name: "screen_v5", length: 16000, genes: [], contigs: baseContigs },
+      samples: [{ name: "H1", stage: "done", modality: "hifi", sample_group: "primary_blood", donor_age_years: 70 }],
+      ageing: {
+        verdict: { status: "ruled_out_minor", headline: "Ruled out — fewer than 0.01 foreign insertions per cell by age 70", summary: "Cell-death-adjusted 95% upper limit is 0.006/cell." },
+        calibration: { passed: true, germline_mei_recall: 0.92, viral_pos_ctrl_ok: true },
+        kpis: { n_eff_70: 600, n_eff_70_target: 600, n_eff_70_clonal: 100, n_eff_70_direct_lr: 500, foreign_k: 0, neg_ctrl_k: 0, n_samples_aged: 60, n_studies_paired: 1, slope_per_10y: 0, slope_p: 1, bound_method: "garwood_exact", ub95_70_lethal_adj: 0.006, ub95_70_lethal_50: 0.01 },
+        paired_strata: [{ study: "S1", study_label: "S1 · blood (hifi)", modality: "hifi", n_samples: 20, n_donors: 20, n_eff_70: 200, foreign: { slope_per_10y: 0, ci95: [-0.01, 0.01], p: 1, hits_y: 0, hits_o: 0, young_rate: 0, old_rate: 0 }, neg_ctrl: { hits_y: 0, hits_o: 0 }, confounds: [] }],
+        upper_bound_only_strata: [],
+        power_curve: { target: { n_eff_70: 600, ub95_70_lethal_adj: 0.006 }, current: { n_eff_70: 600, ub95_70_lethal_adj: 0.006 }, points: [{ n_eff_70: 600, ub95_70: 0.005, ub95_70_lethal_adj: 0.006, ub95_70_lethal_50: 0.01 }], by_modality: [{ mod: "hifi", samples: 50, n_eff_70: 500, share_pct: 83.3 }] },
+        locus_selection: { powered: true, min_hits_required: 30, n_hits: 32, ch_drivers_excluded: { count: 1 }, bins: [{ label: "Harmless introns", obs: 14, exp: 12.8, rr_foreign: 1.09, rr_endog_te: 1.02 }] },
+        mechanism_matrix: { rows: ["canonical_te", "break_capture", "chimera_artifact", "human_paralog", "unresolved"], cols: ["foreign_euk_te", "virus"], all: [[1,0],[0,2],[0,0],[0,0],[0,0]], young: [[0,0],[0,1],[0,0],[0,0],[0,0]], old: [[1,0],[0,1],[0,0],[0,0],[0,0]] },
+      },
+    });
+    const pop = dom.viewAgeing({ query: new URLSearchParams() }).node;
+    for (const n of pop.findAll(() => true)) n.isConnected = true;
+    dom.redrawAll();
+    const popTxt = pop.textContent;
+    assert.ok(popTxt.includes("Calibration passed ✓") && popTxt.includes("Harmless introns") && popTxt.includes("S1 · blood (hifi)"), "populated Ageing tab renders calibration, powered locus table, and paired strata");
+    assert.doesNotMatch(popTxt, /\b(?:Tier\s*[1-4]|T[1-4]|3-regime survivorship|Garwood UB)\b/, "populated Ageing tab contains no jargon");
+
+    // Methods includes #m-ageing with valid 1.08x SVG and link back to #/ageing
+    const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    const mAg = help.findAll(n => n.attrs.id === "m-ageing")[0];
+    assert.ok(mAg, "Methods includes #m-ageing section");
+    const svg = mAg.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").split(/\s+/).includes("m-svg"))[0];
+    assert.ok(svg && svg.style?.maxWidth === "929px", `expected m-ageing SVG maxWidth 929px, got ${svg?.style?.maxWidth}`);
+    assert.ok(mAg.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("#/ageing")).length === 1, "#m-ageing links back to #/ageing");
   });
   check("Groups x Donors and Genes x Donors scale donor columns to available width and respect manual selector", () => {
     const prevTab = dom.overviewState.tab, prevLim = dom.overviewState.donorLimit, prevMode = dom.overviewState.donorMode, prevGrp = dom.overviewState.groupBy, prevCol = dom.overviewState.collapsed;

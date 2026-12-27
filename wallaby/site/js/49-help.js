@@ -105,7 +105,7 @@ function mHero(m, host) {
     ["Cohort", `${number(m.done.length)} / ${number(m.target)}`, m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
     ["Median depth", m.medDepth || (META.library === "rna" ? "RNA-seq" : "pending"), m.medDepth ? "explicit / R1+R2 / est." : "pending reads"],
   ];
-  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Levels"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-chk", "Checklist"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
+  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Levels"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-ageing", "Ageing test"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-chk", "Checklist"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
   return [h("div", { class: "m-ctx", role: "region", "aria-label": "Live run context" }, tiles.map(([k, v, d]) => h("div", { class: "m-tile" }, h("span", { class: "m-tk" }, k), h("b", { class: "m-tv" }, v), h("small", { class: "m-td" }, d)))), h("nav", { class: "m-nav", "aria-label": "Methods sections" }, nav.map(([id, t]) => mJump(id, t)))];
 }
 
@@ -326,6 +326,42 @@ function mLongRead() {
   return mSec("m-longread", "Long-read 5mC methylation & Profile B .wra.cram archive", "Uninterrupted host→insert→host reads with strict mammalian 5mC CpG scoring (bacterial 6mA/4mC dropped) and selective archive retention.", svg, tbl);
 }
 
+function mAgeing() {
+  const M = "middle";
+  const flow = mD(860, 148, "Ageing verdict pipeline from Overview calls to 4-state verdict", [
+    ["r", 12, 16, 184, 58, "tint", "line-2", { rx: 8 }], ["t", 104, 41, "Overview calls", "m-sb", M], ["t", 104, 59, "Confirmed + Probable bio", "m-sm", M],
+    ["l", 196, 45, 224, 45, "edge", mArr("ma-ag")],
+    ["r", 228, 16, 184, 58, "human-ground", "human", { rx: 8 }], ["t", 320, 41, "Aged primary cells", "m-sb", M], ["t", 320, 59, "Clonal + HiFi + gated ONT", "m-sm", M],
+    ["l", 412, 45, 440, 45, "edge", mArr("ma-ag")],
+    ["r", 444, 16, 184, 58, "donor-ground", "donor", { rx: 8 }], ["t", 536, 41, "2-gate calibration", "m-sb", M], ["t", 536, 59, "Viral + ≥85% MEI recall", "m-sm", M],
+    ["l", 628, 45, 656, 45, "edge", mArr("ma-ag")],
+    ["r", 660, 16, 186, 58, "tint-2", "ok", { rx: 8, "stroke-width": 1.8 }], ["t", 753, 41, "4-state verdict", "m-sb", M], ["t", 753, 59, "Rise · <0.10 · <0.01 · gather", "m-sm", M],
+    ["r", 12, 96, 260, 38, "tint", "k-virus", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 142, 119, "Viruses → positive baseline only", "m-ss", M],
+    ["r", 296, 96, 268, 38, "tint", "k-ctrl", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 430, 119, "Negative controls → FP noise floor", "m-ss", M],
+    ["r", 588, 96, 258, 38, "tint", "warn", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 717, 119, "Possible / Weak → excluded", "m-ss", M],
+  ], "", "ma-ag");
+  const rows = [
+    ["Evidence levels", "Only Confirmed and Probable (non-chimera, non-human-paralog) count. Possible (incl. held back) and Weak stay in Overview & the breakdown matrix only."],
+    ["Donor categories", "Foreign eukaryotic TEs, Bacterial MGEs, and Microbes, fungi & diet form the test signal. Viruses & phages serve as Wave 0 positive baselines; Human TE controls check recall & supply the ~0.2/cell LINE-1 yardstick; Negative controls measure the false-positive floor."],
+    ["Single-cell power", "Clonal colonies (~0.85 cells; WGA excluded), PacBio HiFi (~10.2 cells), ONT (~6.0 cells once single-molecule FP < 0.001/sample), Bulk WGS (0 single-cell credit; spots clonal expansions & viral baselines). Each sample is scaled by age / 70."],
+    ["Same-study age slopes", "Computed strictly inside one (study, tissue, modality, prep, sequencer, disease arm) with ≥10 aged samples spanning ≥25 yr (≥3 per young/old third); uses donor-clustered bootstrap 95% CIs and 400 donor-level permutations."],
+    ["Cell-death & survivorship", "Separates dividing clonal colonies from primary long reads (which also capture non-dividing/senescent cells), and inflates upper limits by 1 / (1 − p_lethal) (15% default, 50% strict) for insertions that kill cells before sampling."],
+    ["Harmless vs. essential spots", "Hard-gated at ≥30 Confirmed/Probable foreign calls; excludes 26 clonal-hematopoiesis cancer genes (DNMT3A, TET2, ASXL1, TP53, etc.) that expand clonally in blood."],
+  ];
+  const tbl = h("div", { class: "tablewrap" }, h("table", { class: "m-tbl" },
+    h("thead", null, h("tr", null, ["Rule", "How the Ageing tab handles it"].map(t => h("th", { scope: "col" }, t)))),
+    h("tbody", null, rows.map(([a, b]) => h("tr", null, h("th", { scope: "row" }, a), h("td", null, b))))));
+  return mSec("m-ageing", "How the Ageing tab tests lateral gene transfer", "Bridges Overview calls and Samples into an exact test of whether non-viral foreign DNA accumulates with human age.", flow, tbl,
+    mFold("Exact ageing equations & statistical cutoffs", h("ul", { class: "plain small" },
+      mLI("Common currency: ", "age-70 cell-genomes = Σ(n_eff × age) / 70 across aged primary samples."),
+      mLI("Zero-background 95% limit: ", "exact one-sided Garwood Poisson upper bound (2.996 / age-70 cells when k = 0)."),
+      mLI("With negative controls (b > 0): ", "conservative background-adjusted Poisson ratio P(X ≤ k | s + b) / P(X ≤ k | b) = 0.05."),
+      mLI("Cell-death allowance: ", "limit_adj = limit / (1 − p_lethal), with p_lethal = 0.15 (default, ×1.18) or 0.50 (strict, ×2.0)."),
+      mLI("Verdict cutoffs: ", "Supported if same-study slope > 0 (p < 0.01), ≥2 studies, ≥4 foreign calls; Major driver ruled out ≤ 0.10 / cell; Minor co-factor ruled out ≤ 0.01 / cell."),
+      mLI("Age-70 human benchmarks: ", "~2,000 SNVs, ~200 indels, ~1.5 SVs, and ~0.20 endogenous LINE-1 insertions per cell."))),
+    h("div", { class: "m-row" }, h("a", { href: address("ageing") }, "Open Ageing verdict tab →")));
+}
+
 function mTrapSvg(k) {
   const S = [
     ["Short overhang", [["l", 128, 10, 128, 58, "ink-3", mDash], ["r", 24, 26, 86, 16, "human"], ["r", 110, 26, 18, 16, "t4", "", { rx: 1 }], ["r", 128, 26, 22, 16, "donor", "", { rx: 2 }], ["t", 119, 20, "shared", "m-sm", "middle"], ["t", 139, 55, "<35 bp", "m-sm", "middle"]]],
@@ -435,7 +471,7 @@ function viewHelp(route) {
   const host = HOST(), part = route.query.get("part"), m = mStats();
   const root = h("div", { class: "stack m-page" },
     pageHead("Methods & how it works", "Plain-English visual guide to how Wallaby screens reads, blocks artifacts, and scores evidence — live from this run."),
-    ...mHero(m, host), mPipe(m, host), mDonors(m), mReads(), mFlanks(), mChance(m), mTiers(), mTraps(), mTe(), mAddons(), mLongRead(), mGroups(m), mThresholds(), mChecks(), mCautions(),
+    ...mHero(m, host), mPipe(m, host), mDonors(m), mReads(), mFlanks(), mChance(m), mTiers(), mTraps(), mTe(), mAddons(), mLongRead(), mAgeing(), mGroups(m), mThresholds(), mChecks(), mCautions(),
     mSec("m-words", "Glossary", null, h("dl", { class: "words" }, Object.values(GLOSSARY).flatMap(([w, t]) => [h("dt", null, w), h("dd", null, t)]))),
     mSec("keys", "Keyboard shortcuts", null, h("dl", { class: "keylist" }, [["/", "Search gene, place, sample, donor, or ID"], ["j  k", "Next / previous insertion"], ["↑  ↓", "Step read pairs in focused reads graph"], ["←  →", "Step marks in focused chart"], ["Esc", "Close popovers"], ["?", "This list"]].flatMap(([k, t]) => [h("dt", null, k.split("  ").map(x => h("kbd", null, x))), h("dd", null, t)]))),
     h("p", { class: "small muted" }, h("a", { href: address("check") }, "Run page self-check →")));

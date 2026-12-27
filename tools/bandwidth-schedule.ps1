@@ -1,11 +1,11 @@
 # Enforces a daily download bandwidth schedule using application-level aria2c limits via outputs/.download_limit_kbps.
-# Default: 07:00-23:00 local time capped at 50 Mbps total across $Downloads concurrent aria2c processes;
-# 23:00-07:00 local time uncapped (full speed). Also clears any legacy tc ingress qdisc on wallaby-engine-run* containers.
+# Default: 07:00-22:00 local time capped at 50 Mbps total across $Downloads concurrent aria2c processes;
+# 22:00-07:00 local time uncapped (full speed). Also clears any legacy tc ingress qdisc on wallaby-engine-run* containers.
 param(
     [int]$DayMbps = 50,
     [int]$Downloads = 6,
     [int]$StartHour = 7,
-    [int]$EndHour = 23,
+    [int]$EndHour = 22,
     [int]$PollSeconds = 30,
     [switch]$Run,
     [switch]$Once,

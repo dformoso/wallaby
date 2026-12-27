@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-27 ~21:55 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
+> **Snapshot:** `2026-12-27 ~22:32 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -21,9 +21,9 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **NEVER kill processes by name** (`Stop-Process -Name python` or `-Name node`). The owner's other AI session (**Rollie v2**) and other desktop tools share this PC. Stop only processes you started, by exact PID.
 
 ### Bandwidth & schedule windows (owner-mandated)
-- **Daytime `07:00–23:00` local time:** Total pipeline downloads capped at **≤ 50 Mbps**. `tools/bandwidth-schedule.ps1` writes `outputs/.download_limit_kbps` (`1017` KB/s per `aria2c` process across 6 concurrent downloads, `~48.82` binary / `49.99` decimal Mbps), reloaded live without dropping connections.
-- **Nighttime `23:00–07:00` local time:** Uncapped full speed (`outputs/.download_limit_kbps` removed).
-- **Long-read cohort (`tools/run_longread_cohort.ps1 -NightOnly`):** Downloads **only** during `23:00–07:00`, pauses cleanly at `07:00`, and retains partial `.sra` files in `/work/longread_tmp/<acc>/` inside Docker volume `wallaby_scratch` to resume at `23:00`.
+- **Daytime `07:00–22:00` local time:** Total pipeline downloads capped at **≤ 50 Mbps**. `tools/bandwidth-schedule.ps1` writes `outputs/.download_limit_kbps` (`1017` KB/s per `aria2c` process across 6 concurrent downloads, `~48.82` binary / `49.99` decimal Mbps), reloaded live without dropping connections.
+- **Nighttime `22:00–07:00` local time:** Uncapped full speed (`outputs/.download_limit_kbps` removed).
+- **Long-read cohort (`tools/run_longread_cohort.ps1 -NightOnly`):** Downloads **only** during `22:00–07:00`, pauses cleanly at `07:00`, and retains partial `.sra` files in `/work/longread_tmp/<acc>/` inside Docker volume `wallaby_scratch` to resume at `22:00`.
 
 ### Cohort target & archive policy
 - **Active study: `lgt_ageing` (clean-slate restart from legacy `transposon_hgt_300`):** Phase 1 **`666` WGS** (`12` Wave 0 viral baselines FIRST + `654` interleaved clonal/bulk WGS across `22` waves in `datasets/queue_lgt/`), Phase 2 **`646` WGS** queued ready in `datasets/queue_lgt_phase2/`, and Phase 1 Long-read **`115` runs** (`SRR24181842`/`SRR24181843` HBV FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
@@ -35,8 +35,8 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `652,131 B`).
-- New top-level **`Ageing`** tab (`#/ageing`, alias `#/verdict`, `41-ageing.js`): 4-state verdict card, calibration hard gate (`germline_mei_recall >= 0.85` + viral baseline), 3-regime survivorship caveat, 4 `chart()` views, URL-hash-only filters (zero `localStorage`). Pooled `drawOverviewAge()` retired.
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `665,779 B`).
+- Top-level **`Ageing`** tab (`#/ageing`, alias `#/verdict`, `41-ageing.js`): plain-English 4-state verdict card, 2-gate calibration (`Wave 0 viral baselines` + `inherited MEI recall ≥85%`), cell-death adjustment, `"How this page maps to the rest of Wallaby"` bridge block (`#ageing-map` linking exact Overview `tally()` counts, modality credit, and verdict-flip rules), 4 `chart()` views, URL-hash-only filters (zero `localStorage`), paired with `#m-ageing` on Methods (`49-help.js`). Pooled `drawOverviewAge()` retired.
 - **`#/samples`:** Displays ALL planned + processed rows in exact processing order (`#`, `Wave` badge, Status filter bar `All/Processed/Running/Queued/Failed`), with processed (`done`) rows outlined in green (`tr.processed-row`).
 - **`#/run`:** Gantt bars and live **Dataset progress** bars display percentage (`0%–100%`) directly on each bar, with SRR / sample ID shown strictly on hover.
 - Plain English, concise, **no walls of text** — prefer bullets, tables, stat cards, and hover tooltips (viruses, genes, donors, BioSample metadata, metrics).
@@ -74,8 +74,8 @@ Verified `2026-12-27 ~21:55 (UTC+11)`.
 | --- | --- | --- | --- | --- | --- |
 | `tools\keep-going.ps1` | `39536` | `task-8031` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` |
 | `tools\watch_archive.ps1` | `47092` | `task-8032` (`IsDaemon`) | `outputs\lgt_ageing\addons\watch-archive.pid` | `outputs\lgt_ageing\addons\watch-archive.log` | `-Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4` (uses `sentinel_v2`, `wallaby_nt_v2`, `--cohort-plan`, skips redundant `rescan_v4` on `screen_v5`) |
-| `tools\run_longread_cohort.ps1` | `29604` | `task-8033` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4` (`--mmseqs-db wallaby_nt_v2`; HBV `SRR24181842`/`SRR24181843` first; sleeping `07:00–23:00`) |
-| `tools\bandwidth-schedule.ps1` | `16888` | `task-6441` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 23 -PollSeconds 30` (untouched; writes `outputs\.download_limit_kbps`) |
+| `tools\run_longread_cohort.ps1` | `3596` | `task-8189` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22` (`--mmseqs-db wallaby_nt_v2`; HBV `SRR24181842`/`SRR24181843` first; uncapped `22:00–07:00`) |
+| `tools\bandwidth-schedule.ps1` | `46372` | `task-8188` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30` (removes `outputs\.download_limit_kbps` `22:00–07:00`) |
 | Docker Desktop keep-alive | `3476` | — | — | — | Runs independently; keeps Docker Desktop alive |
 
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
@@ -172,8 +172,8 @@ docker ps --format "table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports
 # NEVER spawn via Start-Process inside a short-lived run_command — Windows Job Object kills children on exit)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\keep-going.ps1 -Run -Dataset transposon_hgt_300 -QueueDir datasets\queue_te -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 8 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\watch_archive.ps1 -Watch -Threads 4
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\bandwidth-schedule.ps1 -Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 23 -PollSeconds 30
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_longread_cohort.ps1 -NightOnly -Threads 4
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\bandwidth-schedule.ps1 -Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_longread_cohort.ps1 -NightOnly -Threads 4 -DayStartHour 7 -DayEndHour 22
 ```
 
 ### Static site server & live page rebuilds
@@ -246,7 +246,7 @@ powershell -ExecutionPolicy Bypass -File outputs\rescue_2026-12-23\verify.ps1
 
 ### Immediate operational watch items
 1. **Automatic Batch 1 → Batch 2 upgrade (`handoff_batch2.ps1` PID `26684`):** Armed via `SCHEDULED_RESTART_BATCH2:` sentinel in `outputs\queue\HALTED.txt`; once `a1003b48f645` and PID `42704` exit, it runs `backfill_failed.py --target 4950 --prune-master` and transitions in-process to fresh `keep-going.ps1 -Run` (`/work/reads`, 3× slice retries).
-2. **Long-read night resume & `wallaby_scratch` space:** Verify `SRR24181842` (`112.1 GB`) resumes at `23:00` and deletes its raw `.sra` after `longread-scan` writes `roi.bam` + `longread.json`. Watch `wallaby_scratch` and `C:\` free space.
+2. **Long-read night resume & `wallaby_scratch` space:** Verify `SRR24181842` (`112.1 GB`) resumes at `22:00` and deletes its raw `.sra` after `longread-scan` writes `roi.bam` + `longread.json`. Watch `wallaby_scratch` and `C:\` free space.
 3. **Review remaining `73` `out_enriched` `Probable` calls:** Human *Alu* (`NC_032111.1`), `NC_055235.1`, HERV-K113 (`NC_022518.1`), and `assembled_unknown` artifacts are cleared (`0` left); remaining calls are mostly 1–3-hit giant-virus/phage accessions plus recurring `V3|D90400.1` (`6` samples) and `ISMsm10_IS1380_unknown` (`3` samples).
 4. **External `D:\` archive capacity:** Monitor `D:\wallaby_archive` growth (~`1.6–2.0 GB`/genome vs `3,991 GB` free) and plan selective retention well before filling the 4 TB drive.
 

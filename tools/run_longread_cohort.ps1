@@ -7,7 +7,7 @@ param(
     [int]$Limit = 0,
     [switch]$NightOnly,
     [int]$DayStartHour = 7,
-    [int]$DayEndHour = 23,
+    [int]$DayEndHour = 22,
     [switch]$DryRun,
     [switch]$Status,
     [switch]$Stop
