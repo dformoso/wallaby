@@ -700,6 +700,11 @@ function donorCommonName(name) {
   if (!c) return COMMON_NAMES[name] ?? COMMON_NORM.get(normKey(name)) ?? String(name ?? "");
   const infoName = c.info?.Virus || c.info?.Vector;
   if (infoName) return `${infoName}${c.label && !infoName.includes(c.label) ? ` (${c.label})` : ""}`;
+  if (/^DF\d+$/.test(c.name) && (c.info?.Class || c.info?.Organism)) {
+    const cls = String(c.info.Class ?? "").trim().replace(/\.+$/, "") || "TE";
+    const org = String(c.info.Organism ?? "").trim();
+    return `${cls}${org ? ` · ${org}` : ""} (${c.name})`;
+  }
   return COMMON_NAMES[c.id] ?? COMMON_NAMES[c.label] ?? COMMON_NORM.get(normKey(c.id)) ?? COMMON_NORM.get(normKey(c.label)) ?? COMMON_NORM.get(normKey(c.name)) ?? c.label;
 }
 function donorHoverLines(name) {
@@ -755,8 +760,71 @@ function geneListTips(names, max = 3, filter = null) {
   if (rest.length) parts.push(", ", hTip(`+${number(rest.length)} more`, () => rest.map(g => { const info = geneInfoOf(g); return info?.name ? `${g} — ${info.name}` : g; })));
   return h("span", null, parts);
 }
+const SHORT_DONOR_NAMES = {
+  Sus_scrofa_mt: "Pig mtDNA", Bos_taurus_mt: "Cow mtDNA", Gallus_gallus_mt: "Chicken mtDNA",
+  Zea_mays_cp: "Corn cpDNA", Triticum_aestivum_cp: "Wheat cpDNA", Oryza_sativa_cp: "Rice cpDNA",
+  Glycine_max_cp: "Soybean cpDNA", Arabidopsis_thaliana_cp: "Arabid. cpDNA",
+  Aedes_aegypti_mt: "Aedes mtDNA", Anopheles_gambiae_mt: "Anoph. mtDNA",
+  Candida_albicans_chr1: "C. albicans", Candida_albicans_mt: "C. alb. mtDNA",
+  Malassezia_globosa_chr1: "M. globosa", Saccharomyces_cerevisiae_chr1: "S. cerevisiae",
+  Saccharomyces_cerevisiae_mt: "Yeast mtDNA", Aspergillus_fumigatus_chr1: "A. fumigatus",
+  Cryptococcus_neoformans_chr1: "C. neoformans", Blastocystis_sp_chr: "Blastocystis",
+  Toxoplasma_gondii_mt_apico: "T. gondii", Trichomonas_vaginalis_scaf: "T. vaginalis",
+  Schistosoma_mansoni_mt: "S. mansoni", Trypanosoma_brucei_kDNA: "T. brucei",
+  Entamoeba_histolytica_rDNA: "E. histolytica", Bact_CTn341: "CTn341", Pseudo_PAPI1: "PAPI-1",
+};
+const DF_ORG_SHORT = {
+  Danio: "Danio", Drosophila: "fly", Caenorhabditis: "worm", Anopheles: "Anoph",
+  Ixodes: "tick", Acropora: "coral", Xenopus: "frog", Gallus: "chick",
+  Arabidopsis: "Arab", Ricinus: "castor", Heliconiini: "Helico", Halyomorpha: "Halyo",
+  Tegillarca: "clam", Heligmosomoides: "worm", Bombyx: "moth", Tribolium: "beetle",
+  Apis: "bee", Aedes: "Aedes", Culex: "Culex", Schistosoma: "fluke",
+  Hydra: "Hydra", Allobates: "frog", Amniota: "Amnio",
+};
+function dfamClassShort(rawCls) {
+  let c = String(rawCls ?? "").trim().replace(/\.+$/, "");
+  if (!c) return "TE";
+  if (c.includes(";")) {
+    let tail = c.split(";").pop().trim().replace(/\.+$/, "");
+    tail = tail.replace(/_[A-Za-z0-9]+$/, "").replace(/-(?:I|LTR)$/i, "");
+    return !tail || /^none$/i.test(tail) ? "LTR" : tail;
+  }
+  if (/^Unknown(?:\/.*)?$/i.test(c)) return "TE";
+  if (/^DNA\/?$/i.test(c)) return "DNA TE";
+  if (/^LINE\/?$/i.test(c)) return "LINE";
+  if (/^SINE\/?$/i.test(c)) return "SINE";
+  if (/^PLE\/?$/i.test(c)) return "Penelope";
+  if (/^LTR\/?$/i.test(c)) return "LTR";
+  if (/^RC\/Helitron$/i.test(c)) return "Helitron";
+  c = c.replace(/^(?:DNA|LINE|SINE|LTR|PLE|RC)\//i, "")
+    .replace(/^(?:TcMar|CMC|PIF|RTE|CR1)-/i, "")
+    .replace(/^hAT-(Tip100|Charlie)$/i, "$1")
+    .replace(/^Academ-\d+$/i, "Academ");
+  return c || "TE";
+}
+function dfamOrgShort(rawOrg) {
+  const genus = String(rawOrg ?? "").trim().split(/[\s_]+/)[0].replace(/[^A-Za-z0-9]/g, "");
+  return !genus ? "" : (DF_ORG_SHORT[genus] ?? genus.slice(0, 5));
+}
+function dfamShortLabel(contig, max = 24) {
+  const cls = dfamClassShort(contig.info?.Class);
+  const org = dfamOrgShort(contig.info?.Organism);
+  if (!org || max < 10) return short(cls, max);
+  const full = `${cls} (${org})`;
+  if (full.length <= max) return full;
+  let c2 = cls, o2 = org;
+  const avail = max - 3;
+  if (c2.length + o2.length > avail && o2.length > 3) o2 = o2.slice(0, Math.max(3, avail - c2.length));
+  if (c2.length + o2.length > avail && c2.length > 4) c2 = c2.slice(0, Math.max(4, avail - o2.length));
+  if (c2.length + o2.length > avail) o2 = o2.slice(0, Math.max(2, avail - c2.length));
+  return `${c2} (${o2})`.slice(0, max);
+}
 function donorShortLabel(name, max = 24) {
+  const c = CONTIG.get(name);
   const raw = String(donorLabel(name) ?? "").trim();
+  const mapped = SHORT_DONOR_NAMES[c?.id] ?? SHORT_DONOR_NAMES[raw] ?? SHORT_DONOR_NAMES[name];
+  if (mapped) return short(mapped, max);
+  if (c && /^DF\d+$/.test(c.name) && (c.info?.Class || c.info?.Organism)) return dfamShortLabel(c, max);
   let s = raw
     .replace(/\s*\([^)]*copyright[^)]*\)/gi, "")
     .replace(/^(?:Artificial\s+)?(?:Cloning|Expression|Shuttle|Plasmid|Phagemid|Bacteriophage|Cosmid)\s+(?:vector|vehicle)\s+/i, "")
@@ -764,6 +832,22 @@ function donorShortLabel(name, max = 24) {
   if (s.length > max) {
     const head = s.split(/[,;]\s+|\s+(?:DNA sequence|complete sequence|complete cds|insertion sequence|used in)\b/i)[0].trim();
     if (head.length >= 4) s = head;
+  }
+  if (s.length > max) {
+    s = s.replace(/\s+(?:strain|isolate|subsp\.?|complete genome|partial genome|complete sequence|complete cds|DNA sequence|insertion sequence|used in)\b.*$/i, "")
+      .replace(/(?:alpha|beta|gamma)?herpesvirus/gi, "HV")
+      .replace(/papillomavirus/gi, "PV")
+      .replace(/polyomavirus/gi, "PyV")
+      .replace(/adenovirus/gi, "AdV")
+      .replace(/retrovirus/gi, "RV")
+      .replace(/parvovirus/gi, "ParvoV")
+      .replace(/cytomegalovirus/gi, "CMV")
+      .replace(/bacteriophage/gi, "Phage")
+      .replace(/\btype\s+/gi, "")
+      .trim();
+    const bi = /^([A-Z][a-z]+)_([a-z]+)(?:_.*)?$/.exec(s);
+    if (bi) s = `${bi[1][0]}. ${bi[2]}`;
+    else s = s.replace(/([a-z])_([a-z])/gi, "$1 $2").replace(/\s+/g, " ").trim();
   }
   return short(s || raw, max);
 }

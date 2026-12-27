@@ -3805,6 +3805,53 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const headings = host.findAll(n => n.tag === "h3" && (n.attrs.class ?? "").includes("rgroup")).map(h => h.textContent);
     same(headings, ["Chimeric reads16 / 50", "Hybrid pairs8 / 54", "Both on human8 / 45", "Both on donor8 / 33"]);
   });
+  check("donorShortLabel produces compact human-readable names <= 14 chars for Dfam, dietary/microbe, and long viruses while hover retains full metadata", () => {
+    const contigs = [
+      { name: "DF000006143", label: "DF000006143", kind: "foreign_euk_te", length: 199, info: { Class: "DNA/CMC-EnSpm.", Organism: "Halyomorpha halys" } },
+      { name: "DF002407927", label: "DF002407927", kind: "foreign_euk_te", length: 8712, info: { Class: "LINE/R1.", Organism: "Anopheles coluzzii" } },
+      { name: "DF007627488", label: "DF007627488", kind: "foreign_euk_te", length: 3000, info: { Class: "LINE/L1.", Organism: "Ixodes ricinus" } },
+      { name: "DF000002471", label: "DF000002471", kind: "foreign_euk_te", length: 2000, info: { Class: "Long terminal repeat of retrovirus-like element; ERV1-N5-I_DR.", Organism: "Danio rerio" } },
+      { name: "DF000006774", label: "DF000006774", kind: "foreign_euk_te", length: 1200, info: { Class: "DNA/TcMar-Mariner.", Organism: "Heliconiini" } },
+      { name: "DF000289866", label: "DF000289866", kind: "foreign_euk_te", length: 400, info: { Class: "Unknown/.", Organism: "Acropora millepora" } },
+      { name: "NC_000845.1", label: "Sus_scrofa_mt", kind: "euk_microbe_diet", length: 16613 },
+      { name: "NC_006853.1", label: "Bos_taurus_mt", kind: "euk_microbe_diet", length: 16338 },
+      { name: "NC_001323.1", label: "Gallus_gallus_mt", kind: "euk_microbe_diet", length: 16775 },
+      { name: "NC_007942.1", label: "Glycine_max_cp", kind: "euk_microbe_diet", length: 152218 },
+      { name: "NC_002762.1", label: "Triticum_aestivum_cp", kind: "euk_microbe_diet", length: 134545 },
+      { name: "NC_032089.1", label: "Candida_albicans_chr1", kind: "euk_microbe_diet", length: 3000000 },
+      { name: "NC_035159.1", label: "Aedes_aegypti_mt", kind: "euk_microbe_diet", length: 16790 },
+      { name: "v_bub", label: "Bubaline alphaherpesvirus 1", kind: "virus", length: 130000 },
+      { name: "v_col", label: "Columbid alphaherpesvirus 1", kind: "virus", length: 130000 },
+      { name: "v_fal", label: "Falconid herpesvirus 1", kind: "virus", length: 130000 },
+    ];
+    dom.adopt({ ...documentOf(NEW_LEGEND, []), donor: { name: "multi", length: 100000, genes: [], contigs }, samples: [{ name: "S1", stage: "done" }] });
+    const expected = {
+      DF000006143: "EnSpm (Halyo)",
+      DF002407927: "R1 (Anoph)",
+      DF007627488: "L1 (tick)",
+      DF000002471: "ERV1-N5 (Dani)",
+      DF000006774: "Mariner (Heli)",
+      DF000289866: "TE (coral)",
+      "NC_000845.1": "Pig mtDNA",
+      "NC_006853.1": "Cow mtDNA",
+      "NC_001323.1": "Chicken mtDNA",
+      "NC_007942.1": "Soybean cpDNA",
+      "NC_002762.1": "Wheat cpDNA",
+      "NC_032089.1": "C. albicans",
+      "NC_035159.1": "Aedes mtDNA",
+      v_bub: "Bubaline HV 1",
+      v_col: "Columbid HV 1",
+      v_fal: "Falconid HV 1",
+    };
+    for (const [id, want] of Object.entries(expected)) {
+      const got = dom.donorShortLabel(id, 14);
+      assert.equal(got, want, `${id}: expected ${want}, got ${got}`);
+      assert.ok(got.length <= 14, `${id}: ${got} exceeds 14 chars`);
+      assert.ok(!got.startsWith("DF00"), `${id}: raw DF accession leaked: ${got}`);
+    }
+    const hov = dom.donorHoverLines("DF000006143")[0];
+    assert.ok(hov.includes("DF000006143") && hov.includes("Halyomorpha halys") && hov.includes("DNA/CMC-EnSpm"), `hover missing full metadata: ${hov}`);
+  });
 }
 
 check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/breakpoint coordinates by +454 bp", () => {

@@ -132,7 +132,7 @@ function wordTest(text) {
 function searchText(item) {
   if (item.searched) return item.searched;
   const v = item.v, samples = v?.samples ?? [item.sample], donor = v?.donor ?? donorOfLocus(item);
-  const text = [item.genes, donorLabel(donor), CONTIG.get(donor)?.id, donor, v?.nearest ?? item.nearest, item.chr, `${item.chr}:${v?.at ?? item.start}`, ...samples, ...samples.map(name => BY_SAMPLE.get(name)?.accession), v ? `#${item.id} ${item.id}` : ""].filter(Boolean).join(" ").toLowerCase();
+  const text = [item.genes, donorLabel(donor), donorShortLabel(donor, 14), CONTIG.get(donor)?.id, donor, v?.nearest ?? item.nearest, item.chr, `${item.chr}:${v?.at ?? item.start}`, ...samples, ...samples.map(name => BY_SAMPLE.get(name)?.accession), v ? `#${item.id} ${item.id}` : ""].filter(Boolean).join(" ").toLowerCase();
   Object.defineProperty(item, "searched", { value: text, enumerable: false });
   return text;
 }

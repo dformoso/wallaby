@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-28 ~09:38 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
+> **Snapshot:** `2026-12-28 ~10:18 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -26,7 +26,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Long-read cohort (`tools/run_longread_cohort.ps1 -NightOnly`):** Downloads **only** during `22:00–07:00`, pauses cleanly at `07:00`, and retains partial `.sra` files in `/work/longread_tmp/<acc>/` inside Docker volume `wallaby_scratch` to resume at `22:00`.
 
 ### Cohort target & archive policy
-- **Active study: `lgt_ageing` (clean-slate restart from legacy `transposon_hgt_300`):** Phase 1 **`666` WGS** (`12` Wave 0 viral baselines FIRST + `654` interleaved clonal/bulk WGS across `22` waves in `datasets/queue_lgt/`), Phase 2 **`646` WGS** queued ready in `datasets/queue_lgt_phase2/`, and Phase 1 Long-read **`115` runs** (`SRR24181842`/`SRR24181843` HBV FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
+- **Active study: `lgt_ageing` (clean-slate restart from legacy `transposon_hgt_300`):** Phase 1 **`667` WGS** (`12` Wave 0 viral baselines FIRST + `SRR592257` `PRJNA170908` HIV-1 baseline at top of Wave 2 [order `#43`, `datasets/queue_lgt/lgt_002.toml`] + `654` interleaved clonal/bulk WGS across `22` waves in `datasets/queue_lgt/`), Phase 2 **`646` WGS** queued ready in `datasets/queue_lgt_phase2/`, and Phase 1 Long-read **`115` runs** (`SRR24181842`/`SRR24181843` HBV FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
 - **Profile B conservative archiving:** Keep non-reference, discordant, soft-clipped, and unmapped pairs as `.wra.cram` + `.wra.json` + 1-kb `uint16` `.wra.depth.gz` coverage tracks on `D:\wallaby_archive` so offline re-screening and local-depth clonality checks work without re-downloading. Delete raw `.sra` files immediately after scanning.
 
 ### Shell, Python & Docker
@@ -35,9 +35,10 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `672,286 B`).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `678,315 B`).
 - Top-level **`Ageing`** tab (`#/ageing`, alias `#/verdict`, `41-ageing.js`): calm 6-chapter narrative (`age-story`), 3-KPI hero card, stacked full-width Overview/modality mapping tables (`#ageing-map`), URL-hash-only filters (zero `localStorage`), paired with `#m-ageing` on Methods (`49-help.js`) and an aligned visual mini-dashboard on Overview's `Age Analysis` tab (`32-overview.js`, `drawOverviewAge`).
-- Donor deduplication (`tools/dedup_screen_v5.py` → `data/ref_genomes/screen_v5/donor_aliases.json`, wired into `wallaby/results.py` `assemble()` and `rerank()`): merges `176` exact/≥98% 25-mer duplicate donors into their cleanest names (`28,487` → `28,311` unique canonical donors, incl. `NC_001802.1` → `K03455.1` `HIV-1` and `gnl|uv|J02400.1:1-5243-49` → `NC_001669.1` `SV40`) without touching live `donors.fa` or `scan_key`.
+- Donor deduplication & short labels (`tools/dedup_screen_v5.py` → `donor_aliases.json` + `donor_alias_offsets.json`, wired into `wallaby/results.py` `assemble()`/`rerank()` plus client-side `LIVE_DONOR_ALIASES` / `canonicalizeDocDonors()` in `10-model.js`): merges `176` exact/≥98% 25-mer duplicates (`28,487` → `28,311`, incl. `NC_001802.1` → `K03455.1` `HIV-1` with `+454 bp` `detail`/breakpoint offset shift) without touching live `donors.fa` or `scan_key`. `SHORT_DONOR_NAMES` + `dfamShortLabel` + virology abbreviations keep rotated matrix headers `<= 14` chars (full names/accessions on hover and searchable).
+- Wave 2+ OOM & download resilience (auto-active on next container launched by `keep-going.ps1`; container `3f9e333a9577` left running so in-flight Wave 0+1 downloads finish uninterrupted): `wallaby/pipeline.py` shares one `heavy_sem` across `gate_sem` and `archive_sem` when `donor_bases > 40 Mb` and adds `+3.5 GB` `scan_memory_gb` headroom; `wallaby/archive.py` reserves `min(16, budget.memory_gb)`; `wallaby/fetch.py` wraps `aria2c` in a 5× resume-retry loop on transient exit codes (`--max-tries=10 --retry-wait=10`, zero lost bytes via `.aria2`); `tools/keep-going.ps1` sets `memBudget` to `min(dockerCapGB - 3, freeHostGB - 2)`.
 - **`#/samples`:** Displays ALL planned + processed rows in exact processing order (`#`, `Wave` badge, Status filter bar `All/Processed/Running/Queued/Failed`), with processed (`done`) rows outlined in green (`tr.processed-row`).
 - **`#/run`:** Gantt bars and live **Dataset progress** bars display percentage (`0%–100%`) directly on each bar, with SRR / sample ID shown strictly on hover.
 - Plain English, concise, **no walls of text** — prefer bullets, tables, stat cards, and hover tooltips (viruses, genes, donors, BioSample metadata, metrics).
@@ -92,10 +93,10 @@ Verified `2026-12-27 ~21:55 (UTC+11)`.
 
 ### Clean-slate `lgt_ageing` cohort layout
 - **Active Illumina round (Wave 0 + Wave 1):** `42` runs in `datasets/lgt_ageing.toml` (`12` Wave 0 viral positive controls FIRST — HeLa HPV18 ×2, primary HIV-1 ×2, KSHV ×2, HAdV-5/SV40 ×4, primary HPV16 & HBV ×2 — plus `lgt_001.toml` 30 interleaved runs).
-- **Queued Phase 1 batches:** `624` remaining runs across `21` files (`lgt_002.toml..lgt_022.toml`) in `datasets/queue_lgt/` (`666` Phase-1 total; `355` with clean BioSample ages, zero FFPE).
+- **Queued Phase 1 batches:** `625` remaining runs across `21` files (`lgt_002.toml..lgt_022.toml`, with `SRR592257` `PRJNA170908` HIV-1 baseline prepended to `lgt_002.toml`) in `datasets/queue_lgt/` (`667` Phase-1 total; `355` with clean BioSample ages, zero FFPE). Note: Wave 0+1's `7` failed samples (incl. `SRR4340311`, `SRR10129613`, `SRR3138107`, `SRR2045977`) retry automatically when the Wave 2 container starts.
 - **Phase 2 reserve queue:** `646` runs across `22` files in `datasets/queue_lgt_phase2/`.
 - **Phase 1 long-read cohort:** `115` runs (`SRR24181842`/`SRR24181843` HBV positive controls FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
-- **Master ordered plan:** `datasets/lgt_ageing_plan.json` (`666` rows `#1..#666`).
+- **Master ordered plan:** `datasets/lgt_ageing_plan.json` (`667` rows `#1..#667`, `SRR592257` at `#43`).
 
 ### Reference & donor libraries (`screen_v5` + `sentinel_v2` + `wallaby_nt_v2`)
 - **Human recipient:** `data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz` (cross-checked against `hs1.fa.gz`), `data/annotation/gencode.v50.genes_exons.gtf.gz`, `data/annotation/hg38.rmsk.te.bed.gz`, `data/annotation/hg38.cpgIslandExt.bed`.

@@ -61,3 +61,24 @@ def test_score_ignores_tier_zero_for_tiers_1_2():
     truth = {"sites": [{"id": 1, "chr": "chr1", "left_junction": 1000, "right_junction": 1005, "donor_start": 1, "donor_end": 100, "expected_fragments": {"S1": 5}}], "decoys": []}
     results = {"samples": [{"name": "S1"}], "transfers": [{"id": 1, "chr": "chr1", "start": 5000, "stop": 5100, "tier": 0, "samples": ["S1"], "confidence": "low"}], "loci": []}
     assert score(results, truth)["precision_tiers_1_2"] is None
+
+
+def test_large_donor_gate_reserves_headroom_and_shares_heavy_semaphore(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from wallaby import pipeline
+
+    assert pipeline.scan_memory_gb(gate=True, donor_bases=108_000_000) >= 9.5
+    donor_fa = tmp_path / "donors.fa"
+    recip_fa = tmp_path / "recip.fa"
+    donor_fa.write_text(">d1\n" + "A" * 100 + "\n", encoding="utf-8")
+    recip_fa.write_text(">chr1\n" + "C" * 100 + "\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "fasta_lengths", lambda p: {"d1": 45_000_000} if Path(p) == donor_fa else {"chr1": 100})
+    monkeypatch.setattr(pipeline, "gate_usable", lambda: True)
+    dataset = SimpleNamespace(
+        name="big", donor=donor_fa, recipient=recip_fa, donor_annotation=None,
+        donor_title="big", recipient_title="human", samples=[], donor_seed=0,
+    )
+    settings = pipeline.Settings(work=tmp_path / "work", out=tmp_path / "out", threads=8, memory_gb=24, gate="on")
+    r = pipeline.Run(dataset, settings, SimpleNamespace(memory_gb=24), pool=None)
+    assert r.gate_sem is not None and r.archive_sem is r.gate_sem

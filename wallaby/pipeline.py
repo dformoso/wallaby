@@ -356,7 +356,7 @@ def scan_memory_gb(gate=False, donor_bases=0):
         return GATE_GB
     bits = max(8, math.ceil(math.log2(max(1, 2 * donor_bases))))
     table_gb = (24 * (1 << bits)) / 1e9
-    return max(GATE_GB, round(table_gb + 2.0, 1))
+    return max(GATE_GB, round(table_gb + 3.5, 1))
 
 
 async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, stage_cb=None, gate_sem=None):
@@ -597,8 +597,14 @@ class Run:
         self.on_change = None  # called with a sample's name and its result, or None when it failed
         self.space = Space(self.settings.disk_gb, self.settings.samples_in_flight)
         self.downloads = asyncio.Semaphore(self.settings.downloads)
-        self.archive_sem = asyncio.Semaphore(1)
-        self.gate_sem = asyncio.Semaphore(1) if (self.gate and self.donor_bases > 40_000_000) else None
+        if self.gate and self.donor_bases > 40_000_000:
+            self.heavy_sem = asyncio.Semaphore(1)
+            self.archive_sem = self.heavy_sem
+            self.gate_sem = self.heavy_sem
+        else:
+            self.heavy_sem = None
+            self.archive_sem = asyncio.Semaphore(1)
+            self.gate_sem = None
         self._mm2_lock = asyncio.Lock()
         self.lookups = asyncio.Semaphore(8)  # questions to the archive at once
         self.files = {}  # the archive's list of files for each run, once asked

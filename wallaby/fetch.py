@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import re
 import shutil
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -54,6 +55,9 @@ def md5_of(path, block=1 << 24):
 
 DOWNLOAD_LIMIT_FILES = (Path("/wallaby/outputs/.download_limit_kbps"), Path("outputs/.download_limit_kbps"))
 DOWNLOAD_LIMIT_POLL_S = 5.0
+ARIA_TRANSIENT_CODES = frozenset({1, 2, 6, 7, 19, 22, 24, 28, 29})
+ARIA_RETRY_ATTEMPTS = 5
+ARIA_RETRY_WAIT_S = 10.0
 _UNSET = object()
 
 
@@ -108,7 +112,7 @@ def _with_download_limit(command, limit_kbps):
 def aria_command(url, folder, connections=8):
     """aria2c command for one file, in `connections` pieces. A download that was cut off carries on where it stopped."""
     return ["aria2c", "-x", str(connections), "-s", str(connections), "-k", "8M", "--file-allocation=none",
-            "--auto-file-renaming=false", "--allow-overwrite=true", "--continue=true", "--max-tries=5", "--retry-wait=5",
+            "--auto-file-renaming=false", "--allow-overwrite=true", "--continue=true", "--max-tries=10", "--retry-wait=10",
             "--timeout=60", "--connect-timeout=30", "--console-log-level=warn", "--summary-interval=0",
             *_download_limit_args(), "-d", str(folder), "-o", url.rsplit("/", 1)[1], url]
 
@@ -121,6 +125,7 @@ async def run(command, folder):
         if process.returncode:
             raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
         return
+    attempt = 0
     while True:
         cur = _download_limit_kbps()
         cmd = _with_download_limit(command, cur)
@@ -143,6 +148,14 @@ async def run(command, folder):
             continue
         output, _ = await comm
         if process.returncode:
+            if process.returncode in ARIA_TRANSIENT_CODES and attempt + 1 < ARIA_RETRY_ATTEMPTS:
+                attempt += 1
+                wait_s = min(60.0, ARIA_RETRY_WAIT_S * attempt)
+                target = cmd[cmd.index("-o") + 1] if "-o" in cmd and cmd.index("-o") + 1 < len(cmd) else cmd[-1]
+                print(f"  aria2c exit {process.returncode} on {target}; resuming (attempt {attempt + 1}/{ARIA_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
+                      file=sys.stderr, flush=True)
+                await asyncio.sleep(wait_s)
+                continue
             raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
         return
 

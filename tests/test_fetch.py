@@ -233,3 +233,37 @@ def test_parse_report_handles_empty_fastq_bytes():
         ("https://ftp.x/SRR1_1.fastq.gz", "a", 0),
         ("https://ftp.x/SRR1_2.fastq.gz", "b", 123),
     ]
+
+
+def test_run_retries_transient_aria2c_exit_and_fails_fast_on_non_transient(tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "DOWNLOAD_LIMIT_FILES", (tmp_path / "missing_limit",))
+    monkeypatch.setattr(fetch, "ARIA_RETRY_WAIT_S", 0.0)
+    monkeypatch.setattr(fetch.asyncio, "sleep", lambda seconds: REAL_SLEEP(0))
+
+    def make_exec(codes):
+        seen = []
+
+        class FakeProc:
+            def __init__(self, code):
+                self.returncode = code
+
+            async def communicate(self):
+                return f"exit {self.returncode}".encode(), None
+
+        async def fake_exec(*cmd, cwd=None, stdout=None, stderr=None):
+            seen.append(list(cmd))
+            return FakeProc(codes[len(seen) - 1])
+
+        return fake_exec, seen
+
+    exec_ok, seen_ok = make_exec([1, 1, 0])
+    monkeypatch.setattr(fetch.asyncio, "create_subprocess_exec", exec_ok)
+    cmd = ["aria2c", "-x", "4", "-s", "8", "--continue=true", "-d", str(tmp_path), "-o", "SRR1.sra", "https://x/SRR1.sra"]
+    asyncio.run(fetch.run(cmd, tmp_path))
+    assert len(seen_ok) == 3
+
+    exec_404, seen_404 = make_exec([3])
+    monkeypatch.setattr(fetch.asyncio, "create_subprocess_exec", exec_404)
+    with pytest.raises(RuntimeError, match="exit 3"):
+        asyncio.run(fetch.run(cmd, tmp_path))
+    assert len(seen_404) == 1
