@@ -3597,6 +3597,26 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(svg && svg.style?.maxWidth === "929px", `expected m-ageing SVG maxWidth 929px, got ${svg?.style?.maxWidth}`);
     assert.ok(mAg.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("#/ageing")).length === 1, "#m-ageing links back to #/ageing");
   });
+  check("Methods and Overview datasetLine use DONOR_TOTAL and DONOR_LIB_COUNTS when compacted", () => {
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      donor: {
+        name: "screen_v5", length: 16000, genes: [],
+        contigs: [{ name: "v1", label: "HPV16", kind: "virus", length: 7906 }, { name: "nc1", label: "Archaea", kind: "negative_control", length: 1000 }],
+        total_contigs: 28487,
+        library_counts: { virus: 1326, foreign_euk_te: 19229, bacterial_mge: 5614, euk_microbe_diet: 23, negative_control: 2295 },
+      },
+      samples: [{ name: "S1", stage: "done" }],
+    });
+    const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    const hTxt = help.textContent;
+    assert.ok(hTxt.includes("28,487 sequences"), `Methods hero should show 28,487 sequences, got: ${hTxt.slice(0, 300)}`);
+    assert.ok(hTxt.includes("19,229 foreign euk te") && hTxt.includes("5,614 bacterial mge") && hTxt.includes("23 euk microbe diet"), "Methods hero lists all 5 library categories");
+    const mDon = help.findAll(n => n.attrs.id === "m-donors")[0];
+    assert.ok(mDon && mDon.textContent.includes("28,487 donor sequences"), "#m-donors uses full DONOR_TOTAL");
+    assert.ok(!hTxt.includes("2 sequences") && !mDon.textContent.includes("2 donor sequences"), "does not leak compacted contig length");
+    assert.ok(dom.datasetLine().textContent.includes("28,487 sequences"), "Overview datasetLine uses full DONOR_TOTAL");
+  });
   check("Groups x Donors and Genes x Donors scale donor columns to available width and respect manual selector", () => {
     const prevTab = dom.overviewState.tab, prevLim = dom.overviewState.donorLimit, prevMode = dom.overviewState.donorMode, prevGrp = dom.overviewState.groupBy, prevCol = dom.overviewState.collapsed;
     const prevGet = domContext.document.getElementById;

@@ -282,7 +282,9 @@ const HELD_ALL = { caution: "held", tier: "all" };
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
-  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(CONTIGS.length)} sequences`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
+  const donorTotal = DONOR_TOTAL || CONTIGS.length;
+  const donorTip = () => [DONOR.name, ...(DONOR_LIB_COUNTS ? Object.entries(DONOR_LIB_COUNTS).filter(([, n]) => n > 0).map(([k, n]) => `${number(n)} ${kindName(k)}`) : KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`))];
+  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(donorTotal)} sequences`), donorTip) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
   const dsName = META.dataset_title || META.dataset;
   return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
 }

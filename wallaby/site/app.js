@@ -339,6 +339,10 @@ function paintStatus(status) {
 // insertion is found before them: the reader stays at the same place, and the address gets its new number.
 function update(next) {
   if (next.meta?.generated === META.generated) return;
+  if (DOC?.donor?.contigs?.length > (next.donor?.contigs?.length ?? 0) && (next.donor?.total_contigs ?? 0) >= DOC.donor.contigs.length) {
+    next = { ...next, donor: { ...next.donor, contigs: DOC.donor.contigs }, library: DOC.library?.length >= DOC.donor.contigs.length ? DOC.library : next.library, ...(next.screen && DOC.screen?.donors?.length >= DOC.donor.contigs.length ? { screen: { ...next.screen, donors: DOC.screen.donors } } : {}) };
+    delete next.donor.total_contigs;
+  }
   const seen = route.name === "insertion" ? BY_ID.get(Number(route.args[0])) : null, last = BY_ID.get(lastInsertion);
   adopt(next);
   shownOrder.clear();

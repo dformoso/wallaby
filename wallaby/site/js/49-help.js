@@ -90,18 +90,23 @@ const mDash = { "stroke-dasharray": "3 2" };
 
 function mStats() {
   const done = SAMPLES.filter(sp => stageOf(sp) === "done"), byKind = new Map(), gc = new Map(SAMPLE_GROUPS.map(g => [g.key, 0]));
-  for (const c of CONTIGS) byKind.set(c.kind || "donor", (byKind.get(c.kind || "donor") ?? 0) + 1);
+  if (DONOR_LIB_COUNTS) {
+    for (const [k, cnt] of Object.entries(DONOR_LIB_COUNTS)) byKind.set(k || "donor", Number(cnt) || 0);
+  } else {
+    for (const c of CONTIGS) byKind.set(c.kind || "donor", (byKind.get(c.kind || "donor") ?? 0) + 1);
+  }
   let ungrp = 0;
   for (const sp of SAMPLES) { const k = SAMPLE_GROUP.get(sp.name) ?? ""; if (gc.has(k)) gc.set(k, gc.get(k) + 1); else ungrp++; }
   const ds = SAMPLES.map(sp => SAMPLE_DEPTH.get(sp.name)).filter(Boolean), d = midVal(ds.map(x => x.x).filter(finite));
-  return { done, target: META.cohort_target || SAMPLES.length, byKind, gc, ungrp, medDepth: d != null ? formatDepthX({ x: d, exact: ds.length > 0 && ds.every(x => x.exact) }) : "", seq: sum(done, "sequenced"), touch: sum(done, "donor_pairs"), cross: sum(LOCI, "pairs"), held: TRANSFERS.filter(t => t.v.held > 0).length, t12: TRANSFERS.filter(t => t.v.tier === 1 || t.v.tier === 2).length, G: GENOME >= 2.5e9 ? GENOME : 3.1e9 };
+  return { done, target: META.cohort_target || SAMPLES.length, donorTotal: DONOR_TOTAL || CONTIGS.length, byKind, gc, ungrp, medDepth: d != null ? formatDepthX({ x: d, exact: ds.length > 0 && ds.every(x => x.exact) }) : "", seq: sum(done, "sequenced"), touch: sum(done, "donor_pairs"), cross: sum(LOCI, "pairs"), held: TRANSFERS.filter(t => t.v.held > 0).length, t12: TRANSFERS.filter(t => t.v.tier === 1 || t.v.tier === 2).length, G: GENOME >= 2.5e9 ? GENOME : 3.1e9 };
 }
 
 function mHero(m, host) {
   const ver = META.versions ? Object.entries(META.versions).map(([k, v]) => `${k} ${v}`).join(" · ") : `results v${DOC?.version ?? 3}`;
+  const kindOrder = [...K_META.map(([k]) => k).filter(k => (m.byKind.get(k) ?? 0) > 0), ...[...m.byKind.keys()].filter(k => (m.byKind.get(k) ?? 0) > 0 && !K_META.some(([km]) => km === k))];
   const tiles = [
     ["Host & library", GENOME ? `${host} · ${fixed(GENOME / 1e9, 2)} Gb` : host, `${META.library === "rna" ? "RNA-seq" : "WGS (DNA)"} · ${RECIP.chromosomes.length ? plural(RECIP.chromosomes.length, "contig") : "ref"}`],
-    ["Donor panel", plural(CONTIGS.length, "sequence"), MULTI ? KINDS.map(k => `${number(m.byKind.get(k) ?? 0)} ${k.replaceAll("_", " ")}`).join(", ") : `${DONOR.name} (${distance(DONOR.length)})`],
+    ["Donor panel", plural(m.donorTotal, "sequence"), MULTI || m.donorTotal > 1 ? kindOrder.map(k => `${number(m.byKind.get(k) ?? 0)} ${k.replaceAll("_", " ")}`).join(", ") : `${DONOR.name} (${distance(DONOR.length)})`],
     ["Cohort", `${number(m.done.length)} / ${number(m.target)}`, m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
     ["Median depth", m.medDepth || (META.library === "rna" ? "RNA-seq" : "pending"), m.medDepth ? "explicit / R1+R2 / est." : "pending reads"],
   ];
@@ -131,10 +136,10 @@ function mPipe(m, host) {
 }
 
 function mDonors(m) {
-  const present = K_META.filter(([k]) => (m.byKind.get(k) ?? 0) > 0), tot = Math.max(1, CONTIGS.length);
+  const present = K_META.filter(([k]) => (m.byKind.get(k) ?? 0) > 0), tot = Math.max(1, m.donorTotal);
   let ax = 20;
   const segs = present.map(([k, lbl, v]) => { const n = m.byKind.get(k) ?? 0, w = (n / tot) * 720, x = ax, txt = number(n), pw = Math.max(24, txt.length * 7 + 12); ax += w; return { lbl, v, n, x, w, txt, pw }; });
-  const cat = mD(760, 72, "Donor library counts by category", [["t", 20, 19, `${plural(CONTIGS.length, "donor sequence")} in this run`, "m-sb"], ...(segs.length ? segs.flatMap(g => [["r", g.x, 28, Math.max(1, g.w - 1.5), 22, g.v], g.w >= g.pw + 6 ? ["r", g.x + g.w / 2 - g.pw / 2, 32, g.pw, 14, "rgb(0 0 0 / 0.56)"] : null, g.w >= g.pw + 6 ? ["t", g.x + g.w / 2, 42.5, g.txt, "m-pt", "middle"] : null]) : [["bt", 20, 28, 720, 22, "line-2", "", { tx: "No donor contigs", tc: "m-ss" }]]), ["t", 20, 65, "Exact counts and shares shown in the legend below.", "m-sm"]]);
+  const cat = mD(760, 72, "Donor library counts by category", [["t", 20, 19, `${plural(m.donorTotal, "donor sequence")} in this run`, "m-sb"], ...(segs.length ? segs.flatMap(g => [["r", g.x, 28, Math.max(1, g.w - 1.5), 22, g.v], g.w >= g.pw + 6 ? ["r", g.x + g.w / 2 - g.pw / 2, 32, g.pw, 14, "rgb(0 0 0 / 0.56)"] : null, g.w >= g.pw + 6 ? ["t", g.x + g.w / 2, 42.5, g.txt, "m-pt", "middle"] : null]) : [["bt", 20, 28, 720, 22, "line-2", "", { tx: "No donor contigs", tc: "m-ss" }]]), ["t", 20, 65, "Exact counts and shares shown in the legend below.", "m-sm"]]);
   const ds = { "stroke-dasharray": "3 2", tx: "NNNNNN", tc: "m-sb m-mono-svg" };
   const mask = mD(760, 162, "Shared 25-mer masking schematic", [
     ["t", 20, 20, "Strict kinds (virus, bacterial_te, vector, control) — 0 shared 25-mers remain", "m-sb"],
