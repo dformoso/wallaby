@@ -167,7 +167,7 @@ def test_calibrated_low_complexity_and_mmseqs_gates(tmp_path):
         "q_hcomp\tHUMAN_SELF|rmsk|Alu\t90.0\t48\t1e-10\t70.0",
         "q_6col\tVIRAL|E\t92.0\t50\t1e-12\t80.0",
         "q_stub\tVIRAL|F\t94.0\t52\t1e-14\t84.0\t1\t52\t121\t400\t451",
-        "q_lowcov\tVIRAL|G\t95.0\t42\t1e-10\t70.0\t1\t42\t160\t10\t51",
+        "q_lowcov\tVIRAL|G\t95.0\t52\t1e-12\t80.0\t1\t52\t200\t10\t61",
     ]) + "\n", encoding="utf-8")
     hits = parse_mmseqs_tsv(tsv)
     assert set(hits) == {"q_6col", "q_stub", "q_lowcov"}
@@ -197,8 +197,8 @@ def test_calibrated_low_complexity_and_mmseqs_gates(tmp_path):
     bps_stub = {bp["flank"]: bp for bp in loc_stub["breakpoints"]}
     assert bps_stub["L"]["donor"] == 400 and bps_stub["R"]["donor"] is None
 
-    # Low coverage on merged contig (42 / 160 = 0.26 < 0.45) is rejected
-    s_lc = {**s_6col, "contig_id": "q_lowcov", "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGC" * 4}
+    # Low coverage on merged contig (52 / 200 = 0.26 < 0.50) is rejected
+    s_lc = {**s_6col, "contig_id": "q_lowcov", "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGC" * 5}
     assert attach_external_hits([s_lc], hits) == 0
     assert s_lc["classification"]["status"] == "novel_or_unclassified"
 

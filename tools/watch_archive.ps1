@@ -1,7 +1,7 @@
 param(
     [string]$ArchiveDir = "D:\wallaby_archive",
-    [string]$OutRoot = "outputs\transposon_hgt_300",
-    [string]$LongreadRoot = "outputs\longread_addon",
+    [string]$OutRoot = "outputs\lgt_ageing",
+    [string]$LongreadRoot = "outputs\lgt_longread",
     [int]$Threads = 4,
     [int]$PollSeconds = 120,
     [int]$SyncSeconds = 600,
@@ -19,9 +19,12 @@ $pidFile = Join-Path $addonsDir "watch-archive.pid"
 $logFile = Join-Path $addonsDir "watch-archive.log"
 $engineImg = "dformoso/wallaby-engine:2026.12"
 $refInContainer = "/work/indexes/hg38-977b85a30d/hg38.analysisSet.noEBV.fa"
-$sentIndex = "/wallaby/data/ref_genomes/sentinel/sentinel_index.json"
+$sentIndex = if (Test-Path (Join-Path $repo "data\ref_genomes\sentinel_v2\sentinel_index.json")) { "/wallaby/data/ref_genomes/sentinel_v2/sentinel_index.json" } else { "/wallaby/data/ref_genomes/sentinel/sentinel_index.json" }
 $v4Addon = "/wallaby/data/ref_genomes/screen_v4_addon/donors.fa"
-$mmseqsDb = Join-Path $repo "data\mmseqs2_db\wallaby_nt"
+$mmseqsDb = if (Test-Path (Join-Path $repo "data\mmseqs2_db\wallaby_nt_v2.dbtype")) { Join-Path $repo "data\mmseqs2_db\wallaby_nt_v2" } else { Join-Path $repo "data\mmseqs2_db\wallaby_nt" }
+$cohortPlanIn = "/wallaby/datasets/lgt_ageing_plan.json"
+$hasCohortPlan = Test-Path (Join-Path $repo "datasets\lgt_ageing_plan.json")
+$usesV5 = Test-Path (Join-Path $repo "data\ref_genomes\screen_v5\donors.fa")
 $outRootRel = $OutRoot.Replace("\", "/")
 $lrRootRel = $LongreadRoot.Replace("\", "/")
 
@@ -107,7 +110,9 @@ function Process-OneSample($cramFile) {
     }
 
     $rsOut = Join-Path $sdir "rescan_v4.json"
-    if (Test-Path $rsOut) {
+    if ($usesV5 -and $OutRoot -like "*lgt_ageing*") {
+        Say "[$sample] 4/4 rescan-archive skipped (screen_v5 already includes phages/ICEs/TEs)"
+    } elseif (Test-Path $rsOut) {
         Say "[$sample] 4/4 rescan-archive (cached)"
     } elseif (Test-Path (Join-Path $repo "data\ref_genomes\screen_v4_addon\donors.fa.bwt")) {
         Say "[$sample] 4/4 rescan-archive (screen_v4_addon, donor-first)"
@@ -139,6 +144,7 @@ function Rebuild-Enriched {
     if ((Test-Path $lrMerged) -and ((Get-Content $lrMerged -Raw) -match ':\s*\{')) {
         $lrFlag = @("--longread", "/wallaby/$outRootRel/addons/merged_longread.json")
     }
+    $planFlag = if ($hasCohortPlan -and $OutRoot -like "*lgt_ageing*") { @("--cohort-plan", $cohortPlanIn) } else { @() }
     Say "running wallaby rerank -> out_enriched/index.html"
     docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
         -v $repoMount -w /wallaby `
@@ -146,7 +152,7 @@ function Rebuild-Enriched {
         -m wallaby rerank "/wallaby/$outRootRel/out/results.json" `
         --sentinel "/wallaby/$outRootRel/addons/merged_sentinel.json" `
         --denovo "/wallaby/$outRootRel/addons/merged_extra_loci.json" `
-        @lrFlag `
+        @lrFlag @planFlag `
         --out "/wallaby/$outRootRel/out_enriched"
     if ($LASTEXITCODE -eq 0) {
         Say "updated $OutRoot/out_enriched/index.html"

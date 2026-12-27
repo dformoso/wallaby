@@ -5,6 +5,7 @@ sequencing artifacts, and ultra-low-fraction contamination chimeras. Standard li
 (pysam is imported lazily only when querying a BAM directly).
 """
 import math
+from pathlib import Path
 
 
 def binomial_two_sided_p(k, n, p=0.5):
@@ -139,13 +140,72 @@ def is_archive_cram(bam_path):
     return False
 
 
+_DEPTH_CACHE = {}
+
+
+def _sibling_depth_path(bam_path):
+    path = Path(bam_path)
+    name = path.name
+    if name.lower().endswith(".wra.cram"):
+        return path.with_name(name[:-len(".wra.cram")] + ".wra.depth.gz")
+    if name.lower().endswith(".cram"):
+        return path.with_name(name[:-len(".cram")] + ".wra.depth.gz")
+    return path.with_suffix(".wra.depth.gz")
+
+
+def read_depth_track(depth_path, chrom, pos):
+    """Reads estimated per-base depth at 1-based `(chrom, pos)` from a `.wra.depth.gz` 1-kb uint16 track."""
+    import gzip
+    import json
+    import struct
+    from pathlib import Path
+    p = Path(depth_path)
+    if not p.exists():
+        return None
+    st = p.stat()
+    cache_key = (str(p), st.st_size, st.st_mtime_ns)
+    loaded = _DEPTH_CACHE.get(cache_key)
+    if loaded is None:
+        with gzip.open(p, "rb") as fh:
+            hdr = json.loads(fh.readline().decode("utf-8"))
+            raw = fh.read()
+        bin_bp = int(hdr.get("bin_bp", 1024))
+        mean_rl = float(hdr.get("mean_read_len", 150.0))
+        offsets = {}
+        off = 0
+        for cname, n_bins in hdr.get("chroms") or []:
+            nb = int(n_bins)
+            offsets[cname] = (off, nb)
+            off += nb * 2
+        loaded = (bin_bp, mean_rl, offsets, raw)
+        if len(_DEPTH_CACHE) >= 4:
+            _DEPTH_CACHE.clear()
+        _DEPTH_CACHE[cache_key] = loaded
+    bin_bp, mean_rl, offsets, raw = loaded
+    span = offsets.get(chrom)
+    if span is None:
+        return None
+    off, n_bins = span
+    bi = max(0, (int(pos) - 1) // bin_bp)
+    if bi >= n_bins:
+        return None
+    val_off = off + bi * 2
+    if val_off + 2 > len(raw):
+        return None
+    cnt = struct.unpack_from("<H", raw, val_off)[0]
+    return int(round(cnt * mean_rl / bin_bp))
+
+
 def local_ref_depth(bam_path, chrom, pos, window=20, reference_fasta=None, allow_archive=False):
     """Counts properly aligned reference-spanning reads across [pos-window, pos+window].
 
-    Returns `None` on Wallaby Profile B `.wra.cram` archives unless `allow_archive=True`, because
-    clean reference-spanning pairs were stripped during archiving.
+    On Wallaby Profile B `.wra.cram` archives, reads the pre-archive 1-kb coverage track
+    (`<sample>.wra.depth.gz`) when available; otherwise returns `None` unless `allow_archive=True`.
     """
     if not allow_archive and is_archive_cram(bam_path):
+        dp = _sibling_depth_path(bam_path)
+        if dp.exists():
+            return read_depth_track(dp, chrom, pos)
         return None
     import pysam
     target = max(0, int(pos) - 1)

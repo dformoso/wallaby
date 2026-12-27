@@ -1181,14 +1181,11 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(sChips && sChips.textContent.includes("80+1"));
     const cs = dom.cohortSummaryBlock({ age: "80+" }, new Map([["S6", [1, 2, 3]]]));
     assert.equal(cs.findAll(n => n.attrs.role === "button").length, 6, "cohortSummaryBlock makes all 6 age bars clickable");
-    assert.ok(cs.textContent.includes("Open Age Analysis chart"));
+    assert.ok(cs.textContent.includes("Open Ageing Verdict page"));
 
     dom.overviewState.tab = "age"; dom.overviewState.collapsed = false;
     const ov = dom.overviewBlock({ tier: "all" });
-    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-scatter")).length, 1, "Age Analysis renders scatter SVG");
-    assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-decades")).length, 1, "Age Analysis renders decade SVG");
-    assert.ok(ov.textContent.includes("Significant positive age trend"), "Age Analysis flags significant positive trend");
-    assert.equal(ov.findAll(n => n.attrs.class === "age-kpi").length, 4, "Age Analysis renders 4 KPI cards");
+    assert.ok(ov.textContent.includes("Open the Ageing Verdict page"), "Overview age tab links to #/ageing instead of pooled scatter");
   });
   check("Live status.json telemetry updates #/run readings, KPI usage, active jobs, and charts across gaps", () => {
     dom.adopt({
@@ -1416,7 +1413,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
 
     const ageHost = domContext.document.createElement("div");
     dom.drawOverviewAge(ageHost, {}, dom.TRANSFERS, () => {});
-    assert.ok(ageHost.textContent.includes("n=4"), `aged HeLa control must be excluded from age plot, got: ${ageHost.textContent}`);
+    assert.ok(ageHost.textContent.includes("Open the Ageing Verdict page"), `overview age tab redirects to #/ageing, got: ${ageHost.textContent}`);
 
     const clipped = dom.TRANSFERS.find(t => t.id === 6);
     assert.match(clipped.v.flags[0].text, /clipped on both ends/);
@@ -1917,17 +1914,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const vecChip = donorsNode.findAll(n => n.attrs["data-key"] === "kind-vector")[0];
     assert.match(readTip(vecChip), /1 in library · 0 detected · 0 calls/);
 
-    // drawOverviewAge removes redundant Samples switcher and respects filter.group
+    // drawOverviewAge retires pooled scatter plot and directs readers to #/ageing
     const ageDefault = domContext.document.createElement("div");
     dom.drawOverviewAge(ageDefault, {}, dom.TRANSFERS, () => {});
-    assert.equal(ageDefault.findAll(n => n.attrs["aria-label"] === "Samples").length, 0, "drawOverviewAge removes redundant Samples scope switcher");
-    assert.ok(ageDefault.textContent.includes("Need ≥6 aged samples (n=2)") && ageDefault.textContent.includes("controls excluded"), `default age pool excludes HeLa control: ${ageDefault.textContent}`);
-    const ageTumor = domContext.document.createElement("div");
-    dom.drawOverviewAge(ageTumor, { group: "primary_tumor" }, dom.TRANSFERS, () => {});
-    assert.ok(ageTumor.textContent.includes("Need ≥6 aged samples (n=1)") && !ageTumor.textContent.includes("controls excluded"), `filter.group narrows age pool: ${ageTumor.textContent}`);
-    const ageCtl = domContext.document.createElement("div");
-    dom.drawOverviewAge(ageCtl, { group: "control_cell_line" }, dom.TRANSFERS, () => {});
-    assert.ok(ageCtl.textContent.includes("Need ≥6 aged samples (n=1)") && !ageCtl.textContent.includes("controls excluded"), `explicit control group includes control samples: ${ageCtl.textContent}`);
+    assert.ok(ageDefault.textContent.includes("Open the Ageing Verdict page"), `overview age redirects to #/ageing: ${ageDefault.textContent}`);
 
     // drawOverviewSignal omits Evidence tiers and keeps clickable Repeat & biological context + Top cautions
     const sigHost = domContext.document.createElement("div");
@@ -2761,30 +2751,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     });
     const ageHost = new FakeNode("div"); ageHost.clientWidth = 800;
     dom.drawOverviewAge(ageHost, { mod: "clonal" }, dom.TRANSFERS, () => {});
-    assert.ok(ageHost.textContent.includes("1 aged sample"), `mod=clonal filters age pool: ${ageHost.textContent.slice(0, 200)}`);
-    const ageHostAll = new FakeNode("div"); ageHostAll.clientWidth = 800;
-    dom.drawOverviewAge(ageHostAll, { tier: "all" }, dom.TRANSFERS, () => {});
-    const axTicks = ageHostAll.findAll(n => n.tag === "text" && n.attrs.class === "num age-ax" && n.attrs["text-anchor"] === "end").map(n => n.textContent);
-    assert.ok(!axTicks.includes("0.3") && !axTicks.includes("0.8"), `clean ticks expected, got ${JSON.stringify(axTicks)}`);
-    // [C10a/V10] OLS trend line clips along the line rather than clamping y0 to 0 at x=minX
-    dom.adopt({
-      ...documentOf(NEW_LEGEND, [
-        { ...engineCall(1, { tier: 1 }), samples: ["S2"], n_samples: 1 },
-        { ...engineCall(2, { tier: 1 }), samples: ["S3"], n_samples: 1 },
-        { ...engineCall(3, { tier: 1 }), samples: ["S3"], n_samples: 1 },
-        { ...engineCall(4, { tier: 1 }), samples: ["S3"], n_samples: 1 },
-        { ...engineCall(5, { tier: 1 }), samples: ["S3"], n_samples: 1 },
-      ]),
-      samples: [
-        { name: "S1", stage: "done", donor_age: "20", sample_group: "primary_solid" },
-        { name: "S2", stage: "done", donor_age: "50", sample_group: "primary_solid" },
-        { name: "S3", stage: "done", donor_age: "80", sample_group: "primary_solid" },
-      ],
-    });
-    const olsHost = new FakeNode("div"); olsHost.clientWidth = 800;
-    dom.drawOverviewAge(olsHost, { tier: "all" }, dom.TRANSFERS, () => {});
-    const olsLine = olsHost.findAll(n => n.tag === "line" && n.attrs.stroke === "var(--t1)")[0];
-    assert.ok(olsLine && Number(olsLine.attrs.x1) > 42 + 20 / 90 * (olsHost.findAll(n => n.tag === "svg")[0].attrs.width - 58) + 2, `OLS x1 should advance past minX when clipped at y=0: ${JSON.stringify(olsLine?.attrs)}`);
+    assert.ok(ageHost.textContent.includes("Open the Ageing Verdict page"), `overview age redirects to #/ageing: ${ageHost.textContent.slice(0, 200)}`);
     // [V3] donor filter preserved in By family; [V4] excluded child row shows 0
     dom.adopt({
       ...documentOf(NEW_LEGEND, [
@@ -3525,7 +3492,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       const rc = dom.runCharts(dom.effectiveRunReadings(), jobs, {});
       dom.redrawAll();
       const ganttTexts = rc.findAll(n => n.tag === "text").map(n => n.textContent);
-      assert.ok(ganttTexts.includes("SRR13823320") && ganttTexts.includes("SRR13805670"), "labels wide download and archive bars");
+      assert.ok(!ganttTexts.includes("SRR13823320") && !ganttTexts.includes("SRR13805670"), "SRR IDs stay hover-only on Gantt bars");
+      assert.ok(ganttTexts.some(t => /^\d+%$/.test(t)), "wide Gantt bars display percentage");
     } finally {
       domContext.document.createElement = origCE;
       dom.setLiveStages(new Map());

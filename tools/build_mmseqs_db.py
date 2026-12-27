@@ -476,7 +476,9 @@ def main(argv=None):
     parser.add_argument("--skip-mask", action="store_true", help="skip bwa mem human masking of viral RefSeq")
     parser.add_argument("--force-mask", action="store_true", help="rebuild cached viral.1.1.human_masked.fna.gz")
     parser.add_argument("--skip-docker", action="store_true", help="only write combined wallaby_nt.fna")
-    parser.add_argument("--keep-fna", action="store_true", help="keep intermediate wallaby_nt.fna after createdb")
+    parser.add_argument("--db-name", default="wallaby_nt", help="Output MMseqs2 DB base name")
+    parser.add_argument("--use-v5", action="store_true", help="Build wallaby_nt_v2 from screen_v5 + sentinel_v2 + full Dfam + human firewall")
+    parser.add_argument("--keep-fna", action="store_true", help="keep intermediate fasta after createdb")
     args = parser.parse_args(argv)
 
     out_dir = (ROOT / args.out_dir).resolve()
@@ -502,15 +504,24 @@ def main(argv=None):
         )
         viral_input_gz = masked_gz
 
+    db_name = args.db_name
+    if args.use_v5 and db_name == "wallaby_nt":
+        db_name = "wallaby_nt_v2"
+    v5_fa = ROOT / "data/ref_genomes/screen_v5/donors.fa"
+    sent_v2_fa = ROOT / "data/ref_genomes/sentinel_v2/sentinel_markers.fa"
+    dfam_all_fa = ROOT / "data/ref_genomes/screen_v5/sources/dfam_nonhuman_all.fa"
+    dfam_hum_fa = ROOT / "data/ref_genomes/screen_v5/sources/dfam_human.fa"
+    gencode_cds_fa = ROOT / "data/ref_genomes/screen_v5/sources/gencode_cds.fa"
     v3_fa = select_donor_fasta(ROOT / "data/ref_genomes/screen_v3")
     v4_fa = select_donor_fasta(ROOT / "data/ref_genomes/screen_v4_addon")
-    sent_fa = ROOT / "data/ref_genomes/sentinel/sentinel_markers.fa"
+    sent_fa = sent_v2_fa if (args.use_v5 and sent_v2_fa.exists()) else ROOT / "data/ref_genomes/sentinel/sentinel_markers.fa"
     human_gz = ROOT / "data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz"
-    for req_p in (v3_fa, v4_fa, sent_fa, human_gz):
+    req_list = [v5_fa, sent_fa, human_gz] if args.use_v5 else [v3_fa, v4_fa, sent_fa, human_gz]
+    for req_p in req_list:
         if not req_p.exists():
             raise SystemExit(f"Required input missing: {req_p}")
 
-    combined = out_dir / "wallaby_nt.fna"
+    combined = out_dir / f"{db_name}.fna"
     seen = set()
     stats = {}
     with open(combined, "w", encoding="utf-8", newline="\n") as out_fh:
@@ -519,10 +530,20 @@ def main(argv=None):
         )
         stats["viral_refseq"] = {"records": v_rec - h_rec, "bases": v_bp - h_bp, "file": viral_input_gz.name}
         stats["viral_herv_to_human_self"] = {"records": h_rec, "bases": h_bp}
-        stats["screen_v3"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(v3_fa, out_fh, "V3|", seen)))
-        stats["screen_v3"]["file"] = v3_fa.name
-        stats["screen_v4_addon"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(v4_fa, out_fh, "V4ADDON|", seen)))
-        stats["screen_v4_addon"]["file"] = v4_fa.name
+        if args.use_v5:
+            stats["screen_v5"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(v5_fa, out_fh, "V5|", seen)))
+            stats["screen_v5"]["file"] = v5_fa.name
+            if dfam_all_fa.exists():
+                stats["dfam_nonhuman_all"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(dfam_all_fa, out_fh, "DFAM_EUK|", seen)))
+            if dfam_hum_fa.exists():
+                stats["human_dfam_firewall"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(dfam_hum_fa, out_fh, "HUMAN_SELF|", seen)))
+            if gencode_cds_fa.exists():
+                stats["human_gencode_cds"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(gencode_cds_fa, out_fh, "HUMAN_SELF|", seen)))
+        else:
+            stats["screen_v3"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(v3_fa, out_fh, "V3|", seen)))
+            stats["screen_v3"]["file"] = v3_fa.name
+            stats["screen_v4_addon"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(v4_fa, out_fh, "V4ADDON|", seen)))
+            stats["screen_v4_addon"]["file"] = v4_fa.name
         stats["sentinel"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(sent_fa, out_fh, "", seen)))
         stats["human_chrM"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(human_gz, out_fh, "HUMAN_SELF|", seen, gz=True, keep_only={"chrM"})))
         rmsk_bed_p = Path(args.rmsk_bed)
@@ -533,25 +554,25 @@ def main(argv=None):
     total_rec = sum(v["records"] for v in stats.values())
     total_bp = sum(v["bases"] for v in stats.values())
     summary = {
-        "db": str(out_dir / "wallaby_nt"),
+        "db": str(out_dir / db_name),
         "total_records": total_rec,
         "total_bases": total_bp,
         "human_masking": mask_stats if mask_stats is not None else {"skipped": True},
         "sources": stats,
     }
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    (out_dir / f"{db_name}.summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"Combined FASTA: {total_rec:,} records, {total_bp:,} bases -> {combined} ({combined.stat().st_size:,} bytes)", flush=True)
 
     if args.skip_docker:
         return 0
 
     mount = f"{out_dir.as_posix()}:/db"
-    cmd = ["docker", "run", "--rm", "-v", mount, args.image, "createdb", "/db/wallaby_nt.fna", "/db/wallaby_nt", "--dbtype", "2"]
+    cmd = ["docker", "run", "--rm", "-v", mount, args.image, "createdb", f"/db/{db_name}.fna", f"/db/{db_name}", "--dbtype", "2"]
     print("Running:", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
     if not args.keep_fna:
         combined.unlink(missing_ok=True)
-    print(f"Built MMseqs2 nucleotide DB at {out_dir / 'wallaby_nt'}", flush=True)
+    print(f"Built MMseqs2 nucleotide DB at {out_dir / db_name}", flush=True)
     return 0
 
 

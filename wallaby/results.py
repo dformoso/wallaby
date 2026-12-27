@@ -18,6 +18,7 @@ from .loci import Calling, merge_samples
 import math
 from collections import Counter
 
+from .ageing import canonical_kind, compute_ageing
 from .pack import pack
 from .rank import LABELS, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers, resolved
 from .significance import chain_reach, log10_chains
@@ -87,7 +88,7 @@ def timeline(jobs, now=None):
     """The scheduled jobs, with the ones still going given an end of now."""
     end_now = max([now or 0, *(job["end"] or job["start"] for job in jobs)])
     return [{**job, "end": round(job["end"] if job["end"] is not None else end_now, 2), "start": round(job["start"], 2),
-             **({"live": True} if job["end"] is None else {})}
+             **({"live": True} if job["end"] is None else {"pct": 100})}
             for job in jobs]
 
 
@@ -245,6 +246,7 @@ class Findings:
     repeats: object = None  # optional Repeats index from UCSC RepeatMasker TE BED.gz
     cohort_target: int = 0  # optional multi-batch cohort target (e.g. 5000) shown on the site
     dataset_title: str = ""  # optional display name shown on the site instead of internal `dataset`
+    cohort_plan: list = field(default_factory=list)  # optional master ordered sample plan for #/samples
 
 
 _HGNC_CACHE = None
@@ -293,6 +295,89 @@ def gene_info_for(transfers, loci=()):
         if entry:
             out[g] = entry
     return out
+
+
+def _apply_cohort_plan(samples, cohort_plan, failures=None):
+    """Merges an ordered master cohort plan onto `samples`, tagging `order`/`wave` and adding queued rows."""
+    if not cohort_plan:
+        return samples
+    if isinstance(cohort_plan, (str, os.PathLike)):
+        try:
+            cohort_plan = json.loads(Path(cohort_plan).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return samples
+    if not isinstance(cohort_plan, list):
+        return samples
+    by_name = {each["name"]: dict(each) for each in samples if isinstance(each, dict) and each.get("name")}
+    out = []
+    seen = set()
+    fail_keys = set(failures or ())
+    for idx, item in enumerate(cohort_plan, 1):
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name") or item.get("sample") or ""
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        order = item.get("order", idx)
+        wave = item.get("wave", "")
+        if name in by_name:
+            row = by_name[name]
+            row.setdefault("order", order)
+            if wave and not row.get("wave"):
+                row["wave"] = wave
+            for k in ("study", "study_title", "description", "biosample", "donor_age", "donor_age_years", "age_unit",
+                      "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument",
+                      "sample_group", "modality", "wga", "tissue_context", "infection", "accession", "batch"):
+                if item.get(k) not in (None, "") and row.get(k) in (None, ""):
+                    row[k] = item[k]
+            out.append(row)
+        else:
+            row = {k: v for k, v in item.items() if v not in (None, "")}
+            row["name"] = name
+            row["order"] = order
+            if wave:
+                row["wave"] = wave
+            row["stage"] = "failed" if name in fail_keys else "queued"
+            out.append(row)
+    next_order = len(out) + 1
+    for each in samples:
+        name = each.get("name")
+        if name and name not in seen:
+            row = by_name[name]
+            row.setdefault("order", next_order)
+            next_order += 1
+            out.append(row)
+    out.sort(key=lambda r: (r.get("order", 999999), r.get("name", "")))
+    return out
+
+
+def _compact_donor_catalog(contigs, library, transfers, screen, max_contigs=2000):
+    """Computes `total_contigs`/`library_counts` and compacts catalogs above `max_contigs` for browser size."""
+    total_contigs = len(contigs or [])
+    lib_counts = dict(Counter(canonical_kind(c.get("kind"), c.get("info")) for c in (contigs or [])))
+    if total_contigs <= max_contigs:
+        return contigs, library, screen, total_contigs, lib_counts
+    keep = {tr.get("virus") for tr in (transfers or []) if tr.get("virus")}
+    if screen:
+        keep.update(cell.get("donor") for cell in (screen.get("cells") or []) if cell.get("donor"))
+    # Always retain representative viral/control entries even before hits arrive
+    for c in contigs:
+        if len(keep) >= 600:
+            break
+        ck = canonical_kind(c.get("kind"), c.get("info"))
+        if ck in ("virus", "negative_control", "human_te_control"):
+            keep.add(c.get("name"))
+    comp_contigs = [c for c in contigs if c.get("name") in keep]
+    comp_lib = [e for e in (library or []) if e.get("name") in keep]
+    comp_screen = None
+    if screen is not None:
+        comp_screen = {
+            **screen,
+            "donors": [d for d in (screen.get("donors") or []) if d.get("name") in keep],
+            "total_donors": total_contigs,
+        }
+    return comp_contigs, comp_lib, comp_screen, total_contigs, lib_counts
 
 
 def assemble(found):
@@ -373,11 +458,22 @@ def assemble(found):
                 tiers={str(tier): own_tiers[name].count(tier) for tier in LABELS},
             )
         samples.append(entry)
+    samples = _apply_cohort_plan(samples, getattr(found, "cohort_plan", None), found.failures)
     chromosomes = [(name, length) for name, length in found.chromosomes
                    if MAIN_CHROMOSOME.fullmatch(name) or any(each["chr"] == name for each in loci)]
     headline, sentence = describe(transfers, found.donor_name, found.recipient_name, samples, loci, found.genes is not None, labels)
     gene_info = gene_info_for(transfers, loci)
-    return {
+    raw_screen = screen_table(found, samples, transfers)
+    comp_contigs, comp_lib, comp_screen, total_contigs, lib_counts = _compact_donor_catalog(
+        found.contigs, found.donor_library, transfers, raw_screen
+    )
+    donor_block = {"name": found.donor_name, "length": found.donor_length, "genes": found.donor_genes,
+                   "circular": found.circular, "contigs": comp_contigs}
+    if total_contigs > len(comp_contigs):
+        donor_block["total_contigs"] = total_contigs
+    if found.contigs:
+        donor_block["library_counts"] = lib_counts
+    doc = {
         "version": VERSION,
         "meta": {
             "title": f"{found.donor_name} into {found.recipient_name}", "headline": headline, "summary": sentence,
@@ -390,8 +486,7 @@ def assemble(found):
             "machine": found.machine, "versions": found.versions,
             **({"cohort_target": found.cohort_target} if found.cohort_target > 0 else {}),
         },
-        "donor": {"name": found.donor_name, "length": found.donor_length, "genes": found.donor_genes,
-                  "circular": found.circular, "contigs": found.contigs},
+        "donor": donor_block,
         "recipient": {"name": found.recipient_name,
                       "chromosomes": sorted(chromosomes, key=lambda each: chromosome_order(each[0]))},
         "samples": samples,
@@ -400,11 +495,13 @@ def assemble(found):
         **tables,
         **({"gene_info": gene_info} if gene_info else {}),
         "cohort": {**cohort_summary(transfers, samples, tables), **({"cohort_target": found.cohort_target} if found.cohort_target > 0 else {})},
-        "screen": screen_table(found, samples, transfers),
-        "library": found.donor_library,
+        "screen": comp_screen,
+        "library": comp_lib,
         "failures": found.failures,
         "run": {**found.settings, "jobs": timeline(found.jobs, now=found.series[-1]["t"] if found.series else None), "telemetry": found.series, "usage": found.usage},
     }
+    doc["ageing"] = compute_ageing(doc)
+    return doc
 
 
 class _SavedRepeats:
@@ -425,7 +522,7 @@ class _SavedRepeats:
         return self.by_site.get((chrom, start, stop))
 
 
-def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longread_sidecar=None, hic_sidecar=None):
+def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longread_sidecar=None, hic_sidecar=None, cohort_plan=None, longread_summaries=None):
     """Re-ranks an existing results.json document in place and updates all derived tables, summaries, and kept reads.
 
     Accepts optional additive sidecars:
@@ -433,6 +530,8 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
       * `extra_loci`: additional locus dicts (e.g. from `denovo-scan` or `rescan-archive`)
       * `longread_sidecar`: `{transfer_key_or_id: {"meth": ..., "long_reads": [...]}}`
       * `hic_sidecar`: `{transfer_key_or_id: {"cis_confirmed": bool, ...}}`
+      * `cohort_plan`: optional ordered master sample plan to annotate `order`/`wave` and show queued rows
+      * `longread_summaries`: optional `{sample: summary_dict}` from `longread.json`
     """
     meta = document.setdefault("meta", {})
     calling_fields = {each.name for each in fields(Calling)}
@@ -633,8 +732,17 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             expected.sort(key=lambda x: (-ord_.get(x["risk"], 0), -x["reads"]))
             unexpected.sort(key=lambda x: (-ord_.get(x["risk"], 0), -x["reads"]))
             sample["sentinel"] = {"checked": rep.get("checked", 0), "status": status, "expected": expected[:4], "unexpected": unexpected[:4]}
-    if sample_reports or extra_loci or longread_sidecar or hic_sidecar:
+    if sample_reports or extra_loci or longread_sidecar or hic_sidecar or longread_summaries:
         meta["enriched"] = True
+
+    if longread_summaries:
+        for sample in samples:
+            lr_sum = longread_summaries.get(sample.get("name"))
+            if lr_sum:
+                sample["longread_summary"] = lr_sum
+    if cohort_plan:
+        samples = _apply_cohort_plan(samples, cohort_plan, document.get("failures"))
+        document["samples"] = samples
 
     cohort_target = (document.get("cohort") or {}).get("cohort_target") or meta.get("cohort_target") or 0
     document["cohort"] = {**cohort_summary(transfers, samples, tables),
@@ -668,12 +776,15 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             by_donor = sorted(totals.values(), key=lambda each: (-each["insertions"], -each["samples"], -each["reads"], each["donor"]))
             document["screen"] = {**old_screen, "cells": cells, "by_donor": by_donor}
 
+    if contigs and "library_counts" not in donor:
+        donor["library_counts"] = dict(Counter(canonical_kind(c.get("kind"), c.get("info")) for c in contigs))
     headline, sentence = describe(transfers, donor.get("name", "donor"), recipient.get("name", "recipient"),
                                   samples, loci, meta.get("annotated", True), labels or None)
     meta["headline"] = headline
     meta["summary"] = sentence
     meta["tiers"] = legend(calling)
     meta["generated"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    document["ageing"] = compute_ageing(document)
     return document
 
 

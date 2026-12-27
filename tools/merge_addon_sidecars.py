@@ -92,7 +92,9 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
                 rescan_v4_loci += 1
 
     merged_longread = {}
+    longread_summaries = {}
     longread_calls = 0
+    standalone_lr_loci = 0
     if longread_root and longread_root.exists():
         for ldir in sorted(p for p in longread_root.iterdir() if p.is_dir() and not p.name.startswith("_")):
             lr_fp = ldir / "longread.json"
@@ -103,10 +105,15 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
             by_t = lr.get("by_transfer") or {}
             if isinstance(by_t, dict):
                 merged_longread.update(by_t)
+            for loc in lr.get("standalone_loci") or []:
+                extra_loci.append(loc)
+                standalone_lr_loci += 1
+            if isinstance(lr.get("summary"), dict):
+                longread_summaries[lr.get("sample") or ldir.name] = lr["summary"]
 
     _write_json_atomic(addons_dir / "merged_sentinel.json", merged_sentinel)
     _write_json_atomic(addons_dir / "merged_extra_loci.json", {"loci": extra_loci})
-    _write_json_atomic(addons_dir / "merged_longread.json", {"by_transfer": merged_longread})
+    _write_json_atomic(addons_dir / "merged_longread.json", {"by_transfer": merged_longread, "sample_summaries": longread_summaries})
 
     return {
         "samples_sentinel": len(merged_sentinel),
@@ -114,6 +121,7 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
         "denovo_foreign_loci": denovo_foreign_loci,
         "rescan_v4_loci": rescan_v4_loci,
         "longread_calls": longread_calls,
+        "standalone_lr_loci": standalone_lr_loci,
         "longread_transfer_keys": len(merged_longread),
     }
 

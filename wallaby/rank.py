@@ -437,7 +437,7 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
         more = f" ({plural(len(control) - 1, 'other sample')} too)" if len(control) > 1 else ""
         why.append(f"{sample} has {said} the {checked_donor} well, yet {plural(fragments, 'fragment')} here match it{more}: a sample cannot hold an insertion of a donor "
                    "it does not have, so this place does not show one")
-    if noise and not transfer.get("held"):
+    if noise and not transfer.get("held") and "log10_e" in transfer:
         # No chance sentence for a call that a check lowered, whichever check it was: the chance model assumes that unrelated fragments land at random, and such a call is one whose
         # reads pile up for another reason (a repeat, bases that both genomes share, a stretch that matches by chance in the reads of an abundant donor, a donor that the sample
         # lacks), so a figure for random placement would only seem to contradict why it was lowered. `log10_e` and `chance` are still given.
@@ -517,7 +517,13 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
         where_text = "inside" if hr.get("inside") else f"within {hr['distance']:,} bp of"
         flags.append({"code": "known_human_te_site", "text": f"Breakpoint lies {where_text} a known human reference transposon ({hr.get('family')}: {hr.get('name')}): verify this is a bacterial insertion and not an endogenous human repeat."})
     if transfer.get("is_control"):
-        flags.append({"code": "negative_control", "text": "Matches a non-human eukaryotic negative-control TE (plant/insect/worm): expected to be absent from human DNA; indicates cross-mapping or contamination."})
+        flags.append({"code": "negative_control", "text": "Matches a negative-control element (extremophile archaea, synthetic decoy, or non-human TE): expected absent from human DNA; indicates cross-mapping or contamination."})
+    if transfer.get("index_hop_veto"):
+        flags.append({"code": "index_hop_veto", "text": "Identical join appears in another sample from the same study at >=10x higher fragment count: likely index hopping between multiplexed libraries."})
+    if transfer.get("lab_tool_risk"):
+        flags.append({"code": "lab_tool_risk", "text": "Common lab transposon tool (piggyBac/Tol2/SleepingBeauty/Minos): verify against engineered vector carry-over."})
+    if transfer.get("ch_cancer_driver"):
+        flags.append({"code": "ch_cancer_driver", "text": "Falls in a clonal hematopoiesis / myeloid cancer driver gene (excluded from neutral harmless-locus selection test)."})
     if transfer.get("contig_unverified"):
         flags.append({"code": "contig_unverified", "text": "Reference-free assembled contig lacks full support (needs >=5 fragments, both flanks with target coordinates, low-complexity-free consensus >=0.90 agreement, and a strong MMseqs2/BLAST hit or read/long-read support)."})
     if transfer.get("long_homology_cap"):
@@ -536,7 +542,7 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
     return flags
 
 
-_ADDON_PREFIXES = ("V3|", "V4ADDON|")
+_ADDON_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
 
 
 def _lookup_contig(by_contig, name):
@@ -614,6 +620,8 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     # Track exact joins seen in unexpected kitome calls across >=2 samples (never germline/nuclear)
     kitome_joins = {}
+    # Track exact joins per (study, donor, chr, pos_bin) for index-hopping veto (>=10x ratio)
+    study_join_max = {}
     for each in transfers:
         bp0 = each.get("breakpoint")
         uh = _unexpected_kitome_hits(each)
@@ -623,9 +631,20 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             if not s_hits and len(each.get("samples") or ()) == 1:
                 s_hits = {each["samples"][0]}
             kitome_joins.setdefault(key, set()).update(s_hits)
+        if resolved(bp0):
+            dc = bp0.get("donor_chrom") or each.get("virus") or ""
+            r_bin = bp0["recipient"] // 3
+            for sname in each.get("samples") or ():
+                st = (sample_studies or {}).get(sname) or sname
+                jkey = (st, dc, each.get("chr"), r_bin)
+                cnt = sum(m["fragments"] for m in (by_key[k] for k in each["loci"]) if m["sample"] == sname)
+                if cnt > study_join_max.get(jkey, 0):
+                    study_join_max[jkey] = cnt
+    from .ageing import CH_DRIVER_GENES, canonical_kind
     for transfer in transfers:
         for stale in ("held", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "human_repeat", "outside_known_human_te", "masked_patch", "clipped_mates",
-                      "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "chimera_dup", "kitome_demoted"):
+                      "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "chimera_dup", "kitome_demoted",
+                      "mechanism_class", "ch_cancer_driver", "lab_tool_risk", "index_hop_veto"):
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         by_samp = {}
@@ -663,10 +682,11 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             non_vec_top = max((cnt for name, cnt in viruses.items() if _contig_kind(by_contig, name)[1] != "vector"), default=0)
             is_vector = (
                 contig_kind == "vector"
+                or (contig_kind == "negative_control" and ((contig or {}).get("info") or {}).get("sub_kind") == "lab_vector")
                 or has_plasmid_backbone_markers(contig)
                 or (bp_kind == "vector" and (point.get("split") or 0) >= 2)
                 or (tot_votes > 0 and vec_votes >= 0.4 * tot_votes and vec_votes > non_vec_top)
-                or (bool((fp or {}).get("vector_risk")) and (fp or {}).get("termini_ok") is False)
+                or (bool((fp or {}).get("vector_risk")) and contig_kind != "foreign_euk_te" and (fp or {}).get("termini_ok") is False)
             )
             if is_vector:
                 transfer["is_vector"] = True
@@ -681,18 +701,32 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                         transfer["virus"] = best_vec
                         contig, contig_kind = _contig_kind(by_contig, best_vec)
                         fp = fingerprint_transfer(transfer, contig) if contig else None
-            elif contig_kind == "control":
+            elif contig_kind in ("control", "negative_control"):
                 transfer["is_control"] = True
+            if (fp or {}).get("lab_tool_risk"):
+                transfer["lab_tool_risk"] = True
         if repeats is not None:
             r_start = point["recipient"] if resolved(point) else transfer["start"]
             r_stop = point["recipient"] if resolved(point) else transfer["stop"]
             hit = repeats.overlap(transfer["chr"], r_start, r_stop, flank=500)
             if hit:
                 transfer["human_repeat"] = hit
-            elif contig_kind in ("shared_te", "bacterial_te"):
+            elif contig_kind in ("shared_te", "bacterial_te", "bacterial_mge", "foreign_euk_te"):
                 transfer["outside_known_human_te"] = True
         if fp:
             transfer["te_fingerprint"] = fp
+        tr_genes = [g.strip().upper() for g in str(transfer.get("genes") or "").split(",") if g.strip()]
+        if any(g in CH_DRIVER_GENES for g in tr_genes):
+            transfer["ch_cancer_driver"] = True
+        # Same-study exact-junction index-hopping veto (>= 10x higher count in another sample of the same BioProject)
+        index_hop_veto = False
+        if resolved(point) and len(transfer.get("samples") or ()) == 1:
+            sn0 = transfer["samples"][0]
+            st0 = (sample_studies or {}).get(sn0) or sn0
+            jkey0 = (st0, point.get("donor_chrom") or transfer.get("virus") or "", transfer.get("chr"), point["recipient"] // 3)
+            if study_join_max.get(jkey0, 0) >= max(10, 10 * max(1, dedup_frags)):
+                index_hop_veto = True
+                transfer["index_hop_veto"] = True
         is_mito = bool(MITOCHONDRIAL.match(transfer["chr"]))
         if is_mito:
             transfer["compartment"] = "mitochondrial"
@@ -706,7 +740,11 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         if clipped_mates:
             transfer["clipped_mates"] = True
         low_uniq = bool(dedup_frags and dedup_uniq < 0.5 * dedup_frags)
-        shared_te_inside = bool(contig_kind == "shared_te" and transfer.get("human_repeat") and transfer["human_repeat"].get("inside"))
+        shared_te_inside = bool(
+            (contig_kind == "shared_te" or (contig_kind == "bacterial_mge" and str(((contig or {}).get("info") or {}).get("human_superfamily_overlap") or "").lower() == "true"))
+            and transfer.get("human_repeat")
+            and transfer["human_repeat"].get("inside")
+        )
         mh_val = (point or {}).get("microhomology")
         long_mh_cap = bool(resolved(point) and isinstance(mh_val, (int, float)) and not isinstance(mh_val, bool) and mh_val > 20)
         if long_mh_cap:
@@ -736,18 +774,36 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         if kitome_hits:
             transfer["kitome_demoted"] = 4 if kitome_t4 else 3
         meth = transfer.get("meth") or {}
-        has_lr_span = int(meth.get("n_span", 0) or 0) >= 2
-        artifact_cap = bool(transfer.get("is_vector") or transfer.get("is_control") or is_mito or is_unplaced or masked or shared_te_inside or clipped_mates or long_mh_cap or contig_unverified or chimera_dup or bool(kitome_hits))
+        n_lr_span = int(meth.get("n_span", 0) or 0)
+        has_lr_span = n_lr_span >= 2
+        # 6-gate Single-Molecule Verified (n_span == 1 -> Probable) for HiFi Q20+ / ONT duplex
+        lr_local_d = meth.get("local_depth")
+        lr_is_low_vaf = (lr_local_d is not None and lr_local_d >= 12 and (n_lr_span / lr_local_d) < 0.20)
+        lr_flank_ok = int(meth.get("min_flank", 0) or 0) >= 500 and int(meth.get("min_mapq", 0) or 0) >= 30
+        lr_plat_ok = (meth.get("platform") == "hifi") or int(meth.get("n_duplex", 0) or 0) >= 1
+        ck_norm = canonical_kind(contig_kind, (contig or {}).get("info"))
+        lr_tsd_ok = bool((fp or {}).get("termini_ok") and (fp or {}).get("tsd_match"))
+        lr_bact_5mc_ok = True if ck_norm != "bacterial_mge" or not meth.get("modbase_available") else (meth.get("ok") is True)
+        single_mol_verified = bool(
+            n_lr_span == 1 and lr_plat_ok and lr_flank_ok and lr_is_low_vaf
+            and lr_tsd_ok and lr_bact_5mc_ok
+            and not (transfer.get("is_vector") or transfer.get("is_control") or long_mh_cap or kitome_hits or index_hop_veto)
+        )
+        artifact_cap = bool(transfer.get("is_vector") or transfer.get("is_control") or is_mito or is_unplaced or masked or shared_te_inside or clipped_mates or long_mh_cap or contig_unverified or chimera_dup or bool(kitome_hits) or index_hop_veto)
         control = donor_control(members, transfer.get("virus"), strong, calling)
-        sample_cap = 4 if kitome_t4 else 3 if artifact_cap else (2 if (is_assembled and not has_lr_span) else None)
+        sample_cap = 4 if (kitome_t4 or index_hop_veto) else 3 if artifact_cap else (2 if (is_assembled and not has_lr_span) else None)
         transfer["by_sample"] = per_sample(members, calling, noise, {each[0] for each in control}, cap_tier=sample_cap)
         checked = real_pairs(members)
         if checked["pairs"] is not None and checked["pairs"] < transfer["discordant"]:
             transfer["counted_pairs"] = checked["pairs"]
         transfer["tier"] = tier_of(point, transfer["discordant"], transfer["both_flanks"], calling, checked["pairs"])
+        if has_lr_span and not artifact_cap and not is_mito and not is_unplaced:
+            transfer["tier"] = min(transfer["tier"], 1)
+        elif single_mol_verified:
+            transfer["tier"] = min(transfer["tier"], 2)
         before = tier_of(point, transfer["discordant"], has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], check=resolved, sandwich=False), calling, floor=False)
         transfer["significant"] = True
-        if noise:
+        if noise and not (has_lr_span or single_mol_verified):
             transfer["log10_e"] = round(log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0)) for row in transfer["by_sample"]],
                                                     noise["genome"], noise["reach"]), 1)
             transfer["chance"] = chance_words(transfer["log10_e"])
@@ -758,14 +814,26 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             transfer["tier"] = 3  # most of its reads could belong to other places (including resolved repeat pile-ups): at most Possible
         if before < 3 and not transfer["resolved"] and low_uniq:
             before = 3
-        if control and transfer["tier"] < 3:
+        if control and transfer["tier"] < 3 and not (has_lr_span or single_mol_verified):
             transfer["tier"] = 3  # a sample that shows the place has too few reads of the donor to hold an insertion of it
         if is_assembled and not contig_unverified and not has_lr_span and transfer["tier"] < 2:
             transfer["tier"] = 2  # supported ref-free .wra.cram contigs cap at Probable until orthogonal long-read span confirms
         if artifact_cap and transfer["tier"] < 3:
             transfer["tier"] = 3  # lab vector, negative control, mitochondrial, unplaced/decoy contig, shared TE inside human TE, or FP killer
-        if kitome_t4 and transfer["tier"] < 4:
+        if (kitome_t4 or index_hop_veto) and transfer["tier"] < 4:
             transfer["tier"] = 4
+        # Assign canonical 5-row mechanism_class
+        if index_hop_veto or kitome_hits or chimera_dup or transfer.get("is_vector") or transfer.get("is_control"):
+            mech_cls = "chimera_artifact"
+        elif masked or shared_te_inside or long_mh_cap or (control and not has_lr_span):
+            mech_cls = "human_paralog"
+        elif (fp or {}).get("termini_ok") is True and (fp or {}).get("tsd_match") is True:
+            mech_cls = "canonical_te"
+        elif transfer["tier"] <= 2 and ((fp or {}).get("termini_ok") is False or ck_norm == "virus" or has_lr_span):
+            mech_cls = "break_capture"
+        else:
+            mech_cls = "unresolved"
+        transfer["mechanism_class"] = mech_cls
         if before <= 2 < transfer["tier"]:
             transfer["held"] = before  # the rule as it was made it Confirmed or Probable: its reads stay for the page (results.py keep_reads)
         transfer["tier_label"] = LABELS[transfer["tier"]]

@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-27 ~12:40 (UTC+11)` · **Branch:** `rewrite-2026-12` (code HEAD `9e7b209` + this commit; `master` is at `28729d9`)
+> **Snapshot:** `2026-12-27 ~21:55 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -14,7 +14,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Stay on `rewrite-2026-12`.** Running `git switch master` removes the entire rewrite from the working tree (it stays safe on the branch).
 - **NEVER `git push`** without explicit owner approval. `origin` (`https://github.com/dformoso/wallaby.git`) is **PUBLIC** (`isPrivate: false`).
 - **NEVER `git clean -fdx`.** `outputs/` is git-ignored and holds live results, logs, backups, and host telemetry.
-- **Do not stage or commit** runtime/local files: `outputs/*`, `datasets/sample_metadata.json`, `datasets/transposon_hgt_300.toml`, `datasets/virus_wgs.toml`, `datasets/queue/`, `datasets/queue_te/`, `datasets/addons/`, `datasets/cohort_5000_*`, `datasets/te_cohort_metadata.json`, `datasets/backfill_reserve_metadata.json`, `data/mmseqs2_db/`, `data/ref_genomes/screen_v3/donors.gff`, `data/ref_genomes/screen_v4_addon/`, `data/ref_genomes/sentinel/`, or `docs/handover/history/`.
+- **Do not stage or commit** runtime/local files: `outputs/*`, `datasets/sample_metadata.json`, `datasets/lgt_ageing*`, `datasets/queue_lgt*`, `datasets/archive_5000_legacy/`, `datasets/transposon_hgt_300.toml`, `datasets/virus_wgs.toml`, `datasets/queue/`, `datasets/queue_te/`, `datasets/addons/`, `datasets/cohort_5000_*`, `datasets/te_cohort_metadata.json`, `datasets/backfill_reserve_metadata.json`, `data/mmseqs2_db/`, `data/ref_genomes/screen_v3/donors.gff`, `data/ref_genomes/screen_v4_addon/`, `data/ref_genomes/screen_v5/`, `data/ref_genomes/sentinel/`, `data/ref_genomes/sentinel_v2/`, or `docs/handover/history/`.
 
 ### Processes & shared PC
 - **Do NOT stop, kill, or restart running Wallaby daemons or Docker containers** unless the owner asks (or at a safe batch boundary noted in §1).
@@ -26,8 +26,8 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Long-read cohort (`tools/run_longread_cohort.ps1 -NightOnly`):** Downloads **only** during `23:00–07:00`, pauses cleanly at `07:00`, and retains partial `.sra` files in `/work/longread_tmp/<acc>/` inside Docker volume `wallaby_scratch` to resume at `23:00`.
 
 ### Cohort target & archive policy
-- **Target: full `5,000` WGS** (`4,950` Illumina + `50` HiFi/ONT long-read; `cohort_target = 5000` reflected everywhere including the UI).
-- **Profile B conservative archiving:** Keep non-reference, discordant, soft-clipped, and unmapped pairs as `.wra.cram` + `.wra.json` sidecars on external 4 TB drive `D:\wallaby_archive` (~1.6–2.0 GB/genome) so offline re-screening and reruns work without re-downloading. Delete raw `.sra` files immediately after scanning.
+- **Active study: `lgt_ageing` (clean-slate restart from legacy `transposon_hgt_300`):** Phase 1 **`666` WGS** (`12` Wave 0 viral baselines FIRST + `654` interleaved clonal/bulk WGS across `22` waves in `datasets/queue_lgt/`), Phase 2 **`646` WGS** queued ready in `datasets/queue_lgt_phase2/`, and Phase 1 Long-read **`115` runs** (`SRR24181842`/`SRR24181843` HBV FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
+- **Profile B conservative archiving:** Keep non-reference, discordant, soft-clipped, and unmapped pairs as `.wra.cram` + `.wra.json` + 1-kb `uint16` `.wra.depth.gz` coverage tracks on `D:\wallaby_archive` so offline re-screening and local-depth clonality checks work without re-downloading. Delete raw `.sra` files immediately after scanning.
 
 ### Shell, Python & Docker
 - **Shell:** Windows 11 **PowerShell 5.1** (use `;`, not `&&` or `||`). Use single-quoted here-strings (`@' ... '@ | python3.14 -`) for inline Python so PowerShell 5.1 does not strip double quotes.
@@ -35,7 +35,10 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 640,000 B`** (enforced by `tests/test_report.py`).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `652,131 B`).
+- New top-level **`Ageing`** tab (`#/ageing`, alias `#/verdict`, `41-ageing.js`): 4-state verdict card, calibration hard gate (`germline_mei_recall >= 0.85` + viral baseline), 3-regime survivorship caveat, 4 `chart()` views, URL-hash-only filters (zero `localStorage`). Pooled `drawOverviewAge()` retired.
+- **`#/samples`:** Displays ALL planned + processed rows in exact processing order (`#`, `Wave` badge, Status filter bar `All/Processed/Running/Queued/Failed`), with processed (`done`) rows outlined in green (`tr.processed-row`).
+- **`#/run`:** Gantt bars and live **Dataset progress** bars display percentage (`0%–100%`) directly on each bar, with SRR / sample ID shown strictly on hover.
 - Plain English, concise, **no walls of text** — prefer bullets, tables, stat cards, and hover tooltips (viruses, genes, donors, BioSample metadata, metrics).
 - Use full wide-monitor width (no narrow text-wrapping `max-width` caps).
 - Keep all nav tabs top-level (no `More` dropdown); `Check` was removed from the top nav (reachable at `#/check` and from the bottom of `Methods`).
@@ -51,71 +54,58 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-Verified `2026-12-27 ~12:40 (UTC+11)`.
+Verified `2026-12-27 ~21:55 (UTC+11)`.
 
 ### Live web URLs (`wallaby-static`, `127.0.0.1:8770`, mounts `outputs -> /o`)
-- `http://127.0.0.1:8770/` — redirects to `transposon_hgt_300/out/index.html`
-- `http://127.0.0.1:8770/transposon_hgt_300/out/index.html` — Live Illumina cohort
-- `http://127.0.0.1:8770/transposon_hgt_300/out_enriched/index.html` — Enriched cohort (Illumina + sentinel + de novo + MMseqs2 + v4 rescan + long-read; polls `../out/status.json` and `../out/addons_status.json`)
+- `http://127.0.0.1:8770/` — redirects to `lgt_ageing/out/index.html` (HTTP `200`)
+- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — Live `lgt_ageing` short-read cohort (Wave 0 + Wave 1)
+- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched cohort (short-read + `sentinel_v2` + de novo + `wallaby_nt_v2` MMseqs2 + long-read; polls `../out/status.json` and `../out/addons_status.json`)
 
 ### Running Docker containers
 
 | Container ID | Name | Image | Status / Ports | Purpose |
 | --- | --- | --- | --- | --- |
-| `a1003b48f645` | `wallaby-engine-run-8eab8711671b` | `dformoso/wallaby-engine:2026.12-gpu` | Up ~16 h (since `2026-12-26 20:40`) | Illumina batch 1 of `transposon_hgt_300` (`33` done, `9` failed, `6` reading of `48`; `handoff_batch2.ps1` waits for exit) |
-| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~24 h · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
+| `3f9e333a9577` | `wallaby-engine-run-13516f5e11b8` | `dformoso/wallaby-engine:2026.12-gpu` | Up (started `2026-12-27 21:54:55`) | `lgt_ageing` Wave 0 (12 viral baselines) + Wave 1 (`lgt_001.toml`, 30 interleaved) = `42` samples on `screen_v5` (`k=25`, GPU gate, `in_flight=12`) |
+| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~34 h · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
 
 ### Running host PowerShell daemons
 
-| Script / Role | PID | Started | PID File | Log File(s) | Exact Flags / Notes |
+| Script / Role | PID | Task ID | PID File | Log File(s) | Exact Flags / Notes |
 | --- | --- | --- | --- | --- | --- |
-| `tools\keep-going.ps1` | `42704` (wrapper `41976`) | `2026-12-26 12:43:10` | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\transposon_hgt_300.log` | Runs independently; Batch 1 legacy in-memory script. `outputs\queue\HALTED.txt` holds `SCHEDULED_RESTART_BATCH2:` sentinel so it exits cleanly after `a1003b48f645` finishes |
-| `tools\handoff_batch2.ps1` | `22496` | `2026-12-27 18:33:46` | `outputs\queue\handoff-batch2.pid` | `outputs\queue\handoff-batch2.log` | Background daemon task (`IsDaemon: true`); watches PID `42704` + container `a1003b48f645` (poll 30 s); aborts if a real halt overwrites `HALTED.txt`; otherwise clears sentinel, runs `backfill_failed.py --target 4950 --prune-master`, and transitions in-process to `keep-going.ps1 -Run` with `-InFlight 12` (`.mmi` excluded from `Index.size_gb()`, archive `least=16, most=24`, starvation-free archive backfill in `Budget.reserve()`) |
-| `tools\watch_archive.ps1` | `9088` | `2026-12-27 17:33:02` | `outputs\transposon_hgt_300\addons\watch-archive.pid` | `outputs\transposon_hgt_300\addons\watch-archive.log` | Background daemon task (`IsDaemon: true`); `-Watch -Threads 4` (`sync=600s`: refreshes `out_enriched/` whenever `out/results.json` is ≥10 min newer, plus on new `.wra.cram` archives; human-masked `wallaby_nt`, fixed `merge_addon_sidecars.py`, and `write_addons_status.py`) |
-| `tools\bandwidth-schedule.ps1` | `16888` | `2026-12-27 11:20:45` | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | Background daemon task (`IsDaemon: true`); `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 23 -PollSeconds 30` (current script: `outputs\.download_limit_kbps` = `1017` daytime) |
-| `tools\run_longread_cohort.ps1` | `19092` | `2026-12-27 11:20:53` | `outputs\longread_addon\longread-runner.pid` | `outputs\longread_addon\longread-runner.log` | Background daemon task (`IsDaemon: true`); `-NightOnly -Threads 4` (current script with `write_addons_status.py` hook; sleeping `07:00–23:00`; partial `SRR24181842` `112.1 GB` SRA kept in `/work/longread_tmp/SRR24181842` for resume at `23:00`) |
-| Docker Desktop keep-alive | `3476` | `2026-12-26 12:13:12` | — | — | Runs independently; keeps Docker Desktop alive (`while ($true) { Start-Sleep -Seconds 30 }`) |
-
-Child processes spawned by `keep-going.ps1` (`42704`): `host-sampler.ps1` (PID `15800`), `disk-watchdog.ps1 -StopBelowGB 100` (PID `32384`, `outputs\.host\watchdog.pid`), `docker.exe compose` (`44452`) / `docker-compose.exe` (`35764`), and `dropcache_loop.sh` (`outputs/overnight/dropcache_loop.sh`).
+| `tools\keep-going.ps1` | `39536` | `task-8031` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` |
+| `tools\watch_archive.ps1` | `47092` | `task-8032` (`IsDaemon`) | `outputs\lgt_ageing\addons\watch-archive.pid` | `outputs\lgt_ageing\addons\watch-archive.log` | `-Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4` (uses `sentinel_v2`, `wallaby_nt_v2`, `--cohort-plan`, skips redundant `rescan_v4` on `screen_v5`) |
+| `tools\run_longread_cohort.ps1` | `29604` | `task-8033` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4` (`--mmseqs-db wallaby_nt_v2`; HBV `SRR24181842`/`SRR24181843` first; sleeping `07:00–23:00`) |
+| `tools\bandwidth-schedule.ps1` | `16888` | `task-6441` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 23 -PollSeconds 30` (untouched; writes `outputs\.download_limit_kbps`) |
+| Docker Desktop keep-alive | `3476` | — | — | — | Runs independently; keeps Docker Desktop alive |
 
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
 
-> [!IMPORTANT]
-> **In-memory script drift status (updated `2026-12-27 17:34`):**
-> - **`watch_archive.ps1` (`9088`), `bandwidth-schedule.ps1` (`16888`), and `run_longread_cohort.ps1` (`19092`)** were restarted cleanly and are all running current code.
-> - **`keep-going.ps1` (PID `42704`)** still runs pre-`09d5a2e` cached code for Batch 1 (`--reads-dir /wallaby/outputs/.reads`, no `--prune-master`). `tools\handoff_batch2.ps1` (PID `22496`) is armed with sentinel `outputs\queue\HALTED.txt = SCHEDULED_RESTART_BATCH2: ...` to transition automatically into fresh `keep-going.ps1 -Run` (`--reads-dir /work/reads`, `--prune-master`, `-InFlight 12`, `stream.py` 3× retries, `.mmi`-free `size_gb()`, archive `16..24` threads, archive backfill, and `timeline(now=...)`) once `a1003b48f645` exits naturally. **Do NOT delete `HALTED.txt` while it holds the sentinel unless also stopping `handoff_batch2.ps1`.**
+> [!NOTE]
+> All 4 live Wallaby daemons (`keep-going.ps1`, `watch_archive.ps1`, `run_longread_cohort.ps1`, `bandwidth-schedule.ps1`) are running current code from the clean-slate `lgt_ageing` restart. Legacy `transposon_hgt_300` outputs/archives were cleared and its manifests archived under `datasets/archive_5000_legacy/`. `/work/indexes/hg38-977b85a30d` and `/work/longread_tmp/SRR24181842/` (112 GB partial HBV long-read) were preserved.
 
 ---
 
 ## 2. Cohort, Archive, Results & Disk State
 
-Verified `2026-12-27 ~12:40 (UTC+11)`.
+Verified `2026-12-27 ~21:55 (UTC+11)`.
 
-### 5,000-WGS cohort layout
-- **Active Illumina batch:** `48` runs in `datasets/transposon_hgt_300.toml` (`33` done, `9` failed on legacy Windows 9p, `6` reading).
-- **Queued Illumina batches:** `4,902` runs across `197` files in `datasets/queue_te/` (`q_backfill_002.toml`, `te_002b_mucosal.toml`, `te_002c_retry.toml`, `te_003.toml`..`te_196.toml`). `te_003.toml`..`te_196.toml` (`4,850` runs) are evenly interleaved with `1–2` clonal/organoid (`314` total, round-robin by study) + `0–1` new mucosal/barrier (`86` total, round-robin by study) at the front of every 25-sample wave, preserving age-stratified bulk order.
-- **Long-read cohort:** `50` runs (`13` HiFi, `37` ONT) in `datasets/addons/addon_longread.toml` (`0` finished so far; `SRR24181842` paused at `07:00`).
-- **Backfill reserve pool:** `101` S3-verified deep WGS candidates in `datasets/backfill_reserve_metadata.json`. `tools/backfill_failed.py` retries transient-FS failures once via `q_retry_*.toml` before replacing permanently failed runs to maintain the `4,950` Illumina target.
+### Clean-slate `lgt_ageing` cohort layout
+- **Active Illumina round (Wave 0 + Wave 1):** `42` runs in `datasets/lgt_ageing.toml` (`12` Wave 0 viral positive controls FIRST — HeLa HPV18 ×2, primary HIV-1 ×2, KSHV ×2, HAdV-5/SV40 ×4, primary HPV16 & HBV ×2 — plus `lgt_001.toml` 30 interleaved runs).
+- **Queued Phase 1 batches:** `624` remaining runs across `21` files (`lgt_002.toml..lgt_022.toml`) in `datasets/queue_lgt/` (`666` Phase-1 total; `355` with clean BioSample ages, zero FFPE).
+- **Phase 2 reserve queue:** `646` runs across `22` files in `datasets/queue_lgt_phase2/`.
+- **Phase 1 long-read cohort:** `115` runs (`SRR24181842`/`SRR24181843` HBV positive controls FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
+- **Master ordered plan:** `datasets/lgt_ageing_plan.json` (`666` rows `#1..#666`).
 
-### Reference & donor libraries
-- **Human recipient:** `data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz` (cross-checked against T2T-CHM13v2.0 `hs1.fa.gz`, 0 shared 25-mers), `data/annotation/gencode.v50.genes_exons.gtf.gz`, `data/annotation/hg38.rmsk.te.bed.gz`, `data/annotation/hg38.cpgIslandExt.bed`.
-- **Primary Illumina library:** `data/ref_genomes/screen_v3/` (`8,220` sequences: human viruses/phages, bacterial-only transposons, shared transposons RepeatMasker-gated, lab-vector decoys, 3 eukaryotic controls).
-- **Offline add-on screens (`watch_archive.ps1`):** `sentinel-scan` (`data/ref_genomes/sentinel/sentinel_index.json`), `denovo-scan`, `MMseqs2 easy-search` (`data/mmseqs2_db/wallaby_nt` — **rebuilt human-masked** via `tools/build_mmseqs_db.py`: `19,639` RefSeq Viral records kept with `1,732` masked / `494,852 bp -> N` and `1` dropped `>50%`, `NC_022518.1` HERV-K113 redirected to `HUMAN_SELF|`, masked `screen_v3`/`screen_v4_addon` `donors.fa`, `HUMAN_SELF|chrM`, and `3,154` RepeatMasker exemplars across `1,057` subfamilies as `HUMAN_SELF|rmsk|*`), `rescan-archive` (`data/ref_genomes/screen_v4_addon/donors.fa`), then `wallaby rerank` → `outputs/transposon_hgt_300/out_enriched/`.
-
-### Live results & archive snapshot
-- **`outputs/transposon_hgt_300/out/results.json`** (`2026-12-27T01:37:06+00:00`, `33` done, `9` failed, `6` reading of `48`; `status.json` live): `27,599` transfers — `10` Confirmed, `5` Probable (`9/48` samples), `7,555` Possible, `20,029` Weak. `out/index.html` is `15.50 MB` (`code = 663,455 B`, written by Batch-1 container's cached pre-`000f1d5` `report.py`; resolves on Batch-2 handoff).
-- **`outputs/transposon_hgt_300/out_enriched/results.json`** (`2026-12-27T00:27:19+00:00`, `33/48` done, `enriched: true`): **`27,881` transfers** — **`10` Confirmed, `73` Probable (`17/48` samples), `7,609` Possible, `20,189` Weak** (`0` `assembled_unknown`, `0` `NC_032111.1` *Alu*, `0` `NC_055235.1`, `0` `NC_022518.1` HERV-K113; down from `39,933` total / `297` Probable / `11,986` `assembled_unknown`).
-  - **Bundle size:** `out_enriched/index.html` is `16.99 MB`, code **`631,060 / 640,000 B`** (`+8,940 B` headroom; saved `10,102 B` from `641,162 B` after CSS `;}` stripping, site-wide wording/clutter cleanup, and capping `prelude()` `donors_line()` to top 10 donors). `<style>` = `61,245 B`, `<script>` = `563,858 B`.
-- **`D:\wallaby_archive`:** `6` `.wra.cram` archives (`9.88 GB` dec), `6/6` screened (`sentinel`: `6`, `denovo_total_sites`: `36,428`, **`denovo_foreign_loci`: `104`** down from `36,380`, `rescan_v4_loci`: `1,509`, `longread_calls`: `0`).
-- **`outputs/transposon_hgt_300/out/addons_status.json`:** Fresh (`2026-12-27T12:21:34+11:00`, `watcher_running: true`, `longread.running: true`, `6` CRAMs, `9.9 / 4,001 GB`).
+### Reference & donor libraries (`screen_v5` + `sentinel_v2` + `wallaby_nt_v2`)
+- **Human recipient:** `data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz` (cross-checked against `hs1.fa.gz`), `data/annotation/gencode.v50.genes_exons.gtf.gz`, `data/annotation/hg38.rmsk.te.bed.gz`, `data/annotation/hg38.cpgIslandExt.bed`.
+- **Primary Illumina library (`screen_v5`):** `data/ref_genomes/screen_v5/donors.fa` — **`28,487` sequences, `105.77 Mb`** (`1,326` virus, `5,614` bacterial_mge, `19,229` foreign_euk_te [19,218 Dfam 4.0 curated non-mammalian families], `23` euk_microbe_diet, `2,295` negative_control; `9,839` mammalian firewall families). Cached `k=25` binary gate index (`241,846,566` k-mers; `2.15 GB` sieve + `4.29 GB` table; RTX 5080 `GpuGate` verified `gpu_init=7.59s`, `vram_limit_gb=7.94`).
+- **Offline add-on screens (`watch_archive.ps1`):** `sentinel-scan` (`data/ref_genomes/sentinel_v2/sentinel_index.json` — **`18` buckets / `769` markers**, `5,792,400 bp`, `90,943` N-masked), `denovo-scan`, `MMseqs2 easy-search` (`data/mmseqs2_db/wallaby_nt_v2` — **`81,108` records, `762.41 Mb`** incl. all 19,640 human-masked RefSeq Viral genomes, `V5|`, uncapped `DFAM_EUK|`, `sentinel_v2`, and `HUMAN_SELF|*` firewall), then `wallaby rerank --cohort-plan` → `outputs/lgt_ageing/out_enriched/`.
 
 ### Disk, memory & Docker volumes
-- **`C:\`:** `716.0 GB` (`666.8 GiB`) free / `1,999.1 GB`
-- **`D:\`:** `3,990.8 GB` (`3,716.7 GiB`) free / `4,000.7 GB`
-- **Host RAM:** `28.3 GB` free / `63.7 GB`
-- **Kernel non-paged pool:** `8.7 GB` (`keep-going.ps1` halts automatically at `30 GB`)
-- **Windows lockout counter:** `BadPasswordCount = 0`
-- **Docker volumes:** `wallaby_scratch` `173.6 GB` (holds indexes, stamps, and `/work/longread_tmp`), `wallaby_work` `785.6 MB`, `wallaby_pkgs` `6.8 MB`
+- **`C:\`:** `741.3 GB` free / `1,999.1 GB`
+- **`D:\`:** `3,726.0 GB` free / `4,000.7 GB`
+- **Host RAM:** `35.9 GB` free / `63.7 GB`
+- **Kernel non-paged pool:** `8.6 GB` (`keep-going.ps1` halts automatically at `30 GB`)
 
 ---
 

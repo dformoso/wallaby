@@ -114,23 +114,69 @@ def words(sequences, k):
 class Donor:
     """What the scan looks up: a filter of the donor's stretches of k - 3 bases, and a hash table of its k-mers."""
 
-    def __init__(self, path, k):
+    def __init__(self, path, k, cache=True):
         if not 11 <= k <= 31:
             raise GateError(f"k must be between 11 and 31, not {k}")
-        self.k, self.kmers = k, words(read_fasta(path), k)
-        if not len(self.kmers):
-            raise GateError(f"{path} has no stretch of {k} bases to look for")
-        bits = max(8, int(np.ceil(np.log2(len(self.kmers)))))
-        self.mask = np.uint64((1 << 2 * (k - 3)) - 1)
-        self.sieve, self.place = np.zeros(1 << bits, dtype=np.uint64), np.uint64(64 - bits)  # a word for each k-mer, or two
-        self.table, self.shift = np.full(2 << bits, EMPTY, dtype=np.uint64), np.uint64(63 - bits)
-        sift(self.sieve, self.kmers, self.mask, self.place)
-        fill(self.table, self.kmers, self.shift)
+        p = Path(path)
+        st = p.stat()
+        self.k = k
+        meta_p = Path(f"{p}.k{k}.meta.json")
+        sieve_p = Path(f"{p}.k{k}.sieve.bin")
+        table_p = Path(f"{p}.k{k}.table.bin")
+        loaded = False
+        if cache and meta_p.exists() and sieve_p.exists() and table_p.exists():
+            try:
+                meta = json.loads(meta_p.read_text(encoding="utf-8"))
+                if (meta.get("size") == st.st_size and meta.get("mtime_ns") == st.st_mtime_ns
+                        and meta.get("k") == k and int(meta.get("n_kmers", 0)) > 0):
+                    bits = int(meta["bits"])
+                    self.n_kmers = int(meta["n_kmers"])
+                    self.kmers = np.empty(0, dtype=np.uint64)
+                    self.mask = np.uint64((1 << 2 * (k - 3)) - 1)
+                    self.sieve = np.fromfile(sieve_p, dtype=np.uint64)
+                    self.table = np.fromfile(table_p, dtype=np.uint64)
+                    if self.sieve.size == (1 << bits) and self.table.size == (2 << bits):
+                        self.place = np.uint64(64 - bits)
+                        self.shift = np.uint64(63 - bits)
+                        loaded = True
+            except (OSError, ValueError, KeyError, TypeError):
+                loaded = False
+        if not loaded:
+            self.kmers = words(read_fasta(p), k)
+            if not len(self.kmers):
+                raise GateError(f"{path} has no stretch of {k} bases to look for")
+            self.n_kmers = len(self.kmers)
+            bits = max(8, int(np.ceil(np.log2(self.n_kmers))))
+            self.mask = np.uint64((1 << 2 * (k - 3)) - 1)
+            self.sieve, self.place = np.zeros(1 << bits, dtype=np.uint64), np.uint64(64 - bits)  # a word for each k-mer, or two
+            self.table, self.shift = np.full(2 << bits, EMPTY, dtype=np.uint64), np.uint64(63 - bits)
+            sift(self.sieve, self.kmers, self.mask, self.place)
+            fill(self.table, self.kmers, self.shift)
+            if cache and self.n_kmers >= 100_000:
+                self._save_cache(p, st, bits, meta_p, sieve_p, table_p)
+
+    def _save_cache(self, path, st, bits, meta_p, sieve_p, table_p):
+        try:
+            tmp_s = Path(f"{sieve_p}.tmp")
+            tmp_t = Path(f"{table_p}.tmp")
+            tmp_m = Path(f"{meta_p}.tmp")
+            self.sieve.tofile(tmp_s)
+            self.table.tofile(tmp_t)
+            tmp_m.write_text(json.dumps({
+                "source": path.name, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+                "k": self.k, "n_kmers": self.n_kmers, "bits": bits,
+            }) + "\n", encoding="utf-8")
+            tmp_s.replace(sieve_p)
+            tmp_t.replace(table_p)
+            tmp_m.replace(meta_p)
+        except OSError:
+            for tmp in (Path(f"{sieve_p}.tmp"), Path(f"{table_p}.tmp"), Path(f"{meta_p}.tmp")):
+                tmp.unlink(missing_ok=True)
 
     def by_chance(self, lengths):
         """The share of pairs with these two read lengths that would match if their bases were random."""
         windows = sum(max(0, each - self.k + 1) for each in lengths)
-        return 1 - (1 - len(self.kmers) / 4 ** self.k) ** windows
+        return 1 - (1 - self.n_kmers / 4 ** self.k) ** windows
 
 
 # --- the fast code -------------------------------------------------------------------------------------------------
@@ -572,7 +618,7 @@ def summary(pairs, passed, totals, quality, molecules, donor, seconds, gpu=False
         "gc": round(gc / max(1, sampled), 5), "q30": round(good / max(1, sampled), 5),
         "quality": [[round(total / count - 33, 2) for total, count in zip(*mate.tolist()) if count] for mate in quality],
         "duplication": round(1 - len(distinct(molecules)) / len(molecules), 5) if len(molecules) else 0.0,
-        "sampled_one_in": SAMPLE, "k": donor.k, "donor_kmers": len(donor.kmers),
+        "sampled_one_in": SAMPLE, "k": donor.k, "donor_kmers": getattr(donor, "n_kmers", len(getattr(donor, "kmers", ()))),
         "expected_by_chance": round(donor.by_chance([round(each) for each in lengths]), 6),
         "seconds": round(seconds, 2), "cpu_seconds": round(used.ru_utime + used.ru_stime, 2),
         "gpu": gpu,

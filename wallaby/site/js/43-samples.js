@@ -124,7 +124,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
       h("div", { class: "legend small cs-foot" },
         h("span", null, h("i", { class: "sw src-total" }), "All samples"),
         h("span", null, h("i", { class: "sw t2" }), "With ≥1 matching insertion"),
-        HAS_AGES && TRANSFERS.length ? h("a", { class: "age-jump", href: listHref(filter), onclick: () => { overviewState.tab = "age"; overviewState.collapsed = false; } }, "Open Age Analysis chart →") : null)),
+        HAS_AGES && (TRANSFERS.length || DOC?.ageing) ? h("a", { class: "age-jump", href: address("ageing") }, "Open Ageing Verdict page →") : null)),
     h("div", { class: "cs-card" },
       h("h3", null, "Sample groups & studies"),
       h("div", { class: "src-bar", role: "img", "aria-label": sources.map(s => `${s.lbl}: ${s.n}`).join(", ") },
@@ -145,16 +145,22 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
 }
 
 function viewSamples(route) {
-  const filter = ofPage(filterFrom(route.query)), at = other => address("samples", askOf(ofPage(other))), root = h("div", { class: "stack" });
-  const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, state = done === SAMPLES.length ? "all done" : [...stages].map(([stage, list]) => `${number(list.length)} ${stageWord(stage)}`).join(", ");
+  const filter = ofPage(filterFrom(route.query)), statusQ = ["done", "running", "queued", "failed"].includes(route.query.get("status")) ? route.query.get("status") : "";
+  const at = (other, st = statusQ) => address("samples", { ...askOf(ofPage(other)), ...(st ? { status: st } : {}) }), root = h("div", { class: "stack" });
+  const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, failed = stages.get("failed")?.length ?? 0;
+  const activeCnt = SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence"].includes(stageOf(s))).length;
+  const queuedCnt = SAMPLES.filter(s => ["queued", "waiting"].includes(stageOf(s))).length;
+  const state = done === SAMPLES.length ? "all processed" : [...stages].map(([stage, list]) => `${number(list.length)} ${stageWord(stage)}`).join(", ");
   const target = META.cohort_target > SAMPLES.length ? ` (${number(done)}/${number(META.cohort_target)} target)` : "";
-  const sub = !SAMPLES.length ? "No samples." : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all done${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(done)} done${target}`), state)];
-  root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", askOf(filter)), true], ["Quality Control", qualityHref(), false]]),
-    pageHead("Samples", sub, levelMenu(filter, at)));
+  const sub = !SAMPLES.length ? "No samples." : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all processed${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(done)} processed${target}`), state)];
+  root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", { ...askOf(filter), ...(statusQ ? { status: statusQ } : {}) }), true], ["Quality Control", qualityHref(), false]]),
+    pageHead("Samples", sub, levelMenu(filter, other => at(other, statusQ))));
   const warn = notices({ overview: true });
   if (warn) root.append(warn);
   if (!SAMPLES.length) return finish("Samples", root, "samples");
   const hasStudy = SAMPLES.some(sample => sample.study);
+  const hasOrder = SAMPLES.some(sample => sample.order != null);
+  const hasWave = SAMPLES.some(sample => sample.wave);
   const bySampleFiltered = new Map();
   for (const transfer of select(filter)) {
     for (const sName of transfer.v.samples) {
@@ -163,13 +169,29 @@ function viewSamples(route) {
       bucket.push(transfer);
     }
   }
+  const statusMatch = s => {
+    const st = stageOf(s);
+    if (!statusQ) return true;
+    if (statusQ === "done") return st === "done";
+    if (statusQ === "failed") return st === "failed";
+    if (statusQ === "queued") return st === "queued" || st === "waiting";
+    return !["done", "failed", "queued", "waiting"].includes(st);
+  };
   const donorIdsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => transfer.v.donor));
-  const shownSamples = SAMPLES.filter(sample => (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)) && (!filter.mod || modMatches(SAMPLE_MOD.get(sample.name) ?? "bulk", filter.mod)) && (!filter.ctx || ctxMatches(SAMPLE_CTX.get(sample.name) ?? "other", filter.ctx)));
-  const bars = [sampleGroupBar(filter, at), sampleAgeChips(filter, at), sampleModBar(filter, at), sampleCtxBar(filter, at)].filter(Boolean);
-  if (bars.length) root.append(h("div", { class: "filters" }, ...bars));
+  const shownSamples = SAMPLES.filter(sample => statusMatch(sample) && (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)) && (!filter.mod || modMatches(SAMPLE_MOD.get(sample.name) ?? "bulk", filter.mod)) && (!filter.ctx || ctxMatches(SAMPLE_CTX.get(sample.name) ?? "other", filter.ctx)));
+  const statusBar = h("div", { class: "choice", role: "group", "aria-label": "Processing status" },
+    h("span", { class: "label" }, "Status"),
+    [["", "All", SAMPLES.length], ["done", "Processed", done], ["running", "Running", activeCnt], ["queued", "Queued", queuedCnt], ...(failed ? [["failed", "Failed", failed]] : [])].map(([k, lbl, n]) =>
+      h("a", { class: "chip", href: at(filter, k), "aria-current": statusQ === k ? "true" : undefined }, lbl, " ", h("small", null, number(n)))));
+  const bars = [statusBar, sampleGroupBar(filter, at), sampleAgeChips(filter, at), sampleModBar(filter, at), sampleCtxBar(filter, at)].filter(Boolean);
+  root.append(h("div", { class: "filters" }, ...bars));
+  if (hasOrder || hasWave) root.append(h("p", { class: "small muted order-note" }, "Processing order: Wave 0 viral baselines first (HIV-1, HPV16/18, HBV, KSHV, HAdV-5/SV40) → interleaved clonal, HiFi, ONT, and matched bulk WGS waves. Outlined green rows are processed."));
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
+  const orderOf = sample => (sample.order != null ? sample.order : SAMPLES.indexOf(sample) + 1);
   root.append(sortableTable([
+    ...(hasOrder ? [{ key: "order", label: "#", numeric: true, render: sample => number(orderOf(sample)), value: sample => orderOf(sample) }] : []),
+    ...(hasWave ? [{ key: "wave", label: "Wave", render: sample => (sample.wave ? h("small", { class: "dtag info" }, sample.wave) : "–"), value: sample => String(sample.wave || "~") }] : []),
     { key: "name", label: "Sample", render: sample => [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), sampleModalityTag(sample) || sampleContextTag(sample) ? h("div", { class: "s-meta" }, sampleModalityTag(sample), sampleContextTag(sample)) : null, sample.accession && sample.accession !== sample.name ? h("small", null, sample.accession) : null, sampleDonorFacts(sample) ? h("small", null, sampleDonorFacts(sample)) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
     ...(HAS_SAMPLE_GROUPS ? [{ key: "group", label: "Group", render: sample => sampleGroupTag(sample) ?? "–", value: sample => SAMPLE_GROUPS.findIndex(g => g.key === SAMPLE_GROUP.get(sample.name)) }] : []),
     ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: sample => formatAgeShort(SAMPLE_AGE.get(sample.name) ?? null), value: sample => SAMPLE_AGE.get(sample.name) ?? -1 }] : []),
@@ -178,11 +200,12 @@ function viewSamples(route) {
     ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
     { key: "reach", label: SCREEN?.cells ? "Donor RPM" : "All-pair RPM", numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => (SCREEN?.cells ? (s.sequenced === undefined ? "–" : (r => r?.reads ? perMillion(r.rpm, r.reads) : "0")(sampleStrongRpm(s))) : s.viral_fraction == null ? "–" : perMillion(s.viral_fraction * 1e6)), value: s => (SCREEN?.cells ? (s.sequenced === undefined ? -1 : (sampleStrongRpm(s)?.rpm ?? 0)) : (s.viral_fraction ?? -1)) },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
-    { key: "pairs", label: "Pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => number(sample.sequenced), value: sample => sample.sequenced ?? -1 },
-    { key: "state", label: "State", render: sample => [stageMark(stageOf(sample)), noteOf(sample) ? h("small", null, noteOf(sample)) : null], value: sample => STAGES.indexOf(stageOf(sample)) },
+    { key: "pairs", label: "Pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => (sample.sequenced === undefined ? "–" : number(sample.sequenced)), value: sample => sample.sequenced ?? -1 },
+    { key: "state", label: "State", render: sample => { const st = stageOf(sample); return [st === "done" ? h("small", { class: "dtag ok" }, "Processed") : stageMark(st), noteOf(sample) ? h("small", null, noteOf(sample)) : null]; }, value: sample => STAGES.indexOf(stageOf(sample)) },
     { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a", { class: "see", href: qualityHref(sample.name) }, "Quality")) },
-  ], shownSamples, { id: "samples", list: "samples", limit: 60, rowHref: sample => sampleHref(sample.name), rowClass: sample => (stageOf(sample) === "failed" ? "failed" : ""), label: "All samples" }));
-  if (SAMPLES.length > 1 && TRANSFERS.length) root.append(sharedBlock(filter, at), matrixBlock(filter));
+  ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? SAMPLES.length : 100, rowHref: sample => sampleHref(sample.name), rowClass: sample => { const st = stageOf(sample); return st === "done" ? "processed-row" : st === "failed" ? "failed" : st === "queued" || st === "waiting" ? "queued-row" : "active-row"; }, label: "All samples" }));
+  const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
+  if (doneSamples.length > 1 && TRANSFERS.length) root.append(sharedBlock(filter, at), matrixBlock(filter));
   return finish("Samples", root, "samples");
 }
 
@@ -215,7 +238,7 @@ function matrixBlock(filter) {
     return matrixState.columns === "shared" ? list.sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank) : matrixState.columns === "position" ? list.sort((a, b) => a.v.position - b.v.position) : list;
   };
   const lines = () => {
-    const list = [...SAMPLES], has = new Map(list.map(sample => [sample.name, sites().filter(transfer => transfer.v.own.has(sample.name)).length]));
+    const list = SAMPLES.filter(sample => stageOf(sample) === "done"), has = new Map(list.map(sample => [sample.name, sites().filter(transfer => transfer.v.own.has(sample.name)).length]));
     return matrixState.rows === "found" ? list.sort((a, b) => has.get(b.name) - has.get(a.name)) : matrixState.rows === "name" ? list.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })) : list;
   };
   const again = (key, value) => { matrixState[key] = value; box.redraw(); };

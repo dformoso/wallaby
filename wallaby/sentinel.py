@@ -24,12 +24,20 @@ _SPECIES_PATTERNS = [
     (r"\bstreptococcus\b|\bprevotella\b|\bveillonella\b|\bfusobacterium\b|\bporphyromonas\b|\brothia\b|\bactinomyces\b|\bhaemophilus\b|\bneisseria\b|\btreponema\b", "oral_flora"),
     (r"\bescherichia\b|\be\.? ?coli\b|\bsalmonella\b|\bshigella\b|\bklebsiella\b|\bproteus\b|\benterobacter\b|\btn[0-9]+\b|\bis[0-9]+\b", "enterobacterales"),
     (r"\bdrosophila\b|\bfly\b|\bmos1\b|\bminos\b|\bhobo\b|\bhermes\b|\bcopia\b|\bgypsy\b|\bp[_ ]dmel\b", "insect"),
+    (r"\bcandida\b|\bmalassezia\b|\baspergillus\b|\bcryptococcus\b|\bfung\w*\b", "commensal_fungi"),
+    (r"\bdemodex\b", "skin_mite"),
+    (r"\bblastocystis\b|\btrichomonas\b|\bentamoeba\b|\bgiardia\b|\bschistosoma\b", "gut_parasite"),
+    (r"\btoxoplasma\b|\bplasmodium\b|\bleishmania\b|\btrypanosoma\b", "intracellular_protozoa"),
+    (r"\bbos taurus\b|\bsus scrofa\b|\bgallus\b|\bbovb\b|\bpre-?1\b|\bart2\b", "dietary_animal"),
+    (r"\btriticum\b|\boryza\b|\bglycine\b|\bwheat\b|\brice\b|\bsoybean\b", "dietary_plant"),
+    (r"\baedes\b|\banopheles\b|\bixodes\b|\bmosquito\b|\btick\b", "arthropod_vector"),
     (r"\bzea mays\b|\bmaize\b|\btobacco\b|\bbarley\b|\barabidopsis\b|\bbare-?1\b|\btnt1\b|\bhelitron\b", "plant"),
     (r"\bpuc\d|\bplasmid\b|\bvector\b|\bunivec\b|\bpegfp|\bplko|\blenticrispr|\bpcdna", "vector"),
 ]
 _COMPILED_SPECIES = [(re.compile(pat, re.IGNORECASE), sp) for pat, sp in _SPECIES_PATTERNS]
 
 _ORAL_RE = re.compile(r"\b(?:saliva|buccal|oral|periodont\w*|gingiv\w*|plaque|tongue|pharyn\w*|tonsil)\b", re.I)
+_SKIN_RE = re.compile(r"\b(?:skin|epiderm\w*|derm\w*|sebace\w*|follicl\w*|scalp)\b", re.I)
 _GUT_RE = re.compile(r"\b(?:colon|colorectal|rectum|rectal|gut|intestin\w*|ileum|cecum|stool|fecal|ibd|crohn|ulcerative colitis|crc)\b", re.I)
 _GASTRIC_RE = re.compile(r"\b(?:gastric|stomach|pylori|antrum|fundus|duoden\w*)\b", re.I)
 _LUNG_RE = re.compile(r"\b(?:cystic fibrosis|\bcf\b|sputum|bronch\w*|airway|lung)\b", re.I)
@@ -147,9 +155,11 @@ def expected_flora_for_sample(sample_meta):
     grp = str(sample_meta.get("sample_group") or "")
     expected = set()
     if _ORAL_RE.search(blob):
-        expected.add("oral_flora")
+        expected.update(("oral_flora", "commensal_fungi"))
+    if _SKIN_RE.search(blob):
+        expected.update(("commensal_fungi", "skin_mite"))
     if _GUT_RE.search(blob):
-        expected.update(("mucosal_gut", "enterobacterales"))
+        expected.update(("mucosal_gut", "enterobacterales", "commensal_fungi", "gut_parasite"))
     if _GASTRIC_RE.search(blob):
         expected.add("mucosal_gut")
     if _LUNG_RE.search(blob):

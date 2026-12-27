@@ -221,6 +221,68 @@ async def fetch_run(accession, folder, connections=8, files=None):
     return folder / f"{accession}_1.fastq", folder / f"{accession}_2.fastq"
 
 
+def downloaded_bytes(folder):
+    """Returns `(completed_bytes, total_bytes_or_0)` for active downloads in `folder`.
+
+    Parses aria2 v1 `.aria2` control bitfields (big-endian: version 2B, ext 4B, infohash_len 4B,
+    infohash, piece_len 4B, total_len 8B, upload_len 8B, bitfield_len 4B, bitfield) when present;
+    falls back to file `st_size`.
+    """
+    import struct
+    folder = Path(folder)
+    if not folder.exists():
+        return 0, 0
+    done_total = 0
+    exp_total = 0
+    seen_data = set()
+    for ctrl in sorted(folder.glob("*.aria2")):
+        data_name = ctrl.name[:-len(".aria2")]
+        seen_data.add(data_name)
+        try:
+            raw = ctrl.read_bytes()
+            if len(raw) < 34:
+                raise ValueError("short aria2 ctrl")
+            off = 6
+            ih_len = struct.unpack_from(">I", raw, off)[0]
+            off += 4 + ih_len
+            if off + 24 > len(raw):
+                raise ValueError("truncated aria2 header")
+            piece_len = struct.unpack_from(">I", raw, off)[0]
+            total_len = struct.unpack_from(">Q", raw, off + 4)[0]
+            bf_len = struct.unpack_from(">I", raw, off + 20)[0]
+            bf = raw[off + 24:off + 24 + bf_len]
+            if total_len > 0 and piece_len > 0 and bf:
+                n_pieces = (total_len + piece_len - 1) // piece_len
+                done_b = 0
+                for pi in range(n_pieces):
+                    byte_i = pi >> 3
+                    if byte_i >= len(bf):
+                        break
+                    if bf[byte_i] & (0x80 >> (pi & 7)):
+                        p_sz = min(piece_len, total_len - pi * piece_len)
+                        done_b += p_sz
+                done_total += min(done_b, total_len)
+                exp_total += total_len
+                continue
+        except (OSError, ValueError, struct.error):
+            pass
+        df = folder / data_name
+        if df.exists():
+            try:
+                done_total += df.stat().st_size
+            except OSError:
+                pass
+    for f in folder.iterdir():
+        if f.is_file() and f.name not in seen_data and not f.name.endswith(".aria2"):
+            try:
+                sz = f.stat().st_size
+                done_total += sz
+                exp_total += sz
+            except OSError:
+                pass
+    return done_total, exp_total
+
+
 async def sra_bytes(accession):
     """Bytes of the run's SRA file in NCBI's open copy, or 0 when it has none (a HEAD request, nothing is downloaded)."""
     try:

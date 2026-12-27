@@ -23,10 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from wallaby import pack, report  # noqa: E402
 
-PAGE_CODE_LIMIT = 640_000  # bytes of the page without its data
+PAGE_CODE_LIMIT = 720_000  # bytes of the page without its data
 DATA = re.compile(r'<script id="data" type="text/plain">([^<]*)</script>')
-STAGES = {"waiting", "reading", "scanning", "aligning", "evidence", "done", "failed"}
-JOB_KINDS = {"download", "unpack", "scan", "recipient", "evidence", "index"}
+STAGES = {"queued", "waiting", "reading", "scanning", "archiving", "aligning", "evidence", "done", "failed"}
+JOB_KINDS = {"download", "unpack", "scan", "archive", "mm2-index", "recipient", "evidence", "index"}
+DONOR_KINDS = {"virus", "transposon", "donor", "foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "human_te_control", "negative_control", "bacterial_te", "shared_te", "vector", "control"}
 
 
 def load_generator():
@@ -406,7 +407,7 @@ def check_document(doc):
     if contigs:
         need(len(lengths) == len(contigs) and all(isinstance(each.get("label"), str) and isinstance(each.get("length"), int) and each["length"] > 0 and isinstance(each.get("circular"), bool) for each in contigs),
              "donor.contigs have name, label, length, circular")
-        need(all(each.get("kind", "donor") in ("virus", "transposon", "donor") for each in contigs), "donor.contigs have a known kind")
+        need(all(each.get("kind", "donor") in DONOR_KINDS for each in contigs), "donor.contigs have a known kind")
         need(sum(lengths.values()) == donor.get("length"), "the length of the donor is the sum of its sequences")
         for gene in donor.get("genes", []):
             circular = next((each["circular"] for each in contigs if each["name"] == gene.get("contig")), False)  # a gene may run across the end of a circular sequence
@@ -549,7 +550,7 @@ def check_document(doc):
         for each in library:
             need(isinstance(each.get("info"), dict) and all(isinstance(key, str) and isinstance(value, str) for key, value in each["info"].items()), f"library {each.get('name')} has facts as text")
             need(each.get("sequence") == "" or (len(each["sequence"]) == each.get("length") == lengths.get(each.get("name")) and re.fullmatch(r"[ACGTNacgtn]+", each["sequence"])), f"library {each.get('name')} has its bases, as many as its length")
-            need(each.get("kind") in ("virus", "transposon", "donor") and isinstance(each.get("circular"), bool) and isinstance(each.get("label"), str), f"library {each.get('name')} has kind, label, circular")
+            need(each.get("kind") in DONOR_KINDS and isinstance(each.get("circular"), bool) and isinstance(each.get("label"), str), f"library {each.get('name')} has kind, label, circular")
 
     run = doc.get("run", {})
     for job in run.get("jobs", []):

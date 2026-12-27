@@ -48,6 +48,8 @@ class Dataset:
     recipient_repeats: Path | None = None  # optional UCSC RepeatMasker TE BED.gz for non-reference filtering
     cohort_target: int = 0  # optional multi-batch cohort target (e.g. 5000) shown on the site
     dataset_title: str = ""  # optional display name shown on the site instead of internal `name`
+    donor_seed: int = 0  # optional explicit gate/aligner k-mer seed (e.g. 25 for screen_v5)
+    cohort_plan: Path | None = None  # optional master cohort plan JSON listing all planned samples in order
 
 
 def open_text(path):
@@ -188,7 +190,9 @@ def from_toml(file):
                    recipient_title=values.get("recipient_title", ""),
                    recipient_repeats=path(values.get("recipient_repeats")),
                    cohort_target=int(values.get("cohort_target", 0) or 0),
-                   dataset_title=values.get("dataset_title", ""))
+                   dataset_title=values.get("dataset_title", ""),
+                   donor_seed=int(values.get("donor_seed", 0) or 0),
+                   cohort_plan=path(values.get("cohort_plan")))
 
 
 def from_simulation(folder):

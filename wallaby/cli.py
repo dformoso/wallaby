@@ -604,6 +604,8 @@ def command_longread_scan(arguments):
             cpg_islands=longread.load_cpg_islands(arguments.cpg_islands) if arguments.cpg_islands else None,
             hic_map=hic_map,
             sample=arguments.sample or Path(arguments.input).stem,
+            mmseqs_db=arguments.mmseqs_db or None,
+            threads=arguments.threads,
         )
         if arguments.roi_bam and out["regions"]:
             longread.slice_roi_bam(bam_path, arguments.roi_bam, out["regions"], pad=5000)
@@ -626,10 +628,14 @@ def command_rerank(arguments):
         dn = json.loads(Path(arguments.denovo).read_text(encoding="utf-8"))
         extra_loci = dn.get("loci") if isinstance(dn, dict) else dn
     lr_sidecar = json.loads(Path(arguments.longread).read_text(encoding="utf-8")) if arguments.longread else None
+    lr_summaries = None
     if isinstance(lr_sidecar, dict) and "by_transfer" in lr_sidecar:
+        lr_summaries = lr_sidecar.get("sample_summaries")
         lr_sidecar = lr_sidecar["by_transfer"]
     hic_sidecar = json.loads(Path(arguments.hic).read_text(encoding="utf-8")) if arguments.hic else None
-    results_module.rerank(doc, sample_reports=sample_reports, extra_loci=extra_loci, longread_sidecar=lr_sidecar, hic_sidecar=hic_sidecar)
+    cohort_plan = json.loads(Path(arguments.cohort_plan).read_text(encoding="utf-8")) if arguments.cohort_plan else None
+    results_module.rerank(doc, sample_reports=sample_reports, extra_loci=extra_loci, longread_sidecar=lr_sidecar,
+                          hic_sidecar=hic_sidecar, cohort_plan=cohort_plan, longread_summaries=lr_summaries)
     out_dir = Path(arguments.out) if arguments.out else Path(arguments.results).parent
     results_module.write(doc, out_dir)
     report.write_page(doc, out_dir / "index.html")
@@ -777,6 +783,7 @@ def main(argv=None):
     lr_cmd.add_argument("--roi-bam", default="", help="write ROI-only BAM slice for compact archival")
     lr_cmd.add_argument("--cpg-islands", default="", help="optional CpG island BED file")
     lr_cmd.add_argument("--hic-json", default="", help="optional matched cis Hi-C JSON sidecar")
+    lr_cmd.add_argument("--mmseqs-db", default="", help="optional wallaby_nt_v2 MMseqs2 DB for standalone classification")
     lr_cmd.add_argument("--min-insert-bp", type=at_least(20), default=50)
     lr_cmd.add_argument("--min-flank-bp", type=at_least(50), default=200)
     lr_cmd.add_argument("--min-mapq", type=at_least(0), default=20)
@@ -790,6 +797,7 @@ def main(argv=None):
     rr_cmd.add_argument("--denovo", default="")
     rr_cmd.add_argument("--longread", default="")
     rr_cmd.add_argument("--hic", default="")
+    rr_cmd.add_argument("--cohort-plan", default="", help="optional master cohort plan JSON listing all planned samples in order")
     rr_cmd.set_defaults(handler=command_rerank)
 
     commands.add_parser("simulate", help="write reads with planted gene transfers", add_help=False)

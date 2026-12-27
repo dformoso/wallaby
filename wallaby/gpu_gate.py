@@ -67,10 +67,13 @@ def gpu_usable():
 class GpuGate:
     """Resident GPU k-mer matcher sharing the exact Bloom sieve + hash table layout of wallaby.gate."""
 
-    def __init__(self, sieve, table, k, vram_limit_gb=3.0):
+    def __init__(self, sieve, table, k, vram_limit_gb=None):
         import cupy
         self.cp = cupy
-        self.cp.get_default_memory_pool().set_limit(size=int(vram_limit_gb * 1e9))
+        if vram_limit_gb is None:
+            vram_limit_gb = max(3.0, min(11.0, (sieve.nbytes + table.nbytes) / 1e9 + 1.5))
+        self.vram_limit_gb = float(vram_limit_gb)
+        self.cp.get_default_memory_pool().set_limit(size=int(self.vram_limit_gb * 1e9))
         self.mod = cupy.RawModule(code=KERNELS)
         self.k_count = self.mod.get_function("count_lines")
         self.k_list = self.mod.get_function("list_lines")

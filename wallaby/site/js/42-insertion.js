@@ -52,7 +52,7 @@ function verdict(transfer) {
       ...agItems.map(it => tipOn(h("button", { class: `ev-chip ${it.block ? "bad" : "warn"}`, type: "button", onclick: showWhy }, it.block ? "✕ " : "⚠ ", brief(it.text)), () => [it.label, it.text]))]
     : [h("span", { class: "ev-chip ok" }, "✓ No issues found"),
       neutRow?.id === "structure" && /Only one end/.test(neutRow.note) ? tipOn(h("span", { class: "ev-chip neut", tabindex: "0" }, "1 end only · neutral"), () => [neutRow.label, neutRow.note]) : null];
-  return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded")), () => tierTip(v.tier)),
+  return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded"), transfer.mechanism_class ? h("small", { class: "dtag info" }, (typeof MECH_LABELS !== "undefined" ? MECH_LABELS[transfer.mechanism_class] : null) ?? transfer.mechanism_class) : null), () => tierTip(v.tier)),
     h("div", null, h("p", { class: "sentence" }, say_),
       v.tier ? h("p", { class: "ev-why" }, bold(`Why ${tierInfo(v.tier).label}: `), verdictWhy(transfer)) : null,
       h("div", { class: "ev-brief" },

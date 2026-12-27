@@ -179,6 +179,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "masked donor repeat patch",
   clipped_mates: "double-clipped host mates", flora_chimera_risk: "expected flora chimera risk",
   contig_unverified: "unverified ref-free contig", long_homology_cap: "excessive homology (>20 bp)", chimera_dup: "single-start PCR chimera",
+  index_hop_veto: "index-hopping veto", lab_tool_risk: "lab-tool / plasmid risk", ch_cancer_driver: "clonal hematopoiesis driver",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {

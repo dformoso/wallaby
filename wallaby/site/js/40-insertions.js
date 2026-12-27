@@ -7,8 +7,11 @@ const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such a
 function statusTag(transfer) {
   const kind = CONTIG.get(transfer.v.donor)?.kind;
   const tag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip);
-  if (transfer.is_control || kind === "control") return tag("bad", "Control", "Negative control element — unexpected in human DNA; inspect for artifact");
-  if (transfer.is_vector || kind === "vector") return tag("muted", "Vector", "Lab vector, plasmid or sequencing adapter decoy");
+  if (transfer.is_control || kind === "control" || kind === "negative_control") return tag("bad", "Control", "Negative control element — unexpected in human DNA; inspect for artifact");
+  if (kind === "human_te_control") return tag("info", "Human TE ctrl", "Endogenous human mobile element positive-control comparator");
+  if (transfer.v.flagCodes.includes("index_hop_veto")) return tag("bad", "Index-hop", "Exact join seen at ≥10× higher depth in another sample of the same study");
+  if (transfer.v.flagCodes.includes("ch_cancer_driver")) return tag("warn", "CH driver", "Lies in a clonal-hematopoiesis cancer driver gene (excluded from selection test)");
+  if (transfer.is_vector || kind === "vector" || transfer.v.flagCodes.includes("lab_tool_risk")) return tag("muted", "Vector", "Lab vector, plasmid or sequencing adapter decoy");
   if (transfer.human_repeat?.inside && (kind === "shared_te" || kind === "bacterial_te")) return tag("warn", "Known human TE", () => ["Inside annotated human repeat", `${transfer.human_repeat.family || "TE"}${transfer.human_repeat.name ? ` (${transfer.human_repeat.name})` : ""}`]);
   const fp = transfer.te_fingerprint;
   if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion") return tag("ok", fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓", () => ["Canonical transposition", [fp.observed_tsd_bp != null ? `${fp.observed_tsd_bp} bp TSD` : "", fp.terminal ? `${fp.terminal} end matched` : ""].filter(Boolean).join(" · ")]);

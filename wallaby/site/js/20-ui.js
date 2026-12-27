@@ -250,7 +250,7 @@ let stalled = false; // the run has been silent for so long that it has probably
 const stageOf = sample => liveStages.get(sample.name)?.stage ?? sample.stage ?? "done";
 const noteOf = sample => liveStages.get(sample.name)?.note ?? sample.note ?? "";
 const messageOf = sample => liveStages.get(sample.name)?.message || sample.message || FAILURES[sample.name] || "";
-const stageKind = stage => (stage === "done" || stage === "failed" ? stage : stage === "waiting" ? "" : "work");
+const stageKind = stage => (stage === "done" || stage === "failed" ? stage : stage === "waiting" || stage === "queued" ? "" : "work");
 // What a sample was doing when the run fell silent is not what it is doing now
-const stageWord = s => ({ waiting: "queued", reading: "downloading", evidence: "calling" })[s] ?? s;
+const stageWord = s => ({ queued: "queued", waiting: "queued", reading: "downloading", evidence: "calling", done: "processed" })[s] ?? s;
 const stageMark = stage => { const kind = stageKind(stage), halted = stalled && kind === "work", w = stageWord(stage); return h("span", { class: "stage" }, h("i", { class: halted ? "" : kind, "aria-hidden": "true" }), halted ? `stopped? (${w})` : w); };

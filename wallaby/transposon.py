@@ -105,11 +105,12 @@ def has_plasmid_backbone_markers(contig):
     """Returns True if a donor contig carries plasmid-backbone, ori, or antibiotic-resistance markers."""
     if not contig:
         return False
-    if contig.get("kind") == "control":
-        return False
-    if contig.get("kind") == "vector":
-        return True
     info = contig.get("info") or {}
+    sub = info.get("sub_kind") or ""
+    if contig.get("kind") == "control" or (contig.get("kind") == "negative_control" and sub != "lab_vector"):
+        return False
+    if contig.get("kind") == "vector" or sub == "lab_vector":
+        return True
     hay = " ".join(str(x) for x in (contig.get("name", ""), contig.get("label", ""), info.get("Description", ""), info.get("Notes", ""), info.get("Family", ""), info.get("Markers", "")) if x)
     return bool(_PLASMID_BACKBONE_RE.search(hay))
 
@@ -183,14 +184,20 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
     label = (contig or {}).get("label") or donor_name
     kind = (contig or {}).get("kind") or "donor"
     info = (contig or {}).get("info") or {}
+    sub_kind = info.get("sub_kind") or ""
+    is_lab_vec = kind == "vector" or sub_kind == "lab_vector"
+    is_neg_ctrl = kind == "control" or (kind == "negative_control" and not is_lab_vec)
     profile = family_of(donor_name, label, info) or {
-        "family": label, "class": kind, "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": kind == "vector",
+        "family": label, "class": kind, "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": is_lab_vec,
     }
-    if kind == "control":
+    if is_neg_ctrl:
         profile = {**profile, "class": "negative control", "vector_risk": False}
-    vector_risk = bool(profile.get("vector_risk") or kind == "vector") if kind != "control" else False
+    vector_risk = bool(profile.get("vector_risk") or is_lab_vec) if not is_neg_ctrl else False
+    lab_tool_risk = bool(info.get("lab_tool_risk") == "true" or (profile.get("vector_risk") and kind == "foreign_euk_te"))
     notes = []
-    if vector_risk:
+    if lab_tool_risk:
+        notes.append("Common lab transposon tool (piggyBac/Tol2/SleepingBeauty/Minos): verify against lab vector carry-over.")
+    elif vector_risk:
         notes.append("Known lab vector or plasmid-backbone element (engineered/carry-over risk).")
     if profile.get("family") == "Tn5":
         notes.append(f"Check adapters: Tn5 tagmentation mosaic end ({MOSAIC_END_TN5}) resembles wild-type Tn5 outer end.")
@@ -266,6 +273,7 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
         "expected_tsd": list(profile.get("tsd") or (0, 0)),
         "expected_motif": profile.get("tsd_motif") or "",
         "vector_risk": vector_risk,
+        "lab_tool_risk": lab_tool_risk,
         "observed_tsd_bp": observed_tsd_bp,
         "tsd_seq": tsd_seq,
         "tsd_match": tsd_match,

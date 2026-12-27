@@ -11,6 +11,7 @@ imports `pysam` lazily.
 """
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -558,11 +559,11 @@ def write_contigs_fasta(sites, fasta_path):
 
 def parse_mmseqs_tsv(
     tsv_path,
-    min_pident=80.0,
-    min_alnlen=40,
-    min_bits=60.0,
-    max_evalue=1e-7,
-    human_margin=10.0,
+    min_pident=85.0,
+    min_alnlen=50,
+    min_bits=75.0,
+    max_evalue=1e-10,
+    human_margin=25.0,
 ):
     """Parses 6- or 11-column MMseqs2/BLAST TSV (`query target pident alnlen evalue bits [qstart qend qlen tstart tend]`).
 
@@ -639,7 +640,7 @@ def _aligned_flank_len(site, hit):
     return hi if (lo == 0 or hit["alnlen"] > lo) else lo
 
 
-def attach_external_hits(sites, hits, min_qcov=0.45):
+def attach_external_hits(sites, hits, min_qcov=0.50):
     """Attaches parsed MMseqs2/BLAST hits to candidate sites using `contig_id` and flank-aware `qcov`."""
     matched = 0
     for site in sites:
@@ -667,6 +668,54 @@ def attach_external_hits(sites, hits, min_qcov=0.45):
         elif hit is not None or "classification" not in site:
             site["classification"] = {"status": "novel_or_unclassified", "top_hit": None, "hits": 0, "kmer_fraction": 0.0, "matches": []}
     return matched
+
+
+_DONOR_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
+_HUMAN_TE_CTRL_RE = re.compile(r"HUMAN_SELF\|(?:rmsk|dfam_human)\|(?:L1HS|L1PA1|AluY|AluYa|AluYb|AluYk|SVA_|HERV-?K)", re.I)
+
+
+def strip_donor_prefix(name):
+    s = str(name or "")
+    for pfx in _DONOR_PREFIXES:
+        if s.startswith(pfx):
+            return s[len(pfx):]
+    return s
+
+
+def summarize_human_te_controls(tsv_path, sites=()):
+    """Counts non-reference human TE positive-control hits (`L1HS`, `AluY`, `SVA`, `HERV-K`) from MMseqs2 TSV."""
+    path = Path(tsv_path)
+    if not path.exists():
+        return {"total": 0, "by_family": {}}
+    seen_q = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            cols = line.strip().split("\t")
+            if len(cols) < 6:
+                continue
+            qid, target = cols[0], cols[1]
+            if not _HUMAN_TE_CTRL_RE.search(target):
+                continue
+            try:
+                pident, alnlen, bits = float(cols[2]), int(float(cols[3])), float(cols[5])
+            except ValueError:
+                continue
+            if pident >= 85.0 and alnlen >= 50 and bits >= 75.0:
+                prev = seen_q.get(qid)
+                if prev is None or bits > prev[0]:
+                    seen_q[qid] = (bits, target)
+    by_fam = Counter()
+    for _, tgt in seen_q.values():
+        low = tgt.lower()
+        if "l1hs" in low or "l1pa1" in low:
+            by_fam["L1HS"] += 1
+        elif "aluy" in low:
+            by_fam["AluY"] += 1
+        elif "sva" in low:
+            by_fam["SVA"] += 1
+        elif "herv" in low:
+            by_fam["HERV-K"] += 1
+    return {"total": len(seen_q), "by_family": dict(by_fam)}
 
 
 def sites_to_loci(sample_name, sites, start_id=1):

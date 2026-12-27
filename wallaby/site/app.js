@@ -2,12 +2,13 @@
 // The page is one file: the results are inside it, compressed, so it opens from a folder as well as from a server.
 
 const VIEWS = {
-  "": viewInsertions, insertions: viewInsertions, insertion: viewInsertion, places: viewPlaces, place: viewPlace,
+  "": viewInsertions, insertions: viewInsertions, ageing: viewAgeing, insertion: viewInsertion, places: viewPlaces, place: viewPlace,
   samples: viewSamples, sample: viewSample, quality: viewQuality, donors: viewDonors, donor: viewDonor,
   genes: viewGenes, gene: viewGene, genome: viewGenome, run: viewRun, help: viewHelp, check: viewCheck,
 };
 // Addresses of the page before this one, and what they are called now
 const MOVED = {
+  verdict: () => address("ageing"),
   site: ({ args }) => address(`insertion/${args[0]}`), locus: ({ args }) => address(`place/${encodeURIComponent(args[0] ?? "")}`),
   library: ({ args, query }) => (args[0] ? donorHref(args[0], Object.fromEntries(query)) : address("donors", { q: query.get("q"), all: true })),
   screen: ({ query }) => address("donors/samples", { q: query.get("q") }),
@@ -109,6 +110,8 @@ function drawBar(tab) {
   const barTab = tab === "quality" ? "samples" : ["genes", "genome"].includes(tab) ? "where" : tab;
   $("tab-reads").hidden = !first;
   if (first) $("tab-reads").href = insertionHref(first);
+  const ageTab = $("tab-ageing");
+  if (ageTab) ageTab.hidden = !HAS_AGES && !DOC?.ageing;
   $("tab-donors").textContent = MULTI ? "Donors" : "Donor";
   $("tab-where").href = address(ANNOTATED ? "genes" : "genome");
   $("tab-where").textContent = ANNOTATED ? "Genes" : "Genome";
@@ -291,20 +294,25 @@ function paintStatus(status) {
   } else if (cohort) {
     cohort.hidden = true;
   }
-  if (bar.children.length !== total) bar.replaceChildren(...entries.map(() => h("span", null, h("b"))));
+  if (bar.children.length !== total) bar.replaceChildren(...entries.map(() => h("span", null, h("b"), h("em", { class: "seg-pct" }))));
+  const showSegPct = total <= 40;
   entries.forEach(([name, each], index) => {
     const segment = bar.children[index];
-    segment.firstElementChild.style.setProperty("--fill", each.stage === "failed" ? 0 : Math.max(0, STAGES.indexOf(each.stage)) / (STAGES.length - 1));
+    const pct = each.stage === "failed" ? 0 : each.stage === "done" ? 100 : finite(each.pct) ? clamp(each.pct, 0, 100) : Math.max(0, STAGES.indexOf(each.stage)) / Math.max(1, STAGES.length - 1) * 100;
+    segment.firstElementChild.style.setProperty("--fill", pct / 100);
     segment.classList.toggle("failed", each.stage === "failed");
-    segment.title = `${name}: ${stageWord(each.stage)}${each.note ? `, ${each.note}` : ""}`;
+    const lbl = segment.lastElementChild;
+    if (lbl && lbl !== segment.firstElementChild) lbl.textContent = showSegPct ? (each.stage === "failed" ? "!" : `${Math.round(pct)}%`) : "";
+    segment.title = `${name}: ${stageWord(each.stage)} (${Math.round(pct)}%)${each.note ? `, ${each.note}` : ""}`;
   });
   bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${count_(stage)} ${stageWord(stage)}`).join(", ")}.`);
-  const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["waiting", "done", "failed"].includes(each.stage), quiet = performance.now() - changed > 8000, open = total - done - failed;
-  const words = ([name, each]) => `${name} ${stageWord(each.stage)}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
-  say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(", ") || (done + failed === total && total ? "Finishing up." : "Starting."));
+  const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["queued", "waiting", "done", "failed"].includes(each.stage), quiet = performance.now() - changed > 8000, open = total - done - failed;
+  const words = ([, each]) => `${stageWord(each.stage)}${finite(each.pct) ? ` ${Math.round(each.pct)}%` : ""}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
+  say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(" · ") || (done + failed === total && total ? "Finishing up." : "Starting."));
   // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed
   const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);
-  liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, since: each.since, message: each.message, note: each.note }]));
+  const pctMoved = entries.some(([name, each]) => liveStages.get(name)?.pct !== each.pct);
+  liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, since: each.since, message: each.message, note: each.note, pct: finite(each.pct) ? each.pct : null }]));
   if (readings.length) {
     if (status.started != null && liveStarted != null && Math.abs(status.started - liveStarted) > 5) liveTelemetry = [];
     if (status.started != null) liveStarted = status.started;
@@ -316,7 +324,7 @@ function paintStatus(status) {
     }
     if (liveTelemetry.length > 3600) liveTelemetry = liveTelemetry.slice(-3600);
   }
-  const refreshRun = route.name === "run" && readings.length > 0 && (different || was !== stalled || performance.now() - lastRunPaint >= 3000);
+  const refreshRun = route.name === "run" && (readings.length > 0 || entries.length > 0) && (different || pctMoved || was !== stalled || performance.now() - lastRunPaint >= 3000);
   if (refreshRun) {
     lastRunPaint = performance.now();
     if (was === stalled && typeof updateRunLive === "function" && updateRunLive()) return;

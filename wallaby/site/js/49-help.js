@@ -43,6 +43,9 @@ const CAUTION_SPEC = [
   ["shared_junction", "q", "w", "Same base join in multiple samples; check shared origin or contamination."],
   ["organism_background", "c", "3", "Unexpected reagent/organism DNA (caps at Possible; Weak if ≥0.5% or batch-wide identical contaminant join)."],
   ["flora_chimera_risk", "c", "w", "Expected sample flora (e.g. oral in saliva, gut in colon) detected: elevated chimera risk; verify with single-molecule read."],
+  ["index_hop_veto", "c", "4", "Same exact join appears at ≥10× higher depth in another sample of the same study (Illumina index-hopping veto)."],
+  ["lab_tool_risk", "a", "3", "Donor is a common lab tool or vector element; internal break caps at Possible."],
+  ["ch_cancer_driver", "q", "w", "Lies in a clonal-hematopoiesis myeloid cancer driver gene (excluded from the ageing locus-selection test)."],
   ["short_donor_overhang", "u", "u", "No read reaches ≥35 bp into donor (older runs)."],
   ["short_host_overhang", "u", "u", "No read reaches ≥35 bp into host (older runs)."],
   ["few_split_reads", "u", "u", "<10% of fragments are split reads."],
@@ -55,7 +58,7 @@ const CAUTION_SPEC = [
 const CAUTION_HELP = CAUTION_SPEC.map(([c, , , t]) => [c, t]);
 const CG_NAME = { p: "Proof gates", a: "Artifact gate", q: "Evidence & noise", c: "Contamination", u: "Page checks" };
 const SC_LBL = { 3: ["Caps at Possible", "warn"], 4: ["Caps at Weak", "bad"], w: ["Flag only", "muted"], u: ["Checklist", "muted"] };
-const K_META = [["virus", "Viruses & phages", "k-virus"], ["bacterial_te", "Bacterial-only TE", "k-bact"], ["shared_te", "Shared TE", "k-shared"], ["transposon", "Transposons", "k-bact"], ["vector", "Lab vectors", "k-vec"], ["control", "Negative controls", "k-ctrl"], ["donor", "Other", "edge"]];
+const K_META = [["virus", "Viruses & phages", "k-virus"], ["foreign_euk_te", "Foreign eukaryotic TEs", "k-shared"], ["bacterial_mge", "Bacterial MGEs", "k-bact"], ["euk_microbe_diet", "Microbes, fungi & diet", "k-vec"], ["human_te_control", "Human TE controls", "ok"], ["negative_control", "Negative controls", "k-ctrl"], ["bacterial_te", "Bacterial-only TE", "k-bact"], ["shared_te", "Shared TE", "k-shared"], ["transposon", "Transposons", "k-bact"], ["vector", "Lab vectors", "k-vec"], ["control", "Negative controls", "k-ctrl"], ["donor", "Other", "edge"]];
 
 // Compact theme-aware SVG builder; colour tokens resolve to var(--<name>) when bare.
 const V = c => (!c || c === "none" || /^(#|rgb|var\(|color-mix)/.test(c) ? c : `var(--${c})`);

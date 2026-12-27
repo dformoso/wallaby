@@ -1,6 +1,6 @@
 param(
-    [string]$Manifest = "datasets\addons\addon_longread.toml",
-    [string]$OutRoot = "outputs\longread_addon",
+    [string]$Manifest = "datasets\addons\lgt_longread_phase1.toml",
+    [string]$OutRoot = "outputs\lgt_longread",
     [string]$RoiDir = "D:\wallaby_archive\longread_roi",
     [int]$Threads = 4,
     [string]$Accession = "",
@@ -92,8 +92,9 @@ for b in blocks:
     url = ("https://" + chosen) if chosen and not chosen.startswith("http") else chosen
     st_s = st[1] if st else ""
     is_bam = bool(bams)
-    # Priority: HBV gastric positive controls, then native-BAM ONT, then compact HiFi/ONT
-    prio = 0 if st_s == "PRJNA956059" else (1 if is_bam and st_s == "PRJEB83979" else (2 if is_bam else 3))
+    # Priority: HBV positive controls FIRST (SRR24181842/SRR24181843), then HiFi, then native-BAM ONT, then other ONT
+    mod_s = (mod[1] if mod else "ont").lower()
+    prio = 0 if st_s == "PRJNA956059" else (1 if mod_s == "hifi" else (2 if is_bam else 3))
     items.append({
         "accession": acc[1],
         "study": st_s,
@@ -207,13 +208,14 @@ foreach ($r in $runs) {
             break
         }
         if ($dlFailed) { continue }
+        $mmFlag = if (Test-Path (Join-Path $repo "data\mmseqs2_db\wallaby_nt_v2.dbtype")) { @("--mmseqs-db", "/wallaby/data/mmseqs2_db/wallaby_nt_v2") } else { @() }
         Say "[$acc] running wallaby longread-scan (platform=$($r.modality), threads=$Threads)"
         docker run --rm --cpus=$Threads --memory=20g -e PYTHONPATH=/wallaby `
             -v $repoMount -v $workMount -v $roiMount -w /wallaby `
             --entrypoint python3 $engineImg `
             -m wallaby longread-scan --input $dlIn --align --platform $r.modality `
             --recipient $refInContainer --cpg-islands $cgiBedIn `
-            --roi-bam "/roi/$acc.roi.bam" --sample $acc --threads $Threads `
+            --roi-bam "/roi/$acc.roi.bam" --sample $acc --threads $Threads @mmFlag `
             --out $outIn
         if ($LASTEXITCODE -eq 0 -and (Test-Path $doneJson)) {
             Say "[$acc] DONE -> $doneJson"

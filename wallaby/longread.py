@@ -243,6 +243,76 @@ def score_hic_cis_support(cis_contacts, trans_contacts, expected_cis_bg=0.5, vaf
     }
 
 
+def _parse_sa_cigar_stats(cigar):
+    ops = [(int(n), op) for n, op in re.findall(r"(\d+)([MIDNSHP=X])", cigar or "")]
+    if not ops:
+        return 0, 0, 0, 0
+    lead = ops[0][1] in ("S", "H") and ops[0][0] or 0
+    trail = ops[-1][1] in ("S", "H") and ops[-1][0] or 0
+    ref_len = sum(n for n, op in ops if op in ("M", "D", "N", "=", "X"))
+    q_aln = sum(n for n, op in ops if op in ("M", "I", "=", "X"))
+    return lead, trail, ref_len, q_aln
+
+
+def _find_sa_insertions(rec, min_insert_bp, min_flank_bp=500, min_mapq=30):
+    """Detects collinear same-chromosome SA split `host_L - insert(50..25000 bp) - host_R` events."""
+    if not rec.has_tag("SA"):
+        return []
+    q_len = len(rec.query_sequence or "")
+    if q_len < 2 * min_flank_bp + min_insert_bp:
+        return []
+    # Build segments in forward-read query coordinates: (q0, q1, chrom, r0, r1, strand, mapq)
+    strand_p = "-" if rec.is_reverse else "+"
+    lead_p, trail_p, _, q_aln_p = _parse_sa_cigar_stats(rec.cigarstring)
+    pq0 = trail_p if rec.is_reverse else lead_p
+    segs = [(pq0, pq0 + q_aln_p, rec.reference_name, rec.reference_start, rec.reference_end or rec.reference_start, strand_p, rec.mapping_quality)]
+    for part in str(rec.get_tag("SA")).split(";"):
+        if not part:
+            continue
+        cols = part.split(",")
+        if len(cols) < 5:
+            continue
+        chrom, pos_s, st, cig, mq_s = cols[0], cols[1], cols[2], cols[3], cols[4]
+        try:
+            r0 = int(pos_s) - 1
+            mq = int(mq_s)
+        except ValueError:
+            continue
+        l_c, t_c, r_len, q_aln = _parse_sa_cigar_stats(cig)
+        q0 = t_c if st == "-" else l_c
+        segs.append((q0, q0 + q_aln, chrom, r0, r0 + r_len, st, mq))
+    if len(segs) < 2:
+        return []
+    segs.sort(key=lambda s: s[0])
+    events = []
+    for i in range(len(segs) - 1):
+        a, b = segs[i], segs[i + 1]
+        # Same chrom, same strand (reject palindromic fold-backs), both flanks >= min_flank_bp & MAPQ >= min_mapq
+        if a[2] != b[2] or a[5] != b[5]:
+            continue
+        if (a[1] - a[0]) < min_flank_bp or (b[1] - b[0]) < min_flank_bp:
+            continue
+        if a[6] < min_mapq or b[6] < min_mapq:
+            continue
+        ins_q0, ins_q1 = a[1], b[0]
+        ins_len = ins_q1 - ins_q0
+        if not (min_insert_bp <= ins_len <= 25_000):
+            continue
+        # Reject adapter-adjacent joins (within 50 bp of read end)
+        if ins_q0 < 50 or (q_len - ins_q1) < 50:
+            continue
+        # Host gap / TSD tolerance (-25..+30 bp)
+        if a[5] == "+":
+            host_delta = a[4] - b[3]
+            ref_1 = a[4] + 1
+        else:
+            host_delta = b[4] - a[3]
+            ref_1 = b[4] + 1
+        if -25 <= host_delta <= 30:
+            events.append((ref_1, ins_q0, ins_q1, ins_len, host_delta, "sa_split", min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6])))
+    return events
+
+
 def _find_large_insertions(rec, min_insert_bp, min_flank_bp):
     """Finds uninterrupted single-read `host-insert-host` events encoded as large CIGAR `I` ops."""
     ops = rec.cigartuples or ()
@@ -254,13 +324,83 @@ def _find_large_insertions(rec, min_insert_bp, min_flank_bp):
         if op == 1 and length >= min_insert_bp:
             left_flank = q_pos
             right_flank = q_len - (q_pos + length)
-            if left_flank >= min_flank_bp and right_flank >= min_flank_bp:
-                events.append((ref_pos + 1, q_pos, q_pos + length, length))
+            if left_flank >= min_flank_bp and right_flank >= min_flank_bp and left_flank >= 50 and right_flank >= 50:
+                events.append((ref_pos + 1, q_pos, q_pos + length, length, 0, "cigar_i", min(left_flank, right_flank), rec.mapping_quality))
         if op in (0, 7, 8, 2, 3):
             ref_pos += length
         if op in (0, 7, 8, 1, 4):
             q_pos += length
     return events
+
+
+def _local_bam_depth(bam, chrom, pos, window=20):
+    try:
+        s0 = max(0, int(pos) - 1 - window)
+        e0 = int(pos) + window
+        cnt = 0
+        for r in bam.fetch(chrom, s0, e0):
+            if r.is_unmapped or r.is_secondary or r.is_supplementary or r.is_duplicate:
+                continue
+            if r.mapping_quality >= 20 and r.reference_start < int(pos) and (r.reference_end or 0) >= int(pos):
+                cnt += 1
+        return cnt
+    except (ValueError, OSError):
+        return None
+
+
+def _classify_lr_inserts(calls, mmseqs_db, threads=4):
+    """Optional MMseqs2 easy-search classification of inserted long-read sequences against `wallaby_nt_v2`."""
+    import tempfile
+    from . import denovo
+    db_p = Path(mmseqs_db)
+    if not db_p.exists() and not Path(f"{db_p}.dbtype").exists():
+        return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+    with tempfile.TemporaryDirectory(prefix="wallaby-lrmm-") as td:
+        qfa = Path(td) / "inserts.fa"
+        tsv = Path(td) / "hits.tsv"
+        tmp = Path(td) / "tmp"
+        wrote = 0
+        with open(qfa, "w", encoding="utf-8") as fh:
+            for i, c in enumerate(calls):
+                seq = c.get("_ins_seq") or ""
+                if len(seq) >= 50:
+                    fh.write(f">lr_{i}\n{seq}\n")
+                    wrote += 1
+        if not wrote:
+            return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+        cmd = [
+            "mmseqs", "easy-search", str(qfa), str(db_p), str(tsv), str(tmp),
+            "--search-type", "3", "--threads", str(max(1, threads)),
+            "--format-output", "query,target,pident,alnlen,evalue,bits,qstart,qend,qlen,tstart,tend",
+        ]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            if res.returncode != 0 or not tsv.exists():
+                return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+        except (OSError, subprocess.TimeoutExpired):
+            return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+        hits = denovo.parse_mmseqs_tsv(tsv, min_pident=85.0, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0)
+        h_te_som = g_mei = neg_k = 0
+        for i, c in enumerate(calls):
+            hit = hits.get(f"lr_{i}")
+            if not hit:
+                continue
+            tgt = hit["target"]
+            c["classification"] = hit
+            meth = c.get("meth") or {}
+            depth = c.get("local_depth")
+            n_span = meth.get("n_span", 0)
+            is_low_vaf = (depth is not None and depth >= 12 and (n_span / depth) < 0.20)
+            if tgt.startswith("HUMAN_SELF|"):
+                if re.search(r"(?:L1HS|L1PA1|AluY|SVA_|HERV-?K)", tgt, re.I):
+                    if is_low_vaf:
+                        h_te_som += 1
+                    elif depth is not None and depth >= 8 and (n_span / depth) >= 0.25:
+                        g_mei += 1
+            elif "SYN_DECOY_" in tgt or "Pyrolobus" in tgt or "Methanopyrus" in tgt or "Ignicoccus" in tgt or "Haloquadratum" in tgt:
+                if is_low_vaf:
+                    neg_k += 1
+        return {"human_te_somatic_k": h_te_som, "germline_mei_hits": g_mei, "neg_ctrl_k": neg_k}
 
 
 def call_insertions_from_bam(
@@ -274,11 +414,16 @@ def call_insertions_from_bam(
     sample="longread",
     max_long_reads=10,
     cluster_gap=200,
+    mmseqs_db=None,
+    threads=4,
+    platform="ont",
 ):
-    """Scans an aligned HiFi/ONT BAM for uninterrupted `host-insert-host` reads and 5mC CpG concordance."""
+    """Scans an aligned HiFi/ONT BAM for uninterrupted `host-insert-host` reads (CIGAR `I` + collinear `SA`) and 5mC CpG tags."""
     import pysam
 
     raw_events = defaultdict(list)
+    modbase_seen = False
+    total_q20_bp = 0
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
         for rec in bam.fetch(until_eof=True):
             if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.mapping_quality < min_mapq:
@@ -288,16 +433,22 @@ def call_insertions_from_bam(
                 continue
             mean_q = _mean_phred(rec)
             mm, ml, dx = _extract_tags(rec)
+            if mm is not None and ml is not None:
+                modbase_seen = True
             if not dx and mean_q is not None and mean_q < min_q:
                 continue
+            if len(seq) >= 3000:
+                total_q20_bp += max(0, len(seq) - 3000)
             events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
+            events.extend(_find_sa_insertions(rec, min_insert_bp, max(500, min_flank_bp), max(30, min_mapq)))
             if not events:
                 continue
-            cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse, prob_threshold=None)
-            cpg_bins = encode_cpg_bins(cpg_hits, len(seq), n_bins=32)
+            cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse, prob_threshold=None) if (mm and ml) else []
+            cpg_bins = encode_cpg_bins(cpg_hits, len(seq), n_bins=32) if cpg_hits else ""
             strand = "-" if rec.is_reverse else "+"
-            for ref_1, ins_q0, ins_q1, ins_len in events:
-                host_probs = [p for pos, p in cpg_hits if all(pos < q0 or pos >= q1 for _, q0, q1, _ in events)]
+            ins_spans = [(q0, q1) for _, q0, q1, *_ in events]
+            for ref_1, ins_q0, ins_q1, ins_len, host_delta, mode, min_fl, min_mq in events:
+                host_probs = [p for pos, p in cpg_hits if not any(a <= pos < b for a, b in ins_spans)]
                 ins_probs = [p for pos, p in cpg_hits if ins_q0 <= pos < ins_q1]
                 cgi_masked = _overlaps_cgi(rec.reference_name, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])
                 raw_events[rec.reference_name].append({
@@ -307,9 +458,15 @@ def call_insertions_from_bam(
                     "read_len": len(seq),
                     "strand": strand,
                     "dx": dx,
+                    "mean_q": round(mean_q, 1) if mean_q is not None else None,
                     "ins_q0": ins_q0,
                     "ins_q1": ins_q1,
                     "ins_len": ins_len,
+                    "ins_seq": seq[ins_q0:ins_q1][:25000],
+                    "host_delta": host_delta,
+                    "mode": mode,
+                    "min_flank": min_fl,
+                    "min_mapq": min_mq,
                     "host_probs": host_probs,
                     "ins_probs": ins_probs,
                     "cgi_masked": cgi_masked,
@@ -330,51 +487,118 @@ def call_insertions_from_bam(
     calls = []
     by_transfer = {}
     regions = []
-    for chrom, items in clusters:
-        mid_pos = sorted(it["pos"] for it in items)[len(items) // 2]
-        n_duplex = sum(it["dx"] for it in items)
-        n_simplex_q20 = len(items) - n_duplex
-        all_host = [p for it in items for p in it["host_probs"]]
-        all_ins = [p for it in items for p in it["ins_probs"]]
-        cgi_masked = any(it["cgi_masked"] for it in items)
-        n_cpg = len(all_host) + len(all_ins)
-        host_pct = round(100.0 * sum(all_host) / len(all_host), 1) if all_host else None
-        ins_pct = round(100.0 * sum(all_ins) / len(all_ins), 1) if all_ins else None
-        if cgi_masked or not all_host or not all_ins:
-            meth_ok = None
-        else:
-            meth_ok = abs(host_pct - ins_pct) <= 25.0
-        meth = {
-            "n_span": len(items),
-            "n_simplex_q20": n_simplex_q20,
-            "n_duplex": n_duplex,
-            "host_pct": host_pct,
-            "ins_pct": ins_pct,
-            "n_cpg": n_cpg,
-            "ok": meth_ok,
-            "cgi_masked": cgi_masked,
-        }
-        # Locked compact long_reads tuple: [name, read_len, hL, donor_span, hR, dx, cpg_bins]
-        long_reads = [
-            [
-                it["name"],
-                it["read_len"],
-                [0, it["ins_q0"], it["strand"]],
-                [it["ins_q0"], it["ins_q1"], it["strand"], 0],
-                [it["ins_q1"], it["read_len"], it["strand"]],
-                it["dx"],
-                it["cpg_bins"],
+    standalone_loci = []
+    has_bai = Path(f"{bam_path}.bai").exists() or Path(str(bam_path) + ".bai").exists()
+    bam_depth = pysam.AlignmentFile(str(bam_path), "rb") if has_bai else None
+    try:
+        for idx, (chrom, items) in enumerate(clusters, 1):
+            mid_pos = sorted(it["pos"] for it in items)[len(items) // 2]
+            local_depth = _local_bam_depth(bam_depth, chrom, mid_pos) if bam_depth is not None else None
+            n_duplex = sum(it["dx"] for it in items)
+            n_simplex_q20 = len(items) - n_duplex
+            all_host = [p for it in items for p in it["host_probs"]]
+            all_ins = [p for it in items for p in it["ins_probs"]]
+            cgi_masked = any(it["cgi_masked"] for it in items)
+            n_cpg = len(all_host) + len(all_ins)
+            host_pct = round(100.0 * sum(all_host) / len(all_host), 1) if all_host else None
+            ins_pct = round(100.0 * sum(all_ins) / len(all_ins), 1) if all_ins else None
+            if not modbase_seen or cgi_masked or not all_host or len(all_ins) < 5:
+                meth_ok = None
+            else:
+                meth_ok = abs(host_pct - ins_pct) <= 25.0
+            meth = {
+                "n_span": len(items),
+                "n_simplex_q20": n_simplex_q20,
+                "n_duplex": n_duplex,
+                "host_pct": host_pct,
+                "ins_pct": ins_pct,
+                "n_cpg": n_cpg,
+                "ok": meth_ok,
+                "cgi_masked": cgi_masked,
+                "modbase_available": modbase_seen,
+                "min_flank": max(it["min_flank"] for it in items),
+                "min_mapq": max(it["min_mapq"] for it in items),
+                "local_depth": local_depth,
+                "platform": platform,
+            }
+            long_reads = [
+                [
+                    it["name"],
+                    it["read_len"],
+                    [0, it["ins_q0"], it["strand"]],
+                    [it["ins_q0"], it["ins_q1"], it["strand"], 0],
+                    [it["ins_q1"], it["read_len"], it["strand"]],
+                    it["dx"],
+                    it["cpg_bins"],
+                ]
+                for it in items[:max_long_reads]
             ]
-            for it in items[:max_long_reads]
-        ]
-        key = f"{chrom}:{mid_pos}"
-        entry = {"sample": sample, "chr": chrom, "pos": mid_pos, "meth": meth, "long_reads": long_reads}
-        if hic_map and key in hic_map:
-            entry["hic"] = score_hic_cis_support(**hic_map[key])
-        calls.append(entry)
-        by_transfer[key] = {"meth": meth, "long_reads": long_reads, **({"hic": entry["hic"]} if "hic" in entry else {})}
-        regions.append([chrom, max(1, mid_pos - 500), mid_pos + 500])
-    return {"sample": sample, "calls": calls, "by_transfer": by_transfer, "regions": regions}
+            rep_item = max(items, key=lambda it: it["ins_len"])
+            key = f"{chrom}:{mid_pos}"
+            entry = {
+                "sample": sample, "chr": chrom, "pos": mid_pos, "local_depth": local_depth,
+                "ins_len": rep_item["ins_len"], "mode": rep_item["mode"],
+                "meth": meth, "long_reads": long_reads, "_ins_seq": rep_item["ins_seq"],
+            }
+            if hic_map and key in hic_map:
+                entry["hic"] = score_hic_cis_support(**hic_map[key])
+            calls.append(entry)
+            by_transfer[key] = {"meth": meth, "long_reads": long_reads, **({"hic": entry["hic"]} if "hic" in entry else {})}
+            regions.append([chrom, max(1, mid_pos - 500), mid_pos + 500])
+    finally:
+        if bam_depth is not None:
+            bam_depth.close()
+
+    cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+    for idx, entry in enumerate(calls, 1):
+        entry.pop("_ins_seq", None)
+        hit = entry.get("classification")
+        if hit and not hit["target"].startswith("HUMAN_SELF|"):
+            tgt = hit["target"]
+            d_start, d_end = hit.get("tstart", 1), hit.get("tend", entry["ins_len"])
+            n_sp = entry["meth"]["n_span"]
+            standalone_loci.append({
+                "id": idx,
+                "sample": sample,
+                "key": f"{sample}:lr{idx}",
+                "chr": entry["chr"],
+                "start": max(1, entry["pos"] - 50),
+                "stop": entry["pos"] + 50,
+                "reads": n_sp,
+                "pairs": n_sp,
+                "fragments": n_sp,
+                "types": ["longread"],
+                "kinds": {"longread": n_sp},
+                "split": n_sp,
+                "discordant": 0,
+                "shared": 0,
+                "unique": n_sp,
+                "viruses": {tgt: n_sp},
+                "donor": [min(d_start, d_end), max(d_start, d_end)],
+                "score": float(5 * n_sp),
+                "confidence": "high" if n_sp >= 2 else "medium",
+                "breakpoints": [{
+                    "recipient": entry["pos"], "flank": "L", "orientation": "+" if d_start <= d_end else "-",
+                    "donor_chrom": tgt, "donor": d_start, "reads": n_sp, "split": n_sp, "clipped": 0,
+                    "fragments": n_sp, "microhomology": 0, "reach": [entry["meth"]["min_flank"], entry["ins_len"]],
+                }],
+                "detail": [],
+                "source": "longread",
+                "meth": entry["meth"],
+                "long_reads": entry["long_reads"],
+            })
+
+    n_eff_lr = round(0.5 * (total_q20_bp / 3.1e9) * 0.85 * 0.90, 3) if platform == "hifi" else 0.0
+    summary = {
+        "platform": platform,
+        "modbase_available": modbase_seen,
+        "n_eff_lr": n_eff_lr,
+        "germline_mei_recall": None,
+        "human_te_somatic_k": cls_summary["human_te_somatic_k"],
+        "germline_mei_hits": cls_summary["germline_mei_hits"],
+        "neg_ctrl_k": cls_summary["neg_ctrl_k"],
+    }
+    return {"sample": sample, "calls": calls, "by_transfer": by_transfer, "regions": regions, "standalone_loci": standalone_loci, "summary": summary}
 
 
 def slice_roi_bam(in_bam, out_bam, regions, pad=5000):

@@ -89,6 +89,38 @@ SENTINEL_SPECS = {
         ("NC_000932.1", "Arabidopsis thaliana chloroplast", False),
         ("NC_001666.2", "Zea mays chloroplast", False),
     ],
+    "commensal_fungi": [
+        ("NC_032096.1", "Candida albicans SC5314 mtDNA", False),
+        ("NC_009896.1", "Malassezia globosa chr1", True),
+        ("NC_007194.1", "Aspergillus fumigatus chr1", True),
+        ("NC_026745.1", "Cryptococcus neoformans chr1", True),
+    ],
+    "gut_parasite": [
+        ("NC_030294.1", "Blastocystis sp.", True),
+        ("NW_001815064.1", "Trichomonas vaginalis", True),
+        ("NC_001836.1", "Entamoeba histolytica rDNA", False),
+        ("NC_002545.1", "Schistosoma mansoni mtDNA", False),
+    ],
+    "intracellular_protozoa": [
+        ("NC_001547.1", "Toxoplasma gondii apicoplast", False),
+        ("NC_002375.1", "Plasmodium falciparum mtDNA", False),
+        ("NC_000894.1", "Trypanosoma brucei kDNA", True),
+    ],
+    "dietary_animal": [
+        ("NC_006853.1", "Bos taurus mtDNA", False),
+        ("NC_000845.1", "Sus scrofa mtDNA", False),
+        ("NC_001323.1", "Gallus gallus mtDNA", False),
+    ],
+    "dietary_plant": [
+        ("NC_002762.1", "Triticum aestivum chloroplast", False),
+        ("NC_001320.1", "Oryza sativa chloroplast", False),
+        ("NC_007942.1", "Glycine max chloroplast", False),
+    ],
+    "arthropod_vector": [
+        ("NC_035159.1", "Aedes aegypti mtDNA", False),
+        ("NC_002084.1", "Anopheles gambiae mtDNA", False),
+        ("NC_002010.1", "Ixodes hexagonus mtDNA", False),
+    ],
 }
 
 

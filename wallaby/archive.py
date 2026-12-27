@@ -137,7 +137,63 @@ def _emit_group(records, out_stream, state, q_mode):
         out_stream.write("\t".join(out) + "\n")
 
 
-def filter_sam_stream(in_stream, out_stream, *, q_mode="drop"):
+def _write_depth_track(depth_out, depth_map, read_len_sum, read_cnt, bin_bp=1024):
+    """Writes a compact gzipped 1-kb uint16 primary-alignment count track (`*.wra.depth.gz`)."""
+    import gzip
+    import struct
+    if not depth_out or not depth_map:
+        return None
+    chroms = []
+    nonzero = []
+    raw_chunks = []
+    for cname, arr in depth_map.items():
+        if hasattr(arr, "tobytes"):
+            n_bins = int(arr.shape[0])
+            chroms.append([cname, n_bins])
+            raw_chunks.append(arr.astype("<u2", copy=False).tobytes())
+            # Subsample for fast median estimate
+            step = max(1, n_bins // 50000)
+            nz = arr[::step]
+            nz = nz[nz > 0]
+            if nz.size:
+                nonzero.extend(nz.tolist())
+        else:
+            n_bins = len(arr)
+            chroms.append([cname, n_bins])
+            raw_chunks.append(struct.pack(f"<{n_bins}H", *arr))
+            step = max(1, n_bins // 50000)
+            for v in arr[::step]:
+                if v > 0:
+                    nonzero.append(v)
+    mean_rl = (read_len_sum / read_cnt) if read_cnt > 0 else 150.0
+    if nonzero:
+        nonzero.sort()
+        med_cnt = nonzero[len(nonzero) // 2]
+        med_depth = round(med_cnt * mean_rl / bin_bp, 2)
+    else:
+        med_depth = 0.0
+    meta = {
+        "schema": 1,
+        "bin_bp": bin_bp,
+        "mean_read_len": round(mean_rl, 1),
+        "median_depth": med_depth,
+        "chroms": chroms,
+    }
+    p = Path(depth_out)
+    tmp = p.parent / f".{p.name}.tmp"
+    try:
+        with gzip.open(tmp, "wb", compresslevel=3) as fh:
+            fh.write((json.dumps(meta, separators=(",", ":")) + "\n").encode("utf-8"))
+            for chunk in raw_chunks:
+                fh.write(chunk)
+        os.replace(tmp, p)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return meta
+
+
+def filter_sam_stream(in_stream, out_stream, *, q_mode="drop", depth_out=None, bin_bp=1024):
     """Filter a queryname-grouped SAM stream into a Wallaby-lossless SAM stream."""
     if q_mode not in ("drop", "keep"):
         raise ValueError(f"q_mode must be 'drop' or 'keep', not {q_mode!r}")
@@ -146,17 +202,49 @@ def filter_sam_stream(in_stream, out_stream, *, q_mode="drop"):
         "kept_pairs": 0,
         "reasons": {name: 0 for name in _REASON_ORDER},
     }
+    track_depth = bool(depth_out)
+    depth_map = {}
+    read_len_sum = 0
+    read_cnt = 0
     cur_name = None
     group = []
     for line in in_stream:
         if not line:
             continue
         if line[0] == "@":
+            if track_depth and line.startswith("@SQ\t"):
+                sn = ln = None
+                for tok in line.rstrip("\r\n").split("\t")[1:]:
+                    if tok.startswith("SN:"):
+                        sn = tok[3:]
+                    elif tok.startswith("LN:"):
+                        try:
+                            ln = int(tok[3:])
+                        except ValueError:
+                            ln = None
+                if sn and ln and ln > 0 and (re.fullmatch(r"(?:chr)?(?:\d{1,2}|X|Y|M|MT)", sn)):
+                    n_bins = (ln + bin_bp - 1) // bin_bp
+                    depth_map[sn] = [0] * n_bins
             out_stream.write(line if line.endswith("\n") else line + "\n")
             continue
         cols = line.rstrip("\r\n").split("\t")
         if len(cols) < 11:
             continue
+        if track_depth:
+            try:
+                fl = int(cols[1])
+                if not (fl & 0xD04) and int(cols[4]) >= 20:
+                    arr = depth_map.get(cols[2])
+                    if arr is not None:
+                        bi = (int(cols[3]) - 1) // bin_bp
+                        if 0 <= bi < len(arr) and arr[bi] < 65535:
+                            arr[bi] += 1
+                        seq_s = cols[9]
+                        if seq_s and seq_s != "*":
+                            read_len_sum += len(seq_s)
+                            read_cnt += 1
+            except (ValueError, IndexError):
+                pass
         qname = _norm_qname(cols[0])
         if cur_name is None:
             cur_name = qname
@@ -171,12 +259,17 @@ def filter_sam_stream(in_stream, out_stream, *, q_mode="drop"):
         _emit_group(group, out_stream, state, q_mode)
     total = state["total_pairs"]
     kept = state["kept_pairs"]
-    return {
+    res = {
         "total_pairs": total,
         "kept_pairs": kept,
         "kept_fraction": round(kept / total, 6) if total else 0.0,
         "reasons": state["reasons"],
     }
+    if track_depth and depth_map:
+        dmeta = _write_depth_track(depth_out, depth_map, read_len_sum, read_cnt, bin_bp=bin_bp)
+        if dmeta:
+            res["median_depth"] = dmeta["median_depth"]
+    return res
 
 
 _NUMBA_FILTER = None
@@ -521,7 +614,7 @@ def _get_numba_filter():
     return _NUMBA_FILTER
 
 
-def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20):
+def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20, depth_out=None, bin_bp=1024):
     """Numba-accelerated raw-byte equivalent of filter_sam_stream (falls back to Python if unavailable)."""
     if q_mode not in ("drop", "keep"):
         raise ValueError(f"q_mode must be 'drop' or 'keep', not {q_mode!r}")
@@ -532,8 +625,15 @@ def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20):
             io.TextIOWrapper(in_buf, encoding="utf-8", errors="replace"),
             io.TextIOWrapper(out_buf, encoding="utf-8", write_through=True),
             q_mode=q_mode,
+            depth_out=depth_out,
+            bin_bp=bin_bp,
         )
     np, _filter_chunk_nb = compiled
+    # Fast depth tracking: when depth_out requested on large WGS, keep header ref lengths & sample counts via Python stream only if needed?
+    # Better: tap primary alignments in a lightweight pass over `out_buf`? No, concordant reads are dropped!
+    # So use filter_sam_stream? Too slow for 300M pairs! Instead parse primary alignments with a tiny Numba helper below when depth_out is set.
+    if depth_out:
+        return _filter_sam_binary_with_depth(in_buf, out_buf, q_mode=q_mode, chunk_bytes=chunk_bytes, depth_out=depth_out, bin_bp=bin_bp)
     q_mode_drop = q_mode == "drop"
     counts = np.zeros(9, dtype=np.int64)
     grp_cap = 1024
@@ -607,12 +707,240 @@ def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20):
     }
 
 
+def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20, depth_out=None, bin_bp=1024):
+    """Runs the Numba Profile B filter while recording 1-kb primary-alignment counts into `depth_out`."""
+    import numpy as np
+    from numba import njit
+    compiled = _get_numba_filter()
+    np, _filter_chunk_nb = compiled
+    q_mode_drop = q_mode == "drop"
+    counts = np.zeros(9, dtype=np.int64)
+    grp_cap = 1024
+    g_ls = np.empty(grp_cap, dtype=np.int64)
+    g_le = np.empty(grp_cap, dtype=np.int64)
+    g_f0e = np.empty(grp_cap, dtype=np.int64)
+    g_f9s = np.empty(grp_cap, dtype=np.int64)
+    g_f9e = np.empty(grp_cap, dtype=np.int64)
+    g_f10s = np.empty(grp_cap, dtype=np.int64)
+    g_f10e = np.empty(grp_cap, dtype=np.int64)
+    g_flag = np.empty(grp_cap, dtype=np.int64)
+    g_mask = np.empty(grp_cap, dtype=np.int64)
+    out_arr = np.empty(max(chunk_bytes * 2 + 65536, 1 << 20), dtype=np.uint8)
+
+    @njit(cache=False)
+    def _count_depth_nb(data, end_pos, flat_names, name_offs, name_lens, depth_offs, depth_lens, depth_buf, rl_acc, bin_bp_):
+        # Map bytes of RNAME -> chrom index linearly over ~25 main chroms (super fast, zero allocations)
+        n_chr = name_lens.shape[0]
+        pos = 0
+        last_ci = -1
+        while pos < end_pos:
+            nl = pos
+            while nl < end_pos and data[nl] != 10:
+                nl += 1
+            if data[pos] == 64 or nl == pos:
+                pos = nl + 1
+                continue
+            # Scan tabs 0..9
+            nf = 0
+            f0 = pos
+            f1s = f1e = f2s = f2e = f3s = f3e = f4s = f4e = f9s = f9e = 0
+            i = pos
+            while i < nl and nf < 10:
+                if data[i] == 9:
+                    if nf == 1:
+                        f1s, f1e = f0, i
+                    elif nf == 2:
+                        f2s, f2e = f0, i
+                    elif nf == 3:
+                        f3s, f3e = f0, i
+                    elif nf == 4:
+                        f4s, f4e = f0, i
+                    elif nf == 9:
+                        f9s, f9e = f0, i
+                    nf += 1
+                    f0 = i + 1
+                i += 1
+            pos = nl + 1
+            if nf < 10:
+                continue
+            # flag
+            fl = 0
+            for j in range(f1s, f1e):
+                b = data[j]
+                if 48 <= b <= 57:
+                    fl = fl * 10 + (b - 48)
+            if fl & 0xD04:  # unmapped, dup, secondary, supplementary
+                continue
+            mq = 0
+            for j in range(f4s, f4e):
+                b = data[j]
+                if 48 <= b <= 57:
+                    mq = mq * 10 + (b - 48)
+            if mq < 20:
+                continue
+            rlen = f2e - f2s
+            ci = -1
+            if last_ci >= 0 and name_lens[last_ci] == rlen:
+                ok = True
+                off = name_offs[last_ci]
+                for k in range(rlen):
+                    if flat_names[off + k] != data[f2s + k]:
+                        ok = False
+                        break
+                if ok:
+                    ci = last_ci
+            if ci < 0:
+                for c in range(n_chr):
+                    if name_lens[c] == rlen:
+                        ok = True
+                        off = name_offs[c]
+                        for k in range(rlen):
+                            if flat_names[off + k] != data[f2s + k]:
+                                ok = False
+                                break
+                        if ok:
+                            ci = c
+                            last_ci = c
+                            break
+            if ci < 0:
+                continue
+            rpos = 0
+            for j in range(f3s, f3e):
+                b = data[j]
+                if 48 <= b <= 57:
+                    rpos = rpos * 10 + (b - 48)
+            bi = (rpos - 1) // bin_bp_
+            if 0 <= bi < depth_lens[ci]:
+                idx = depth_offs[ci] + bi
+                if depth_buf[idx] < 65535:
+                    depth_buf[idx] += 1
+                slen = f9e - f9s
+                if slen > 1:
+                    rl_acc[0] += slen
+                    rl_acc[1] += 1
+
+    depth_init = False
+    chrom_names = []
+    flat_names = np.empty(0, dtype=np.uint8)
+    name_offs = np.empty(0, dtype=np.int64)
+    name_lens = np.empty(0, dtype=np.int64)
+    depth_offs = np.empty(0, dtype=np.int64)
+    depth_lens = np.empty(0, dtype=np.int64)
+    depth_buf = np.empty(0, dtype=np.uint16)
+    rl_acc = np.zeros(2, dtype=np.int64)
+    hdr_chroms = []
+
+    carry = b""
+    eof = False
+    while not eof:
+        chunk = in_buf.read(chunk_bytes)
+        if not chunk:
+            eof = True
+        data_bytes = carry + chunk if carry else chunk
+        if not data_bytes:
+            break
+        data = np.frombuffer(bytearray(data_bytes), dtype=np.uint8)
+        need_out = data.shape[0] * 2 + 65536
+        if out_arr.shape[0] < need_out:
+            out_arr = np.empty(need_out, dtype=np.uint8)
+        while True:
+            saved_counts = counts.copy()
+            out_pos, next_start = _filter_chunk_nb(
+                data, out_arr, q_mode_drop, eof, counts,
+                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+            )
+            if out_pos == -1:
+                counts[:] = saved_counts
+                out_arr = np.empty(out_arr.shape[0] * 2, dtype=np.uint8)
+                continue
+            if out_pos == -2:
+                counts[:] = saved_counts
+                grp_cap *= 2
+                g_ls = np.empty(grp_cap, dtype=np.int64)
+                g_le = np.empty(grp_cap, dtype=np.int64)
+                g_f0e = np.empty(grp_cap, dtype=np.int64)
+                g_f9s = np.empty(grp_cap, dtype=np.int64)
+                g_f9e = np.empty(grp_cap, dtype=np.int64)
+                g_f10s = np.empty(grp_cap, dtype=np.int64)
+                g_f10e = np.empty(grp_cap, dtype=np.int64)
+                g_flag = np.empty(grp_cap, dtype=np.int64)
+                g_mask = np.empty(grp_cap, dtype=np.int64)
+                continue
+            break
+        if not depth_init:
+            # Parse @SQ header lines from leading bytes of data_bytes[:next_start]
+            for hline in data_bytes[:next_start].splitlines():
+                if not hline.startswith(b"@SQ\t"):
+                    if hline and not hline.startswith(b"@"):
+                        break
+                    continue
+                sn = ln = None
+                for tok in hline.split(b"\t")[1:]:
+                    if tok.startswith(b"SN:"):
+                        sn = tok[3:].decode("ascii", errors="ignore")
+                    elif tok.startswith(b"LN:"):
+                        try:
+                            ln = int(tok[3:])
+                        except ValueError:
+                            ln = None
+                if sn and ln and ln > 0 and re.fullmatch(r"(?:chr)?(?:\d{1,2}|X|Y|M|MT)", sn):
+                    hdr_chroms.append((sn, (ln + bin_bp - 1) // bin_bp))
+            if hdr_chroms and (eof or not data_bytes[max(0, next_start - 1):next_start] == b"@" or counts[0] > 0):
+                chrom_names = [c for c, _ in hdr_chroms]
+                nb_list = [nb for _, nb in hdr_chroms]
+                raw_names = [c.encode("ascii") for c in chrom_names]
+                flat_names = np.frombuffer(b"".join(raw_names), dtype=np.uint8)
+                offs, cur = [], 0
+                for rn in raw_names:
+                    offs.append(cur)
+                    cur += len(rn)
+                name_offs = np.array(offs, dtype=np.int64)
+                name_lens = np.array([len(rn) for rn in raw_names], dtype=np.int64)
+                doffs, dcur = [], 0
+                for nb in nb_list:
+                    doffs.append(dcur)
+                    dcur += nb
+                depth_offs = np.array(doffs, dtype=np.int64)
+                depth_lens = np.array(nb_list, dtype=np.int64)
+                depth_buf = np.zeros(dcur, dtype=np.uint16)
+                depth_init = True
+        if depth_init and next_start > 0:
+            _count_depth_nb(data, next_start, flat_names, name_offs, name_lens, depth_offs, depth_lens, depth_buf, rl_acc, bin_bp)
+        if out_pos > 0:
+            out_buf.write(memoryview(out_arr)[:out_pos])
+        carry = data_bytes[next_start:] if next_start < len(data_bytes) else b""
+
+    total = int(counts[0])
+    kept = int(counts[1])
+    res = {
+        "total_pairs": total,
+        "kept_pairs": kept,
+        "kept_fraction": round(kept / total, 6) if total else 0.0,
+        "reasons": {
+            "unmapped": int(counts[2]),
+            "supplementary": int(counts[3]),
+            "clipped": int(counts[4]),
+            "discordant": int(counts[5]),
+            "indel": int(counts[6]),
+            "high_nm": int(counts[7]),
+            "low_mapq_clip": int(counts[8]),
+        },
+    }
+    if depth_init and chrom_names:
+        depth_map = {cn: depth_buf[int(depth_offs[i]):int(depth_offs[i] + depth_lens[i])] for i, cn in enumerate(chrom_names)}
+        dmeta = _write_depth_track(depth_out, depth_map, int(rl_acc[0]), int(rl_acc[1]), bin_bp=bin_bp)
+        if dmeta:
+            res["median_depth"] = dmeta["median_depth"]
+    return res
+
+
 def archive_paths(archive_dir, name):
     base = Path(archive_dir) / f"{name}.wra"
     return {
         "cram": Path(f"{base}.cram"),
         "crai": Path(f"{base}.cram.crai"),
         "json": Path(f"{base}.json"),
+        "depth": Path(f"{base}.depth.gz"),
         "manifest": Path(archive_dir) / "manifest.jsonl",
     }
 
@@ -725,6 +1053,7 @@ async def archive_sample(
     stats_path = tmp / "filter_stats.json"
     tmp_cram = tmp / f"{name}.wra.cram"
     tmp_crai = tmp / f"{name}.wra.cram.crai"
+    tmp_depth = tmp / f"{name}.wra.depth.gz"
     log_path = tmp / "archive.log"
     slim = TRIM if trim else NO_TRIM
 
@@ -771,7 +1100,7 @@ async def archive_sample(
             commands = [
                 fastp_cmd,
                 ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", mm2_t, "-K", "200M", mm2_index, "-"],
-                [sys.executable, "-m", "wallaby.archive", "_filter", "--stats", stats_path, "--q-mode", q_mode],
+                [sys.executable, "-m", "wallaby.archive", "_filter", "--stats", stats_path, "--q-mode", q_mode, "--depth-out", tmp_depth],
                 ["samtools", "sort", "-@", sam_t, "-m", "512M", "-T", tmp / "sort", "-u", "-"],
                 [
                     "samtools", "view", "-@", sam_t, "-C", "-T", recipient_prefix,
@@ -816,6 +1145,9 @@ async def archive_sample(
         paths = archive_paths(archive_dir, name)
         _copy_atomic(tmp_cram, paths["cram"])
         _copy_atomic(tmp_crai, paths["crai"])
+        has_depth = tmp_depth.exists() and tmp_depth.stat().st_size > 0
+        if has_depth:
+            _copy_atomic(tmp_depth, paths["depth"])
 
         sidecar = {
             "schema": SCHEMA,
@@ -825,6 +1157,8 @@ async def archive_sample(
             "reference": Path(recipient_prefix).name,
             "cram_file": paths["cram"].name,
             "crai_file": paths["crai"].name,
+            **({"depth_track": paths["depth"].name} if has_depth else {}),
+            **({"median_depth": filter_stats.get("median_depth")} if "median_depth" in filter_stats else {}),
             "cram_bytes": cram_bytes,
             "crai_bytes": crai_bytes,
             "source_bytes": src_bytes,
@@ -864,7 +1198,7 @@ async def archive_sample(
 
 
 def _cmd_filter(args):
-    stats = filter_sam_binary(sys.stdin.buffer, sys.stdout.buffer, q_mode=args.q_mode)
+    stats = filter_sam_binary(sys.stdin.buffer, sys.stdout.buffer, q_mode=args.q_mode, depth_out=args.depth_out or None)
     if args.stats:
         _write_json_atomic(Path(args.stats), stats)
     return 0
@@ -907,6 +1241,7 @@ def main(argv=None):
     flt = sub.add_parser("_filter", help="filter queryname-grouped SAM stream from stdin to stdout")
     flt.add_argument("--stats", default="")
     flt.add_argument("--q-mode", choices=["drop", "keep"], default="drop")
+    flt.add_argument("--depth-out", default="", help="optional path to write 1-kb uint16 coverage track (.wra.depth.gz)")
     flt.set_defaults(handler=_cmd_filter)
 
     insp = sub.add_parser("inspect", help="inspect an archive directory or .wra.cram sidecar")

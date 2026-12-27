@@ -11,16 +11,33 @@ const DEFAULT_TIERS = [
 ];
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
-const STAGES = ["waiting", "reading", "scanning", "archiving", "aligning", "evidence", "done"];
-const KIND_NAMES = { virus: "Viruses & phages", bacterial_te: "Bacterial-only TEs", shared_te: "Shared TEs", transposon: "Transposons", vector: "Lab vectors", control: "Negative controls", donor: "Other sequences" },
-  KIND_WORD = { virus: "virus / phage", bacterial_te: "bacterial-only TE", shared_te: "shared bacterial/human TE", transposon: "transposon", vector: "lab vector", control: "negative control", donor: "sequence" },
-  KIND_TIPS = { bio: "Biological donors only (excludes lab vectors & controls)", virus: "Human viruses & bacteriophages", bacterial_te: "Transposons found only in bacteria", shared_te: "Transposons shared between bacteria & humans", transposon: "Mobile DNA elements", vector: "Cloning vectors, primers & adapters (decoy sink)", control: "Non-human negative control elements", donor: "Other donor sequences" },
+const STAGES = ["queued", "waiting", "reading", "scanning", "archiving", "aligning", "evidence", "done"];
+const KIND_NAMES = {
+  foreign_euk_te: "Foreign eukaryotic TEs", bacterial_mge: "Bacterial MGEs", euk_microbe_diet: "Microbes, fungi & diet",
+  virus: "Viruses & phages", human_te_control: "Human TE controls", negative_control: "Negative controls",
+  bacterial_te: "Bacterial-only TEs", shared_te: "Shared TEs", transposon: "Transposons", vector: "Lab vectors", control: "Negative controls", donor: "Other sequences",
+},
+  KIND_WORD = {
+    foreign_euk_te: "foreign eukaryotic TE", bacterial_mge: "bacterial MGE", euk_microbe_diet: "microbe / diet DNA",
+    virus: "virus / phage", human_te_control: "human TE control", negative_control: "negative control",
+    bacterial_te: "bacterial-only TE", shared_te: "shared bacterial/human TE", transposon: "transposon", vector: "lab vector", control: "negative control", donor: "sequence",
+  },
+  KIND_TIPS = {
+    bio: "Foreign biological donors (excludes human TE & negative controls)",
+    foreign_euk_te: "Non-mammalian eukaryotic transposons (Dfam 4.0 curated)",
+    bacterial_mge: "Bacterial insertion sequences, transposons & ICEs",
+    euk_microbe_diet: "Commensal fungi, gut parasites, protozoa, dietary & vector DNA",
+    virus: "Human viruses & bacteriophages (RefSeq Viral)",
+    human_te_control: "Endogenous human L1HS/AluY/SVA/HERV-K positive-control comparator",
+    negative_control: "Extremophile archaea, synthetic decoys & lab vectors (FP baseline)",
+    bacterial_te: "Transposons found only in bacteria", shared_te: "Transposons shared between bacteria & humans", transposon: "Mobile DNA elements", vector: "Cloning vectors, primers & adapters (decoy sink)", control: "Non-human negative control elements", donor: "Other donor sequences",
+  },
   SG_TIPS = { cohort: "Primary human samples (excludes controls)", control_cell_line: "Lab cell lines (positive controls)", control_primary: "Primary positive-control samples", primary_blood: "Blood, PBMC, saliva or marrow", primary_solid: "Non-tumor solid tissue", primary_tumor: "Tumor tissue or blood malignancy" };
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
 let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
-let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = []; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
+let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = [], DONOR_TOTAL = 0, DONOR_LIB_COUNTS = null; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
 const CONTIG = new Map(); // name: {name, id: as the results call it, label: as the page writes it, kind, length, circular, index, genes, info, sequence}
 let LABEL_COUNTS = new Map(), BY_LABEL = new Map(), BY_ID_KEY = new Map(), BY_LABEL_LOWER = new Map();
 let BY_GENE = new Map(), GENE_MODELS_BY_NAME = new Map(), BY_LOCUS_KEY = new Map(), BY_CHR = new Map();
@@ -593,7 +610,7 @@ function donorShortLabel(name, max = 24) {
   }
   return short(s || raw, max);
 }
-const BIO_KINDS = new Set(["virus", "bacterial_te", "shared_te", "transposon"]);
+const BIO_KINDS = new Set(["virus", "foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "bacterial_te", "shared_te", "transposon"]);
 const isBioKind = kind => BIO_KINDS.has(kind);
 function donorFamily(name) {
   const c = CONTIG.get(name);
@@ -716,9 +733,11 @@ function buildContigs(doc) {
     const synthDonor = name => {
       if (name === "assembled_unknown") return { name, label: "Unclassified contig", kind: "donor", length: 0, circular: false, info: { Description: "Ref-free assembled contig with no database hit" } };
       if (name.startsWith("VIRAL|")) { const acc = name.slice(6); return { name, label: acc, kind: "virus", length: 0, circular: false, info: { Description: "Ref-free assembled contig (MMseqs2 viral RefSeq)", Accession: acc } }; }
+      if (name.startsWith("V5|")) { const id = name.slice(3), ref = library.get(id) ?? screened.get(id); return { name, label: ref?.label ? `${ref.label} (assembled)` : id, kind: ref?.kind ?? "donor", length: ref?.length ?? 0, circular: Boolean(ref?.circular), info: { ...(ref?.info ?? {}), Description: ref?.info?.Description || "Ref-free assembled contig (MMseqs2 screen_v5)" } }; }
+      if (name.startsWith("DFAM_EUK|")) { const id = name.slice(9); return { name, label: id, kind: "foreign_euk_te", length: 0, circular: false, info: { Description: "Dfam 4.0 non-mammalian eukaryotic TE (MMseqs2)", Accession: id } }; }
       if (name.startsWith("V3|")) { const id = name.slice(3), ref = library.get(id) ?? screened.get(id); return { name, label: ref?.label ? `${ref.label} (assembled)` : id, kind: ref?.kind ?? "donor", length: ref?.length ?? 0, circular: Boolean(ref?.circular), info: { ...(ref?.info ?? {}), Description: ref?.info?.Description || "Ref-free assembled contig (MMseqs2 screen_v3)" } }; }
       if (name.startsWith("V4ADDON|")) { const id = name.slice(8); return { name, label: id, kind: "donor", length: 0, circular: false, info: { Description: "Ref-free assembled contig (MMseqs2 add-on library)", Accession: id } }; }
-      if (name.startsWith("SENTINEL_")) { const bar = name.indexOf("|"), bucket = bar > 9 ? name.slice(9, bar) : "sentinel", acc = bar >= 0 ? name.slice(bar + 1) : name; return { name, label: `${bucket}: ${acc}`, kind: "control", length: 0, circular: false, info: { Description: `Ref-free assembled contig (MMseqs2 ${bucket} sentinel)`, Accession: acc } }; }
+      if (name.startsWith("SENTINEL_")) { const bar = name.indexOf("|"), bucket = bar > 9 ? name.slice(9, bar) : "sentinel", acc = bar >= 0 ? name.slice(bar + 1) : name; return { name, label: `${bucket}: ${acc}`, kind: /fungi|parasite|protozoa|diet|vector/.test(bucket) ? "euk_microbe_diet" : "negative_control", length: 0, circular: false, info: { Description: `Ref-free assembled contig (MMseqs2 ${bucket} sentinel)`, Accession: acc } }; }
       return { name, label: name, kind: "donor", length: 0, circular: false, info: { Description: "Add-on library donor sequence", Accession: name } };
     };
     for (const t of doc.transfers ?? []) {
@@ -750,8 +769,10 @@ function buildContigs(doc) {
     if (!BY_LABEL_LOWER.has(lower)) BY_LABEL_LOWER.set(lower, contig.name);
     return contig;
   });
-  KINDS = ["virus", "bacterial_te", "shared_te", "transposon", "vector", "control", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
+  KINDS = ["virus", "foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "human_te_control", "negative_control", "bacterial_te", "shared_te", "transposon", "vector", "control", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
   for (const contig of CONTIGS) if (!KINDS.includes(contig.kind)) KINDS.push(contig.kind);
+  DONOR_TOTAL = doc.donor?.total_contigs || CONTIGS.length;
+  DONOR_LIB_COUNTS = doc.donor?.library_counts || null;
 }
 function groupedBy(list, key) {
   const groups = new Map();

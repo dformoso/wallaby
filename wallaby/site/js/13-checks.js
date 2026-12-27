@@ -42,6 +42,7 @@ const HELD_CAUSES = [
   ["long_homology_cap", "shared microhomology at the join exceeds 20 bp"],
   ["chimera_dup", "heavy PCR duplication (>4×) collapsed at one host start site"],
   ["organism_background", "unexpected bulk kitome/organism DNA was detected in the sample"],
+  ["index_hop_veto", "a higher-depth sample in the same study shares the exact join (≥10×, index-hopping risk)"],
 ];
 const heldText = v => {
   const causes = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([, text]) => text);
@@ -162,7 +163,7 @@ function checklistOf(transfer, v, words = false) {
   if (v.engineCodes.includes("masked_patch")) why.push("reads span only a short host segment enclosed by donor matches (masked donor patch)");
   if (v.engineCodes.includes("clipped_mates")) why.push("human-side matches of unresolved pairs are clipped on both ends");
   if (contig?.kind === "vector" || v.engineCodes.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
-  if (contig?.kind === "control" || v.engineCodes.includes("negative_control")) why.push("matches a negative-control element (non-human eukaryote)");
+  if (contig?.kind === "control" || contig?.kind === "negative_control" || v.engineCodes.includes("negative_control")) why.push("matches a negative-control element (expected absent in human DNA)");
   if (v.engineCodes.includes("known_human_te_site")) why.push("overlaps or lies near a known human reference transposon");
   if (v.engineCodes.includes("organism_background")) why.push("bulk DNA from the donor organism was detected in the sample");
   if (contig?.kind === "transposon" && String(contig.info?.["Tool in human cells"]).toLowerCase() !== "true") { why.push(`an element of ${contig.info?.Organism ?? "another species"}`); caution("other_species"); }
@@ -252,13 +253,15 @@ const EVIDENCE_FACTORS = [
   },
   {
     id: "stats", label: "Chance & recurrence",
-    codes: ["could_be_chance", "shared_junction", "recurs_like_repeat"],
+    codes: ["could_be_chance", "shared_junction", "recurs_like_repeat", "index_hop_veto", "ch_cancer_driver"],
     eval(t, v, c) {
       const a = [], f = [];
       if (c.has("could_be_chance") || !v.significant) a.push(B("Within random stray-fragment noise (E ≥ α)"));
+      if (c.has("index_hop_veto")) a.push(B("Same exact join at ≥10× higher depth in same study (index-hopping veto)"));
+      if (c.has("ch_cancer_driver")) a.push("Clonal-hematopoiesis driver gene (excluded from ageing selection test)");
       if (c.has("recurs_like_repeat")) a.push(B(`Unresolved locus recurs in ${number(v.nsamples)} samples like a genomic repeat`));
       if (c.has("shared_junction")) a.push("Exact same join recurs across multiple samples — check shared origin or contamination");
-      if (v.significant && !c.has("could_be_chance")) {
+      if (v.significant && !c.has("could_be_chance") && !c.has("index_hop_veto")) {
         const cw = t.chance ? tidyChance(t.chance) : t.log10_e != null ? chanceWords(t.log10_e) : "";
         const rec = v.nsamples > 1 && !c.has("recurs_like_repeat") && !c.has("shared_junction") ? ` · seen in ${plural(v.nsamples, "sample")}${c.studies > 1 ? ` (${plural(c.studies, "study", "studies")})` : ""}` : "";
         f.push(`Unlikely by random noise alone${cw ? ` (${cw})` : ""}${rec}`);
@@ -268,12 +271,13 @@ const EVIDENCE_FACTORS = [
   },
   {
     id: "donor", label: "Donor validity",
-    codes: ["donor_absent", "lab_vector", "negative_control", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
+    codes: ["donor_absent", "lab_vector", "lab_tool_risk", "negative_control", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
     eval(t, _, c) {
       const a = [], f = [], k = c.contig?.kind;
       if (c.has("donor_absent")) a.push(B("Sample lacks enough donor reads to support this locus"));
       if (c.has("lab_vector") || k === "vector") a.push(B("Matches a lab vector or plasmid-backbone decoy"));
-      if (c.has("negative_control") || k === "control") a.push(B("Matches a non-human negative-control element"));
+      if (c.has("lab_tool_risk")) a.push("Lab-tool / vector element (internal break caps at Possible)");
+      if (c.has("negative_control") || k === "control" || k === "negative_control") a.push(B("Matches a negative-control element"));
       if (c.has("other_species")) a.push(`Element of ${c.contig?.info?.Organism ?? "another species"} not marked as a human-cell tool`);
       if (c.has("organism_background")) a.push(B("Unexpected bulk kitome/organism DNA detected in sample"));
       if (c.has("flora_chimera_risk")) a.push("Expected sample flora present (elevated chimera risk; verify with single-molecule read)");

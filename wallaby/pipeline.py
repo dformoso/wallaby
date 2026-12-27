@@ -37,6 +37,7 @@ from .results import Findings
 from .scheduler import Space
 from .stages import StageError, run_chain
 from .versions import package_versions
+import math
 
 SCHEMA = 4  # raise it when what a step makes changes its meaning, so that results of the old kind are not reused
 EVIDENCE = 7  # the same for the last step alone (7: exact counted pairs, start/strand diversity, junction quality; 6: a reused gated scan is counted from the gate's report; 5: how far the reads of a breakpoint reach into each genome)
@@ -347,7 +348,18 @@ def check_scan_log(log, name):
                          "pair: fastp would ignore the extra reads of the longer one")
 
 
-async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None):
+def scan_memory_gb(gate=False, donor_bases=0):
+    """RAM reservation for one scan, scaling dynamically for large GPU/CPU gate tables (e.g. 125 Mb screen_v5 -> ~8.5 GB)."""
+    if not gate:
+        return SCAN_GB
+    if donor_bases <= 20_000_000:
+        return GATE_GB
+    bits = max(8, math.ceil(math.log2(max(1, 2 * donor_bases))))
+    table_gb = (24 * (1 << bits)) / 1e9
+    return max(GATE_GB, round(table_gb + 2.0, 1))
+
+
+async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, stage_cb=None, gate_sem=None):
     """Trims and checks the reads, aligns them to the donor, keeps the pairs with a mate on it.
 
     With the gate the reads are first looked at as they are, and only the pairs that share a stretch with the donor are trimmed and
@@ -359,8 +371,11 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "done.json").unlink(missing_ok=True)  # an earlier attempt that did not finish is not a finished one
     slim = TRIM if settings.trim else NO_TRIM
-    async with budget.reserve("scan", name, least=min(4 if gate else 8, settings.scan_threads), most=settings.scan_threads,
-                              memory_gb=GATE_GB if gate else SCAN_GB) as granted:
+    mem_gb = scan_memory_gb(gate=gate, donor_bases=donor_bases)
+    from contextlib import nullcontext
+    gate_lock = gate_sem if (gate and gate_sem is not None) else nullcontext()
+    async with gate_lock, budget.reserve("scan", name, least=min(4 if gate else 8, settings.scan_threads), most=settings.scan_threads,
+                                         memory_gb=min(mem_gb, budget.memory_gb)) as granted:
         try:
             first_files = await feed.start(granted) if feed else mates  # the files that fastp looks at first
             if gate:
@@ -561,7 +576,10 @@ class Run:
     def __init__(self, dataset, settings, budget, pool, genes=None, repeats=None):
         self.dataset, self.budget, self.pool, self.genes, self.repeats = dataset, budget, pool, genes, repeats
         self.gate = settings.gate == "on" or (settings.gate == "auto" and gate_usable())
-        self.settings = settings.resolved(len(dataset.samples), self.gate, sum(fasta_lengths(dataset.donor).values()))
+        self.donor_bases = sum(fasta_lengths(dataset.donor).values())
+        if settings.donor_seed == 0 and getattr(dataset, "donor_seed", 0):
+            settings = replace(settings, donor_seed=dataset.donor_seed)
+        self.settings = settings.resolved(len(dataset.samples), self.gate, self.donor_bases)
         # an SRA file is streamed through the scan, not converted to files, where the gate runs (it reads plain text from a pipe) and the tools are here
         self.streaming = self.settings.convert != "files" and self.gate and stream.usable() and fetch.stream_usable()
         self.donor_name = dataset.donor_title or genome_name(dataset.donor)
@@ -580,6 +598,7 @@ class Run:
         self.space = Space(self.settings.disk_gb, self.settings.samples_in_flight)
         self.downloads = asyncio.Semaphore(self.settings.downloads)
         self.archive_sem = asyncio.Semaphore(1)
+        self.gate_sem = asyncio.Semaphore(1) if (self.gate and self.donor_bases > 40_000_000) else None
         self._mm2_lock = asyncio.Lock()
         self.lookups = asyncio.Semaphore(8)  # questions to the archive at once
         self.files = {}  # the archive's list of files for each run, once asked
@@ -643,7 +662,8 @@ class Run:
             library=self.dataset.library, warnings=list(self.warnings), circular=bool(self.dataset.donor_circular),
             contigs=[dict(each) for each in self.contigs], donor_library=self.library,
             sample_meta=sample_meta, repeats=self.repeats, cohort_target=self.dataset.cohort_target,
-            dataset_title=self.dataset.dataset_title)
+            dataset_title=self.dataset.dataset_title,
+            cohort_plan=getattr(self.dataset, "cohort_plan", None))
 
     def keys(self, sample, donor, recipient):
         """What each step of a sample is made from. A step is redone when its key is not the one it was stamped with."""
@@ -700,16 +720,43 @@ class Run:
         """Where the reads of a sample are put: a folder of its own under the run's `reads` folder, or under the sample's scratch folder."""
         return self.settings.reads / self.dataset.name / sample.name if self.settings.reads else scratch / "reads"
 
+    def _set_job_pct(self, sample_name, kind, pct):
+        if pct is None:
+            return
+        for job in reversed(self.budget.jobs):
+            if job.get("sample") == sample_name and job.get("job", "").split(" ")[0] == kind and job.get("end") is None:
+                job["pct"] = round(min(100.0, max(0.0, float(pct))), 1)
+                break
+
     async def reads(self, sample, scratch, size):
         """Paths of the mates, downloading or unpacking them when needed. For an SRA file that is streamed through the scan: the file, as fetch.Streamed."""
         folder = self.reads_folder(sample, scratch)
         if sample.accession:
+            expected_b = (
+                self.sra.get(sample.accession)
+                or sum(sz for _, _, sz in (self.files.get(sample.accession) or ()))
+                or int(sample.bytes or 0)
+                or int(size * 1e9)
+            )
+            async def dl_ticker():
+                while True:
+                    await asyncio.sleep(2.0)
+                    done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                    denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                    if denom > 0:
+                        pct = round(min(99.9, 100.0 * done_b / denom), 1)
+                        self.stage(sample.name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
+                        self._set_job_pct(sample.name, "download", pct)
             async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
-                if self.sra.get(sample.accession):
-                    if self.streaming:
-                        return fetch.Streamed(await fetch.download_sra(sample.accession, folder, validate=False))
-                    return await fetch.fetch_run_sra(sample.accession, folder, threads=max(2, min(8, self.settings.threads // 2)))
-                return await fetch.fetch_run(sample.accession, folder, files=self.files.get(sample.accession))
+                ticker = asyncio.create_task(dl_ticker())
+                try:
+                    if self.sra.get(sample.accession):
+                        if self.streaming:
+                            return fetch.Streamed(await fetch.download_sra(sample.accession, folder, validate=False))
+                        return await fetch.fetch_run_sra(sample.accession, folder, threads=max(2, min(8, self.settings.threads // 2)))
+                    return await fetch.fetch_run(sample.accession, folder, files=self.files.get(sample.accession))
+                finally:
+                    ticker.cancel()
         if len(sample.fastq) == 1:
             async with self.budget.reserve("unpack", sample.name, least=1, memory_gb=0.5, gb=round(size, 2)):
                 return await fetch.unpack(sample.fastq[0], folder)
@@ -761,9 +808,20 @@ class Run:
                     async def report():  # how far the file has come, for the page, while the scan is on
                         while True:
                             await asyncio.sleep(5)
-                            self.stage(name, "scanning", note=feed.progress())
+                            prog = feed.progress()
+                            pct = None
+                            mp = re.search(r"(\d+)\s*/\s*(\d+)", prog or "")
+                            if mp and int(mp.group(2)) > 0:
+                                pct = round(min(99.9, 100.0 * int(mp.group(1)) / int(mp.group(2))), 1)
+                            elif mp is None:
+                                mp2 = re.search(r"(\d+(?:\.\d+)?)\s*%", prog or "")
+                                if mp2:
+                                    pct = round(min(99.9, float(mp2.group(1))), 1)
+                            self.stage(name, "scanning", note=prog, **({"pct": pct} if pct is not None else {}))
+                            self._set_job_pct(name, "scan", pct)
                     ticker = asyncio.create_task(report())
-                found = await scan(name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed)
+                found = await scan(name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed,
+                                   donor_bases=self.donor_bases, gate_sem=self.gate_sem)
             except Exception:  # the reads of a failed sample do not stay on a disk that is counted as free
                 self.delete_reads(sample, scratch)
                 raise

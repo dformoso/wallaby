@@ -11,11 +11,11 @@ import subprocess
 import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-MANIFEST = REPO / "datasets" / "addons" / "addon_longread.toml"
-LR_ROOT = REPO / "outputs" / "longread_addon"
+MANIFEST = REPO / "datasets" / "addons" / "lgt_longread_phase1.toml"
+LR_ROOT = REPO / "outputs" / "lgt_longread"
 ARCHIVE_DIR = pathlib.Path(r"D:\wallaby_archive")
 ROI_DIR = ARCHIVE_DIR / "longread_roi"
-OUT_ROOT = REPO / "outputs" / "transposon_hgt_300"
+OUT_ROOT = REPO / "outputs" / "lgt_ageing"
 ADDONS_DIR = OUT_ROOT / "addons"
 ENRICHED_HTML = OUT_ROOT / "out_enriched" / "index.html"
 
