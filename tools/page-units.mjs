@@ -3568,6 +3568,26 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       dom.overviewState.collapsed = prevCol;
     }
   });
+  check("By family uses container width instead of detached 600px fallback and lays out side-by-side on wide screens", () => {
+    const contigs = Array.from({ length: 6 }, (_, i) => ({ name: `f${i + 1}`, label: `FAM${i + 1}`, kind: "virus", length: 5000, circular: false }));
+    const calls = contigs.map((c, i) => ({
+      ...engineCall(i + 1, { tier: 1 }), virus: c.name, samples: ["S1"], n_samples: 1,
+      breakpoint: joinFor(1000 * (i + 1), { donor_chrom: c.name }), joins: [joinFor(1000 * (i + 1), { donor_chrom: c.name })],
+    }));
+    dom.adopt({ ...documentOf(NEW_LEGEND, calls), donor: { name: "multi", length: 30000, genes: [], contigs }, samples: [{ name: "S1", stage: "done" }] });
+
+    const wideHost = new FakeNode("div"); wideHost.clientWidth = 1650;
+    dom.drawOverviewFamilies(wideHost, { tier: "all" }, dom.TRANSFERS);
+    const wideLayout = wideHost.findAll(n => (n.attrs.class ?? "").includes("fb-layout"))[0];
+    assert.ok(wideLayout && wideLayout.style?.gridTemplateColumns === "560px minmax(0, 1fr)", `wide fb-layout grid: ${wideLayout?.style?.gridTemplateColumns}`);
+    assert.equal(Number(wideLayout.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("family-bars"))[0]?.attrs?.width), 560, "wide bar chart matches 560px column");
+
+    const narrowHost = new FakeNode("div"); narrowHost.clientWidth = 800;
+    dom.drawOverviewFamilies(narrowHost, { tier: "all" }, dom.TRANSFERS);
+    const narrowLayout = narrowHost.findAll(n => (n.attrs.class ?? "").includes("fb-layout"))[0];
+    assert.ok(narrowLayout && !narrowLayout.style?.gridTemplateColumns, "narrow fb-layout stacks in 1 column");
+    assert.equal(Number(narrowLayout.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("family-bars"))[0]?.attrs?.width), 800, "narrow bar chart uses full 800px container width");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

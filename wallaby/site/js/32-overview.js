@@ -358,10 +358,10 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
   host.append(controls, h("div", { class: "tablewrap heatmap-wrap" }, table));
 }
 
-function drawFamilyBars(barHost, filter, items, libCounts) {
+function drawFamilyBars(barHost, filter, items, libCounts, explicitW = 0) {
   barHost.replaceChildren();
   if (!items.length) return;
-  const width = widthOf(barHost), narrow = width < 520;
+  const width = explicitW > 0 ? Math.max(300, Math.floor(explicitW)) : widthOf(barHost), narrow = width < 520;
   const maxLbl = top(items.map(each => short(each.family, narrow ? 16 : 24).length));
   const left = clamp(Math.round(maxLbl * 7.2 + 16), 84, narrow ? 136 : 186);
   const fmtVal = r => `${number(r.n)} (${r.samples.size} ${r.samples.size === 1 ? "sample" : "samples"})`;
@@ -423,12 +423,11 @@ function drawOverviewFamilies(host, filter, rows) {
     return;
   }
   const shown = ordered.slice(0, 80);
+  const totalW = availW(host), wide = totalW >= 960;
+  const barW = wide ? clamp(Math.round(totalW * 0.40), 380, 560) : totalW;
   const barHost = h("div", { class: "fb-host" });
-  drawFamilyBars(barHost, filter, ordered.slice(0, 12), libCounts);
-  host.append(
-    h("p", { class: "muted small" }, shown.length < ordered.length ? `${number(shown.length)} of ${plural(ordered.length, "family", "families")}` : plural(ordered.length, "family", "families"), bioFirst ? [" · ", tipQ("bio first", "Biological donors sorted ahead of vectors and controls.")] : null),
-    barHost,
-    tableFrom({
+  drawFamilyBars(barHost, filter, ordered.slice(0, 12), libCounts, barW);
+  const famTable = tableFrom({
       head: ["Family", "Kind", "Donors hit", "Samples", "Studies", "Insertions", "Best", ANNOTATED ? "Top genes" : ""].filter(Boolean),
       rows: shown.map(row => {
         const famFilter = { ...filter, kind: row.kind, family: row.family };
@@ -446,7 +445,10 @@ function drawOverviewFamilies(host, filter, rows) {
           ...(ANNOTATED ? [topGenes.length ? h("span", null, topGenes.flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, askOf(filter)) }, g), () => geneHoverLines(g))])) : "–"] : []),
         ];
       }),
-    }));
+    });
+  host.append(
+    h("p", { class: "muted small" }, shown.length < ordered.length ? `${number(shown.length)} of ${plural(ordered.length, "family", "families")}` : plural(ordered.length, "family", "families"), bioFirst ? [" · ", tipQ("bio first", "Biological donors sorted ahead of vectors and controls.")] : null),
+    h("div", { class: "fb-layout", style: wide ? { gridTemplateColumns: `${barW}px minmax(0, 1fr)` } : null }, barHost, famTable));
 }
 
 function drawOverviewSignal(host, filter, rows) {

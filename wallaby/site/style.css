@@ -699,6 +699,9 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .heatmap tr.hl > th.hm-row, .heatmap thead th.hl .hm-rot,
 .cohort-matrix tr.hl > th.cm-row, .cohort-matrix thead th.hl .hm-rot { color: var(--ink); font-weight: 650; }
 .fb-host { display: grid; gap: var(--s-2); }
+.fb-layout { display: grid; gap: var(--s-4); align-items: start; grid-template-columns: minmax(0, 1fr); }
+.fb-layout > .tablewrap { max-height: 360px; overflow: auto; }
+.fb-layout thead th { position: sticky; top: 0; background: var(--bg); z-index: 1; }
 .family-bars a:hover rect:first-child { fill: var(--tint-2); }
 .family-bars .fb-label { fill: var(--ink); font-size: 13px; }
 .family-bars .fb-val { fill: var(--ink-2); font-size: 12px; }
