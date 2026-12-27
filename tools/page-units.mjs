@@ -1603,7 +1603,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(flankTbl, "#m-flanks comparison table renders");
     assert.equal(flankTbl.findAll(n => n.tag === "thead")[0].findAll(n => n.tag === "th").length, 3, "#m-flanks table has 3 columns");
     assert.equal(flankTbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length, 6, "#m-flanks table has 6 aspect rows");
-    for (const tok of ["≥3", "≥5", "n/a", "500 bp", "one_sided", "9/9", "8/8", "In this run (T1/T2): 0 dual-sided · 1 single-sided"]) {
+    for (const tok of ["≥3", "≥5", "n/a", "500 bp", "one_sided", "9/9", "8/8", "In this run (Confirmed/Probable): 0 dual-sided · 1 single-sided"]) {
       assert.ok(flankSec.textContent.includes(tok), `#m-flanks missing "${tok}": ${flankSec.textContent}`);
     }
     assert.equal(flankSec.findAll(n => n.attrs["data-count"] != null).length, 0, "#m-flanks live count line has no data-count attribute");
@@ -1618,7 +1618,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       meta: { tiers: NEW_LEGEND, calling: { confident_split: 4, high_fragments: 7 }, annotated: true, finished: true },
     });
     const flankSec2 = dom.viewHelp({ query: new URLSearchParams() }).node.findAll(n => n.attrs.id === "m-flanks")[0];
-    assert.ok(flankSec2.textContent.includes("In this run (T1/T2): 2 dual-sided · 1 single-sided"), `#m-flanks live dual/single count mismatch: ${flankSec2.textContent}`);
+    assert.ok(flankSec2.textContent.includes("In this run (Confirmed/Probable): 2 dual-sided · 1 single-sided"), `#m-flanks live dual/single count mismatch: ${flankSec2.textContent}`);
     assert.ok(flankSec2.textContent.includes("≥4") && flankSec2.textContent.includes("≥7"), "#m-flanks reflects live confident_split/high_fragments overrides");
     // app.js exposes #/methods alias; top bar shows all 8 tightened labels directly (no More dropdown) with compact theme toggle
     const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
@@ -3438,6 +3438,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     }
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
     assert.match(css, /\.m-traps\{[^}]*max-width:1120px[^}]*\}/, "style.css caps .m-traps width at 1120px");
+  });
+  check("Methods page uses plain-English evidence levels without Tier 1-4 or internal code jargon", () => {
+    const txt = dom.viewHelp({ query: new URLSearchParams() }).node.textContent;
+    assert.doesNotMatch(txt, /\b(?:Tier\s*[1-4]|T[1-4]|tier=3|sentinel\.py|q_mode|baseq_mean|vector_risk|1Md_1Mr|bp\.donor_chrom)\b/, "Methods leaks tier/code jargon");
+    assert.ok(txt.includes("Above Confirmed: Publication-grade Proven & 5 false-positive guards"), "Methods Proven card heading updated");
+    assert.ok(txt.includes("Caps at Possible"), "Methods caution pills use plain-English level cap");
   });
   check("Groups x Donors and Genes x Donors scale donor columns to available width and respect manual selector", () => {
     const prevTab = dom.overviewState.tab, prevLim = dom.overviewState.donorLimit, prevMode = dom.overviewState.donorMode, prevGrp = dom.overviewState.groupBy, prevCol = dom.overviewState.collapsed;

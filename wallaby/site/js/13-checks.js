@@ -172,7 +172,7 @@ function checklistOf(transfer, v, words = false) {
   // 7. engine donor presence check (only judged on tiers 1-2 or held calls; ENGINE_ONLY)
   if (PROVEN_BY_ENGINE) {
     const absent = v.engineCodes.includes("donor_absent"), judged = (v.tier >= 1 && v.tier <= 2) || v.held > 0;
-    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "Donor DNA present in all showing samples (≥3 frags judged)" : "Not judged by engine (only Tier 1–2 and held-back calls)"));
+    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "Donor DNA present in all showing samples (≥3 frags judged)" : "Not judged by engine (only Confirmed, Probable, and held-back calls)"));
   }
   // the bonus: a retrovirus joins at the end of its LTR
   const bonus = resolved && ltrEnds(contig).some(end => Math.abs(point.donor - end) <= 5);
