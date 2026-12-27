@@ -23,8 +23,8 @@ function hotspotsOf(filter) {
 }
 
 // What these two pages can be asked: the evidence level, category, family, donor and sample
-const ofMap = filter => tidy({ tier: filter.tier, kind: filter.kind, family: filter.family, donor: filter.donor, sample: filter.sample });
-const mapFilters = (filter, at, list) => h("div", { class: "filters" }, kindChips(filter, at, list), donorChips(filter, at, list), SAMPLES.length > 1 ? h("div", { class: "menus line" }, fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), filter, at, list)) : null);
+const ofMap = filter => tidy({ tier: filter.tier, kind: filter.kind, family: filter.family, donor: filter.donor, sample: filter.sample, tsd: filter.tsd });
+const mapFilters = (filter, at, list) => h("div", { class: "filters" }, kindChips(filter, at, list), donorChips(filter, at, list), tsdChips(filter, at, list), SAMPLES.length > 1 ? h("div", { class: "menus line" }, fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), filter, at, list)) : null);
 
 function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
   const wTot = Math.max(1, sum([...whereCounts.values()], v => v));
@@ -151,7 +151,7 @@ function viewGene(route) {
       h("p", { class: "sub" }, [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p", { class: "sub small" }, gInfo.group) : null,
       idParts.length ? h("p", { class: "sub small" }, idParts.join(" · ")) : null),
-    h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at)),
+    h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),
     select(filter).length ? chart("gene-map", `Insertions along ${sym}`, { draw: host => geneLollipop(host, sym, select(filter)), legend: levelLegend(h("span", null, "height = samples")) }) : null,
     listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_ }));
   return finish(`Gene ${name}`, root, "genes");

@@ -264,9 +264,10 @@ function facetChips(enabled, label, fld, order, labels, tips, f, at, list, match
 const modChips = (f, at = listHref, list = "insertions") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_MOD.get(n) ?? "bulk") === k), k => activeModKeys().includes(k));
 const ctxChips = (f, at = listHref, list = "insertions") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_CTX.get(n) ?? "other") === k), k => activeCtxKeys().includes(k));
 const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PROOFS, "Proof", "proof", PROOF_ORDER, PROOF_LABEL, PROOF_TIPS, f, at, list, (t, k) => transferProofs(t).includes(k), k => TRANSFERS.some(t => transferProofs(t).includes(k)));
+const tsdChips = (f, at = listHref, list = "insertions") => facetChips(TRANSFERS.length > 0, "TSD & ends", "tsd", TSD_ORDER, TSD_LABEL, TSD_TIPS, f, at, list, (t, k) => t.v.tsdEnds === k, () => true);
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at),
+  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 

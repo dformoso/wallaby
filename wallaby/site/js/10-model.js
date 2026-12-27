@@ -502,6 +502,28 @@ function transferProofs(t) {
   return out;
 }
 const proofMatches = (t, w) => { if (!w) return true; const p = transferProofs(t); return String(w).split(",").some(k => p.includes(k)); };
+const TSD_ORDER = ["tsd", "one_end", "none"],
+  TSD_LABEL = { tsd: "TSD (both ends)", one_end: "1 end (LTR/TIR)", none: "None" },
+  TSD_TIPS = {
+    tsd: "Target site duplication observed (1–30 bp host duplication across both resolved insertion ends)",
+    one_end: "One outer LTR or TIR element terminus resolved (TSD requires both ends)",
+    none: "No target site duplication or outer LTR/TIR terminus observed",
+  };
+const cleanTsdFilter = r => cleanCsv(r, TSD_ORDER, TSD_ORDER);
+const tsdMatches = csvMatches;
+const tsdFilterLabel = c => listOf(c.split(",").map(k => (k === "none" ? "no TSD/ends" : TSD_LABEL[k] ?? k)), 3);
+function transferTsdEnds(t, v = t?.v) {
+  const fp = t?.te_fingerprint;
+  let obs = fp?.observed_tsd_bp;
+  if (obs == null) {
+    const joins = t?.joins ?? (t?.breakpoint ? [t.breakpoint] : []);
+    const { left, right } = endsOf(joins, t?.breakpoint ?? null);
+    if (left?.donor != null && right?.donor != null) obs = left.recipient - right.recipient + 1;
+  }
+  if (obs != null && obs >= 1 && obs <= 30) return "tsd";
+  if (fp?.left_at_end === true || fp?.right_at_end === true || fp?.termini_ok === true || Boolean(v?.checks?.bonus)) return "one_end";
+  return "none";
+}
 const SENT_SPEC = { clean: ["Clean", "ok"], flora: ["Flora", "info"], kitome_mod: ["Kitome mod", "warn"], kitome_high: ["Kitome high", "bad"] };
 function sentinelBadge(s) {
   const sen = typeof s === "string" ? BY_SAMPLE.get(s)?.sentinel : s?.sentinel;
@@ -1149,6 +1171,7 @@ function prepare(transfer, index) {
   });
   v.engineCodes = transfer.flag_codes ?? (transfer.flags ?? []).map(flag => flag.code);
   v.checks = checklistOf(transfer, v);
+  v.tsdEnds = transferTsdEnds(transfer, v);
   return v;
 }
 

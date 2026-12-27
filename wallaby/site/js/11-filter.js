@@ -45,7 +45,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
+const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", tsd: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
 const FIELDS = Object.keys(NO_FILTER);
 
 // Canonical filter shape for equality comparison
@@ -70,6 +70,7 @@ function tidy(filter = {}) {
   f.mod = cleanModFilter(f.mod);
   f.ctx = cleanCtxFilter(f.ctx);
   f.proof = cleanProofFilter(f.proof);
+  f.tsd = cleanTsdFilter(f.tsd);
   f.source = f.source === "assembled" || f.source === "library" ? f.source : "";
   f.comp = f.comp === "mitochondrial" || f.comp === "nuclear" ? f.comp : "";
   f.shared = Boolean(f.shared);
@@ -82,7 +83,7 @@ function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
     tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
-    sample: get("sample"), group: get("group"), age: get("age"), mod: get("mod"), ctx: get("ctx"), proof: get("proof"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
+    sample: get("sample"), group: get("group"), age: get("age"), mod: get("mod"), ctx: get("ctx"), proof: get("proof"), tsd: get("tsd"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
   });
 }
 // The filter as the parts of an address, without what is not asked
@@ -110,6 +111,7 @@ const TESTS = {
   mod: f => (!f.mod ? null : t => t.v.samples.some(n => modMatches(SAMPLE_MOD.get(n) ?? "bulk", f.mod))),
   ctx: f => (!f.ctx ? null : t => t.v.samples.some(n => ctxMatches(SAMPLE_CTX.get(n) ?? "other", f.ctx))),
   proof: f => (!f.proof ? null : t => proofMatches(t, f.proof)),
+  tsd: f => (!f.tsd ? null : t => tsdMatches(t.v.tsdEnds, f.tsd)),
   chr: f => (f.chr ? transfer => transfer.chr === f.chr : null),
   where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
   gene: f => { const wanted = f.gene.toUpperCase(); return wanted ? transfer => transfer.v.genes.some(name => name.toUpperCase() === wanted) : null; },
@@ -205,6 +207,7 @@ function conditions(filter) {
   if (f.mod) put("mod", modFilterLabel(f.mod));
   if (f.ctx) put("ctx", ctxFilterLabel(f.ctx));
   if (f.proof) put("proof", proofFilterLabel(f.proof));
+  if (f.tsd) put("tsd", tsdFilterLabel(f.tsd));
   if (f.chr) put("chr", f.chr);
   if (f.gene) put("gene", `gene ${f.gene}`);
   if (f.where) put("where", f.where.split(",").map(where => WHERE[where] ?? where).join(" or "));
