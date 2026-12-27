@@ -398,17 +398,16 @@ kbd { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 5px; bac
 .verdict > div { min-width: 0; }
 .verdict .level { display: flex; align-items: center; gap: var(--s-3); height: fit-content; font-size: var(--f-3); white-space: nowrap; }
 .verdict .strength { width: 32px; height: 20px; }
-.ev-brief { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: var(--s-2); font-size: var(--f-1); }
-.ev-meter { display: inline-flex; width: 72px; height: 8px; overflow: hidden; border-radius: 4px; background: var(--tint); }
-.ev-meter i { display: block; height: 100%; }
-.ev-meter .ok { background: var(--ok); }
-.ev-meter .neut { background: var(--line-2); }
-.ev-meter .warn { background: var(--warn); }
-.ev-counts { white-space: nowrap; font-weight: 600; }
-.ev-ok { color: var(--ok); }
-.ev-warn { color: var(--warn); }
-.ev-chip { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.ev-why { margin-top: var(--s-2); font-size: var(--f-1); color: var(--ink-2); }
+.ev-why b { color: var(--ink); }
+.ev-brief { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: var(--s-2); font-size: var(--f-1); }
+.ev-lbl { font-weight: 650; color: var(--ink-2); white-space: nowrap; }
+.ev-chip { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid transparent; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; text-align: left; }
+button.ev-chip { cursor: pointer; }
+.ev-chip.bad, .ev-chip.warn { border-color: color-mix(in srgb, currentColor 32%, transparent); }
+.ev-chip.bad { background: color-mix(in srgb, var(--bad) 14%, var(--bg)); color: var(--bad); }
 .ev-chip.warn { background: color-mix(in srgb, var(--warn) 14%, var(--bg)); color: var(--warn); }
+.ev-chip.ok { background: color-mix(in srgb, var(--ok) 14%, var(--bg)); color: var(--ok); }
 .ev-chip.neut { background: var(--tint); color: var(--ink-2); }
 .ev-more { margin-left: auto; font-size: var(--f-1); }
 .ev-box { display: grid; gap: var(--s-2); }

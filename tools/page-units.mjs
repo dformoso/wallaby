@@ -2007,6 +2007,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.match(b1.rows.find(r => r.id === "scar").forText, /Canonical transposition/);
     const v1 = dom.verdict(t1);
     assert.equal(v1.findAll(n => (n.attrs.class ?? "").includes("ev-brief")).length, 1, "top verdict renders brief strip");
+    assert.ok(v1.textContent.includes("Why Confirmed:") && v1.textContent.includes("✓ No issues found"), "clean Confirmed verdict shows Why + No issues found");
+    assert.ok(!v1.textContent.includes("for ·") && v1.findAll(n => (n.attrs.class ?? "") === "ev-meter").length === 0, "verdict omits old for-count and meter");
     assert.equal(v1.findAll(n => n.tag === "table").length, 0, "top verdict omits full MECE table");
     assert.equal(v1.findAll(n => (n.attrs.class ?? "").includes("cautions")).length, 0, "legacy .cautions removed");
     const w1 = dom.whyInside(t1);
@@ -2020,6 +2022,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(b2.againstCount, 0); assert.equal(b2.neutralCount, 1);
     assert.match(b2.rows.find(r => r.id === "structure").note, /Only one end found/);
     assert.equal(b2.rows.find(r => r.id === "structure").againstText, "");
+    const v2 = dom.verdict(t2);
+    assert.ok(v2.textContent.includes("✓ No issues found") && v2.textContent.includes("1 end only · neutral"), "single-sided clean verdict marks neutral");
 
     // Stale Batch-1 #3941 ISNme4
     const t3 = dom.TRANSFERS.find(t => t.id === 3941), b3 = dom.evidenceBalance(t3);
@@ -2033,6 +2037,13 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const ins3 = dom.viewInsertion({ args: ["3941"], query: new URLSearchParams() }).node;
     assert.ok(ins3.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length >= 1, "viewInsertion shows tension alert");
     assert.equal(ins3.findAll(n => (n.attrs.class ?? "").includes("cautions")).length, 0);
+    const v3 = dom.verdict(t3), v3Chips = v3.findAll(n => (n.attrs.class ?? "").includes("ev-chip"));
+    assert.ok(v3.textContent.includes("Why Probable:") && v3.textContent.includes("Pairs only"), "broken Probable explains why");
+    assert.ok(!/\+\d+ more/.test(v3.textContent), "verdict never truncates against items with +N more");
+    for (const lbl of ["No split read crosses the join", "36 of 39 human matches are clipped on both ends", "None of the 39 stored pairs reach 35 bp on both sides", "LINE/L1: L1M5"]) {
+      assert.ok(v3.textContent.includes(lbl), `verdict missing concrete issue "${lbl}": ${v3.textContent}`);
+    }
+    assert.ok(v3Chips.some(n => (n.attrs.class ?? "").includes("bad") && n.textContent.includes("✕")), "blocking issues render as bad chips");
     const whyFold = ins3.findAll(n => n.attrs.id === "why")[0];
     assert.ok(whyFold && "open" in whyFold.attrs, "#why auto-opens on verdict tension");
     whyFold.make();
@@ -2043,6 +2054,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.match(b4.tension, /^Held back:/);
     assert.match(b4.rows.find(r => r.id === "donor").againstText, /lab vector/);
     assert.match(b4.rows.find(r => r.id === "scar").againstText, /plasmid\/vector shearing risk/);
+    const v4 = dom.verdict(t4);
+    assert.ok(v4.textContent.includes("Why Possible: Lowered from Confirmed"), "held-back verdict explains level drop");
+    assert.ok(v4.textContent.includes("Matches a lab vector or plasmid-backbone decoy") && v4.textContent.includes("Internal break inside element body") && v4.textContent.includes("plasmid/vector shearing risk"), "held-back verdict lists blocking causes");
+    assert.equal(v4.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length, 0, "held-back verdict omits duplicate alert box");
 
     // Future unknown flag fallback + negative observed_tsd_bp renders neutrally as host deletion
     const t5 = dom.TRANSFERS.find(t => t.id === 5), b5 = dom.evidenceBalance(t5);
@@ -2071,9 +2086,20 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const thrYs = evSvg.findAll(n => n.tag === "text" && n.attrs.class === "ev-thr").map(n => Number(n.attrs.y));
     assert.ok(thrYs.length >= 2 && thrYs[0] >= 42 && thrYs.slice(1).every((y, i) => y - thrYs[i] >= 34), `ev-thr spacing too tight: ${thrYs}`);
     const v6 = dom.verdict(t6);
-    const meter = v6.findAll(n => (n.attrs.class ?? "") === "ev-meter")[0];
-    const pctSum = meter.children.reduce((a, el) => a + parseFloat(el.style?.width || "0"), 0);
-    assert.ok(pctSum <= 100.2, `.ev-meter overflowed: ${pctSum}%`);
+    assert.equal(v6.findAll(n => (n.attrs.class ?? "") === "ev-meter").length, 0, "old .ev-meter removed");
+    assert.ok(v6.findAll(n => (n.attrs.class ?? "").includes("ev-chip warn") && n.textContent.includes("⚠")).length >= 1, "non-blocking cautions render as warn chips");
+    // Assembled Probable cap and chimera_dup blocking issue
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(7, { tier: 2 }), source: "assembled", virus: "hpv18", chr: "chr1", start: 100, stop: 200, samples: ["S1"], n_samples: 1 },
+        { ...engineCall(8, { tier: 3, held: 1, flags: [flag("chimera_dup", "PCR chimera")] }), virus: "hpv18", chr: "chr2", start: 100, stop: 200, samples: ["S1"], n_samples: 1 },
+      ]),
+      donor: { name: "screen_v3", length: 7857, genes: [], contigs: [{ name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] },
+      samples: [{ name: "S1", stage: "done" }],
+    });
+    assert.ok(dom.verdict(dom.TRANSFERS.find(t => t.id === 7)).textContent.includes("Assembled contig — caps at Probable until long reads confirm"));
+    const b8 = dom.evidenceBalance(dom.TRANSFERS.find(t => t.id === 8));
+    assert.ok(b8.againstItems.some(it => it.block && it.text.includes("Single-start PCR chimera")), "chimera_dup surfaces as blocking againstItem");
   });
   check("virus/family hover popups resolve hyphenated IDs, include plain-English blurbs, and attach on By family, Samples, and Genes", () => {
     const contigs = [

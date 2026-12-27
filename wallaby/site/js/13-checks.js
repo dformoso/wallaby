@@ -189,22 +189,25 @@ const byEngine = (a, b) => a.v.rank - b.v.rank || a.v.index - b.v.index;
 
 // ---------- MECE 7-factor evidence balance table ----------
 
-const evOut = (f = [], a = [], note = "", block = false) => ({ forText: f.filter(Boolean).join("; "), againstText: a.filter(Boolean).join("; "), note, block });
+const B = t => [t, 1];
+const evOut = (f = [], a = [], note = "") => {
+  const against = a.filter(Boolean).map(x => (Array.isArray(x) ? { text: x[0], block: true } : { text: x, block: false }));
+  return { forText: f.filter(Boolean).join("; "), againstText: against.map(x => x.text).join("; "), note, block: against.some(x => x.block), against };
+};
 const EVIDENCE_FACTORS = [
   {
     id: "junction", label: "Junction proof",
     codes: ["unresolved", "single_fragment", "short_overhang", "short_donor_overhang", "short_host_overhang", "few_split_reads", "long_homology", "long_homology_cap", "contig_unverified"],
     eval(t, v, c) {
       const a = [], f = [], p = v.point;
-      let b = false;
-      if (!c.res || c.has("unresolved")) { a.push(`No split read crosses the join (position known only within ${number(Math.max(1, (t.stop ?? 0) - (t.start ?? 0) + 1))} bp)`); b = true; }
-      if (c.has("contig_unverified")) { a.push("Ref-free assembled contig lacks full support (needs ≥5 frags, 2 flanks, ≥0.90 consensus, MMseqs2/BLAST hit)"); b = true; }
-      if (c.has("long_homology_cap")) { a.push("Excessive shared microhomology (>20 bp) caps tier at Possible"); b = true; }
+      if (!c.res || c.has("unresolved")) a.push(B(`No split read crosses the join (position known only within ${number(Math.max(1, (t.stop ?? 0) - (t.start ?? 0) + 1))} bp)`));
+      if (c.has("contig_unverified")) a.push(B("Ref-free assembled contig lacks full support (needs ≥5 frags, 2 flanks, ≥0.90 consensus, MMseqs2/BLAST hit)"));
+      if (c.has("long_homology_cap")) a.push(B("Excessive shared microhomology (>20 bp) caps tier at Possible"));
       if (c.has("single_fragment") || (c.res && (p?.split ?? 0) === 1)) a.push("Only 1 split fragment crosses the best join");
-      if (c.has("short_overhang")) { a.push("Split reach stops short of 35 bp (or <30 unique bp past shared bases) — join not proven"); b = true; }
+      if (c.has("short_overhang")) a.push(B("Split reach stops short of 35 bp (or <30 unique bp past shared bases) — join not proven"));
       else {
         const sides = [c.has("short_donor_overhang") && "donor", c.has("short_host_overhang") && HOST()].filter(Boolean);
-        if (sides.length) { a.push(`Split overhang stops short of 35 bp on ${sides.join(" and ")}`); b = true; }
+        if (sides.length) a.push(B(`Split overhang stops short of 35 bp on ${sides.join(" and ")}`));
       }
       if (c.has("few_split_reads")) a.push(`Low split-read share (${shareText(v.fragments ? v.chimeric / v.fragments : 0)}, under 10%)`);
       if (c.has("long_homology") && p?.microhomology > 0) a.push(`Long shared sequence at join (${number(p.microhomology)} bp, >10 bp)`);
@@ -214,7 +217,7 @@ const EVIDENCE_FACTORS = [
         f.push(`Exact join read through by ${plural(p.split, "split fragment")}${r}${sh}`);
       }
       if (t.meth?.n_span >= 2) f.push(`Long-read span: ${number(t.meth.n_span)} uninterrupted read(s)${t.meth.n_duplex ? ` (${number(t.meth.n_duplex)} duplex)` : ""}`);
-      return evOut(f, a, "", b);
+      return evOut(f, a);
     },
   },
   {
@@ -222,19 +225,16 @@ const EVIDENCE_FACTORS = [
     codes: ["short_mates", "pairs_one_stretch", "clipped_mates", "duplicates", "chimera_dup"],
     eval(_, v, c) {
       const a = [], f = [], s = c.seen, st = c.state("pairs");
-      let b = false;
-      if (c.has("clipped_mates") || (!c.res && c.dClip)) {
-        a.push(c.dClip ? `${number(s.dClip)} of ${number(s.hParts)} human matches are clipped on both ends (embedded short hits, not full human mates)` : "Most human-side matches of unresolved pairs are clipped on both ends");
-        b = true;
-      }
-      if (c.has("short_mates")) { a.push(`${v.counted != null ? `Only ${number(v.counted)} of ${number(v.hybrid)}` : "Too few"} hybrid pairs meet the ≥30 bp mate floor`); b = true; }
-      if (c.has("pairs_one_stretch") || (!c.res && s && st === "fail")) { a.push(s ? `Pairs cluster at ${plural(s.places, "host coordinate")} across ${plural(s.covered, "donor base")} (need ≥3 places & ≥35 bp)` : "Pairs span too little of the donor"); b = true; }
-      if (!c.res && s && s.stored > 0 && s.longPairs === 0) { a.push(`None of the ${number(s.stored)} stored pairs reach 35 bp on both sides`); b = true; }
+      if (c.has("clipped_mates") || (!c.res && c.dClip)) a.push(B(c.dClip ? `${number(s.dClip)} of ${number(s.hParts)} human matches are clipped on both ends (embedded short hits, not full human mates)` : "Most human-side matches of unresolved pairs are clipped on both ends"));
+      if (c.has("short_mates")) a.push(B(`${v.counted != null ? `Only ${number(v.counted)} of ${number(v.hybrid)}` : "Too few"} hybrid pairs meet the ≥30 bp mate floor`));
+      if (c.has("pairs_one_stretch") || (!c.res && s && st === "fail")) a.push(B(s ? `Pairs cluster at ${plural(s.places, "host coordinate")} across ${plural(s.covered, "donor base")} (need ≥3 places & ≥35 bp)` : "Pairs span too little of the donor"));
+      if (!c.res && s && s.stored > 0 && s.longPairs === 0) a.push(B(`None of the ${number(s.stored)} stored pairs reach 35 bp on both sides`));
+      if (c.has("chimera_dup")) a.push(B("Single-start PCR chimera (>4× reads from 1 host start)"));
       if (c.has("duplicates")) a.push(`Heavy PCR duplication (${number(v.reads)} reads from ${number(v.fragments)} fragments, >4×)`);
       const distinct = Math.max(v.hybrid, s?.distinct ?? 0);
-      if (!a.length && st === "fail") a.push(`Only ${plural(distinct, "spanning pair")} across the join (checklist expects ≥2)`);
-      if (st === "pass" && !b) f.push(`${plural(distinct, "distinct hybrid pair")} span the join${!c.res && s ? ` across ${plural(s.places, "host place")} and ${plural(s.covered, "donor base")}` : ""}`);
-      return evOut(f, a, !f.length && !a.length && st === "na" ? "Reads not stored — spanning pairs cannot be verified" : "", b);
+      if (!a.length && st === "fail") a.push(`${distinct ? `Only ${plural(distinct, "spanning pair")}` : "0 spanning pairs"} across the join (checklist expects ≥2)`);
+      if (st === "pass" && !a.some(Array.isArray)) f.push(`${plural(distinct, "distinct hybrid pair")} span the join${!c.res && s ? ` across ${plural(s.places, "host place")} and ${plural(s.covered, "donor base")}` : ""}`);
+      return evOut(f, a, !f.length && !a.length && st === "na" ? "Reads not stored — spanning pairs cannot be verified" : "");
     },
   },
   {
@@ -242,13 +242,12 @@ const EVIDENCE_FACTORS = [
     codes: ["one_sided", "wide_gap", "masked_patch", "strand_bias"],
     eval(t, _, c) {
       const a = [], f = [];
-      let b = false;
-      if (c.has("masked_patch")) { a.push("Reads enclose only a short host patch between donor matches (masked donor repeat)"); b = true; }
+      if (c.has("masked_patch")) a.push(B("Reads enclose only a short host patch between donor matches (masked donor repeat)"));
       if (c.has("wide_gap") && c.gap != null) a.push(`Two ends lie ${number(c.gap)} bp apart on host (>25 bp)`);
       if (c.has("strand_bias")) a.push("Strong human-strand imbalance across distinct fragments (p < 0.001)");
       if (t.both_flanks && !c.has("masked_patch") && !c.has("wide_gap")) f.push(`Both insertion ends found${c.gap != null ? `, ${plural(c.gap, "base")} apart on host` : ""}`);
       const note = !f.length && !a.length ? (c.has("one_sided") || (c.res && !t.both_flanks) ? "Only one end found (common in viral deletions or beside repeats; does not fail checks)" : "Ends not base-resolved") : "";
-      return evOut(f, a, note, b);
+      return evOut(f, a, note);
     },
   },
   {
@@ -256,16 +255,15 @@ const EVIDENCE_FACTORS = [
     codes: ["could_be_chance", "shared_junction", "recurs_like_repeat"],
     eval(t, v, c) {
       const a = [], f = [];
-      let b = false;
-      if (c.has("could_be_chance") || !v.significant) { a.push("Within random stray-fragment noise (E ≥ α)"); b = true; }
-      if (c.has("recurs_like_repeat")) { a.push(`Unresolved locus recurs in ${number(v.nsamples)} samples like a genomic repeat`); b = true; }
+      if (c.has("could_be_chance") || !v.significant) a.push(B("Within random stray-fragment noise (E ≥ α)"));
+      if (c.has("recurs_like_repeat")) a.push(B(`Unresolved locus recurs in ${number(v.nsamples)} samples like a genomic repeat`));
       if (c.has("shared_junction")) a.push("Exact same join recurs across multiple samples — check shared origin or contamination");
       if (v.significant && !c.has("could_be_chance")) {
         const cw = t.chance ? tidyChance(t.chance) : t.log10_e != null ? chanceWords(t.log10_e) : "";
         const rec = v.nsamples > 1 && !c.has("recurs_like_repeat") && !c.has("shared_junction") ? ` · seen in ${plural(v.nsamples, "sample")}${c.studies > 1 ? ` (${plural(c.studies, "study", "studies")})` : ""}` : "";
         f.push(`Unlikely by random noise alone${cw ? ` (${cw})` : ""}${rec}`);
       }
-      return evOut(f, a, "", b);
+      return evOut(f, a);
     },
   },
   {
@@ -273,20 +271,19 @@ const EVIDENCE_FACTORS = [
     codes: ["donor_absent", "lab_vector", "negative_control", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
     eval(t, _, c) {
       const a = [], f = [], k = c.contig?.kind;
-      let b = false;
-      if (c.has("donor_absent")) { a.push("Sample lacks enough donor reads to support this locus"); b = true; }
-      if (c.has("lab_vector") || k === "vector") { a.push("Matches a lab vector or plasmid-backbone decoy"); b = true; }
-      if (c.has("negative_control") || k === "control") { a.push("Matches a non-human negative-control element"); b = true; }
+      if (c.has("donor_absent")) a.push(B("Sample lacks enough donor reads to support this locus"));
+      if (c.has("lab_vector") || k === "vector") a.push(B("Matches a lab vector or plasmid-backbone decoy"));
+      if (c.has("negative_control") || k === "control") a.push(B("Matches a non-human negative-control element"));
       if (c.has("other_species")) a.push(`Element of ${c.contig?.info?.Organism ?? "another species"} not marked as a human-cell tool`);
-      if (c.has("organism_background")) { a.push("Unexpected bulk kitome/organism DNA detected in sample"); b = true; }
+      if (c.has("organism_background")) a.push(B("Unexpected bulk kitome/organism DNA detected in sample"));
       if (c.has("flora_chimera_risk")) a.push("Expected sample flora present (elevated chimera risk; verify with single-molecule read)");
       if (c.has("shared_donor_end")) a.push(`Same donor base joins ${t.shared_end?.places ?? "multiple"} other host sites in this sample`);
-      if (!b && !c.has("other_species")) {
+      if (!a.some(Array.isArray) && !c.has("other_species")) {
         const kw = KIND_WORD[k] ?? "donor";
         const ok = PROVEN_BY_ENGINE && c.state("donor") === "pass" ? " · donor reads present in sample" : "";
         f.push(`${isBioKind(k) ? `Biological donor (${kw})` : `Donor sequence (${kw})`}${ok}`);
       }
-      return evOut(f, a, "", b);
+      return evOut(f, a);
     },
   },
   {
@@ -294,16 +291,15 @@ const EVIDENCE_FACTORS = [
     codes: ["low_uniqueness", "mitochondrial", "unplaced_contig", "known_human_te_site"],
     eval(t, _, c) {
       const a = [], f = [], hr = t.human_repeat;
-      let b = false;
-      if (c.has("low_uniqueness")) { a.push("Most reads map to multiple genome sites (<50% unique)"); b = true; }
-      if (c.has("mitochondrial") || MITOCHONDRIAL.test(t.chr)) { a.push("On mitochondrial DNA (chrM/MT), not nuclear genome"); b = true; }
-      if (c.has("unplaced_contig")) { a.push("On an unplaced, alternate, or decoy scaffold"); b = true; }
+      if (c.has("low_uniqueness")) a.push(B("Most reads map to multiple genome sites (<50% unique)"));
+      if (c.has("mitochondrial") || MITOCHONDRIAL.test(t.chr)) a.push(B("On mitochondrial DNA (chrM/MT), not nuclear genome"));
+      if (c.has("unplaced_contig")) a.push(B("On an unplaced, alternate, or decoy scaffold"));
       if (c.has("known_human_te_site")) {
-        a.push(hr ? `Lies ${hr.inside ? "inside" : `within ${number(hr.distance)} bp of`} a known human repeat (${hr.family}: ${hr.name})` : "Overlaps or lies near a known human reference transposon");
-        if (c.contig?.kind === "shared_te" && hr?.inside) b = true;
+        const txt = hr ? `Lies ${hr.inside ? "inside" : `within ${number(hr.distance)} bp of`} a known human repeat (${hr.family}: ${hr.name})` : "Overlaps or lies near a known human reference transposon";
+        a.push(c.contig?.kind === "shared_te" && hr?.inside ? B(txt) : txt);
       }
       if (!a.length) f.push(`Unique nuclear locus (${t.chr})${t.outside_known_human_te ? " · outside known human TEs (>500 bp)" : ""}`);
-      return evOut(f, a, "", b);
+      return evOut(f, a);
     },
   },
   {
@@ -313,13 +309,12 @@ const EVIDENCE_FACTORS = [
       if (!bonus && !(fp && (fp.termini_ok != null || fp.observed_tsd_bp != null))) return null;
       const a = [], f = [], obs = fp?.observed_tsd_bp, tsd = obs > 0 ? `${number(obs)} bp TSD${fp.tsd_seq ? ` (${fp.tsd_seq})` : ""}` : "";
       const note = !bonus && fp?.termini_ok == null ? (obs < 0 ? `${number(Math.abs(obs))} bp host deletion at join` : obs === 0 ? "Blunt join (0 bp gap)" : "") : "";
-      let b = false;
-      if (fp?.termini_ok === false) { a.push(`Internal break inside element body (not at TIR/LTR end)${fp.vector_risk ? " — plasmid/vector shearing risk" : ""}`); b = Boolean(fp.vector_risk); }
+      if (fp?.termini_ok === false) { const txt = `Internal break inside element body (not at TIR/LTR end)${fp.vector_risk ? " — plasmid/vector shearing risk" : ""}`; a.push(fp.vector_risk ? B(txt) : txt); }
       if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion") f.push(`Canonical transposition: outer TIR/LTR ends${tsd ? ` + ${tsd}` : ""}`);
       else if (fp?.termini_ok === true) f.push(`Join matches outer TIR/LTR terminus${tsd ? `; ${tsd}` : ""}`);
       else if (bonus && v.point?.donor != null) f.push(`Join at outer LTR end (base ${number(v.point.donor)})`);
       else if (tsd && fp?.termini_ok !== false) f.push(tsd);
-      return evOut(f, a, note, b);
+      return evOut(f, a, note);
     },
   },
 ];
@@ -339,9 +334,10 @@ function evidenceBalance(transfer) {
   }
   const extras = v.flags.filter(flag => flag.code !== "held" && !FACTOR_CODES.has(flag.code));
   if (extras.length) rows.push({ id: "other", label: "Other cautions", ...evOut([], extras.map(f => f.text)) });
+  const againstItems = rows.flatMap(r => r.against.map(it => ({ ...it, label: r.label }))).sort((a, b) => b.block - a.block);
   const forCount = rows.filter(r => r.forText).length, againstCount = rows.filter(r => r.againstText).length, neutralCount = rows.filter(r => !r.forText && !r.againstText && r.note).length, blocking = rows.some(r => r.block);
   const tension = v.tier >= 1 && v.tier <= 2 && (blocking || v.checks.failed >= 2)
     ? `Engine tier is ${tierInfo(v.tier).label}, but ${number(v.checks.failed)} of ${number(v.checks.applicable)} checks fail${dClip ? " and most human mates are double-clipped" : ""} — review the evidence against before treating this as real.`
     : v.held ? heldText(v) : "";
-  return { rows, forCount, againstCount, neutralCount, blocking, doubleClipped: dClip, tension };
+  return { rows, againstItems, forCount, againstCount, neutralCount, blocking, doubleClipped: dClip, tension };
 }
