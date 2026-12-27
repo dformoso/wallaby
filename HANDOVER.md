@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-27 ~08:45 (UTC+11)` · **Branch:** `rewrite-2026-12` (code HEAD `1710014`; `master` is at `28729d9`)
+> **Snapshot:** `2026-12-27 ~11:28 (UTC+11)` · **Branch:** `rewrite-2026-12` (code HEAD `806215e` + this commit; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -21,7 +21,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **NEVER kill processes by name** (`Stop-Process -Name python` or `-Name node`). The owner's other AI session (**Rollie v2**) and other desktop tools share this PC. Stop only processes you started, by exact PID.
 
 ### Bandwidth & schedule windows (owner-mandated)
-- **Daytime `07:00–23:00` local time:** Total pipeline downloads capped at **≤ 50 Mbps**. `tools/bandwidth-schedule.ps1` writes `outputs/.download_limit_kbps` (`1041` KB/s per `aria2c` process across 6 concurrent downloads), reloaded live without dropping connections.
+- **Daytime `07:00–23:00` local time:** Total pipeline downloads capped at **≤ 50 Mbps**. `tools/bandwidth-schedule.ps1` writes `outputs/.download_limit_kbps` (`1017` KB/s per `aria2c` process across 6 concurrent downloads, `~48.82` binary / `49.99` decimal Mbps), reloaded live without dropping connections.
 - **Nighttime `23:00–07:00` local time:** Uncapped full speed (`outputs/.download_limit_kbps` removed).
 - **Long-read cohort (`tools/run_longread_cohort.ps1 -NightOnly`):** Downloads **only** during `23:00–07:00`, pauses cleanly at `07:00`, and retains partial `.sra` files in `/work/longread_tmp/<acc>/` inside Docker volume `wallaby_scratch` to resume at `23:00`.
 
@@ -50,7 +50,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-Verified `2026-12-27 ~08:45 (UTC+11)`.
+Verified `2026-12-27 ~11:28 (UTC+11)`.
 
 ### Live web URLs (`wallaby-static`, `127.0.0.1:8770`, mounts `outputs -> /o`)
 - `http://127.0.0.1:8770/` — redirects to `transposon_hgt_300/out/index.html`
@@ -61,17 +61,18 @@ Verified `2026-12-27 ~08:45 (UTC+11)`.
 
 | Container ID | Name | Image | Status / Ports | Purpose |
 | --- | --- | --- | --- | --- |
-| `a1003b48f645` | `wallaby-engine-run-8eab8711671b` | `dformoso/wallaby-engine:2026.12-gpu` | Up ~12 h (since `2026-12-26 20:40`) | Illumina batch 1 of `transposon_hgt_300` (`33` done, `9` failed, `6` reading of `48`) |
-| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~21 h · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
+| `a1003b48f645` | `wallaby-engine-run-8eab8711671b` | `dformoso/wallaby-engine:2026.12-gpu` | Up ~15 h (since `2026-12-26 20:40`) | Illumina batch 1 of `transposon_hgt_300` (in flight; `handoff_batch2.ps1` waits for exit) |
+| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~23 h · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
 
 ### Running host PowerShell daemons
 
-| Script / Role | PID (Wrapper) | Started | PID File | Log File(s) | Exact Flags / Notes |
+| Script / Role | PID | Started | PID File | Log File(s) | Exact Flags / Notes |
 | --- | --- | --- | --- | --- | --- |
-| `tools\keep-going.ps1` | `42704` (`41976`) | `2026-12-26 12:43:10` | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\transposon_hgt_300.log` | `-Run -Dataset transposon_hgt_300 -QueueDir datasets\queue_te -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 8 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` |
-| `tools\watch_archive.ps1` | `16964` (`34656`) | `2026-12-26 19:47:04` | `outputs\transposon_hgt_300\addons\watch-archive.pid` | `outputs\transposon_hgt_300\addons\watch-archive.log` | `-Watch -Threads 4` (runs `sentinel-scan`, `denovo-scan`, `MMseqs2`, `rescan-archive`, then `wallaby rerank` → `out_enriched/`) |
-| `tools\bandwidth-schedule.ps1` | `46416` (`14284`) | `2026-12-26 20:39:32` | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 23 -PollSeconds 30` (control file: `outputs\.download_limit_kbps` = `1041` daytime) |
-| `tools\run_longread_cohort.ps1` | `29220` (`42188`) | `2026-12-27 05:43:40` | `outputs\longread_addon\longread-runner.pid` | `outputs\longread_addon\longread-runner.log` | `-NightOnly -Threads 4` (paused `07:00–23:00`; partial `SRR24181842` `112.1 GB` SRA kept in `/work/longread_tmp/SRR24181842` for resume at `23:00`) |
+| `tools\keep-going.ps1` | `42704` | `2026-12-26 12:43:10` | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\transposon_hgt_300.log` | Batch 1 legacy in-memory script; `outputs\queue\HALTED.txt` holds `SCHEDULED_RESTART_BATCH2:` sentinel so it exits cleanly after `a1003b48f645` finishes |
+| `tools\handoff_batch2.ps1` | `26684` | `2026-12-27 11:20:59` | `outputs\queue\handoff-batch2.pid` | `outputs\queue\handoff-batch2.log` | Watches PID `42704` + container `a1003b48f645` (poll 30 s); aborts if a real halt overwrites `HALTED.txt`; otherwise clears sentinel, runs `backfill_failed.py --target 4950 --prune-master`, and transitions in-process to `keep-going.ps1 -Run` |
+| `tools\watch_archive.ps1` | `45000` | `2026-12-27 11:27:54` | `outputs\transposon_hgt_300\addons\watch-archive.pid` | `outputs\transposon_hgt_300\addons\watch-archive.log` | `-Watch -Threads 4` (current script: uses human-masked `wallaby_nt`, fixed `merge_addon_sidecars.py`, and `write_addons_status.py`) |
+| `tools\bandwidth-schedule.ps1` | `16888` | `2026-12-27 11:20:45` | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 23 -PollSeconds 30` (current script: `outputs\.download_limit_kbps` = `1017` daytime) |
+| `tools\run_longread_cohort.ps1` | `19092` | `2026-12-27 11:21` | `outputs\longread_addon\longread-runner.pid` | `outputs\longread_addon\longread-runner.log` | `-NightOnly -Threads 4` (current script with `write_addons_status.py` hook; sleeping `07:00–23:00`; partial `SRR24181842` `112.1 GB` SRA kept in `/work/longread_tmp/SRR24181842` for resume at `23:00`) |
 | Docker Desktop keep-alive | `3476` | — | — | — | Keeps Docker Desktop alive (`while ($true) { Start-Sleep -Seconds 30 }`) |
 
 Child processes spawned by `keep-going.ps1` (`42704`): `host-sampler.ps1` (PID `15800`), `disk-watchdog.ps1 -StopBelowGB 100` (PID `32384`, `outputs\.host\watchdog.pid`), `docker.exe compose` (`44452`) / `docker-compose.exe` (`35764`), and `dropcache_loop.sh` (`outputs/overnight/dropcache_loop.sh`).
@@ -79,17 +80,15 @@ Child processes spawned by `keep-going.ps1` (`42704`): `host-sampler.ps1` (PID `
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
 
 > [!IMPORTANT]
-> **In-memory script drift on 3 running PowerShell daemons.** PowerShell caches `.ps1` contents at process startup:
-> 1. **`keep-going.ps1` (PID `42704`, started `2026-12-26 12:43`)** predates `09d5a2e` (`2026-12-27 05:45`). Its in-memory loop still passes `--reads-dir /wallaby/outputs/.reads` (Windows 9p, causing the 9 transient `fastq-dump exit 3` failures in batch 1) and omits `--prune-master` when calling `tools\backfill_failed.py`. **Do NOT kill `a1003b48f645` mid-batch unless asked.** Once batch 1 finishes, restart `keep-going.ps1` so batch 2+ picks up `--reads-dir /work/reads` (ext4 in `wallaby_scratch`), `--prune-master`, `wallaby/stream.py` 3× slice retries, and `wallaby/cli.py` 30-min telemetry tail.
-> 2. **`watch_archive.ps1` (PID `16964`, started `2026-12-26 19:47`)** predates `000f1d5` (`2026-12-27 06:21`). It still screens archives and rebuilds `out_enriched/index.html`, but does not invoke `tools/write_addons_status.py` (leaving `addons_status.json` stale from `06:21`). Safe to restart while idle between samples.
-> 3. **`run_longread_cohort.ps1` (PID `29220`, started `2026-12-27 05:43`)** already uses S3 `aria2c`, `/work/longread_tmp`, and `-NightOnly` pause, but predates `000f1d5`'s `write_addons_status.py` hook by 38 min. Safe to restart during daytime sleep (`07:00–23:00`).
-> 4. **`bandwidth-schedule.ps1` (PID `46416`)** matches `99e60bf` and is fully current.
+> **In-memory script drift status (updated `2026-12-27 11:28`):**
+> - **`watch_archive.ps1` (`45000`), `bandwidth-schedule.ps1` (`16888`), and `run_longread_cohort.ps1` (`19092`)** were restarted cleanly and are all running current code.
+> - **`keep-going.ps1` (PID `42704`)** still runs pre-`09d5a2e` cached code for Batch 1 (`--reads-dir /wallaby/outputs/.reads`, no `--prune-master`). `tools\handoff_batch2.ps1` (PID `26684`) is armed with sentinel `outputs\queue\HALTED.txt = SCHEDULED_RESTART_BATCH2: ...` to transition automatically into fresh `keep-going.ps1 -Run` (`--reads-dir /work/reads`, `--prune-master`, `stream.py` 3× retries) once `a1003b48f645` exits naturally. **Do NOT delete `HALTED.txt` while it holds the sentinel unless also stopping `handoff_batch2.ps1`.**
 
 ---
 
 ## 2. Cohort, Archive, Results & Disk State
 
-Verified `2026-12-27 ~08:45 (UTC+11)`.
+Verified `2026-12-27 ~11:28 (UTC+11)`.
 
 ### 5,000-WGS cohort layout
 - **Active Illumina batch:** `48` runs in `datasets/transposon_hgt_300.toml` (`33` done, `9` failed on legacy Windows 9p, `6` reading).
@@ -100,13 +99,14 @@ Verified `2026-12-27 ~08:45 (UTC+11)`.
 ### Reference & donor libraries
 - **Human recipient:** `data/ref_genomes/human/hg38.analysisSet.noEBV.fa.gz` (cross-checked against T2T-CHM13v2.0 `hs1.fa.gz`, 0 shared 25-mers), `data/annotation/gencode.v50.genes_exons.gtf.gz`, `data/annotation/hg38.rmsk.te.bed.gz`, `data/annotation/hg38.cpgIslandExt.bed`.
 - **Primary Illumina library:** `data/ref_genomes/screen_v3/` (`8,220` sequences: human viruses/phages, bacterial-only transposons, shared transposons RepeatMasker-gated, lab-vector decoys, 3 eukaryotic controls).
-- **Offline add-on screens (`watch_archive.ps1`):** `sentinel-scan` (`data/ref_genomes/sentinel/sentinel_index.json`), `denovo-scan`, `MMseqs2 easy-search` (`data/mmseqs2_db/wallaby_nt`), `rescan-archive` (`data/ref_genomes/screen_v4_addon/donors.fa`), then `wallaby rerank` → `outputs/transposon_hgt_300/out_enriched/`.
+- **Offline add-on screens (`watch_archive.ps1`):** `sentinel-scan` (`data/ref_genomes/sentinel/sentinel_index.json`), `denovo-scan`, `MMseqs2 easy-search` (`data/mmseqs2_db/wallaby_nt` — **rebuilt human-masked** via `tools/build_mmseqs_db.py`: `19,639` RefSeq Viral records kept with `1,732` masked / `494,852 bp -> N` and `1` dropped `>50%`, `NC_022518.1` HERV-K113 redirected to `HUMAN_SELF|`, masked `screen_v3`/`screen_v4_addon` `donors.fa`, `HUMAN_SELF|chrM`, and `3,154` RepeatMasker exemplars across `1,057` subfamilies as `HUMAN_SELF|rmsk|*`), `rescan-archive` (`data/ref_genomes/screen_v4_addon/donors.fa`), then `wallaby rerank` → `outputs/transposon_hgt_300/out_enriched/`.
 
 ### Live results & archive snapshot
-- **`outputs/transposon_hgt_300/out/results.json`** (`2026-12-26T21:41:43+00:00`, `48` samples): `27,599` transfers — `10` Confirmed, `5` Probable, `7,555` Possible, `20,029` Weak (`15` putative C+P in `9/48` samples: `5` KSHV, `4` HIV-1, `3` HPV18, `2` HHV-6B, `1` HAdV-5).
-- **`outputs/transposon_hgt_300/out_enriched/results.json`** (`2026-12-26T21:34:39+00:00`, `48` samples, `enriched: true`): `39,933` transfers — `10` Confirmed, `297` Probable, `7,703` Possible, `31,923` Weak (`307` putative C+P in `15/48` samples).
-- **`D:\wallaby_archive`:** `6` `.wra.cram` archives (`9.88 GB`), `6/6` screened (`sentinel`: `6`, `denovo_total_sites`: `36,428`, `denovo_foreign_loci`: `36,380`, `rescan_v4_loci`: `1,509`, `longread_calls`: `0`).
-- **`outputs/transposon_hgt_300/out/addons_status.json`:** Currently stale from `2026-12-27 06:21` (4 CRAMs) due to script drift on `watch_archive.ps1` / `run_longread_cohort.ps1` (refresh command in §4).
+- **`outputs/transposon_hgt_300/out/results.json`** (live Batch-1 container, legacy cached pre-`000f1d5` `report.py` until Batch-2 handoff): `10` Confirmed, `5` Probable (plus live updates from `a1003b48f645`).
+- **`outputs/transposon_hgt_300/out_enriched/results.json`** (rebuilt `2026-12-27T11:27:40+11:00`, `33/48` done, `enriched: true`): **`27,881` transfers** — **`10` Confirmed, `73` Probable, `7,609` Possible, `20,189` Weak** (`0` `assembled_unknown`, `0` `NC_032111.1` *Alu*, `0` `NC_055235.1`, `0` `NC_022518.1` HERV-K113; down from `39,933` total / `297` Probable / `11,986` `assembled_unknown`).
+  - **Bundle size note:** `wallaby/report.py` `strip_css_comments()` now strips trailing `;` before `}` (`-756 B` CSS, `61,245 B` total), keeping `<script>` at `570,131 B`. `out_enriched/index.html` is currently `641,162 / 640,000 B` (`+1,162 B` over) solely because `prelude()`'s `donors_line()` emits all `60` distinct viral accessions (`4,358 B` of no-JS preview chips).
+- **`D:\wallaby_archive`:** `6` `.wra.cram` archives (`9.9 GB`), `6/6` screened (`sentinel`: `6`, `denovo_total_sites`: `36,428`, **`denovo_foreign_loci`: `104`** down from `36,380`, `rescan_v4_loci`: `1,509`, `longread_calls`: `0`).
+- **`outputs/transposon_hgt_300/out/addons_status.json`:** Fresh (`2026-12-27T11:27:40+11:00`, `6` CRAMs, `9.9 / 4,001 GB`).
 
 ### Disk, memory & Docker volumes
 - **`C:\`:** `722.5 GB` (`672.9 GiB`) free / `1,999.1 GB`
@@ -244,10 +244,10 @@ powershell -ExecutionPolicy Bypass -File outputs\rescue_2026-12-23\verify.ps1
 ## 6. Open Items & Decisions Waiting for Owner
 
 ### Immediate operational watch items
-1. **Batch 1 → batch 2 upgrade (`keep-going.ps1`):** Once `a1003b48f645` finishes batch 1 naturally, stop and restart `keep-going.ps1` so batch 2+ uses `--reads-dir /work/reads`, `--prune-master`, `stream.py` 3× slice retries, and `cli.py` 30-min telemetry tail. (Retries the 9 batch-1 transient failures once via `q_retry_*.toml`.)
-2. **Add-ons live status (`watch_archive.ps1` & `run_longread_cohort.ps1`):** Restart both during idle/daytime sleep so `addons_status.json` updates automatically on every archive step and long-read transition (run `python3.14 tools\write_addons_status.py` for an immediate refresh).
-3. **Long-read night resume & `wallaby_scratch` space:** Verify `SRR24181842` (`112.1 GB`) resumes at `23:00` and deletes its raw `.sra` after `longread-scan` writes `roi.bam` + `longread.json`. Watch `wallaby_scratch` (`173.6 GB`) and `C:\` free space (`722.5 GB`).
-4. **Review `out_enriched` calls:** Triage the `297` new `Probable` calls added by `denovo-scan` / `rescan-archive` (`out_enriched/` currently has `307` C+P across `15/48` samples vs `15` in `out/`).
+1. **Automatic Batch 1 → Batch 2 upgrade (`handoff_batch2.ps1` PID `26684`):** Armed via `SCHEDULED_RESTART_BATCH2:` sentinel in `outputs\queue\HALTED.txt`; once `a1003b48f645` and PID `42704` exit, it runs `backfill_failed.py --target 4950 --prune-master` and transitions in-process to fresh `keep-going.ps1 -Run` (`/work/reads`, 3× slice retries).
+2. **Long-read night resume & `wallaby_scratch` space:** Verify `SRR24181842` (`112.1 GB`) resumes at `23:00` and deletes its raw `.sra` after `longread-scan` writes `roi.bam` + `longread.json`. Watch `wallaby_scratch` and `C:\` free space.
+3. **Review remaining `73` `out_enriched` `Probable` calls:** Human *Alu* (`NC_032111.1`), `NC_055235.1`, HERV-K113 (`NC_022518.1`), and `assembled_unknown` artifacts are cleared (`0` left); remaining calls are mostly 1–3-hit giant-virus/phage accessions plus recurring `V3|D90400.1` (`6` samples) and `ISMsm10_IS1380_unknown` (`3` samples).
+4. **Optional `prelude()` donor cap:** `out_enriched/index.html` is `641,162 / 640,000 B` because `donors_line()` emits all `60` distinct viral accessions (`4,358 B`). Capping the no-JS preview list (matching `table()`'s 10-row cap) would put `out_enriched` back under `640,000 B`.
 5. **External `D:\` archive capacity:** Monitor `D:\wallaby_archive` growth (~`1.6–2.0 GB`/genome vs `3,991 GB` free) and plan selective retention well before filling the 4 TB drive.
 
 ### Decisions waiting for owner approval

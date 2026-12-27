@@ -144,7 +144,7 @@ def test_the_answer_is_written_into_the_page_for_a_reader_without_the_script(tmp
     report.write_page(tiny(), tmp_path / "index.html")
     text = without_data((tmp_path / "index.html").read_text(encoding="utf-8"))
     assert '<b data-plain="">1</b> putative insertion in 1 sample' in text
-    assert 'document.documentElement.classList.add("js")' in text and ".js .prelude{display:none;}" in text
+    assert 'document.documentElement.classList.add("js")' in text and ".js .prelude{display:none}" in text
     assert "<td>S1</td><td>1</td><td>chr1</td><td>100</td><td>900</td>" in text and "<td>MCL1</td>" in text and "<td>Confirmed</td>" in text
 
 
@@ -321,7 +321,7 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
     style = re.search(r"<style>(.*?)</style>", html_text, re.S)[1]
     script = re.search(r'<script type="module">(.*?)</script>', html_text, re.S)[1]
     assert "full-line CSS comment" not in style and "multi-line" not in style and "inline CSS comment" not in style
-    assert 'content:"/* keep css string */"' in style and "border:1px solid red;" in style and ".c :hover{color:red;}" in style
+    assert 'content:"/* keep css string */"' in style and "border:1px solid red;" in style and ".c :hover{color:red}" in style
     assert "// leading JS comment" not in script and "// indented JS comment" not in script and "// trailing JS comment" not in script
     assert "// comment right after escaped-backslash template close" not in script
     assert "function inflate(x) { return x; }" in script and "// keep inline comment" not in script
@@ -773,3 +773,12 @@ def test_prelude_handles_none_nan_and_empty_samples():
     assert "None" not in html_out
     assert "nan" not in html_out.lower()
     assert "in 1 sample" in html_out and "of 0 samples" not in html_out
+
+
+def test_strip_css_comments_drops_semicolon_before_brace_only_outside_quotes():
+    css = 'a { color: red; }\nb::after { content: ";}"; margin: 0;; }\nc { ; }'
+    out = report.strip_css_comments(css)
+    assert "a{color:red}" in out
+    assert 'content:";}";margin:0}' in out
+    assert "c{}" in out
+

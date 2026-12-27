@@ -119,6 +119,11 @@ def strip_css_comments(text):
             if prev not in "{};,>:" and nxt not in "{};,>" and prev and nxt:
                 comp.append(" ")
             j = k
+        elif ch == "}":
+            while comp and comp[-1] == ";":
+                comp.pop()
+            comp.append(ch)
+            j += 1
         else:
             comp.append(ch)
             j += 1
