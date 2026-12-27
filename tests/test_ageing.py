@@ -119,3 +119,73 @@ def test_cohort_plan_and_catalog_compaction():
     assert len(comp_l) == 2500 and all(e["sequence"] == "" for e in comp_l)
     assert len(comp_s["donors"]) == 2500 and comp_s["total_donors"] == 2500
     assert counts["foreign_euk_te"] == 2500
+
+
+def test_canonicalize_document_donors_merges_aliases():
+    from wallaby.results import _canonicalize_document_donors
+
+    aliases = {
+        "NC_001802.1": "K03455.1",
+        "gnl|uv|J02400.1:1-5243-49": "NC_001669.1",
+    }
+    doc = {
+        "donor": {
+            "contigs": [
+                {"name": "K03455.1", "label": "HIV-1", "kind": "virus", "length": 9719},
+                {"name": "NC_001802.1", "label": "Human immunodeficiency virus 1", "kind": "virus", "length": 9181},
+                {"name": "NC_001669.1", "label": "sv40", "kind": "virus", "length": 5243},
+                {"name": "gnl|uv|J02400.1:1-5243-49", "label": "Simian virus 40", "kind": "negative_control", "length": 5292},
+            ],
+        },
+        "library": [
+            {"name": "K03455.1", "label": "HIV-1", "sequence": ""},
+            {"name": "NC_001802.1", "label": "Human immunodeficiency virus 1", "sequence": ""},
+            {"name": "NC_001669.1", "label": "sv40", "sequence": ""},
+            {"name": "gnl|uv|J02400.1:1-5243-49", "label": "Simian virus 40", "sequence": ""},
+        ],
+        "screen": {
+            "donors": [
+                {"name": "K03455.1"},
+                {"name": "NC_001802.1"},
+                {"name": "NC_001669.1"},
+                {"name": "gnl|uv|J02400.1:1-5243-49"},
+            ],
+            "total_donors": 4,
+            "cells": [],
+        },
+        "samples": [
+            {
+                "name": "S1",
+                "donor_depth": {
+                    "contigs": [
+                        {"name": "K03455.1", "length": 9719, "reads": 403, "strong": 400, "mean": [1.0, 2.0]},
+                        {"name": "NC_001802.1", "length": 9181, "reads": 328, "strong": 325, "mean": [0.5, 1.0]},
+                        {"name": "gnl|uv|J02400.1:1-5243-49", "length": 5292, "reads": 10, "strong": 9},
+                        {"name": "NC_001669.1", "length": 5243, "reads": 5, "strong": 5},
+                    ]
+                },
+            }
+        ],
+        "loci": [
+            {"key": "S1:1", "viruses": {"NC_001802.1": 3, "K03455.1": 2}, "breakpoints": [{"donor_chrom": "NC_001802.1"}]},
+        ],
+        "transfers": [
+            {"id": 1, "virus": "NC_001802.1", "viruses": {"NC_001802.1": 3, "K03455.1": 2}, "joins": [{"donor_chrom": "NC_001802.1"}], "breakpoint": {"donor_chrom": "NC_001802.1"}},
+        ],
+    }
+    _canonicalize_document_donors(doc, aliases)
+    assert [c["name"] for c in doc["donor"]["contigs"]] == ["K03455.1", "NC_001669.1"]
+    assert [e["name"] for e in doc["library"]] == ["K03455.1", "NC_001669.1"]
+    assert [d["name"] for d in doc["screen"]["donors"]] == ["K03455.1", "NC_001669.1"]
+    assert doc["screen"]["total_donors"] == 2
+    assert doc["donor"]["library_counts"] == {"virus": 2}
+    dd = {c["name"]: c for c in doc["samples"][0]["donor_depth"]["contigs"]}
+    assert set(dd) == {"K03455.1", "NC_001669.1"}
+    assert dd["K03455.1"]["reads"] == 731 and dd["K03455.1"]["strong"] == 725
+    assert dd["K03455.1"]["mean"] == [1.5, 3.0]
+    assert dd["NC_001669.1"]["reads"] == 15 and dd["NC_001669.1"]["length"] == 5243
+    assert doc["loci"][0]["viruses"] == {"K03455.1": 5}
+    assert doc["loci"][0]["breakpoints"][0]["donor_chrom"] == "K03455.1"
+    tr = doc["transfers"][0]
+    assert tr["virus"] == "K03455.1" and tr["viruses"] == {"K03455.1": 5}
+    assert tr["joins"][0]["donor_chrom"] == "K03455.1" and tr["breakpoint"]["donor_chrom"] == "K03455.1"

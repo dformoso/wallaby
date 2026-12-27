@@ -470,7 +470,7 @@ function ageCorrelationStats(points) {
 
 // The library calls some viruses by the name of their file. The page writes them as people do; the other name stays in the results and the CSV, and addresses and searches understand both.
 // The same list is in report.py, for the plain-HTML answer.
-const VIRUS_NAMES = { hpv16: "HPV16", hpv18: "HPV18", hbv: "HBV", htlv1: "HTLV-1", ebv: "EBV", kshv: "KSHV", hhv6a: "HHV-6A", hhv6b: "HHV-6B", mcpyv: "MCPyV", sv40: "SV40", aav2: "AAV2", hadv5: "HAdV-5" };
+const VIRUS_NAMES = { hpv16: "HPV16", hpv18: "HPV18", hbv: "HBV", htlv1: "HTLV-1", ebv: "EBV", kshv: "KSHV", hhv6a: "HHV-6A", hhv6b: "HHV-6B", mcpyv: "MCPyV", sv40: "SV40", aav2: "AAV2", hadv5: "HAdV-5", hpv31: "HPV31", hpv33: "HPV33", hpv45: "HPV45", hpv52: "HPV52", hpv58: "HPV58", bkpyv: "BKPyV", jcpyv: "JCPyV", b19v: "B19V", phage_lambda: "Phage λ", phage_mu: "Phage Mu", phage_p1: "Phage P1", crassphage: "crAssphage" };
 const COMMON_NAMES = {
   hpv16: "Human papillomavirus 16 (HPV16)",
   hpv18: "Human papillomavirus 18 (HPV18)",

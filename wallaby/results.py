@@ -352,6 +352,135 @@ def _apply_cohort_plan(samples, cohort_plan, failures=None):
     return out
 
 
+_DONOR_ALIASES_CACHE = None
+DEFAULT_DONOR_ALIASES_PATH = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donor_aliases.json"
+
+
+def _load_donor_aliases(path=None):
+    """Loads {alias: canonical} donor deduplication map (cached; returns {} if absent)."""
+    global _DONOR_ALIASES_CACHE
+    if path is None and _DONOR_ALIASES_CACHE is not None:
+        return _DONOR_ALIASES_CACHE
+    target = Path(path) if path is not None else DEFAULT_DONOR_ALIASES_PATH
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        out = {str(k): str(v) for k, v in raw.items() if k and v and k != v} if isinstance(raw, dict) else {}
+    except (OSError, ValueError, TypeError):
+        out = {}
+    if path is None:
+        _DONOR_ALIASES_CACHE = out
+    return out
+
+
+def _merge_donor_depth(depth, aliases):
+    """Remaps aliased contig names in a sample's `donor_depth`, summing reads/strong/mean."""
+    if not aliases or not isinstance(depth, dict) or not depth.get("contigs"):
+        return depth
+    merged = {}
+    order = []
+    for entry in depth["contigs"]:
+        if not isinstance(entry, dict) or not entry.get("name"):
+            continue
+        raw_name = entry["name"]
+        canon = aliases.get(raw_name, raw_name)
+        is_canon = raw_name == canon
+        if canon not in merged:
+            merged[canon] = {**entry, "name": canon}
+            if isinstance(entry.get("mean"), list):
+                merged[canon]["mean"] = list(entry["mean"])
+            order.append(canon)
+        else:
+            cur = merged[canon]
+            cur["reads"] = (cur.get("reads") or 0) + (entry.get("reads") or 0)
+            cur["strong"] = (cur.get("strong") or 0) + (entry.get("strong") or 0)
+            if is_canon:
+                if entry.get("length"):
+                    cur["length"] = entry["length"]
+                if isinstance(entry.get("mean"), list):
+                    if isinstance(cur.get("mean"), list) and len(cur["mean"]) == len(entry["mean"]):
+                        cur["mean"] = [round(a + b, 3) for a, b in zip(entry["mean"], cur["mean"])]
+                    else:
+                        cur["mean"] = list(entry["mean"])
+            elif isinstance(entry.get("mean"), list) and isinstance(cur.get("mean"), list) and len(cur["mean"]) == len(entry["mean"]):
+                cur["mean"] = [round(a + b, 3) for a, b in zip(cur["mean"], entry["mean"])]
+    return {**depth, "contigs": [merged[k] for k in order]}
+
+
+def _remap_votes(votes, aliases):
+    if not isinstance(votes, dict) or not aliases:
+        return votes
+    out = Counter()
+    for k, v in votes.items():
+        out[aliases.get(k, k)] += v
+    return dict(out.most_common())
+
+
+def _canonicalize_locus(locus, aliases):
+    if not aliases or not isinstance(locus, dict):
+        return locus
+    out = dict(locus)
+    if out.get("viruses"):
+        out["viruses"] = _remap_votes(out["viruses"], aliases)
+    if out.get("virus"):
+        out["virus"] = aliases.get(out["virus"], out["virus"])
+    if out.get("breakpoints"):
+        out["breakpoints"] = [
+            {**bp, "donor_chrom": aliases[bp["donor_chrom"]]} if bp.get("donor_chrom") in aliases else bp
+            for bp in out["breakpoints"]
+        ]
+    if isinstance(out.get("breakpoint"), dict) and out["breakpoint"].get("donor_chrom") in aliases:
+        out["breakpoint"] = {**out["breakpoint"], "donor_chrom": aliases[out["breakpoint"]["donor_chrom"]]}
+    return out
+
+
+def _canonicalize_document_donors(document, aliases):
+    """Deduplicates aliased donors across samples, loci, transfers, contigs, library, and screen."""
+    if not aliases:
+        return document
+    donor = document.get("donor") or {}
+    if isinstance(donor.get("contigs"), list):
+        donor["contigs"] = [c for c in donor["contigs"] if c.get("name") not in aliases]
+        donor["library_counts"] = dict(Counter(canonical_kind(c.get("kind"), c.get("info")) for c in donor["contigs"]))
+        if donor.get("total_contigs") and len(donor["contigs"]) >= donor["total_contigs"] - len(aliases):
+            donor.pop("total_contigs", None)
+    if isinstance(donor.get("genes"), list):
+        donor["genes"] = [
+            {**g, "contig": aliases[g["contig"]]} if g.get("contig") in aliases else g
+            for g in donor["genes"]
+        ]
+    if isinstance(document.get("library"), list):
+        document["library"] = [e for e in document["library"] if e.get("name") not in aliases]
+    if isinstance(document.get("screen"), dict) and isinstance(document["screen"].get("donors"), list):
+        document["screen"]["donors"] = [d for d in document["screen"]["donors"] if d.get("name") not in aliases]
+        if document["screen"].get("total_donors") is not None:
+            document["screen"]["total_donors"] = len(donor.get("contigs") or document["screen"]["donors"])
+    for sample in document.get("samples") or []:
+        if sample.get("donor_depth"):
+            sample["donor_depth"] = _merge_donor_depth(sample["donor_depth"], aliases)
+    loci = document.get("loci") or []
+    if loci:
+        document["loci"] = [_canonicalize_locus(loc, aliases) for loc in loci]
+    for tr in document.get("transfers") or []:
+        if tr.get("viruses"):
+            merged_v = _remap_votes(tr["viruses"], aliases)
+            tr["viruses"] = merged_v
+            winner = next(iter(merged_v), None)
+            if winner:
+                old_v = tr.get("virus")
+                mapped_old = aliases.get(old_v, old_v) if old_v else None
+                tr["virus"] = winner if winner != mapped_old and merged_v.get(winner, 0) >= merged_v.get(mapped_old, 0) else (mapped_old or winner)
+        elif tr.get("virus") in aliases:
+            tr["virus"] = aliases[tr["virus"]]
+        if tr.get("joins"):
+            tr["joins"] = [
+                {**j, "donor_chrom": aliases[j["donor_chrom"]]} if j.get("donor_chrom") in aliases else j
+                for j in tr["joins"]
+            ]
+        if isinstance(tr.get("breakpoint"), dict) and tr["breakpoint"].get("donor_chrom") in aliases:
+            tr["breakpoint"] = {**tr["breakpoint"], "donor_chrom": aliases[tr["breakpoint"]["donor_chrom"]]}
+    return document
+
+
 def _compact_donor_catalog(contigs, library, transfers, screen, max_contigs=2000):
     """Computes `total_contigs`/`library_counts` and strips raw bases above `max_contigs` without dropping donor entries."""
     total_contigs = len(contigs or [])
@@ -366,11 +495,24 @@ def _compact_donor_catalog(contigs, library, transfers, screen, max_contigs=2000
 def assemble(found):
     """The results document for a Findings."""
     names = found.samples
+    aliases = _load_donor_aliases()
+    use_aliases = bool(aliases and len(found.contigs) > 1 and any(c.get("name") in aliases for c in found.contigs))
+    contigs = [c for c in found.contigs if c.get("name") not in aliases] if use_aliases else found.contigs
+    donor_library = [e for e in (found.donor_library or []) if e.get("name") not in aliases] if use_aliases else found.donor_library
+    donor_genes = ([{**g, "contig": aliases[g["contig"]]} if g.get("contig") in aliases else g for g in (found.donor_genes or [])]
+                   if use_aliases else found.donor_genes)
+    results_map = found.results
+    if use_aliases:
+        results_map = {
+            nm: {**done, "donor_depth": _merge_donor_depth(done.get("donor_depth"), aliases)} if done else done
+            for nm, done in found.results.items()
+        }
     loci = []
     for name in names:
-        done = found.results.get(name)
+        done = results_map.get(name)
         for locus in done["loci"] if done else []:
-            loci.append({**locus, "sample": name, "key": f"{name}:{locus['id']}"})
+            loc = {**locus, "sample": name, "key": f"{name}:{locus['id']}"}
+            loci.append(_canonicalize_locus(loc, aliases) if use_aliases else loc)
     warnings = list(found.warnings)
     if found.genes:
         unknown = annotate(loci, found.genes)
@@ -382,9 +524,9 @@ def assemble(found):
     loci.sort(key=lambda each: (-each["score"], -each["reads"], each["sample"], each["chr"], each["start"]))
     genome = sum(length for _, length in found.chromosomes) or 3.1e9
     reach = chain_reach(found.calling.gap)
-    noise = {"alone": {name: done["totals"].get("alone", 0) for name, done in found.results.items()}, "genome": genome, "reach": reach,
+    noise = {"alone": {name: done["totals"].get("alone", 0) for name, done in results_map.items()}, "genome": genome, "reach": reach,
              "strong": {name: {each["name"]: each.get("strong", each["reads"]) for each in done["donor_depth"]["contigs"]}  # the reads that match each donor sequence well, in each sample
-                        for name, done in found.results.items() if (done.get("donor_depth") or {}).get("contigs")}}
+                        for name, done in results_map.items() if (done.get("donor_depth") or {}).get("contigs")}}
     for locus in loci:  # how unlikely it is that unrelated fragments would pile up like this in the sample
         locus["log10_e"] = round(log10_chains(locus["fragments"], noise["alone"].get(locus["sample"], 0), genome, reach), 1)
         locus["significant"] = locus["log10_e"] < math.log10(found.calling.alpha)
@@ -398,13 +540,13 @@ def assemble(found):
         if point:
             transfer["breakpoint_genes"] = point.get("genes", "")
         transfer["gene_models"] = found.genes.models(transfer["chr"], transfer["start"], transfer["stop"]) if found.genes else []
-    labels = {each["name"]: each["label"] for each in found.contigs}
+    labels = {each["name"]: each["label"] for each in contigs}
     contig_genes = {}
-    for g in found.donor_genes or []:
+    for g in donor_genes or []:
         contig_genes.setdefault(g.get("contig") or "", []).append(g)
-    lib_info = {each["name"]: each.get("info") for each in (found.donor_library or [])}
-    rank_contigs = [{**each, "genes": contig_genes.get(each["name"], []) if len(found.contigs) > 1 else (found.donor_genes or []),
-                     "info": each.get("info") or lib_info.get(each["name"]) or {}} for each in found.contigs]
+    lib_info = {each["name"]: each.get("info") for each in (donor_library or [])}
+    rank_contigs = [{**each, "genes": contig_genes.get(each["name"], []) if len(contigs) > 1 else (donor_genes or []),
+                     "info": each.get("info") or lib_info.get(each["name"]) or {}} for each in contigs]
     sample_studies = {name: (found.sample_meta.get(name) or {}).get("study") or name for name in names}
     rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels,
                    contigs=rank_contigs, sample_studies=sample_studies, repeats=found.repeats)
@@ -415,7 +557,7 @@ def assemble(found):
                  for name in names}
     samples = []
     for name in names:
-        done = found.results.get(name)
+        done = results_map.get(name)
         entry = {"name": name, **found.status.get(name, {"stage": "done" if done else "waiting"})}
         sample_info = found.sample_meta.get(name) or {}
         for meta_key in ("study", "description", "study_title", "biosample", "donor_age", "donor_age_years", "age_unit", "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument", "sample_group",
@@ -446,11 +588,11 @@ def assemble(found):
                    if MAIN_CHROMOSOME.fullmatch(name) or any(each["chr"] == name for each in loci)]
     headline, sentence = describe(transfers, found.donor_name, found.recipient_name, samples, loci, found.genes is not None, labels)
     gene_info = gene_info_for(transfers, loci)
-    raw_screen = screen_table(found, samples, transfers)
+    raw_screen = screen_table(found if not use_aliases else _AliasesFoundProxy(found, contigs, results_map), samples, transfers)
     comp_contigs, comp_lib, comp_screen, total_contigs, lib_counts = _compact_donor_catalog(
-        found.contigs, found.donor_library, transfers, raw_screen
+        contigs, donor_library, transfers, raw_screen
     )
-    donor_block = {"name": found.donor_name, "length": found.donor_length, "genes": found.donor_genes,
+    donor_block = {"name": found.donor_name, "length": found.donor_length, "genes": donor_genes,
                    "circular": found.circular, "contigs": comp_contigs}
     if total_contigs > len(comp_contigs):
         donor_block["total_contigs"] = total_contigs
@@ -485,6 +627,16 @@ def assemble(found):
     }
     doc["ageing"] = compute_ageing(doc)
     return doc
+
+
+class _AliasesFoundProxy:
+    def __init__(self, found, contigs, results_map):
+        self._found = found
+        self.contigs = contigs
+        self.results = results_map
+
+    def __getattr__(self, name):
+        return getattr(self._found, name)
 
 
 class _SavedRepeats:
@@ -653,6 +805,10 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             hit = _find_sidecar(hic_sidecar, tr)
             if hit:
                 tr["hic"] = hit
+    aliases = _load_donor_aliases()
+    if aliases and len(donor.get("contigs") or []) > 1:
+        _canonicalize_document_donors(document, aliases)
+        loci = document.get("loci") or []
     contigs = donor.get("contigs") or []
     labels = {each["name"]: each["label"] for each in contigs if "name" in each and "label" in each}
     contig_genes = {}

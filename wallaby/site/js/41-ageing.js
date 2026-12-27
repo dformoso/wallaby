@@ -1,4 +1,4 @@
-// 41-ageing: plain-English LGT-and-human-ageing verdict page (#/ageing, alias #/verdict).
+// 41-ageing: calm, narrative-driven LGT-and-human-ageing verdict page (#/ageing, alias #/verdict).
 // All filters live strictly in the URL hash query (?mod=..., ?plethal=15|50, ?mview=all|young|old). Zero localStorage.
 
 const AGE_VERDICT_BADGE = {
@@ -55,7 +55,37 @@ function ageTbl(head, rows) {
     h("tbody", null, rows.map(cells => h("tr", null, cells.map((cell, i) => h(i === 0 ? "th" : "td", i === 0 ? { scope: "row" } : null, cell)))))));
 }
 
-function ageingMapBlock(ag) {
+function ageStep(id, title, lead, ...body) {
+  return h("section", { class: "block age-step", id, "aria-labelledby": `${id}-t` },
+    h("div", { class: "stack-s" },
+      h("h2", { id: `${id}-t` }, title),
+      lead ? h("p", { class: "age-step-lead" }, lead) : null),
+    ...body);
+}
+
+function ageingCalStep(cal, kpis) {
+  const viralPill = cal.viral_pos_ctrl_ok ? ["Passed ✓", "ok"] : ["Pending", "warn"];
+  const meiPill = cal.germline_mei_pass ? ["Passed ✓", "ok"] : ["Pending", "warn"];
+  const negHits = kpis.neg_ctrl_k ?? 0;
+  const negPill = negHits === 0 ? ["Clean (0 hits)", "ok"] : [`${number(negHits)} hits`, "warn"];
+  return ageStep("ageing-cal", "1. First, prove our detectors work",
+    "Before trusting a 'no effect' verdict, two positive checks must pass — and negative controls set our false-positive floor.",
+    h("div", { class: "age-checks-3" },
+      h("article", { class: "age-check" },
+        h("div", { class: "age-check-top" }, bold("Wave 0 viral baselines"), h("span", { class: `dtag ${viralPill[1]}` }, viralPill[0])),
+        h("div", { class: "k-val num" }, tally({ tier: "1,2", kind: "virus" }, n => `${number(n)} verified`, { none: "0 verified" })),
+        h("small", { class: "muted" }, "Proves we detect real integrations (HIV-1, HPV18, KSHV, HAdV-5, HBV).")),
+      h("article", { class: "age-check" },
+        h("div", { class: "age-check-top" }, bold("Inherited human TE recall"), h("span", { class: `dtag ${meiPill[1]}` }, meiPill[0])),
+        h("div", { class: "k-val num" }, cal.germline_mei_recall != null ? `${fixed(cal.germline_mei_recall * 100, 1)}%` : "Pending (need ≥85%)"),
+        h("small", { class: "muted" }, "Proves clonal and long-read runs catch real mobile-element jumps.")),
+      h("article", { class: "age-check" },
+        h("div", { class: "age-check-top" }, bold("Negative controls (noise floor)"), h("span", { class: `dtag ${negPill[1]}` }, negPill[0])),
+        h("div", { class: "k-val small" }, kpis.bound_method === "feldman_cousins_bg" ? "Background-adjusted bound active" : "Exact zero-background bound active"),
+        h("small", { class: "muted" }, "Archaea, synthetic decoys, and lab vectors — any hit widens the upper limit."))));
+}
+
+function ageingMapStep() {
   const modStats = key => {
     let total = 0, done = 0, wga = 0;
     for (const sp of SAMPLES) {
@@ -70,47 +100,33 @@ function ageingMapBlock(ag) {
       total++;
       if (stageOf(sp) === "done") done++;
     }
-    return `${number(done)}/${number(total)}${wga ? ` (${number(wga)} WGA excl.)` : ""}`;
+    return `${number(done)} / ${number(total)}${wga ? ` (${number(wga)} WGA excl.)` : ""}`;
   };
   const callRows = [
-    ["Confirmed & Probable · Foreign bio", bold("Counted in verdict"), "High-confidence non-viral foreign calls (aged primary samples only; excludes chimeras & human paralogs).", tally({ tier: "1,2", kind: "foreign_euk_te,bacterial_mge,euk_microbe_diet", group: "cohort" }, number, { none: "0" })],
-    ["Confirmed & Probable · Viruses & phages", "Positive baseline", "Proves the pipeline catches real integrations (Wave 0 HIV/HPV/HBV/KSHV) without mixing known viruses into non-viral LGT.", tally({ tier: "1,2", kind: "virus" }, number, { none: "0" })],
-    ["Confirmed & Probable · Negative controls", "False-positive floor", "Archaea, synthetic decoys & lab vectors; any hit raises the noise floor and widens the 95% upper limit.", tally({ tier: "1,2", kind: "negative_control" }, number, { none: "0" })],
-    ["Possible & Weak (incl. Held back)", "Excluded from verdict", "Modest, chance-level, or artifact-capped calls stay in Overview & the breakdown matrix below, never inflating the ageing rate.", [tally({ tier: "3,4" }, number, { none: "0" }), " (", tally({ caution: "held", tier: "all" }, n => `${number(n)} held`, { none: "0 held" }), ")"]],
+    ["Confirmed & Probable · Foreign biological", bold("Counted in verdict"), "High-confidence non-viral foreign insertions (aged samples only; excludes chimeras & human paralogs).", tally({ tier: "1,2", kind: "foreign_euk_te,bacterial_mge,euk_microbe_diet", group: "cohort" }, number, { none: "0" })],
+    ["Confirmed & Probable · Viruses & phages", "Positive baseline", "Wave 0 calibration only — kept out of non-viral LGT counts.", tally({ tier: "1,2", kind: "virus" }, number, { none: "0" })],
+    ["Confirmed & Probable · Negative controls", "False-positive floor", "Archaea, synthetic decoys & lab vectors — raises noise floor if > 0.", tally({ tier: "1,2", kind: "negative_control" }, number, { none: "0" })],
+    ["Possible & Weak (incl. Held back)", "Excluded from verdict", "Stay in Overview & Chapter 6 below for inspection without inflating rates.", [tally({ tier: "3,4" }, number, { none: "0" }), " (", tally({ caution: "held", tier: "all" }, n => `${number(n)} held`, { none: "0 held" }), ")"]],
   ];
   const modRows = [
     ["Clonal colonies / organoids", "~0.85 cells (0 if WGA)", "Whole colony inherits 1 founding cell's insertions (~50% VAF); WGA excluded for chimera noise.", modStats("clonal")],
     ["PacBio HiFi long reads", "~10.2 cells", "Single 15–25 kb read spans host→insert→host, catching non-dividing & senescent cells too.", modStats("hifi")],
     ["ONT long reads", "~6.0 cells (gated)", "Credited only once single-molecule negative-control FP rate < 0.001/sample.", modStats("ont")],
-    ["Bulk short-read WGS", "0 single-cell", "30× bulk cannot spot 1-in-a-million single-cell hits; detects clonal expansions (≥10–20% cells) & runs Wave 0 viral controls.", modStats("bulk")],
+    ["Bulk short-read WGS", "0 single-cell", "30× bulk cannot spot 1-in-a-million single-cell hits; detects clonal expansions & runs Wave 0 viral controls.", modStats("bulk")],
   ];
-  const donorCount = DONOR_TOTAL || CONTIGS.length;
-  return h("section", { class: "block", id: "ageing-map", "aria-labelledby": "ageing-map-t" },
-    h("header", { class: "block-head" },
-      h("div", null,
-        h("h2", { id: "ageing-map-t" }, "How this page maps to the rest of Wallaby"),
-        h("p", { class: "hint" }, "Which calls and samples feed the verdict — and which stay separate."))),
-    h("div", { class: "m-two" },
-      h("div", { class: "m-card" },
-        h("h3", null, "Which Overview calls count here"),
-        ageTbl(["Source", "Role here", "Why", "Overview"], callRows)),
-      h("div", { class: "m-card" },
-        h("h3", null, "Which samples supply single-cell power"),
-        ageTbl(["Modality", "Credit", "Why", "Done / plan"], modRows))),
-    h("div", { class: "age-rules", role: "region", "aria-label": "How the verdict flips" },
-      h("div", { class: "age-rule" }, bold("Supported"), h("span", { class: "muted" }, "Same-study slope > 0 (p < 0.01), ≥2 eligible studies, ≥4 foreign calls.")),
-      h("div", { class: "age-rule" }, bold("Major driver ruled out"), h("span", { class: "muted" }, "Calibration passed & 95% upper limit ≤ 0.10 / cell by age 70 (below human LINE-1 at ~0.20).")),
-      h("div", { class: "age-rule" }, bold("Minor co-factor ruled out"), h("span", { class: "muted" }, "Calibration passed & 95% upper limit ≤ 0.01 / cell by age 70 (< 1 in 100 cells)."))),
-    h("div", { class: "age-links" },
-      h("a", { href: listHref({ tier: "all" }) }, "Overview (all calls) →"),
-      h("a", { href: address("samples") }, "Samples & queue order →"),
-      donorCount ? h("a", { href: address("donors", { all: true }) }, `Screened donors (${number(donorCount)}) →`) : null,
-      h("a", { href: address("help", { part: "m-ageing" }) }, "Ageing methods & equations →")));
+  return ageStep("ageing-map", "2. What counts here — and what stays separate",
+    "This tab filters Overview down to high-confidence non-viral foreign calls in aged primary cells, while keeping baselines and lower-confidence calls separate.",
+    h("div", { class: "age-subcard" },
+      h("h3", null, "Which calls from Overview count"),
+      ageTbl(["Source", "Role here", "Why", "Overview"], callRows)),
+    h("div", { class: "age-subcard" },
+      h("h3", null, "Which samples supply single-cell power"),
+      ageTbl(["Modality", "Credit", "Why", "Done / plan"], modRows)));
 }
 
 function viewAgeing(route) {
   const ag = ageingData();
-  const root = h("div", { class: "stack" });
+  const root = h("div", { class: "stack age-story" });
   const mod = AGE_MODS.some(([k]) => k === route.query.get("mod")) ? route.query.get("mod") : "all";
   const plethal = route.query.get("plethal") === "50" ? "50" : "15";
   const mview = ["all", "young", "old"].includes(route.query.get("mview")) ? route.query.get("mview") : "all";
@@ -130,68 +146,74 @@ function viewAgeing(route) {
   const ubShown = plethal === "50" ? kpis.ub95_70_lethal_50 : kpis.ub95_70_lethal_adj;
   const [vLabel, vCls] = AGE_VERDICT_BADGE[verdict.status] ?? ["Pending", "muted"];
   const foreignOverviewHref = listHref({ tier: "1,2", kind: "foreign_euk_te,bacterial_mge,euk_microbe_diet", group: "cohort" });
+  const donorCount = DONOR_TOTAL || CONTIGS.length;
 
   root.append(pageHead("Does foreign DNA accelerate human ageing?",
-    ["Tests whether non-viral foreign insertions accumulate in human cells with age, using only Confirmed & Probable calls. ", h("a", { href: address("help", { part: "m-ageing" }) }, "How the ageing test works →")],
+    ["A step-by-step test of whether non-viral foreign insertions accumulate in human cells with age. ", h("a", { href: address("help", { part: "m-ageing" }) }, "Full ageing math in Methods →")],
     h("div", { class: "menus" },
       h("div", { class: "choice", role: "group", "aria-label": "Modality" },
         h("span", { class: "label" }, "Modality"),
         AGE_MODS.map(([k, lbl, tip]) => tipOn(h("a", { class: "chip", href: ageingHref({ ...state, mod: k }), "aria-current": mod === k ? "true" : undefined }, lbl), tip))))));
 
-  const calText = cal.passed ? "Calibration passed ✓" : "Calibration pending";
-  const calTip = [
-    `Wave 0 viral baselines: ${cal.viral_pos_ctrl_ok ? "detected" : "pending Wave 0"}`,
-    `Inherited mobile-element recall: ${cal.germline_mei_recall != null ? `${fixed(cal.germline_mei_recall * 100, 1)}%` : "pending"} (need ≥85%)`,
-    cal.single_mol_neg_fp_per_sample != null ? `Long-read negative-control FP/sample: ${fmtRate(cal.single_mol_neg_fp_per_sample)}` : "",
-    cal.human_te_age_slope_10y != null ? `Endogenous human TE trend: ${fmtSlope(cal.human_te_age_slope_10y)} / 10 yr (comparator only)` : "",
-  ].filter(Boolean);
-  const survTip = verdict.survivorship_caveat || "Separates dividing clonal colonies from primary-tissue long reads and adjusts for cell death before sampling.";
-  const boundTip = kpis.bound_method === "feldman_cousins_bg"
-    ? "95% Poisson upper limit adjusted conservatively for hits seen in negative controls."
-    : "Exact one-sided 95% Poisson upper limit when zero negative-control hits are observed.";
-
-  const card = h("section", { class: `verdict-card v-${verdict.status || "gathering_power"}`, "aria-label": "Headline ageing verdict" },
+  const hero = h("section", { class: `verdict-card age-hero v-${verdict.status || "gathering_power"}`, "aria-label": "Headline ageing verdict" },
     h("div", { class: "vc-top" },
       h("span", { class: `vc-pill ${vCls}` }, vLabel),
-      tipOn(h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}`, tabindex: "0" }, calText), calTip),
-      tipOn(h("span", { class: "dtag info", tabindex: "0" }, "Cell-death adjustment"), survTip),
-      tipOn(h("span", { class: "dtag muted", tabindex: "0" }, kpis.bound_method === "feldman_cousins_bg" ? "Background-adjusted bound" : "Zero-background bound"), boundTip)),
+      h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Calibration passed ✓" : "Calibration pending")),
     h("h2", { class: "vc-head" }, verdict.headline || vLabel),
     h("p", { class: "vc-sub" }, verdict.summary || ""),
-    h("div", { class: "vc-kpis" },
-      tipOn(kpiBox("Cells inspected (age-70 eq.)", `${fixed(kpis.n_eff_70 ?? 0, 1)} / ${number(kpis.n_eff_70_target ?? 600)}`, `Clonal ${fixed(kpis.n_eff_70_clonal ?? 0, 1)} · Long-read ${fixed(kpis.n_eff_70_direct_lr ?? 0, 1)} (bulk excluded)`),
-        "Total diploid cell-genomes inspected, scaled by donor age / 70 so young and old samples share one yardstick."),
-      tipOn(kpiBox(`Max rate (${plethal}% cell death)`, ubShown != null ? `≤ ${fmtRate(ubShown)} / cell` : "pending", [h("a", { href: foreignOverviewHref }, plural(kpis.foreign_k ?? 0, "foreign call")), ` · ${number(kpis.n_samples_aged ?? 0)} aged samples`]),
-        "Highest plausible rate of foreign insertions per cell by age 70 (95% confidence), accounting for cells killed before sampling."),
-      tipOn(kpiBox("Same-study age trend", kpis.slope_per_10y != null ? `${fmtSlope(kpis.slope_per_10y)} / 10 yr` : "pending", `${plural(kpis.n_studies_paired ?? 0, "eligible study", "eligible studies")}${kpis.slope_p != null ? ` · p = ${fmtRate(kpis.slope_p)}` : ""}`),
-        "Average change in foreign insertions per cell for each +10 years of age within matched studies."),
-      tipOn(kpiBox("Sanity checks", `${cal.viral_pos_ctrl_ok ? "Viral ✓" : "Viral pending"} · ${number(kpis.neg_ctrl_k ?? 0)} neg ctrl`, `Inherited TE recall: ${cal.germline_mei_recall != null ? `${fixed(cal.germline_mei_recall * 100, 1)}%` : "pending (need ≥85%)"}`),
-        "Both positive controls (Wave 0 viruses and inherited human mobile elements) must pass before ruling out an ageing effect.")));
-  root.append(card, ageingMapBlock(ag));
+    h("div", { class: "age-kpis-3" },
+      kpiBox("Single-cell progress", `${fixed(kpis.n_eff_70 ?? 0, 1)} / ${number(kpis.n_eff_70_target ?? 600)} age-70 cells`, `Clonal ${fixed(kpis.n_eff_70_clonal ?? 0, 1)} · Long-read ${fixed(kpis.n_eff_70_direct_lr ?? 0, 1)}`),
+      kpiBox(`Current 95% ceiling (${plethal}% lethal)`, ubShown != null ? `≤ ${fmtRate(ubShown)} / cell` : "Waiting for clonal/HiFi", [h("a", { href: foreignOverviewHref }, plural(kpis.foreign_k ?? 0, "foreign call")), ` across ${number(kpis.n_samples_aged ?? 0)} aged samples`]),
+      kpiBox("Same-study age trend", kpis.slope_per_10y != null ? `${fmtSlope(kpis.slope_per_10y)} / 10 yr` : "Waiting for paired cohorts", `${plural(kpis.n_studies_paired ?? 0, "eligible study", "eligible studies")}${kpis.slope_p != null ? ` · p = ${fmtRate(kpis.slope_p)}` : ""}`)),
+    h("div", { class: "age-links" },
+      h("a", { href: listHref({ tier: "all" }) }, "Overview (all calls) →"),
+      h("a", { href: address("samples") }, "Samples & queue order →"),
+      donorCount ? h("a", { href: address("donors", { all: true }) }, `Screened donors (${number(donorCount)}) →`) : null,
+      h("a", { href: address("help", { part: "m-ageing" }) }, "Ageing methods & equations →")));
 
-  root.append(ageingStrataChart(ag), ageingPowerChart(ag, state), ageingLocusChart(ag), ageingMatrixChart(ag, state));
+  const flipRules = h("div", { class: "age-rules", role: "region", "aria-label": "How the verdict flips" },
+    h("div", { class: "age-rule" }, bold("Supported"), h("span", { class: "muted" }, "Same-study slope > 0 (p < 0.01), ≥2 eligible studies, ≥4 foreign calls.")),
+    h("div", { class: "age-rule" }, bold("Major driver ruled out"), h("span", { class: "muted" }, "Calibration passed & 95% upper limit ≤ 0.10 / cell by age 70 (below human LINE-1 at ~0.20).")),
+    h("div", { class: "age-rule" }, bold("Minor co-factor ruled out"), h("span", { class: "muted" }, "Calibration passed & 95% upper limit ≤ 0.01 / cell by age 70 (< 1 in 100 cells).")));
 
   const allStrata = [
     ...(ag.paired_strata ?? []).map(st => ({ ...st, kind: "Same-study trend" })),
     ...(ag.upper_bound_only_strata ?? []).map(st => ({ ...st, kind: "Upper-bound only" })),
   ];
-  if (allStrata.length) {
-    root.append(fold(`Study & stratum breakdown (${number(allStrata.length)})`, () => tableFrom({
-      head: ["Study & tissue", "Analysis role", "Modality", "Samples", "Donors", "Age-70 cells", "Foreign calls", "Neg controls", "Trend / 10 yr", "Notes"],
-      rows: allStrata.map(st => [
-        st.study_label || st.study,
-        st.kind,
-        MOD_LABEL[st.modality] ?? st.modality,
-        number(st.n_samples),
-        number(st.n_donors),
-        fixed(st.n_eff_70 ?? 0, 1),
-        st.foreign ? `${number(st.foreign.hits_y + st.foreign.hits_o)}` : number(st.foreign_k ?? 0),
-        st.neg_ctrl ? `${number(st.neg_ctrl.hits_y + st.neg_ctrl.hits_o)}` : number(st.neg_ctrl_k ?? 0),
-        st.foreign?.slope_per_10y != null ? fmtSlope(st.foreign.slope_per_10y) : "–",
-        (st.confounds ?? []).join(", ") || "clean",
-      ]),
-    }), { id: "ageing-strata-table", hint: `${number(ag.paired_strata?.length ?? 0)} eligible for trend · ${number(ag.upper_bound_only_strata?.length ?? 0)} upper-bound only` }));
-  }
+
+  root.append(
+    hero,
+    ageingCalStep(cal, kpis),
+    ageingMapStep(),
+    ageStep("ageing-trend-step", "3. Do foreign insertions rise with age?",
+      "Young and old donors are compared strictly inside the same study, tissue, modality, and prep so lab differences never fake an age trend.",
+      ageingStrataChart(ag)),
+    ageStep("ageing-power-step", "4. If not rising, how rare must they be?",
+      "Each inspected age-70 cell-genome pushes the maximum plausible rate down — crossing a dashed line rules out that hypothesis once Chapter 1 calibration passes.",
+      ageingPowerChart(ag, state, verdict.survivorship_caveat),
+      flipRules),
+    ageStep("ageing-locus-step", "5. Do surviving insertions avoid critical DNA?",
+      "If insertions into critical genes kill the cell, survivors should cluster in harmless introns or between genes — tested once ≥30 verified foreign calls arrive (excluding 26 blood-clone cancer genes).",
+      ageingLocusChart(ag)),
+    ageStep("ageing-breakdown-step", "6. Full breakdown across all calls",
+      "Includes every evidence level (Confirmed through Weak) so real biology and lab artifacts sit side by side. Click any count to inspect in Overview.",
+      ageingMatrixChart(ag, state),
+      allStrata.length ? fold(`Study & stratum breakdown (${number(allStrata.length)})`, () => tableFrom({
+        head: ["Study & tissue", "Analysis role", "Modality", "Samples", "Donors", "Age-70 cells", "Foreign calls", "Neg controls", "Trend / 10 yr", "Notes"],
+        rows: allStrata.map(st => [
+          st.study_label || st.study,
+          st.kind,
+          MOD_LABEL[st.modality] ?? st.modality,
+          number(st.n_samples),
+          number(st.n_donors),
+          fixed(st.n_eff_70 ?? 0, 1),
+          st.foreign ? `${number(st.foreign.hits_y + st.foreign.hits_o)}` : number(st.foreign_k ?? 0),
+          st.neg_ctrl ? `${number(st.neg_ctrl.hits_y + st.neg_ctrl.hits_o)}` : number(st.neg_ctrl_k ?? 0),
+          st.foreign?.slope_per_10y != null ? fmtSlope(st.foreign.slope_per_10y) : "–",
+          (st.confounds ?? []).join(", ") || "clean",
+        ]),
+      }), { id: "ageing-strata-table", hint: `${number(ag.paired_strata?.length ?? 0)} eligible for trend · ${number(ag.upper_bound_only_strata?.length ?? 0)} upper-bound only` }) : null),
+  );
 
   return finish("Ageing verdict", root, "ageing");
 }
@@ -201,14 +223,14 @@ const kpiBox = (lbl, val, sub) => h("div", { class: "age-kpi" }, h("span", { cla
 function ageingStrataChart(ag) {
   const paired = ag.paired_strata ?? [];
   const ubOnly = ag.upper_bound_only_strata ?? [];
-  return chart("ageing-strata", "Does insertion rate rise with age? (same-study comparisons)", {
-    hint: "Stays strictly inside one study, tissue, modality, prep, and sequencer (needs ≥10 aged samples spanning ≥25 yr) so lab differences never fake an age trend.",
+  return chart("ageing-strata", "Same-study age slopes", {
+    hint: paired.length ? "Requires ≥10 aged samples spanning ≥25 yr within one study, tissue, modality, prep, and sequencer." : "Waiting for ≥10 aged samples spanning ≥25 yr within one study.",
     draw: host => {
       host.replaceChildren();
       if (!paired.length) {
         host.append(h("p", { class: "muted small" }, ubOnly.length
-          ? `${plural(ubOnly.length, "study group")} processed so far — waiting for ≥10 aged samples spanning ≥25 years inside one study before drawing an age slope. Narrow-age studies still count toward the power curve below.`
-          : "Waiting for processed aged samples. Once a single study has ≥10 aged samples spanning ≥25 years, its age trend appears here; narrow-age studies still count toward the power curve below."));
+          ? `${plural(ubOnly.length, "study group")} processed so far — narrow-age studies still count toward the power curve in Chapter 4.`
+          : "Waiting for processed aged samples. Narrow-age studies still count toward the power curve in Chapter 4."));
         return;
       }
       const w = widthOf(host), rowH = 38, left = Math.min(260, Math.round(w * 0.34)), right = 96, topPad = 24, botPad = 34;
@@ -238,10 +260,10 @@ function ageingStrataChart(ag) {
   });
 }
 
-function ageingPowerChart(ag, state) {
+function ageingPowerChart(ag, state, survCaveat) {
   const pc = ag.power_curve ?? {}, pts = pc.points ?? [], field = state.plethal === "50" ? "ub95_70_lethal_50" : "ub95_70_lethal_adj";
-  return chart("ageing-power", "How rare must foreign insertions be? (power & falsification curve)", {
-    hint: "Moving right inspects more age-70 cell-genomes and pushes the maximum plausible rate down. Crossing a dashed bar rules out that hypothesis once calibration passes.",
+  return chart("ageing-power", "Power & falsification curve", {
+    hint: survCaveat ? tipOn(h("span", { class: "tipq", tabindex: "0" }, "About dividing vs. senescent cells & cell-death allowance"), survCaveat) : "95% upper limit against age-70 cell-genomes inspected.",
     actions: h("div", { class: "choice", role: "group", "aria-label": "Cell-death allowance" },
       h("span", { class: "label" }, "Cell-death allowance"),
       [["15", "15% lethal (default)", "Assumes 15% of foreign insertions kill the cell before sampling (inflates upper limit by ×1.18)."],
@@ -297,8 +319,8 @@ function ageingPowerChart(ag, state) {
 
 function ageingLocusChart(ag) {
   const ls = ag.locus_selection ?? {};
-  return chart("ageing-locus", "Do surviving insertions avoid critical DNA? (harmless vs. essential spots)", {
-    hint: "If insertions into critical genes kill the cell, surviving calls should cluster in harmless introns or between genes. Excludes 26 blood-clone cancer genes (DNMT3A, TET2, etc.).",
+  return chart("ageing-locus", "Harmless vs. essential DNA compartments", {
+    hint: "Excludes 26 blood-clone cancer genes (DNMT3A, TET2, ASXL1, etc.).",
     draw: host => {
       host.replaceChildren();
       const ch = ls.ch_drivers_excluded?.count ?? 0;
@@ -328,8 +350,8 @@ function ageingMatrixChart(ag, state) {
   const mm = ag.mechanism_matrix ?? {};
   const rows = mm.rows ?? [], cols = mm.cols ?? [];
   const mat = mm[state.mview] ?? mm.all ?? [];
-  return chart("ageing-matrix", "How every call breaks down (mechanism × donor category)", {
-    hint: "Shows all evidence levels (Confirmed through Weak) so real biology and artifacts sit side by side. Click any count to open those calls in Overview.",
+  return chart("ageing-matrix", "Mechanism × donor category", {
+    hint: "Click any count to open those calls in Overview.",
     actions: h("div", { class: "choice", role: "group", "aria-label": "Age split" },
       [["all", "All ages"], ["young", "Younger (< median)"], ["old", "Older (≥ median)"]].map(([k, lbl]) => h("a", { class: "chip", href: ageingHref({ ...state, mview: k }), "aria-current": state.mview === k ? "true" : undefined }, lbl))),
     draw: host => {

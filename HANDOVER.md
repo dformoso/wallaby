@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-27 ~22:32 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
+> **Snapshot:** `2026-12-28 ~09:38 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -35,8 +35,9 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `665,779 B`).
-- Top-level **`Ageing`** tab (`#/ageing`, alias `#/verdict`, `41-ageing.js`): plain-English 4-state verdict card, 2-gate calibration (`Wave 0 viral baselines` + `inherited MEI recall ≥85%`), cell-death adjustment, `"How this page maps to the rest of Wallaby"` bridge block (`#ageing-map` linking exact Overview `tally()` counts, modality credit, and verdict-flip rules), 4 `chart()` views, URL-hash-only filters (zero `localStorage`), paired with `#m-ageing` on Methods (`49-help.js`). Pooled `drawOverviewAge()` retired.
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `672,286 B`).
+- Top-level **`Ageing`** tab (`#/ageing`, alias `#/verdict`, `41-ageing.js`): calm 6-chapter narrative (`age-story`), 3-KPI hero card, stacked full-width Overview/modality mapping tables (`#ageing-map`), URL-hash-only filters (zero `localStorage`), paired with `#m-ageing` on Methods (`49-help.js`) and an aligned visual mini-dashboard on Overview's `Age Analysis` tab (`32-overview.js`, `drawOverviewAge`).
+- Donor deduplication (`tools/dedup_screen_v5.py` → `data/ref_genomes/screen_v5/donor_aliases.json`, wired into `wallaby/results.py` `assemble()` and `rerank()`): merges `176` exact/≥98% 25-mer duplicate donors into their cleanest names (`28,487` → `28,311` unique canonical donors, incl. `NC_001802.1` → `K03455.1` `HIV-1` and `gnl|uv|J02400.1:1-5243-49` → `NC_001669.1` `SV40`) without touching live `donors.fa` or `scan_key`.
 - **`#/samples`:** Displays ALL planned + processed rows in exact processing order (`#`, `Wave` badge, Status filter bar `All/Processed/Running/Queued/Failed`), with processed (`done`) rows outlined in green (`tr.processed-row`).
 - **`#/run`:** Gantt bars and live **Dataset progress** bars display percentage (`0%–100%`) directly on each bar, with SRR / sample ID shown strictly on hover.
 - Plain English, concise, **no walls of text** — prefer bullets, tables, stat cards, and hover tooltips (viruses, genes, donors, BioSample metadata, metrics).

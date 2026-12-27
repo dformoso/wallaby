@@ -1036,10 +1036,58 @@ const ageRangeOf = code => {
 };
 
 function drawOverviewAge(host) {
-  const ag = DOC?.ageing, v = ag?.verdict, k = ag?.kpis;
-  const note = k
-    ? `Age-70 cell-genomes: ${fixed(k.n_eff_70 ?? 0, 1)} / ${number(k.n_eff_70_target ?? 600)}${k.ub95_70_lethal_adj != null ? ` · 95% upper bound ${fixed(k.ub95_70_lethal_adj, 3)} / cell` : ""}.`
-    : "Within-study age slopes and exact Poisson bounds replace pooled scatter plots.";
-  host.append(h("div", { class: "age-panel" },
-    h("p", { class: "small" }, v?.headline ? [bold(`${v.headline}. `), note] : note, " ", h("a", { class: "main", href: address("ageing") }, "Open the Ageing Verdict page →"))));
+  const ag = DOC?.ageing;
+  const cta = h("a", { class: "btn", href: address("ageing") }, "Open the Ageing Verdict page →");
+  if (!ag) {
+    host.append(h("div", { class: "age-ov" },
+      h("div", { class: "age-ov-head" },
+        h("p", { class: "small muted" }, "Within-study age trends and exact Poisson bounds replace pooled scatter plots."), cta)));
+    return;
+  }
+  const v = ag.verdict ?? {}, k = ag.kpis ?? {}, cal = ag.calibration ?? {}, pc = ag.power_curve ?? {}, pts = pc.points ?? [];
+  const badges = { gathering_power: ["Gathering data", "info"], supported: ["Supported", "bad"], ruled_out_driver: ["Major driver ruled out", "ok"], ruled_out_minor: ["Ruled out", "ok"] };
+  const [vLabel, vCls] = badges[v.status] ?? ["Pending", "muted"];
+  const target = Math.max(1, k.n_eff_70_target ?? 600), ne70 = k.n_eff_70 ?? 0, pct = clamp(ne70 / target * 100, 0, 100);
+  const w = Math.min(560, availW(host)), hh = 178, mL = 48, mR = 16, mT = 14, mB = 34, pW = Math.max(120, w - mL - mR), pH = hh - mT - mB;
+  const xMin = Math.log10(1), xMax = Math.log10(Math.max(2000, pc.target?.n_eff_70 ?? 600)), yMin = Math.log10(0.001), yMax = Math.log10(5);
+  const sx = ne => mL + ((clamp(Math.log10(Math.max(1, ne)), xMin, xMax) - xMin) / (xMax - xMin)) * pW;
+  const sy = val => mT + pH - ((clamp(Math.log10(Math.max(0.001, val)), yMin, yMax) - yMin) / (yMax - yMin)) * pH;
+  const miniSvg = pts.length ? (() => {
+    const svg = s("svg", { class: "chart age-ov-svg", width: w, height: hh, viewBox: `0 0 ${w} ${hh}`, role: "img", "aria-label": "Ageing falsification curve preview" });
+    for (const yv of [0.001, 0.01, 0.1, 1]) {
+      const yy = sy(yv);
+      svg.append(s("line", { class: "grid", x1: mL, x2: mL + pW, y1: yy, y2: yy }), s("text", { x: mL - 6, y: yy + 4, "text-anchor": "end", class: "num age-ax" }, String(yv)));
+    }
+    for (const xv of [1, 10, 100, 600, 2000]) svg.append(s("text", { x: sx(xv), y: mT + pH + 14, "text-anchor": "middle", class: "num age-ax" }, number(xv)));
+    for (const [val, lbl, col] of [[0.2, "human L1 (~0.20)", "var(--ink-3)"], [pc.thresh_driver ?? 0.1, "0.10 driver", "var(--warn)"], [pc.thresh_minor ?? 0.01, "0.01 minor", "var(--ok)"]]) {
+      const yy = sy(val);
+      svg.append(s("line", { x1: mL, x2: mL + pW, y1: yy, y2: yy, stroke: col, "stroke-dasharray": "5 3", "stroke-width": 1.2 }),
+        s("text", { x: mL + pW - 4, y: yy - 3, "text-anchor": "end", class: "halo", style: { fill: col } }, lbl));
+    }
+    svg.append(s("polyline", { points: pts.map(p => `${sx(p.n_eff_70).toFixed(1)},${sy(p.ub95_70_lethal_adj ?? p.ub95_70).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--t1)", "stroke-width": 2.2 }));
+    if (pc.current?.n_eff_70 > 0 && pc.current?.ub95_70_lethal_adj != null) svg.append(s("circle", { cx: sx(pc.current.n_eff_70), cy: sy(pc.current.ub95_70_lethal_adj), r: 5, fill: "var(--donor)", stroke: "var(--bg)", "stroke-width": 1.6 }));
+    if (pc.target?.n_eff_70 > 0 && pc.target?.ub95_70_lethal_adj != null) svg.append(s("circle", { cx: sx(pc.target.n_eff_70), cy: sy(pc.target.ub95_70_lethal_adj), r: 4.5, fill: "var(--bg)", stroke: "var(--ok)", "stroke-width": 1.8 }));
+    svg.append(s("text", { x: mL + pW / 2, y: hh - 5, "text-anchor": "middle", class: "age-ax" }, "Age-70 cell-genomes inspected (log)"));
+    return svg;
+  })() : h("p", { class: "muted small" }, "Power curve appears once samples are evaluated.");
+
+  host.append(h("div", { class: "age-ov" },
+    h("div", { class: "age-ov-head" },
+      h("div", null,
+        h("div", { class: "vc-top" }, h("span", { class: `vc-pill ${vCls}` }, vLabel), bold(v.headline || vLabel)),
+        v.summary ? h("p", { class: "small muted" }, v.summary) : null),
+      cta),
+    h("div", { class: "age-ov-grid" },
+      h("div", { class: "stack-s" }, h("h3", null, "Power & falsification preview"), miniSvg),
+      h("div", { class: "age-ov-stats" },
+        h("div", { class: "age-ov-row" },
+          h("div", { class: "age-check-top" }, bold("Single-cell progress"), h("span", { class: "num small" }, `${fixed(ne70, 1)} / ${number(target)}`)),
+          h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(Math.round(ne70)), "aria-valuemax": String(target) }, h("i", { style: { width: `${pct.toFixed(1)}%` } })),
+          h("small", { class: "muted" }, `Clonal ${fixed(k.n_eff_70_clonal ?? 0, 1)} · Long-read ${fixed(k.n_eff_70_direct_lr ?? 0, 1)} (bulk excluded)`)),
+        h("div", { class: "age-ov-row" },
+          h("div", { class: "age-check-top" }, bold("Calibration checks"), h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending")),
+          h("small", { class: "muted" }, `Viral baselines ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · Inherited TE recall ${cal.germline_mei_recall != null ? `${fixed(cal.germline_mei_recall * 100, 1)}%` : "pending"} · ${number(k.neg_ctrl_k ?? 0)} neg ctrl`)),
+        h("div", { class: "age-ov-row" },
+          h("div", { class: "age-check-top" }, bold("Ageing signal"), h("span", { class: "num small" }, plural(k.foreign_k ?? 0, "foreign call"))),
+          h("small", { class: "muted" }, `${number(k.n_samples_aged ?? 0)} aged samples · ${plural(k.n_studies_paired ?? 0, "same-study cohort")}`))))));
 }

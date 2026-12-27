@@ -892,3 +892,12 @@ tr.queued-row{opacity:0.72}
 .age-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s-2);padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--tint);font-size:var(--f-1)}
 .age-rule{display:grid;gap:2px}.age-links{display:flex;flex-wrap:wrap;gap:10px 16px;font-size:var(--f-1)}
 .age-comp-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.age-story{gap:var(--s-6)}
+.age-step{display:grid;gap:var(--s-3);padding-top:var(--s-4);border-top:1px solid var(--line)}
+.age-step-lead{margin:0;color:var(--ink-2);max-width:78ch}
+.age-checks-3,.age-kpis-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s-3)}
+.age-check{display:grid;gap:6px;padding:var(--s-3);border:1px solid var(--line);border-radius:10px;background:var(--tint)}
+.age-check-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.age-subcard{display:grid;gap:var(--s-2)}
+.age-ov{display:grid;gap:var(--s-3)}.age-ov-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}.age-ov-grid{display:grid;grid-template-columns:minmax(280px,1.25fr) minmax(240px,1fr);gap:var(--s-4);align-items:start}@media (max-width:860px){.age-ov-grid{grid-template-columns:1fr}}
+.age-ov-stats{display:grid;gap:var(--s-2)}.age-ov-row{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--tint)}

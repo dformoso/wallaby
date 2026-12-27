@@ -3560,11 +3560,15 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     dom.redrawAll();
     const earlyTxt = early.textContent;
     assert.ok(early.findAll(n => n.attrs.id === "ageing-map").length === 1, "renders #ageing-map bridge block");
-    assert.ok(earlyTxt.includes("Does foreign DNA accelerate human ageing?") && earlyTxt.includes("How this page maps to the rest of Wallaby"), "plain-English titles present");
+    assert.ok(earlyTxt.includes("Does foreign DNA accelerate human ageing?") && earlyTxt.includes("1. First, prove our detectors work") && earlyTxt.includes("2. What counts here — and what stays separate") && earlyTxt.includes("3. Do foreign insertions rise with age?") && earlyTxt.includes("4. If not rising, how rare must they be?") && earlyTxt.includes("5. Do surviving insertions avoid critical DNA?") && earlyTxt.includes("6. Full breakdown across all calls"), "all 6 numbered narrative chapters present");
     assert.ok(earlyTxt.includes("Clonal colonies / organoids") && earlyTxt.includes("1 WGA excl.") && earlyTxt.includes("Major driver ruled out"), "modality credit, WGA excl., and verdict rules shown");
     assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("#/insertions")).length >= 1, "links to #/insertions");
     assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("part=m-ageing")).length >= 1, "links to #/help?part=m-ageing");
     assert.doesNotMatch(earlyTxt, /\b(?:Tier\s*[1-4]|T[1-4]|3-regime survivorship|Garwood UB)\b/, "early Ageing tab contains no jargon");
+    const ovAge = new FakeNode("div"); ovAge.clientWidth = 900;
+    dom.drawOverviewAge(ovAge);
+    assert.ok(ovAge.textContent.includes("Open the Ageing Verdict page"), "Overview age preview links to #/ageing");
+    assert.ok(ovAge.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-ov-svg")).length === 1, "Overview age preview renders mini power curve SVG");
 
     // Populated ruled_out_minor + powered locus_selection + paired_strata state
     dom.adopt({

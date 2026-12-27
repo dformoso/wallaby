@@ -340,7 +340,7 @@ def strip_js_comments(text):
     return "".join(out)
 
 # The library calls some viruses by the name of their file; the page writes them as people do. The same list is in site/js/10-model.js.
-VIRUS_NAMES = {"hpv16": "HPV16", "hpv18": "HPV18", "hbv": "HBV", "htlv1": "HTLV-1", "ebv": "EBV", "kshv": "KSHV", "hhv6a": "HHV-6A", "hhv6b": "HHV-6B", "mcpyv": "MCPyV", "sv40": "SV40", "aav2": "AAV2", "hadv5": "HAdV-5"}
+VIRUS_NAMES = {"hpv16": "HPV16", "hpv18": "HPV18", "hbv": "HBV", "htlv1": "HTLV-1", "ebv": "EBV", "kshv": "KSHV", "hhv6a": "HHV-6A", "hhv6b": "HHV-6B", "mcpyv": "MCPyV", "sv40": "SV40", "aav2": "AAV2", "hadv5": "HAdV-5", "hpv31": "HPV31", "hpv33": "HPV33", "hpv45": "HPV45", "hpv52": "HPV52", "hpv58": "HPV58", "bkpyv": "BKPyV", "jcpyv": "JCPyV", "b19v": "B19V", "phage_lambda": "Phage λ", "phage_mu": "Phage Mu", "phage_p1": "Phage P1", "crassphage": "crAssphage"}
 
 
 def scripts():
