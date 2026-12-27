@@ -18,7 +18,6 @@ function statusTag(transfer) {
 }
 function extraTags(transfer) {
   const tag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip), out = [];
-  if (transfer.grade === "publication_proven") out.push(tag("ok", "Proven", "Publication-grade Proven: ≥2–3 uninterrupted long reads + PCR+Sanger or cis Hi-C"));
   if (transfer.source === "assembled") out.push(tag("info", "Assembled", "Assembled directly from clipped reads without a reference library, then matched by sequence search"));
   const m = transfer.meth;
   if (m) {

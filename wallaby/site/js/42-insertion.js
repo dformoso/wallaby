@@ -454,14 +454,14 @@ function viewInsertion(route) {
       : transfer.human_repeat ? { label: "Repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `${number(transfer.human_repeat.distance)} bp from`} ${transfer.human_repeat.family}`, note: transfer.human_repeat.name } : null,
     transfer.source === "assembled" ? { label: "Source", value: "Ref-free assembled", note: transfer.assembly?.classification?.top_hit ? `MMseqs2/k-mer: ${transfer.assembly.classification.top_hit}` : "Unclassified contig" } : null,
     transfer.meth ? { label: "Long reads / 5mC", value: `${number(transfer.meth.n_span ?? 0)} span (${number(transfer.meth.n_duplex ?? 0)} duplex, ${number(transfer.meth.n_simplex_q20 ?? 0)} Q20+)`, note: transfer.meth.cgi_masked ? `CGI-masked · ${number(transfer.meth.n_cpg ?? 0)} CpG` : `5mC host ${transfer.meth.host_pct ?? "–"}% vs ins ${transfer.meth.ins_pct ?? "–"}% · ${number(transfer.meth.n_cpg ?? 0)} CpG${transfer.meth.ok === true ? " ✓" : transfer.meth.ok === false ? " (discordant)" : ""}` } : null,
-    transfer.grade === "publication_proven" || transfer.hic?.cis_confirmed ? { label: "Orthogonal proof", value: transfer.grade === "publication_proven" ? "Publication-grade Proven" : "cis Hi-C confirmed", note: transfer.hic?.cis_confirmed ? `cis ${number(transfer.hic.cis_contacts)} vs trans ${number(transfer.hic.trans_contacts)} (${transfer.hic.ratio}×)` : "clonal PCR + Sanger" } : null,
+    transfer.hic?.cis_confirmed ? { label: "Orthogonal proof", value: "cis Hi-C confirmed", note: `cis ${number(transfer.hic.cis_contacts)} vs trans ${number(transfer.hic.trans_contacts)} (${transfer.hic.ratio}×)` } : null,
   ])));
   const mCard = methCard(transfer.meth);
   if (mCard) root.append(mCard);
   const aCard = assemblyCard(transfer);
   if (aCard) root.append(aCard);
 
-  // everything else is here, closed
+  // supporting sections below the reads graph, expanded by default
   const near = (BY_CHR.get(transfer.chr) ?? []).filter(other => other !== transfer && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   const teFp = transfer.te_fingerprint;
   const teFold = teFp ? fold("Mechanistic fingerprint (TSD & termini)", () => h("div", { class: "stack-s" },
@@ -473,18 +473,18 @@ function viewInsertion(route) {
       { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp < 0 ? `${number(-teFp.observed_tsd_bp)} bp del` : `${teFp.observed_tsd_bp} bp`}${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0] === teFp.expected_tsd[1] ? teFp.expected_tsd[1] : `${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]}`} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
       { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
       teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,
-    ])), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " "), open: Boolean(teFp.termini_ok || teFp.observed_tsd_bp != null) }) : null;
+    ])), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " "), open: true }) : null;
   const bal = evidenceBalance(transfer);
   root.append(h("div", { class: "folds" },
     teFold,
-    fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstCount)} against · charts, table & rules`, open: Boolean(bal.tension && v.tier >= 1 && v.tier <= 2) }),
-    fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed`, counted: true }),
-    fold("Joins", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
-    several || SAMPLES.length > 1 ? fold("Samples", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: several }) : null,
-    ANNOTATED || transfer.gene_models?.length ? fold("Nearby genes", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,
-    CONTIGS.length ? fold(`Where on ${shortLabel}`, () => donorInside(transfer), { id: "donor", hint: v.joinText ? v.joinText.split(":").at(-1) : "" }) : null,
-    v.donors.length > 1 ? fold("Other donors", () => h("ul", { class: "plain" }, v.donors.map(([name, fragments]) => h("li", null, tipOn(h("a", { href: donorHref(name) }, donorShortLabel(name, 36)), () => donorHoverLines(name)), `: ${plural(fragments, "fragment")}`))), { id: "donors-here", hint: plural(v.donors.length, "donor") }) : null,
-    near.length ? fold("Nearby insertions", () => nearbyInside(transfer, near), { id: "near", hint: `${number(near.length)} within 50 kb` }) : null));
+    fold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstCount)} against · charts, table & rules`, open: true }),
+    fold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed`, open: true, counted: true }),
+    fold("Joins", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join"), open: true }),
+    several || SAMPLES.length > 1 ? fold("Samples", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: true }) : null,
+    ANNOTATED || transfer.gene_models?.length ? fold("Nearby genes", () => genesInside(transfer), { id: "genes", hint: spotText(transfer), open: true }) : null,
+    CONTIGS.length ? fold(`Where on ${shortLabel}`, () => donorInside(transfer), { id: "donor", hint: v.joinText ? v.joinText.split(":").at(-1) : "", open: true }) : null,
+    v.donors.length > 1 ? fold("Other donors", () => h("ul", { class: "plain" }, v.donors.map(([name, fragments]) => h("li", null, tipOn(h("a", { href: donorHref(name) }, donorShortLabel(name, 36)), () => donorHoverLines(name)), `: ${plural(fragments, "fragment")}`))), { id: "donors-here", hint: plural(v.donors.length, "donor"), open: true }) : null,
+    near.length ? fold("Nearby insertions", () => nearbyInside(transfer, near), { id: "near", hint: `${number(near.length)} within 50 kb`, open: true }) : null));
   return finish(`${shortLabel} in ${v.name}, insertion ${transfer.id}`, root, "reads");
 }
 let lastInsertion = null; // the insertion that "Reads" in the top bar goes back to
@@ -504,6 +504,6 @@ function viewPlace(route) {
     block("Numbers", { id: "numbers" }, facts([
       { label: "Crossing pairs", term: "crossing", value: number(locus.pairs), note: plural(locus.fragments, "distinct fragment") }, { label: "Fit only here", term: "sure", value: number(locus.unique) },
       { label: "Chimeric reads", term: "chimeric", value: number(locus.split) }, { label: "Hybrid pairs", term: "hybrid", value: number(locus.discordant) }, { label: "By chance", term: "chance", value: chanceWords(locus.log10_e) }])),
-    h("div", { class: "folds" }, fold("Joins", () => joinsTable((locus.breakpoints ?? []).slice(0, 9), locus.chr, reads.donor), { id: "joins", hint: plural(locus.breakpoints?.length ?? 0, "join") })));
+    h("div", { class: "folds" }, fold("Joins", () => joinsTable((locus.breakpoints ?? []).slice(0, 9), locus.chr, reads.donor), { id: "joins", hint: plural(locus.breakpoints?.length ?? 0, "join"), open: true })));
   return finish(`Place ${locus.chr}:${number(locus.start)}`, root, "insertions");
 }

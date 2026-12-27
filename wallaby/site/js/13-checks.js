@@ -214,7 +214,6 @@ const EVIDENCE_FACTORS = [
         f.push(`Exact join read through by ${plural(p.split, "split fragment")}${r}${sh}`);
       }
       if (t.meth?.n_span >= 2) f.push(`Long-read span: ${number(t.meth.n_span)} uninterrupted read(s)${t.meth.n_duplex ? ` (${number(t.meth.n_duplex)} duplex)` : ""}`);
-      if (t.grade === "publication_proven") f.push("Publication-grade Proven (long reads + orthogonal confirmation)");
       return evOut(f, a, "", b);
     },
   },

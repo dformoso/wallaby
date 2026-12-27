@@ -282,7 +282,7 @@ def test_rerank_accepts_additive_sidecars():
     hic_sidecar = {"1": {"cis_confirmed": True, "cis_contacts": 9, "trans_contacts": 1, "ratio": 9.0}}
     rerank(doc, longread_sidecar=lr_sidecar, hic_sidecar=hic_sidecar)
     tr = doc["transfers"][0]
-    assert tr["grade"] == "publication_proven"
+    assert tr["tier"] == 1 and "grade" not in tr
     assert tr["meth"]["n_duplex"] == 1
     assert len(doc["loci"][0]["long_reads"]) == 1
     # Ensure FORMAT=1 pack/unpack preserves transfer.meth and locus.long_reads verbatim
@@ -476,9 +476,9 @@ def test_round10_standalone_extra_loci_does_not_collide_sidecar_id():
         "split": 5, "discordant": 0, "shared": 0, "unique": 5, "score": 10.0, "confidence": "medium",
         "donor": [1, 80], "viruses": {"HIV-1": 5}, "breakpoints": [bp2], "detail": [],
     }]
-    lr_sc = {"1": {"meth": {"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "host_pct": 70.0, "ins_pct": 68.0, "n_cpg": 10, "ok": True, "cgi_masked": False}, "clonal_pcr_confirmed": True}}
+    lr_sc = {"1": {"meth": {"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "host_pct": 70.0, "ins_pct": 68.0, "n_cpg": 10, "ok": True, "cgi_masked": False}}}
     hic_sc = {"1": {"cis_confirmed": True, "cis_contacts": 8, "trans_contacts": 1, "ratio": 8.0}}
     rerank(doc, extra_loci=standalone, longread_sidecar=lr_sc, hic_sidecar=hic_sc)
     by_chr = {t["chr"]: t for t in doc["transfers"]}
     assert by_chr["chr1"]["meth"]["n_cpg"] == 10 and by_chr["chr1"]["hic"]["cis_confirmed"] is True
-    assert "meth" not in by_chr["chr2"] and "hic" not in by_chr["chr2"] and not by_chr["chr2"].get("clonal_pcr_confirmed")
+    assert "meth" not in by_chr["chr2"] and "hic" not in by_chr["chr2"]

@@ -768,18 +768,6 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             transfer["tier"] = 4
         if before <= 2 < transfer["tier"]:
             transfer["held"] = before  # the rule as it was made it Confirmed or Probable: its reads stay for the page (results.py keep_reads)
-        # Publication-grade Proven badge above Tier 1 (never renumbers tiers 1-4)
-        hic = transfer.get("hic") or {}
-        if (
-            transfer["tier"] == 1
-            and not artifact_cap
-            and not kitome_hits
-            and not contig_unverified
-            and not long_mh_cap
-            and has_lr_span
-            and (transfer.get("clonal_pcr_confirmed") is True or hic.get("cis_confirmed") is True)
-        ):
-            transfer["grade"] = "publication_proven"
         transfer["tier_label"] = LABELS[transfer["tier"]]
         transfer["why"] = explain(transfer, total, donor, noise, labels, calling, checked, control if transfer.get("held") else ())
         transfer["flags"] = warn(transfer, members, calling, control if transfer.get("held") else (), contig_kind=contig_kind)

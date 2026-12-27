@@ -2296,7 +2296,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const bpL = { flank: "L", recipient: 1000, donor: 50, donor_chrom: "hiv1", orientation: "+", fragments: 6, split: 6, clipped: 0, reach: [70, 70] };
     dom.adopt({
       ...documentOf(NEW_LEGEND, [
-        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 900, stop: 1100, samples: ["S_ONT"], n_samples: 1, grade: "publication_proven", meth: { n_span: 3, n_simplex_q20: 2, n_duplex: 1, host_pct: 78, ins_pct: 72, n_cpg: 28, ok: true, cgi_masked: false }, breakpoint: bpL, joins: [bpL], loci: ["S_ONT:1"] },
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 900, stop: 1100, samples: ["S_ONT"], n_samples: 1, meth: { n_span: 3, n_simplex_q20: 2, n_duplex: 1, host_pct: 78, ins_pct: 72, n_cpg: 28, ok: true, cgi_masked: false }, breakpoint: bpL, joins: [bpL], loci: ["S_ONT:1"] },
         { ...engineCall(2, { tier: 2 }), virus: "is_x", chr: "chrM", start: 200, stop: 400, samples: ["S_CL"], n_samples: 1, source: "assembled", compartment: "mitochondrial", breakpoint: bpL, joins: [bpL], loci: ["S_CL:2"] },
       ]),
       donor: { name: "panel", length: 12000, genes: [{ contig: "is_x", name: "IS_cass", start: 1, end: 500, strand: "+", kind: "IS" }, { contig: "is_x", name: "phage_arm", start: 501, end: 1500, strand: "+", kind: "phage" }], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }, { name: "is_x", label: "IS_Phage", kind: "bacterial_te", length: 1500 }] },
@@ -2315,9 +2315,9 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.count({ comp: "mitochondrial", tier: "all" }), 1);
     assert.equal(dom.count({ source: "library", comp: "nuclear", tier: "all" }), 1);
     const t1 = dom.TRANSFERS.find(t => t.id === 1), t2 = dom.TRANSFERS.find(t => t.id === 2);
-    // extraTags keeps statusTag untouched while emitting Proven, 5mC ✓, Assembled
+    // extraTags keeps statusTag untouched while emitting 5mC ✓, Assembled (no Proven badge)
     const ex1 = dom.extraTags(t1).map(n => n.textContent);
-    assert.ok(ex1.includes("Proven") && ex1.includes("5mC ✓"), `extraTags t1: ${JSON.stringify(ex1)}`);
+    assert.ok(ex1.includes("5mC ✓") && !ex1.includes("Proven"), `extraTags t1: ${JSON.stringify(ex1)}`);
     assert.ok(dom.extraTags(t2).map(n => n.textContent).includes("Assembled"));
     // Modality & context orthogonal to 5 MECE SAMPLE_GROUPS
     same(api.SAMPLE_GROUPS.map(g => g.key), ["control_cell_line", "control_primary", "primary_blood", "primary_solid", "primary_tumor"]);
@@ -2336,7 +2336,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // Methods page includes #m-addons and #m-longread with SVGs
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
     assert.ok(help.findAll(n => n.attrs.id === "m-addons").length === 1 && help.findAll(n => n.attrs.id === "m-longread").length === 1, "Methods includes #m-addons and #m-longread");
-    assert.ok(help.textContent.includes("Profile B .wra.cram keeps") && help.textContent.includes("Publication-grade Proven") && help.textContent.includes("bacterial 6mA/4mC"));
+    assert.ok(help.textContent.includes("Profile B .wra.cram keeps") && help.textContent.includes("5 false-positive guards") && help.textContent.includes("bacterial 6mA/4mC"));
   });
   check("Chromosomes dense binning, unplaced contig folding, and .chr-bar space separation (no '122' gluing in #/check)", () => {
     const denseTransfers = [];
@@ -2471,7 +2471,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   check("Phase 1 & 2 add-ons: modality/context/proof filters, overview modes, long-read/5mC/assembly cards, sentinel QC, and Run add-ons panel", () => {
     dom.adopt({
       ...documentOf(NEW_LEGEND, [
-        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 100, stop: 300, samples: ["S1"], n_samples: 1, loci: ["L1"], grade: "publication_proven", meth: { n_span: 3, n_duplex: 2, n_simplex_q20: 1, host_pct: 64.2, ins_pct: 58.1, n_cpg: 24, ok: true, cgi_masked: false } },
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 100, stop: 300, samples: ["S1"], n_samples: 1, loci: ["L1"], meth: { n_span: 3, n_duplex: 2, n_simplex_q20: 1, host_pct: 64.2, ins_pct: 58.1, n_cpg: 24, ok: true, cgi_masked: false } },
         { ...engineCall(2, { tier: 2 }), virus: "kshv", chr: "chr2", start: 500, stop: 700, samples: ["S2"], n_samples: 1, loci: [], source: "assembled", assembly: { assembly_mode: "two_flank_stubs", merged: false, contig_len: 320, tsd_bp: 5, max_depth: 11, mean_agreement: 0.95, contig_seq: "ACGTACGTACGT", classification: { status: "known_match", top_hit: "VIRAL|NC_032111.1", pident: 93.4, evalue: 1.2e-24, bits: 115, source: "mmseqs2" } } },
         { ...engineCall(3, { tier: 2 }), virus: "hiv1", chr: "chr3", start: 800, stop: 900, samples: ["S3"], n_samples: 1, loci: [] },
       ]),
@@ -2491,7 +2491,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.count({ ctx: "mucosal" }), 2);
     assert.equal(dom.count({ proof: "longread" }), 1);
     assert.equal(dom.count({ proof: "meth_ok" }), 1);
-    assert.equal(dom.count({ proof: "proven" }), 1);
+    assert.ok(!dom.proofChips({ tier: "all" }).textContent.includes("Proven"), "proofChips omits Proven");
     assert.equal(dom.count({ proof: "assembled" }), 1);
     const mcEl = dom.modChips({ tier: "all" });
     assert.ok(mcEl.textContent.includes("ONT") && mcEl.textContent.includes("Clonal") && mcEl.textContent.includes("HiFi"), `modChips should show core modalities incl. 0-sample HiFi: ${mcEl.textContent}`);
@@ -3442,8 +3442,31 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   check("Methods page uses plain-English evidence levels without Tier 1-4 or internal code jargon", () => {
     const txt = dom.viewHelp({ query: new URLSearchParams() }).node.textContent;
     assert.doesNotMatch(txt, /\b(?:Tier\s*[1-4]|T[1-4]|tier=3|sentinel\.py|q_mode|baseq_mean|vector_risk|1Md_1Mr|bp\.donor_chrom)\b/, "Methods leaks tier/code jargon");
-    assert.ok(txt.includes("Above Confirmed: Publication-grade Proven & 5 false-positive guards"), "Methods Proven card heading updated");
+    assert.ok(txt.includes("5 false-positive guards"), "Methods false-positive guards card heading updated");
+    assert.ok(!txt.includes("Publication-grade Proven") && !txt.includes("Above Confirmed"), "Methods removes Publication-grade Proven / Above Confirmed");
     assert.ok(txt.includes("Caps at Possible"), "Methods caution pills use plain-English level cap");
+  });
+  check("Reads page expands all main sections below the reads graph by default", () => {
+    const bpL = { flank: "L", recipient: 1000, donor: 50, donor_chrom: "hiv1", orientation: "+", fragments: 5, split: 5, clipped: 0, reach: [70, 70] };
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 900, stop: 1100, genes: "GENE1", samples: ["S1"], n_samples: 1, breakpoint: bpL, joins: [bpL], loci: ["S1:1"], te_fingerprint: { family: "HIV-1", class: "retrovirus", verdict: "unresolved", terminal: "LTR", termini_ok: null, left_at_end: null, right_at_end: null, observed_tsd_bp: null, expected_tsd: [5, 5], vector_risk: false } },
+      ]),
+      donor: { name: "panel", length: 10000, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }] },
+      recipient: { name: "hg38", chromosomes: [["chr1", 100000]] },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
+      loci: [{ key: "S1:1", id: 1, chr: "chr1", start: 900, stop: 1100, sample: "S1", pairs: 5, fragments: 5, split: 5, discordant: 0, shared: 0, breakpoints: [bpL], detail: [] }],
+    });
+    const insNode = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    const folds = insNode.findAll(n => n.tag === "details" && (n.attrs.class ?? "").split(/\s+/).includes("fold"));
+    assert.ok(folds.length >= 6, `expected >= 6 folds on viewInsertion, got ${folds.length}`);
+    for (const f of folds) {
+      assert.ok("open" in f.attrs, `fold #${f.attrs.id} should be open by default`);
+      assert.ok(f.findAll(n => (n.attrs.class ?? "") === "inside")[0].children.length > 0, `fold #${f.attrs.id} should render contents eagerly`);
+    }
+    const placeNode = dom.viewPlace({ args: ["S1:1"], query: new URLSearchParams() }).node;
+    const pFolds = placeNode.findAll(n => n.tag === "details" && (n.attrs.class ?? "").split(/\s+/).includes("fold"));
+    assert.ok(pFolds.length >= 1 && pFolds.every(f => "open" in f.attrs), "viewPlace folds should be open by default");
   });
   check("Groups x Donors and Genes x Donors scale donor columns to available width and respect manual selector", () => {
     const prevTab = dom.overviewState.tab, prevLim = dom.overviewState.donorLimit, prevMode = dom.overviewState.donorMode, prevGrp = dom.overviewState.groupBy, prevCol = dom.overviewState.collapsed;

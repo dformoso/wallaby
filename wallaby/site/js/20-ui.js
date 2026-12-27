@@ -101,23 +101,24 @@ function block(title, { id, hint, actions, class: name = "" } = {}, ...body) {
 // Something that most readers do not need at first: closed, and named so that one knows what is in it. `draw` makes the inside when it is first opened.
 // `counted`: there are numbers in it that lead to lists, so the check of the numbers looks inside although it is closed.
 function fold(title, inside, { id, hint, open = false, remember, counted = false } = {}) {
-  const box = h("details", { class: "fold", id, open: remember ? store.get(`fold.${remember}`, open) : openFolds.has(id) || open }, h("summary", null, h("span", { class: "t" }, title), hint ? h("span", { class: "hint" }, hint) : null));
+  const isOpen = remember ? store.get(`fold.${remember}`, open) : (id && openFolds.has(id) ? openFolds.get(id) : open);
+  const box = h("details", { class: "fold", id, open: isOpen }, h("summary", null, h("span", { class: "t" }, title), hint ? h("span", { class: "hint" }, hint) : null));
   const body = h("div", { class: "inside" });
   let made = false;
   const make = () => { if (!made) { made = true; fillNode(body, [typeof inside === "function" ? inside() : inside]); if (box.isConnected) later(redrawAll); } };
-  if (box.open || (counted && checking)) make();
+  if (isOpen || box.open || (counted && checking)) make();
   let last = box.open; // a fold made open says "toggle" too: only what the reader does is remembered
   box.addEventListener("toggle", () => {
     if (box.open) make();
     if (box.open === last) return;
     last = box.open;
-    if (remember) store.set(`fold.${remember}`, last); else if (id) { if (last) openFolds.add(id); else openFolds.delete(id); }
+    if (remember) store.set(`fold.${remember}`, last); else if (id) openFolds.set(id, last);
   });
   box.make = make; // for printing, which shows what is in every fold
   box.append(body);
   return box;
 }
-const openFolds = new Set(); // the folds that the reader opened, kept while the page is redrawn
+const openFolds = new Map(); // the folds that the reader opened or closed, kept while the page is redrawn
 
 function pageHead(title, sub, ...actions) {
   return h("div", { class: "pagehead" }, h("div", null, h("h1", { id: "view-title", tabindex: "-1" }, title), sub ? h("p", { class: "sub" }, sub) : null), actions.length ? h("div", { class: "actions" }, ...actions) : null);

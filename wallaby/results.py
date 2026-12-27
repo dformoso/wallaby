@@ -430,7 +430,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     Accepts optional additive sidecars:
       * `sample_reports`: sentinel background reports `{sample: {checked, k, species}}`
       * `extra_loci`: additional locus dicts (e.g. from `denovo-scan` or `rescan-archive`)
-      * `longread_sidecar`: `{transfer_key_or_id: {"meth": ..., "long_reads": [...], "clonal_pcr_confirmed": bool}}`
+      * `longread_sidecar`: `{transfer_key_or_id: {"meth": ..., "long_reads": [...]}}`
       * `hic_sidecar`: `{transfer_key_or_id: {"cis_confirmed": bool, ...}}`
     """
     meta = document.setdefault("meta", {})
@@ -559,8 +559,6 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 continue
             if "meth" in hit:
                 tr["meth"] = hit["meth"]
-            if "clonal_pcr_confirmed" in hit:
-                tr["clonal_pcr_confirmed"] = bool(hit["clonal_pcr_confirmed"])
             if "hic" in hit and "hic" not in tr:
                 tr["hic"] = hit["hic"]
             if hit.get("long_reads") and tr.get("loci"):

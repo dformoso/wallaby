@@ -307,7 +307,7 @@ const MOD_ORDER = ["bulk", "clonal", "hifi", "ont", "wga"], MOD_LABEL = { bulk: 
 const CTX_ORDER = ["mucosal", "oral", "inflamed", "intracellular", "other"], CTX_LABEL = { mucosal: "Mucosal", oral: "Oral", inflamed: "Inflamed", intracellular: "Intracellular", other: "Other" };
 const activeModKeys = () => { const have = new Set(SAMPLE_MOD.values()); return HAS_MODALITIES ? MOD_ORDER.filter(k => CORE_MODS.includes(k) || have.has(k)) : [...have]; };
 const activeCtxKeys = () => (HAS_CONTEXTS ? CTX_ORDER : [...new Set(SAMPLE_CTX.values())]);
-const PROOF_ORDER = ["proven", "longread", "meth_ok", "assembled"], PROOF_LABEL = { proven: "Proven", longread: "Long-read", meth_ok: "5mC ✓", assembled: "Assembled" }, PROOF_TIPS = { proven: GLOSSARY.proven[1], longread: "Spanned by ≥1 uninterrupted single-molecule long read", meth_ok: "Host-concordant mammalian 5mC CpG methylation", assembled: "Ref-free assembled overhang contig from .wra.cram" };
+const PROOF_ORDER = ["longread", "meth_ok", "assembled"], PROOF_LABEL = { longread: "Long-read", meth_ok: "5mC ✓", assembled: "Assembled" }, PROOF_TIPS = { longread: "Spanned by ≥1 uninterrupted single-molecule long read", meth_ok: "Host-concordant mammalian 5mC CpG methylation", assembled: "Ref-free assembled overhang contig from .wra.cram" };
 const cleanCsv = (r, order, present) => {
   const t = csvOf(r).filter(k => order.includes(k));
   return !t.length || (present?.length && present.every(k => t.includes(k))) ? "" : t.sort((a, b) => order.indexOf(a) - order.indexOf(b)).join(",");
@@ -322,7 +322,6 @@ const ctxFilterLabel = c => listOf(c.split(",").map(k => CTX_LABEL[k] ?? k), 4);
 const proofFilterLabel = c => listOf(c.split(",").map(k => PROOF_LABEL[k] ?? k), 4);
 function transferProofs(t) {
   const out = [];
-  if (t.grade === "publication_proven") out.push("proven");
   if ((t.meth?.n_span ?? 0) > 0 || (t.v?.loci ?? []).some(l => l.long_reads?.length)) out.push("longread");
   if (t.meth?.ok === true) out.push("meth_ok");
   if (t.source === "assembled") out.push("assembled");
@@ -881,7 +880,6 @@ function prepare(transfer, index) {
     where: transfer.where ?? lead?.where ?? "", nearest: lead?.nearest ?? "", distance: lead?.distance,
     source: transfer.source === "assembled" ? "assembled" : "library",
     comp: transfer.compartment === "mitochondrial" || MITOCHONDRIAL.test(transfer.chr ?? "") ? "mitochondrial" : "nuclear",
-    grade: transfer.grade || "",
     meth: transfer.meth ?? null,
     name: genes.length ? genes[0] : locusText, // the shortest name: its gene, or its place
     position: (CHROM.get(transfer.chr)?.index ?? 999) * 1e10 + at,

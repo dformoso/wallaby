@@ -878,16 +878,16 @@ def test_clipped_mates_demotes_unresolved_double_clipped_island_and_keeps_genuin
 
 
 def test_publication_proven_assembled_caps_kitome_vs_flora_and_mmej():
-    # 1. Publication-grade Proven badge on T1 (requires long-read span >= 2 + PCR or cis Hi-C; trans-only Hi-C does not upgrade)
+    # 1. No publication_proven grade above Confirmed (even with long-read span >= 2 + cis or trans Hi-C)
     bp = {**point(1000, 6, donor=50), "reach": [70, 70], "microhomology": 2}
     m1 = [locus("s1", 1, [bp], chr="chr1", start=900, stop=1200, fragments=7, unique=7, split=6, discordant=1)]
     t_trans = transfer(m1, chr="chr1", virus="HIV-1", split=6, discordant=1, meth={"n_span": 3, "n_simplex_q20": 2, "n_duplex": 1, "host_pct": 70.0, "ins_pct": 65.0, "n_cpg": 20, "ok": True, "cgi_masked": False}, hic={"cis_confirmed": False, "trans_contacts": 10})
     r_trans = rank_transfers([t_trans], m1, CALLING, 1, "panel")[0]
     assert r_trans["tier"] == 1 and "grade" not in r_trans
 
-    t_proven = transfer(m1, chr="chr1", virus="HIV-1", split=6, discordant=1, meth={"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "host_pct": None, "ins_pct": None, "n_cpg": 0, "ok": None, "cgi_masked": True}, clonal_pcr_confirmed=True)
-    r_proven = rank_transfers([t_proven], m1, CALLING, 1, "panel")[0]
-    assert r_proven["tier"] == 1 and r_proven["grade"] == "publication_proven"
+    t_cis = transfer(m1, chr="chr1", virus="HIV-1", split=6, discordant=1, meth={"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "host_pct": None, "ins_pct": None, "n_cpg": 0, "ok": None, "cgi_masked": True}, hic={"cis_confirmed": True, "cis_contacts": 9, "trans_contacts": 1, "ratio": 9.0})
+    r_cis = rank_transfers([t_cis], m1, CALLING, 1, "panel")[0]
+    assert r_cis["tier"] == 1 and "grade" not in r_cis
 
     # 2. Assembled contigs: supported caps at T2; unsupported caps at T3
     t_asm_ok = transfer(m1, chr="chr1", virus="IS26", split=6, discordant=0, source="assembled",

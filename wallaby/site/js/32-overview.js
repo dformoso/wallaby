@@ -597,7 +597,6 @@ function drawOverviewScatter(host, filter, rows) {
       t.human_repeat?.inside ? "Known human TE site" : t.outside_known_human_te ? "Outside known human TE" : "",
       t.te_fingerprint?.verdict === "canonical_te_insertion" ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk ? "TIR/LTR end matched" : "",
       t.source === "assembled" ? "Ref-free assembled" : "",
-      t.grade === "publication_proven" ? "Publication-grade Proven" : "",
       t.meth?.n_span ? `${t.meth.n_span} long read${t.meth.n_span === 1 ? "" : "s"}${t.meth.cgi_masked ? " · CGI-masked" : t.meth.ok === true ? " · 5mC ✓" : t.meth.ok === false ? " · 5mC ✕" : ""}` : "",
     ].filter(Boolean).join(" · ");
     return [
