@@ -748,6 +748,8 @@ class Run:
                         self.stage(sample.name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
                         self._set_job_pct(sample.name, "download", pct)
             async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
+                self.stage(sample.name, "reading", note=f"0.0/{expected_b / 1e9:.1f} GB", pct=0.0)
+                self._set_job_pct(sample.name, "download", 0.0)
                 ticker = asyncio.create_task(dl_ticker())
                 try:
                     if self.sra.get(sample.accession):
@@ -759,6 +761,7 @@ class Run:
                     ticker.cancel()
         if len(sample.fastq) == 1:
             async with self.budget.reserve("unpack", sample.name, least=1, memory_gb=0.5, gb=round(size, 2)):
+                self.stage(sample.name, "reading", note="unpacking")
                 return await fetch.unpack(sample.fastq[0], folder)
         return sample.fastq
 
@@ -793,9 +796,9 @@ class Run:
         """Fetches the reads when it is the sample's turn and there is room, scans them, archives if asked, and deletes them."""
         name = sample.name
         size = await self.size_of(sample)
-        self.stage(name, "reading", note="waiting for disk")
+        self.stage(name, "waiting", note="waiting for disk")
         async with self.space.hold(index, size):
-            self.stage(name, "reading", note=f"{size:.1f} GB")
+            self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
             raw_source = await self.reads(sample, scratch, size)  # a download that fails keeps its pieces, to carry on from
             mates = raw_source
             self.stage(name, "scanning")

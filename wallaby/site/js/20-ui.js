@@ -253,4 +253,5 @@ const messageOf = sample => liveStages.get(sample.name)?.message || sample.messa
 const stageKind = stage => (stage === "done" || stage === "failed" ? stage : stage === "waiting" || stage === "queued" ? "" : "work");
 // What a sample was doing when the run fell silent is not what it is doing now
 const stageWord = s => ({ queued: "queued", waiting: "queued", reading: "downloading", evidence: "calling", done: "processed" })[s] ?? s;
+const isQueuedDownload = each => each?.stage === "reading" && !finite(each?.pct) && (each?.note === "waiting for disk" || /^\d+(?:\.\d+)?\s*GB$/i.test(String(each?.note ?? "").trim()));
 const stageMark = stage => { const kind = stageKind(stage), halted = stalled && kind === "work", w = stageWord(stage); return h("span", { class: "stage" }, h("i", { class: halted ? "" : kind, "aria-hidden": "true" }), halted ? `stopped? (${w})` : w); };

@@ -298,15 +298,18 @@ function paintStatus(status) {
   const showSegPct = total <= 40;
   entries.forEach(([name, each], index) => {
     const segment = bar.children[index];
-    const pct = each.stage === "failed" ? 0 : each.stage === "done" ? 100 : finite(each.pct) ? clamp(each.pct, 0, 100) : Math.max(0, STAGES.indexOf(each.stage)) / Math.max(1, STAGES.length - 1) * 100;
+    const queued = each.stage === "queued" || each.stage === "waiting" || isQueuedDownload(each);
+    const pct = each.stage === "failed" || queued ? 0 : each.stage === "done" ? 100 : finite(each.pct) ? clamp(each.pct, 0, 100) : Math.max(0, STAGES.indexOf(each.stage) - 1) / Math.max(1, STAGES.length - 2) * 100;
     segment.firstElementChild.style.setProperty("--fill", pct / 100);
     segment.classList.toggle("failed", each.stage === "failed");
     const lbl = segment.lastElementChild;
     if (lbl && lbl !== segment.firstElementChild) lbl.textContent = showSegPct ? (each.stage === "failed" ? "!" : `${Math.round(pct)}%`) : "";
-    segment.title = `${name}: ${stageWord(each.stage)} (${Math.round(pct)}%)${each.note ? `, ${each.note}` : ""}`;
+    segment.title = isQueuedDownload(each) ? `${name}: queued${each.note ? ` (${each.note})` : ""}` : `${name}: ${stageWord(each.stage)} (${Math.round(pct)}%)${each.note ? `, ${each.note}` : ""}`;
   });
-  bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${count_(stage)} ${stageWord(stage)}`).join(", ")}.`);
-  const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["queued", "waiting", "done", "failed"].includes(each.stage), quiet = performance.now() - changed > 8000, open = total - done - failed;
+  const stageOfEntry = each => (isQueuedDownload(each) ? "waiting" : each.stage);
+  const effCount = stage => entries.filter(([, each]) => stageOfEntry(each) === stage).length;
+  bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${effCount(stage)} ${stageWord(stage)}`).join(", ")}.`);
+  const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["queued", "waiting", "done", "failed"].includes(each.stage) && !isQueuedDownload(each), quiet = performance.now() - changed > 8000, open = total - done - failed;
   const words = ([, each]) => `${stageWord(each.stage)}${finite(each.pct) ? ` ${Math.round(each.pct)}%` : ""}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
   say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(" · ") || (done + failed === total && total ? "Finishing up." : "Starting."));
   // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed

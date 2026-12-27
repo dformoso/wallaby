@@ -111,7 +111,11 @@ def test_cohort_plan_and_catalog_compaction():
         assert _apply_cohort_plan([{"name": "S2", "stage": "done"}], Path(td) / "missing.json") == [{"name": "S2", "stage": "done"}]
 
     big_contigs = [{"name": f"d{i}", "label": f"D{i}", "kind": "foreign_euk_te"} for i in range(2500)]
-    comp_c, _, _, total, counts = _compact_donor_catalog(big_contigs, [], [{"virus": "d7"}], None, max_contigs=2000)
+    big_lib = [{"name": f"d{i}", "label": f"D{i}", "sequence": "ACGT" * 20} for i in range(2500)]
+    big_screen = {"donors": [{"name": f"d{i}"} for i in range(2500)], "cells": []}
+    comp_c, comp_l, comp_s, total, counts = _compact_donor_catalog(big_contigs, big_lib, [{"virus": "d7"}], big_screen, max_contigs=2000)
     assert total == 2500
-    assert len(comp_c) == 1 and comp_c[0]["name"] == "d7"
+    assert len(comp_c) == 2500
+    assert len(comp_l) == 2500 and all(e["sequence"] == "" for e in comp_l)
+    assert len(comp_s["donors"]) == 2500 and comp_s["total_donors"] == 2500
     assert counts["foreign_euk_te"] == 2500

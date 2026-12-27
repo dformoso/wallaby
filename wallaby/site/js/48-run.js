@@ -101,6 +101,7 @@ function effectiveRunJobs(readings) {
   if (!liveStages.size || !readings.length) return base;
   const nowT = readings.at(-1).t, sk = { reading: "download", scanning: "scan", archiving: "archive", aligning: "recipient", evidence: "evidence" };
   for (const [sn, info] of liveStages) {
+    if (isQueuedDownload(info)) continue;
     const k = sk[info.stage];
     if (!k) continue;
     const m = base.findLast(j => j.sample === sn && jobKind(j) === k);
@@ -134,9 +135,9 @@ function datasetProgressBlock(jobs = []) {
   const entries = liveStages.size
     ? [...liveStages.entries()].map(([name, info]) => ({ name, stage: info.stage, note: info.note || "", pct: info.stage === "done" ? 100 : info.stage === "failed" ? 0 : finite(info.pct) ? clamp(info.pct, 0, 100) : null }))
     : SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence", "done"].includes(stageOf(s))).slice(0, 24).map(s => ({ name: s.name, stage: stageOf(s), note: noteOf(s), pct: stageOf(s) === "done" ? 100 : null }));
-  const shown = entries.filter(e => !["queued", "waiting"].includes(e.stage)).slice(0, 24);
+  const shown = entries.filter(e => !["queued", "waiting"].includes(e.stage) && !isQueuedDownload(e)).slice(0, 24);
   if (!shown.length) return null;
-  const fallbackPct = st => Math.round(Math.max(0, STAGES.indexOf(st)) / Math.max(1, STAGES.length - 1) * 100);
+  const fallbackPct = st => (["queued", "waiting", "failed"].includes(st) ? 0 : Math.round(Math.max(0, STAGES.indexOf(st) - 1) / Math.max(1, STAGES.length - 2) * 100));
   const items = shown.map(e => {
     const p = e.pct != null ? e.pct : fallbackPct(e.stage);
     const col = e.stage === "failed" ? "var(--bad)" : e.stage === "done" ? "var(--ok)" : e.stage === "reading" ? "var(--edge)" : "var(--donor)";

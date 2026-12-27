@@ -353,31 +353,14 @@ def _apply_cohort_plan(samples, cohort_plan, failures=None):
 
 
 def _compact_donor_catalog(contigs, library, transfers, screen, max_contigs=2000):
-    """Computes `total_contigs`/`library_counts` and compacts catalogs above `max_contigs` for browser size."""
+    """Computes `total_contigs`/`library_counts` and strips raw bases above `max_contigs` without dropping donor entries."""
     total_contigs = len(contigs or [])
     lib_counts = dict(Counter(canonical_kind(c.get("kind"), c.get("info")) for c in (contigs or [])))
     if total_contigs <= max_contigs:
         return contigs, library, screen, total_contigs, lib_counts
-    keep = {tr.get("virus") for tr in (transfers or []) if tr.get("virus")}
-    if screen:
-        keep.update(cell.get("donor") for cell in (screen.get("cells") or []) if cell.get("donor"))
-    # Always retain representative viral/control entries even before hits arrive
-    for c in contigs:
-        if len(keep) >= 600:
-            break
-        ck = canonical_kind(c.get("kind"), c.get("info"))
-        if ck in ("virus", "negative_control", "human_te_control"):
-            keep.add(c.get("name"))
-    comp_contigs = [c for c in contigs if c.get("name") in keep]
-    comp_lib = [e for e in (library or []) if e.get("name") in keep]
-    comp_screen = None
-    if screen is not None:
-        comp_screen = {
-            **screen,
-            "donors": [d for d in (screen.get("donors") or []) if d.get("name") in keep],
-            "total_donors": total_contigs,
-        }
-    return comp_contigs, comp_lib, comp_screen, total_contigs, lib_counts
+    comp_lib = [{**e, "sequence": ""} if e.get("sequence") else e for e in (library or [])]
+    comp_screen = {**screen, "total_donors": total_contigs} if screen is not None else None
+    return contigs, comp_lib, comp_screen, total_contigs, lib_counts
 
 
 def assemble(found):
