@@ -3396,6 +3396,31 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.select({ region: "chr1-alt:10-20", tier: "all" }).length, 1);
     assert.ok(dom.searchAll("NC_000001.11:1000-2000").length >= 1, "searchAll finds dotted contig region");
   });
+  check("Run chart displays Australia/Sydney wall-clock times (AEDT summer, AEST winter) with midnight date crossing", () => {
+    const origCE = domContext.document.createElement;
+    domContext.document.createElement = tag => {
+      const node = origCE(tag);
+      if (tag === "canvas") node.getContext = () => ({ setTransform() {}, scale() {}, clearRect() {}, fillRect() {}, fillText() {} });
+      return node;
+    };
+    try {
+      // Summer (AEDT): 2026-12-26 20:40:20 AEDT, 16-hour span crosses midnight to 27 Dec 12:40:20
+      dom.adopt({ ...documentOf(NEW_LEGEND, []), samples: [{ name: "S1", stage: "done" }], run: { started: 1798278020, telemetry: [], jobs: [], usage: { seconds: 57600 } } });
+      dom.setLiveTelemetry([]);
+      const rc = dom.runCharts([{ t: 0, cpu: 20, memory_gb: 4, cores: [20] }, { t: 57600, cpu: 30, memory_gb: 5, cores: [30] }], [], { seconds: 57600 });
+      rc.update([{ t: 0, cpu: 20, memory_gb: 4, cores: [20] }, { t: 57600, cpu: 30, memory_gb: 5, cores: [30] }], [], { seconds: 57600 });
+      assert.ok(rc.textContent.includes("Time (AEDT)") && !rc.textContent.includes("Elapsed time"), `summer tz axis: ${rc.textContent}`);
+      assert.ok(rc.textContent.includes("26 Dec 22:00") && rc.textContent.includes("27 Dec 00:00") && rc.textContent.includes("12:00"), `midnight crossing ticks: ${rc.textContent}`);
+      // Winter (AEST): 2026-07-01 02:00:00 UTC = 12:00 AEST
+      const winStart = Date.UTC(2026, 6, 1, 2, 0, 0) / 1000;
+      dom.adopt({ ...documentOf(NEW_LEGEND, []), samples: [{ name: "S1", stage: "done" }], run: { started: winStart, telemetry: [], jobs: [], usage: { seconds: 3600 } } });
+      const rw = dom.runCharts([{ t: 0, cpu: 20, memory_gb: 4, cores: [20] }, { t: 3600, cpu: 30, memory_gb: 5, cores: [30] }], [], { seconds: 3600 });
+      rw.update([{ t: 0, cpu: 20, memory_gb: 4, cores: [20] }, { t: 3600, cpu: 30, memory_gb: 5, cores: [30] }], [], { seconds: 3600 });
+      assert.ok(rw.textContent.includes("Time (AEST)") && rw.textContent.includes("12:00"), `winter tz axis: ${rw.textContent}`);
+    } finally {
+      domContext.document.createElement = origCE;
+    }
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

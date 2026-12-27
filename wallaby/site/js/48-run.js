@@ -2,6 +2,30 @@
 
 const GUTTER = 52, EDGE = 12;
 const MOMENTS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800];
+const RUN_TZ = "Australia/Sydney";
+const tzParts = (ep, o) => new Intl.DateTimeFormat("en-AU", { timeZone: RUN_TZ, hourCycle: "h23", ...o }).formatToParts(new Date(ep * 1000));
+const partVal = (ps, k) => ps.find(p => p.type === k)?.value ?? "";
+const tzOffsetSec = ep => {
+  const ps = tzParts(ep, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return Math.round(Date.UTC(+partVal(ps, "year"), +partVal(ps, "month") - 1, +partVal(ps, "day"), +partVal(ps, "hour"), +partVal(ps, "minute"), +partVal(ps, "second")) / 1000 - Math.floor(ep));
+};
+const tzLabel = ep => partVal(tzParts(ep, { timeZoneName: "short" }), "timeZoneName") || "AEST";
+const wallDayKey = ep => {
+  const ps = tzParts(ep, { year: "numeric", month: "2-digit", day: "2-digit" });
+  return `${partVal(ps, "year")}-${partVal(ps, "month")}-${partVal(ps, "day")}`;
+};
+const wallClock = (ep, { withSec = false, withDate = false } = {}) => {
+  const ps = tzParts(ep, { ...(withDate ? { day: "numeric", month: "short" } : {}), hour: "2-digit", minute: "2-digit", ...(withSec ? { second: "2-digit" } : {}) });
+  const hm = `${partVal(ps, "hour")}:${partVal(ps, "minute")}${withSec ? `:${partVal(ps, "second")}` : ""}`;
+  return withDate ? `${partVal(ps, "day")} ${partVal(ps, "month")} ${hm}` : hm;
+};
+function runStartEpoch(readings) {
+  if (typeof liveStarted !== "undefined" && finite(liveStarted)) return liveStarted;
+  if (finite(RUN.started)) return RUN.started;
+  const gen = META.generated ? Date.parse(META.generated) / 1000 : NaN;
+  const lastBase = RUN.telemetry?.at(-1)?.t ?? RUN.usage?.seconds ?? readings?.at(-1)?.t;
+  return finite(gen) && finite(lastBase) ? gen - lastBase : null;
+}
 // Moments of a run, at most one per 90 pixels
 function moments(end, pixels) {
   const cap = Math.max(1, pixels / 90);
@@ -10,6 +34,15 @@ function moments(end, pixels) {
   const found = [];
   for (let moment = 0; moment <= end; moment += step) found.push(moment);
   return found;
+}
+function axisMoments(startEpoch, end, pixels) {
+  if (startEpoch == null) return { step: null, ticks: moments(end, pixels) };
+  const cap = Math.max(1, pixels / 90);
+  let step = MOMENTS.find(size => end / size <= cap) ?? MOMENTS.at(-1);
+  while (end / step > cap) step *= 2;
+  const off = tzOffsetSec(startEpoch), first = Math.ceil((startEpoch + off) / step) * step - off - startEpoch, ticks = [];
+  for (let m = first; m <= end; m += step) if (m >= 0) ticks.push(m);
+  return { step, ticks: ticks.length ? ticks : [0, end] };
 }
 function seriesStep(readings) {
   const base = RUN.telemetry?.length >= 2 ? RUN.telemetry : readings, dts = [];
@@ -267,10 +300,10 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   holder.append(readout, stack);
   let frame = null, cursorAt = 0;
 
-  const grid = (svg, from, to) => { for (const moment of moments(frame.end, frame.width - GUTTER - EDGE)) svg.append(s("line", { class: "grid", x1: frame.x(moment), x2: frame.x(moment), y1: from, y2: to })); };
+  const grid = (svg, from, to) => { for (const moment of frame.axis.ticks) svg.append(s("line", { class: "grid", x1: frame.x(moment), x2: frame.x(moment), y1: from, y2: to })); };
   const draw = () => {
-    const width = stack.clientWidth || 800, end = Math.max(1, readings.at(-1).t, top(jobs.map(job => job.end ?? 0)));
-    frame = { width, end, x: moment => GUTTER + moment / end * (width - GUTTER - EDGE) };
+    const width = stack.clientWidth || 800, end = Math.max(1, readings.at(-1).t, top(jobs.map(job => job.end ?? 0))), startEpoch = runStartEpoch(readings);
+    frame = { width, end, startEpoch, axis: axisMoments(startEpoch, end, width - GUTTER - EDGE), x: moment => GUTTER + moment / end * (width - GUTTER - EDGE) };
     drawLines(); drawGantt(); drawHeat(); drawAxis();
   };
 
@@ -341,7 +374,10 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       for (const job of row.jobs) {
         const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), wait = job.threads === 0;
         const bar = s("rect", { x: from, y: 26 + index * 22, width: to - from, height: 17, rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
-        tipOn(bar, () => [`${job.job}${job.sample ? ` ${job.sample}` : ""}`, `${clock(job.start)}–${clock(job.end)}, ${wait ? "0 threads (network-bound)" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean));
+        tipOn(bar, () => {
+          const st = frame.startEpoch, spanTxt = st != null ? `${wallClock(st + job.start)}–${wallClock(st + job.end)}` : `${clock(job.start)}–${clock(job.end)}`;
+          return [`${job.job}${job.sample ? ` ${job.sample}` : ""}`, `${spanTxt}, ${wait ? "0 threads (network-bound)" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean);
+        });
         gantt.append(bar);
         if (jobKind(job) === "scan" && job.sample && to - from > job.sample.length * 7 + 16) gantt.append(s("text", { x: from + 8, y: 38 + index * 22, style: { fill: "#191919" }, class: "strong" }, job.sample));
       }
@@ -391,10 +427,23 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const drawAxis = () => {
     axis.replaceChildren();
     axis.setAttribute("height", 46);
-    for (const moment of moments(frame.end, frame.width - GUTTER - EDGE)) {
-      axis.append(s("line", { class: "axis", x1: frame.x(moment), x2: frame.x(moment), y1: 0, y2: 6 }), s("text", { x: Math.min(frame.x(moment), frame.width - 14), y: 22, "text-anchor": moment ? "middle" : "start", class: "num" }, clock(moment)));
+    const { startEpoch, end, width, x, axis: ax } = frame;
+    if (startEpoch == null) {
+      for (const moment of ax.ticks) {
+        axis.append(s("line", { class: "axis", x1: x(moment), x2: x(moment), y1: 0, y2: 6 }), s("text", { x: Math.min(x(moment), width - 14), y: 22, "text-anchor": moment ? "middle" : "start", class: "num" }, clock(moment)));
+      }
+      axis.append(s("text", { x: GUTTER, y: 40 }, `Elapsed time (${end >= 3600 ? "h:mm:ss" : "mm:ss"})`));
+      return;
     }
-    axis.append(s("text", { x: GUTTER, y: 40 }, `Elapsed time (${frame.end >= 3600 ? "h:mm:ss" : "mm:ss"})`));
+    const multiDay = wallDayKey(startEpoch) !== wallDayKey(startEpoch + end), withSec = (ax.step ?? 60) < 60;
+    let prevDay = null;
+    for (const moment of ax.ticks) {
+      const ep = startEpoch + moment, day = wallDayKey(ep), showDate = multiDay && (prevDay == null || day !== prevDay), px = x(moment);
+      prevDay = day;
+      const anchor = px <= GUTTER + 24 ? "start" : px >= width - 28 ? "end" : "middle";
+      axis.append(s("line", { class: "axis", x1: px, x2: px, y1: 0, y2: 6 }), s("text", { x: anchor === "end" ? Math.min(px, width - 4) : px, y: 22, "text-anchor": anchor, class: "num" }, wallClock(ep, { withSec, withDate: showDate })));
+    }
+    axis.append(s("text", { x: GUTTER, y: 40 }, `Time (${tzLabel(startEpoch + end)})`));
   };
 
   // what the charts say at one moment, from a pointer or the arrow keys
@@ -403,7 +452,9 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     cursor.hidden = false;
     cursor.style.left = `${frame.x(moment)}px`;
     const busy = jobs.filter(job => job.start <= moment && moment < job.end);
-    const words = [`${clock(moment)}: CPU ${fixed(reading.cpu)}%`, `RAM ${fixed(reading.memory_gb)} GB`];
+    const st = frame.startEpoch, multiDay = st != null && wallDayKey(st) !== wallDayKey(st + frame.end);
+    const when = st != null ? `${wallClock(st + moment, { withSec: true, withDate: multiDay })} ${tzLabel(st + moment)} (${clock(moment)} elapsed)` : clock(moment);
+    const words = [`${when}: CPU ${fixed(reading.cpu)}%`, `RAM ${fixed(reading.memory_gb)} GB`];
     if (finite(reading.down_mbps)) words.push(`Down ${fixed(reading.down_mbps, 1)} Mbps`);
     if (reading.gpu != null) words.push(`GPU ${fixed(reading.gpu)}%`, `VRAM ${fixed(reading.gpu_memory_gb ?? 0)} GB`);
     const named = busy.slice(0, 4).map(job => `${job.job}${job.sample ? ` ${job.sample}` : ""} (${job.threads === 0 ? "no threads" : plural(job.threads, "thread")})`);
@@ -432,15 +483,19 @@ function foldedTables(getR, getJ) {
   const box = h("div", { class: "folds" }), fn = v => (typeof v === "function" ? v() : v);
   const foldT = (title, build) => fold(title, () => tableFrom(build()), { id: title });
   box.append(foldT("Machine usage table", () => {
-    const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps));
+    const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps)), st = runStartEpoch(r);
+    const multiDay = st != null && r.length > 0 && wallDayKey(st) !== wallDayKey(st + r.at(-1).t), fmtT = t => (st != null ? wallClock(st + t, { withDate: multiDay }) : clock(t));
     const avg = (c, f) => { const v = c.map(x => x[f]).filter(finite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
     const pk = (c, f) => maxFin(c.map(x => x[f])), fmt = (v, u, d = 1) => (v == null ? "–" : `${fixed(v, d)}${u}`), rows = [];
     for (let i = 0; i < r.length; i += step) {
       const c = r.slice(i, i + step);
-      rows.push([clock(c[0].t), clock(c.at(-1).t), fmt(avg(c, "cpu"), "%"), fmt(pk(c, "cpu"), "%"), fmt(pk(c, "memory_gb"), " GB"), ...(dn ? [fmt(avg(c, "down_mbps"), " Mbps"), fmt(pk(c, "down_mbps"), " Mbps")] : []), ...(gpu ? [fmt(avg(c, "gpu"), "%"), fmt(pk(c, "gpu_memory_gb"), " GB")] : [])]);
+      rows.push([fmtT(c[0].t), fmtT(c.at(-1).t), fmt(avg(c, "cpu"), "%"), fmt(pk(c, "cpu"), "%"), fmt(pk(c, "memory_gb"), " GB"), ...(dn ? [fmt(avg(c, "down_mbps"), " Mbps"), fmt(pk(c, "down_mbps"), " Mbps")] : []), ...(gpu ? [fmt(avg(c, "gpu"), "%"), fmt(pk(c, "gpu_memory_gb"), " GB")] : [])]);
     }
     return { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(dn ? ["Down avg", "Down peak"] : []), ...(gpu ? ["GPU average", "VRAM peak"] : [])], rows };
   }));
-  if (fn(getJ).length) box.append(foldT("Jobs table", () => { const all = fn(getJ); return { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: all.slice(0, 300).map(j => [j.job, j.sample || "–", j.threads, clock(j.start), clock(j.end), clock(j.end - j.start)]), note: all.length > 300 ? `The first 300 of ${number(all.length)} jobs.` : undefined }; }));
+  if (fn(getJ).length) box.append(foldT("Jobs table", () => {
+    const all = fn(getJ), r = fn(getR), st = runStartEpoch(r), multiDay = st != null && all.length > 0 && wallDayKey(st) !== wallDayKey(st + top(all.map(j => j.end ?? 0))), fmtT = t => (st != null ? wallClock(st + t, { withDate: multiDay }) : clock(t));
+    return { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: all.slice(0, 300).map(j => [j.job, j.sample || "–", j.threads, fmtT(j.start), fmtT(j.end), clock(j.end - j.start)]), note: all.length > 300 ? `The first 300 of ${number(all.length)} jobs.` : undefined };
+  }));
   return box;
 }
