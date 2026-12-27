@@ -19,7 +19,7 @@ function statusTag(transfer) {
 function extraTags(transfer) {
   const tag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip), out = [];
   if (transfer.grade === "publication_proven") out.push(tag("ok", "Proven", "Publication-grade Proven: ≥2–3 uninterrupted long reads + PCR+Sanger or cis Hi-C"));
-  if (transfer.source === "assembled") out.push(tag("info", "Assembled", "Ref-free overhang contig from .wra.cram (MMseqs2/BLAST classified)"));
+  if (transfer.source === "assembled") out.push(tag("info", "Assembled", "Assembled directly from clipped reads without a reference library, then matched by sequence search"));
   const m = transfer.meth;
   if (m) {
     const lbl = m.cgi_masked ? "5mC ?" : m.ok === true ? "5mC ✓" : m.ok === false ? "5mC ✕" : "5mC ?";
@@ -234,7 +234,7 @@ function moreFilters(filter, at = listHref) {
   return fold("More filters", () => h("div", { class: "menus" },
     SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), f, at) : null,
     fieldMenu("Chromosome", "chr", "All chromosomes", [...unique(TRANSFERS.map(transfer => transfer.chr))].sort((a, b) => (CHROM.get(a)?.index ?? 999) - (CHROM.get(b)?.index ?? 999)).map(chr => ({ value: chr, text: chr })), f, at),
-    ANNOTATED ? fieldMenu("Lies in", "where", "Anywhere", unique(TRANSFERS.map(transfer => transfer.v.where).filter(Boolean)).sort().map(where => ({ value: where, text: upper(WHERE[where] ?? where) })), f, at) : null,
+    ANNOTATED ? fieldMenu("Gene region", "where", "Anywhere", unique(TRANSFERS.map(transfer => transfer.v.where).filter(Boolean)).sort().map(where => ({ value: where, text: upper(WHERE[where] ?? where) })), f, at) : null,
     srcs.length > 1 || f.source ? fieldMenu("Source", "source", "Any source", [{ value: "library", text: "Library match" }, { value: "assembled", text: "Ref-free assembled" }], f, at) : null,
     comps.length > 1 || f.comp ? fieldMenu("Compartment", "comp", "Nuclear + chrM", [{ value: "nuclear", text: "Nuclear" }, { value: "mitochondrial", text: "Mitochondrial (chrM)" }], f, at) : null,
     SAMPLES.length > 1 ? fieldMenu("Seen in", "shared", "Any number of samples", [{ value: true, text: "2 or more samples" }], f, at) : null,
@@ -280,10 +280,9 @@ const HELD_ALL = { caution: "held", tier: "all" };
 function datasetLine() {
   const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
   const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
-  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${DONOR.name} (${number(CONTIGS.length)} seqs)`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
+  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(CONTIGS.length)} sequences`), () => [DONOR.name, ...KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`)]) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
   const dsName = META.dataset_title || META.dataset;
-  const viewSwitch = META.enriched ? part("View", h("small", { class: "dtag info" }, "Enriched")) : null;
-  return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, viewSwitch, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
+  return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Recipient", tipQ(RECIP.name, recipientHoverLines)));
 }
 
 function viewInsertions(route) {
@@ -299,9 +298,6 @@ function viewInsertions(route) {
     if (!select({}).length && sameFilter(filter, {})) root.append(insertionsTable(filter)); // nothing worth listing: the empty table says what there is
     else root.append(h("section", { class: "stack-s", "aria-label": "Putative insertions" }, listHead(filter), insertionsTable(filter)));
   } else root.append(insertionsTable(filter));
-  const loose = selectPlaces(filter).length;
-  if (loose) root.append(h("div", { class: "after small" },
-    h("p", null, "Excluded: ", tally(filter, found => plural(found, "multi-map place"), { list: "places" }), " ", tipQ("why?", `Every read at these sites maps to multiple ${HOST()} locations, so they are excluded from insertion calls.`))));
   return finish("Putative insertions", root, "insertions");
 }
 
@@ -309,7 +305,7 @@ function viewInsertions(route) {
 
 function viewPlaces(route) {
   const filter = filterFrom(route.query), rows = selectPlaces(filter), asked = conditions(filter), root = h("div", { class: "stack" });
-  root.append(pageHead("Excluded multi-map places", `Multi-mapping ${HOST()}/donor clusters excluded from calls.`),
+  root.append(pageHead("Excluded sites", `Multi-mapping ${HOST()}/donor clusters excluded from calls.`),
     h("div", { class: "listhead" }, h("p", { role: "status", "data-total": rows.length }, bold(number(rows.length)), ` ${rows.length === 1 ? "place" : "places"}`), asked.map(({ field, text }) => { const pill = h("a", { class: "pill", href: placesHref(without(filter, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (filter.donor.length === 1 ? donorHoverLines(filter.donor[0]) : filter.donor.map(donorCommonName))) : pill; })),
     rows.length ? sortableTable([
       { key: "sample", label: "Sample", render: locus => hTip(breakable(locus.sample), () => sampleHoverLines(locus.sample)), value: locus => locus.sample },
@@ -320,7 +316,7 @@ function viewPlaces(route) {
       ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: locus => (locus.genes ? geneListTips(geneNames(locus.genes), 3) : locus.nearest ? h("span", { class: "muted" }, "near ", hTip(locus.nearest, () => geneHoverLines(locus.nearest, { link: false }))) : h("span", { class: "muted" }, locus.where === "intergenic" ? "between genes" : "unannotated")), value: locus => locus.genes || `~${locus.nearest ?? ""}` }] : []),
       ...(MULTI ? [{ key: "donor", label: "Donor", render: locus => tipOn(h("span", null, donorShortLabel(donorOfLocus(locus))), () => donorHoverLines(donorOfLocus(locus))), value: locus => donorLabel(donorOfLocus(locus)) }] : []),
       { key: "reads", label: "", render: locus => h("a", { class: "see", href: placeHref(locus) }, "Reads") },
-    ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Places that do not count as insertions" })
+    ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Excluded sites" })
       : h("div", { "data-list": "places", "data-rows": 0 }, empty("No such place", h("p", { class: "ways" }, asked.length ? h("a", { class: "btn", href: placesHref({}) }, "Show all of them") : h("a", { class: "btn", href: listHref({}) }, "The putative insertions")))));
-  return finish("Places that do not count", root, "insertions");
+  return finish("Excluded sites", root, "insertions");
 }

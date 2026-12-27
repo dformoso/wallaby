@@ -21,7 +21,7 @@ const isOdd = (sample, key) => qcReport()[key].odd.has(sample.name);
 const QC_COLUMNS = () => [
   { key: "sequenced", label: "Pairs", tip: "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
   { key: "gc", label: "GC", tip: "GC base fraction (~41% in human DNA)", format: percent }, { key: "insert_peak", label: "Insert", term: "insert", tip: GLOSSARY.insert, format: value => (value == null ? "–" : `${number(value)} bp`) },
-  { key: "viral_fraction", label: SCREEN?.cells ? "Donor RPM" : "All-pair RPM", term: "viral", tip: GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Noise", term: "alone", tip: GLOSSARY.alone, format: number },
+  { key: "viral_fraction", label: SCREEN?.cells ? "Donor RPM" : "All-pair RPM", term: "viral", tip: GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray hits", term: "alone", tip: GLOSSARY.alone, format: number },
 ];
 
 function qcSummaryFacts(known, odd) {
@@ -49,7 +49,7 @@ function viewQuality(route) {
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
-    ...(HAS_SENTINEL ? [{ key: "sentinel", label: "Sentinel", tip: "Organism background / kitome screen", render: sample => { const sb = sentinelBadge(sample); return sb ? tipOn(h("small", { class: `dtag ${sb.cls}`, tabindex: "0" }, sb.label), sb.tip) : "–"; }, value: sample => ({ kitome_high: 3, kitome_mod: 2, flora: 1, clean: 0 })[sample.sentinel?.status] ?? -1 }] : []),
+    ...(HAS_SENTINEL ? [{ key: "sentinel", label: "Background", tip: "Background species & kitome screen", render: sample => { const sb = sentinelBadge(sample); return sb ? tipOn(h("small", { class: `dtag ${sb.cls}`, tabindex: "0" }, sb.label), sb.tip) : "–"; }, value: sample => ({ kitome_high: 3, kitome_mod: 2, flora: 1, clean: 0 })[sample.sentinel?.status] ?? -1 }] : []),
     ...QC_COLUMNS().map(column => { const sr = column.key === "viral_fraction" && SCREEN?.cells, show = column.cell ?? column.format, txt = s => (sr ? (s.sequenced === undefined ? "–" : (r => r?.reads ? perMillion(r.rpm, r.reads) : "0")(sampleStrongRpm(s))) : show(s[column.key])); return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: s => (sr ? (s.sequenced === undefined ? -1 : sampleStrongRpm(s)?.rpm ?? 0) : s[column.key] ?? -1),
       render: s => (isOdd(s, column.key) ? h("span", { class: "oddone", title: `Unlike most samples, whose ${sr ? "all-pair " : ""}median is ${show(qcReport()[column.key].median)}` }, icon("warn"), txt(s)) : txt(s)) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
@@ -75,8 +75,8 @@ function viewQualityOf(route) {
   root.append(block("Donor reads", { id: "to-donor" }, facts([{ ...fact("viral_fraction", `${plural(sample.donor_pairs ?? 0, "pair")}`), label: "All donor pairs" }, MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)}` } : null])), ...depthCharts(sample));
 
   root.append(block("Host alignment", { id: "to-human" }, facts([
-    { label: "Read pairs that cross", term: "crossing", value: number(sample.crossing) }, { label: "Chimeric reads", term: "chimeric", value: number(sample.split), note: "pre-calling" },
-    fact("alone", "noise"), { label: "Candidate loci", value: number(sample.loci) },
+    { label: "Crossing pairs", term: "crossing", value: number(sample.crossing) }, { label: "Chimeric reads", term: "chimeric", value: number(sample.split), note: "pre-calling" },
+    fact("alone", "stray hits"), { label: "Candidate loci", value: number(sample.loci) },
     { label: "Putative insertions", value: tally({ sample: name }), note: tierWords({}) }])));
   const senBlk = sentinelBlock(sample);
   if (senBlk) root.append(senBlk);

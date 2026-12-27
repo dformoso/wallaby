@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-27 ~11:28 (UTC+11)` · **Branch:** `rewrite-2026-12` (code HEAD `806215e` + this commit; `master` is at `28729d9`)
+> **Snapshot:** `2026-12-27 ~12:22 (UTC+11)` · **Branch:** `rewrite-2026-12` (code HEAD `76cc14b` + this commit; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -38,10 +38,11 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 640,000 B`** (enforced by `tests/test_report.py`).
 - Plain English, concise, **no walls of text** — prefer bullets, tables, stat cards, and hover tooltips (viruses, genes, donors, BioSample metadata, metrics).
 - Use full wide-monitor width (no narrow text-wrapping `max-width` caps).
-- Keep all nav tabs top-level (no `More` dropdown).
+- Keep all nav tabs top-level (no `More` dropdown); `Check` was removed from the top nav (reachable at `#/check` and from the bottom of `Methods`).
 - Always show all screened library categories, core modalities (`Bulk WGS`, `Clonal`, `HiFi`, `ONT`, plus `WGA` when present), and all 5 contexts (`Mucosal`, `Oral`, `Inflamed`, `Intracellular`, `Other`), dimmed at `0` (`.chip.zero`).
 - Keep reload flash-free (no `#prelude` table or theme flash before first paint) and `#/run` live updates in-place (no 3-second full-view reload blink).
-- Keep removed clutter deleted: no cross-folder `Live Illumina →` / `Enriched →` links in the Dataset row, no redundant failed-samples banner, and no `Sort: checks/engine` toggle.
+- Keep removed clutter deleted: no cross-folder `Live Illumina →` / `Enriched →` links or `View: Enriched` pill in the Dataset row, no redundant failed-samples banner, no `Sort: checks/engine` toggle, no Overview `Excluded:` multi-map footer, no duplicate `Full breakdown` button or `Jump to` strip on `#/insertion`, no `Check` top-bar tab, and no internal dev/schema crumbs on `#/help`.
+- Use plain-English QC labels: `Stray hits` (not `Noise`), `Background` / `Background species screen` (not `Sentinel`), and `Saved archives` (not `.wra.cram` extension clutter). Cap no-JS `prelude()` `donors_line()` to top 10 donors.
 
 ### Communication
 - Concise, plain English, clickable `file:///` links with forward slashes.
@@ -104,7 +105,7 @@ Verified `2026-12-27 ~11:28 (UTC+11)`.
 ### Live results & archive snapshot
 - **`outputs/transposon_hgt_300/out/results.json`** (live Batch-1 container, legacy cached pre-`000f1d5` `report.py` until Batch-2 handoff): `10` Confirmed, `5` Probable (plus live updates from `a1003b48f645`).
 - **`outputs/transposon_hgt_300/out_enriched/results.json`** (rebuilt `2026-12-27T11:27:40+11:00`, `33/48` done, `enriched: true`): **`27,881` transfers** — **`10` Confirmed, `73` Probable, `7,609` Possible, `20,189` Weak** (`0` `assembled_unknown`, `0` `NC_032111.1` *Alu*, `0` `NC_055235.1`, `0` `NC_022518.1` HERV-K113; down from `39,933` total / `297` Probable / `11,986` `assembled_unknown`).
-  - **Bundle size note:** `wallaby/report.py` `strip_css_comments()` now strips trailing `;` before `}` (`-756 B` CSS, `61,245 B` total), keeping `<script>` at `570,131 B`. `out_enriched/index.html` is currently `641,162 / 640,000 B` (`+1,162 B` over) solely because `prelude()`'s `donors_line()` emits all `60` distinct viral accessions (`4,358 B` of no-JS preview chips).
+  - **Bundle size:** `out_enriched/index.html` is **`631,060 / 640,000 B`** (`+8,940 B` headroom; saved `10,102 B` from `641,162 B` after CSS `;}` stripping, site-wide wording/clutter cleanup, and capping `prelude()` `donors_line()` to top 10 donors). `<style>` = `61,245 B`, `<script>` = `563,858 B`.
 - **`D:\wallaby_archive`:** `6` `.wra.cram` archives (`9.9 GB`), `6/6` screened (`sentinel`: `6`, `denovo_total_sites`: `36,428`, **`denovo_foreign_loci`: `104`** down from `36,380`, `rescan_v4_loci`: `1,509`, `longread_calls`: `0`).
 - **`outputs/transposon_hgt_300/out/addons_status.json`:** Fresh (`2026-12-27T11:27:40+11:00`, `6` CRAMs, `9.9 / 4,001 GB`).
 
@@ -247,7 +248,6 @@ powershell -ExecutionPolicy Bypass -File outputs\rescue_2026-12-23\verify.ps1
 1. **Automatic Batch 1 → Batch 2 upgrade (`handoff_batch2.ps1` PID `26684`):** Armed via `SCHEDULED_RESTART_BATCH2:` sentinel in `outputs\queue\HALTED.txt`; once `a1003b48f645` and PID `42704` exit, it runs `backfill_failed.py --target 4950 --prune-master` and transitions in-process to fresh `keep-going.ps1 -Run` (`/work/reads`, 3× slice retries).
 2. **Long-read night resume & `wallaby_scratch` space:** Verify `SRR24181842` (`112.1 GB`) resumes at `23:00` and deletes its raw `.sra` after `longread-scan` writes `roi.bam` + `longread.json`. Watch `wallaby_scratch` and `C:\` free space.
 3. **Review remaining `73` `out_enriched` `Probable` calls:** Human *Alu* (`NC_032111.1`), `NC_055235.1`, HERV-K113 (`NC_022518.1`), and `assembled_unknown` artifacts are cleared (`0` left); remaining calls are mostly 1–3-hit giant-virus/phage accessions plus recurring `V3|D90400.1` (`6` samples) and `ISMsm10_IS1380_unknown` (`3` samples).
-4. **Optional `prelude()` donor cap:** `out_enriched/index.html` is `641,162 / 640,000 B` because `donors_line()` emits all `60` distinct viral accessions (`4,358 B`). Capping the no-JS preview list (matching `table()`'s 10-row cap) would put `out_enriched` back under `640,000 B`.
 5. **External `D:\` archive capacity:** Monitor `D:\wallaby_archive` growth (~`1.6–2.0 GB`/genome vs `3,991 GB` free) and plan selective retention well before filling the 4 TB drive.
 
 ### Decisions waiting for owner approval

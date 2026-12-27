@@ -120,11 +120,7 @@ function viewCheck() {
     render({ keep: true });
   }, note = h("p", null, ""), button = (text, most, main) => h("button", { class: main ? "btn main" : "btn", type: "button", onclick: () => { $("announce").textContent = "The check has begun"; showChecking(note); run(most); } }, text);
   root.append(pageHead("Check the numbers", "Audits every insertion count across the site by opening its linked list and recounting."),
-    h("div", { class: "m-card" }, h("ul", { class: "ev-bullets small" },
-      h("li", null, "• Follows count links and checks rendered row totals"),
-      h("li", null, "• Re-reads raw results independently to verify counts"),
-      h("li", null, "• Verifies charts draw without errors"))),
-    h("div", { class: "row" }, button("Check now", 1500, true), button("Check much more (a few minutes)", 20000)), out);
+    h("div", { class: "row" }, button("Check now", 1500, true), button("Deep check (20,000 pages)", 20000)), out);
   if (lastCheck) {
     const { ok, pages, numbers, followed, notFollowed, drawn, seconds, problems, plain } = lastCheck;
     out.append(notice(ok ? "good" : "bad", h("p", null, bold(ok ? "All checks passed." : `${plural(problems.length, "problem")} found.`), notFollowed > 0 ? ` (${number(notFollowed)} links outside the page cap were skipped.)` : "")));

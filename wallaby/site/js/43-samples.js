@@ -36,7 +36,7 @@ function sentinelBlock(sample) {
   if (!sen || !sb) return null;
   const listRows = (arr, kind) => arr.map(x => h("li", null, h("small", { class: `dtag ${kind === "unexp" ? (x.risk === "high" ? "bad" : x.risk === "moderate" ? "warn" : "muted") : "info"}` }, kind === "unexp" ? "Unexpected" : "Flora"), " ", bold(x.sp), ` — ${number(x.reads)} reads (${(x.frac * 100).toFixed(x.frac >= 0.01 ? 2 : 3)}%, ${x.risk})`));
   const items = [...listRows(sen.unexpected ?? [], "unexp"), ...listRows(sen.expected ?? [], "exp")];
-  return block("Sentinel background screen", { id: "sentinel", hint: [h("small", { class: `dtag ${sb.cls}` }, sb.label), ` · ${number(sen.checked)} unmapped reads checked`] },
+  return block("Background species screen", { id: "sentinel", hint: [h("small", { class: `dtag ${sb.cls}` }, sb.label), ` · ${number(sen.checked)} unmapped reads checked`] },
     items.length ? h("ul", { class: "ev-bullets" }, items) : h("p", { class: "muted small" }, "No diagnostic non-human organism k-mers detected."));
 }
 
@@ -141,7 +141,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
         restStudies.length ? tipOn(h("span", { class: "muted small tipq", tabindex: "0" }, `+${number(restStudies.length)} more`), () => [...restStudies.slice(0, 15).map(st => `${st.study} (${number(st.count)})`), ...(restStudies.length > 15 ? [`…and ${number(restStudies.length - 15)} more`] : [])]) : null) : null,
       HAS_MODALITIES || HAS_SENTINEL ? h("div", { class: "mod-strip small" },
         HAS_MODALITIES ? MOD_ORDER.map(k => [k, SAMPLES.filter(s => (SAMPLE_MOD.get(s.name) ?? "bulk") === k).length]).filter(([, n]) => n > 0).map(([k, n]) => h("a", { class: "study-badge", href: address("samples", askOf(ofPage({ ...filter, mod: k }))) }, `${MOD_LABEL[k]} (${number(n)})`)) : null,
-        HAS_SENTINEL ? h("span", { class: "muted" }, `Sentinel: ${number(SAMPLES.filter(s => s.sentinel).length)}/${number(SAMPLES.length)}`) : null) : null));
+        HAS_SENTINEL ? h("span", { class: "muted" }, `Background: ${number(SAMPLES.filter(s => s.sentinel).length)}/${number(SAMPLES.length)}`) : null) : null));
 }
 
 function viewSamples(route) {
@@ -263,7 +263,7 @@ function viewSample(route) {
   const senBlk = sentinelBlock(sample);
   if (senBlk) root.append(senBlk);
   const jobs = (RUN.jobs ?? []).filter(job => job.sample === name);
-  if (jobs.length) root.append(h("div", { class: "folds" }, fold("Its steps in the run", () => { const host = h("div"); registerDraw(() => sampleTimeline(host, jobs), host); return h("div", null, host, tableFrom(jobsTable(jobs))); }, { id: "steps", hint: duration(wallTime(name)) })));
+  if (jobs.length) root.append(h("div", { class: "folds" }, fold("Run steps", () => { const host = h("div"); registerDraw(() => sampleTimeline(host, jobs), host); return h("div", null, host, tableFrom(jobsTable(jobs))); }, { id: "steps", hint: duration(wallTime(name)) })));
   return finish(name, root, "samples");
 }
 // Read count cell (or short-match note)

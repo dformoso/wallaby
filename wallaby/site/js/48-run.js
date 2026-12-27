@@ -120,13 +120,12 @@ function addonsBlock(data) {
   const disk = ar.disk_total_gb ? `${fixed(ar.cram_gb ?? 0, 1)} / ${number(ar.disk_total_gb)} GB` : `${fixed(ar.cram_gb ?? 0, 1)} GB`;
   const isHttp = location.protocol === "http:" || location.protocol === "https:";
   const enHref = isHttp && /\/out(\/|$)/.test(String(location.pathname ?? "")) ? "../out_enriched/" : "";
-  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched →") : null },
+  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open full report →") : null },
     facts([
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
-      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} ROI BAMs` : "0 ROI BAMs" } : null,
-      { label: "Archive (.wra.cram)", value: `${number(ar.crams ?? 0)} files`, note: disk },
-      { label: "Offline screening", value: `${number(ar.screened ?? 0)} done`, note: `sen ${number(ar.sentinel ?? 0)} · dn ${number(ar.denovo ?? 0)} · mm2 ${number(ar.mmseqs ?? 0)} · v4 ${number(ar.rescan_v4 ?? 0)}` },
-      en.ready ? { label: "Enriched report", value: "Ready", note: en.updated ? en.updated.slice(0, 16).replace("T", " ") : "" } : null,
+      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} ROI BAMs` : "" } : null,
+      { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: disk },
+      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} done`), `Sentinel ${number(ar.sentinel ?? 0)} · De novo ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)} · v4 rescan ${number(ar.rescan_v4 ?? 0)}`) },
     ]));
 }
 function updateRunAddons() {
@@ -184,11 +183,10 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
     dlTile,
     [">90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : ""],
     ["Peak RAM", used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB`, memory ? `of ${fixed(memory)} GB` : ""],
-    ["Avg GPU", used.gpu_mean != null ? `${fixed(used.gpu_mean)}%` : !readings.some(reading => reading.gpu != null) && "None seen",
-      used.gpu_mean != null ? [used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ") : "no data"],
+    used.gpu_mean != null ? ["Avg GPU", `${fixed(used.gpu_mean)}%`, [used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ")] : null,
     ["Peak disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""],
-    ["Duration", used.seconds != null && clock(used.seconds), used.seconds >= 3600 ? "h:mm:ss" : "mm:ss"],
-  ];
+    ["Duration", used.seconds != null && clock(used.seconds), ""],
+  ].filter(Boolean);
   return facts(tiles.map(([label, value, note]) => ({ label, value: value || null, note })));
 }
 
@@ -260,7 +258,7 @@ function stepTimes() {
 // ---------- The charts of the run, on one scale of time ----------
 
 function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
-  const holder = block("The machine over time", { id: "machine" });
+  const holder = block("Machine usage", { id: "machine" });
   const readout = h("output", { class: "readout", "aria-live": "polite" }, "Hover or use ←/→ to inspect.");
   const stack = h("div", { class: "rungraph", tabindex: "0", role: "group", "aria-label": "Charts of the run over time, aligned: processor, memory, graphics card, schedule of jobs and each processor thread. Left and right arrow keys read a moment in time." });
   const lines = s("svg", { role: "img", "aria-label": "Processor, memory and graphics card use over the run" }), gantt = s("svg", { role: "img", "aria-label": "Schedule of jobs over the run" });

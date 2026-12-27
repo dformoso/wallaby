@@ -65,13 +65,6 @@ function viewDonors(route) {
     { key: "genes", label: "Genes", numeric: true, render: row => (row.contig.genes.length ? number(row.contig.genes.length) : "–"), value: row => row.contig.genes.length },
   ], rows, { id: "donors", list: "donors", rowHref: row => donorHref(row.contig.name, { tier: ask.tier }), label: "Donor sequences" })
     : h("div", { "data-list": "donors", "data-rows": 0 }, empty("No donor by that name", h("p", { class: "ways" }, h("a", { class: "btn", href: address("donors", { all: true }) }, `Show all ${number(CONTIGS.length)}`)))));
-  root.append(h("div", { class: "folds" }, fold("The whole library in numbers", () => {
-    const ids = new Set(select({ tier: ask.tier }).map(t => t.id)), src = DOC?.donor_junctions ?? TRANSFERS.flatMap(t => t.v.joins.filter(j => j.donor != null).map(j => ({ transfer: t.id, contig: j.donor_chrom ?? t.v.donor })));
-    const joins = src.map(j => (ids.has(j.transfer) ? (j.contig ?? BY_ID.get(j.transfer)?.v.donor) : null)).filter(c => c && CONTIG.has(c));
-    return facts([{ label: "Sequences", value: number(CONTIGS.length), note: KINDS.map(kind => `${number(CONTIGS.filter(contig => contig.kind === kind).length)} ${kindName(kind).toLowerCase()}`).join(", ") },
-      { label: "Bases in all", value: number(sum(CONTIGS, "length")), note: `carried in this page for ${number(CONTIGS.filter(contig => contig.sequence).length)} of them` }, { label: "Genes marked", value: number(sum(CONTIGS, contig => contig.genes.length)) },
-      { label: "Joins read through", value: number(joins.length), note: `of the ${levelled({ tier: ask.tier })}, on ${plural(unique(joins).length, "donor")}` }]);
-  }, { id: "library" })));
   return finish("Donors", root, "donors");
 }
 
@@ -221,7 +214,7 @@ function viewDonor(route) {
   const holders = SAMPLES.map(each => ({ sample: each.name, reads: READS.get(name)?.get(each.name), found: foundBySample.get(each.name) ?? 0 })).filter(row => row.reads || row.found).sort((a, b) => (b.sample === sample) - (a.sample === sample) || b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   if (holders.length) {
     const drawn = holders.filter(row => depthOfDonor(name, row.sample)).slice(0, 16);
-    root.append(block("The samples that have it", { id: "holders" }, sortableTable([
+    root.append(block("Samples", { id: "holders" }, sortableTable([
       { key: "sample", label: "Sample", render: row => tipOn(h("a", { class: "main", href: sampleHref(row.sample) }, row.sample), () => sampleHoverLines(row.sample)), value: row => row.sample },
       { key: "found", label: "Calls", numeric: true, render: row => tally({ ...fixed_, tier: listed.tier, sample: row.sample }), value: row => row.found },
       { key: "reads", label: "Reads", numeric: true, render: row => readsCell(name, row.sample), value: row => row.reads?.reads ?? 0 },
@@ -230,8 +223,8 @@ function viewDonor(route) {
       drawn.length ? h("div", { class: "folds" }, fold("Read depth, sample by sample", () => { const host = h("div"); registerDraw(() => depthStrips(host, contig, drawn, sample), host); return h("div", null, host, h("p", { class: "note" }, tipQ("per-sample scale", `Each strip uses its own vertical scale (peak shown at right).${holders.length > drawn.length ? " Stored for top-read donors only." : ""}`))); }, { id: "strips", hint: plural(drawn.length, "sample") })) : null));
   }
 
-  root.append(h("div", { class: "folds" }, info.length ? fold("About this sequence", () => facts([{ label: "Name", value: name }, ...info.map(([key, value]) => ({ label: upper(String(key).replaceAll("_", " ")), value: safeLink(value) ? h("a", { href: safeLink(value), target: "_blank", rel: "noopener noreferrer" }, String(value).replace(/^https?:\/\//, "")) : String(value) }))]), { id: "about", hint: contig.info?.Virus ?? contig.info?.Organism ?? "" }) : null,
-    contig.genes.length ? fold("Its genes as a table", () => tableFrom({ head: ["Name", "Kind", "Strand", "From", "To", "Parts"], rows: contig.genes.map(gene => [gene.name, gene.kind ?? "gene", gene.strand ?? "–", number(gene.start), number(gene.end), gene.parts?.length > 1 ? gene.parts.map(([a, b]) => `${number(a)}–${number(b)}`).join(", ") : "–"]) }), { id: "gene-table", hint: number(contig.genes.length) }) : null));
+  root.append(h("div", { class: "folds" }, info.length ? fold("Metadata", () => facts([{ label: "Name", value: name }, ...info.map(([key, value]) => ({ label: upper(String(key).replaceAll("_", " ")), value: safeLink(value) ? h("a", { href: safeLink(value), target: "_blank", rel: "noopener noreferrer" }, String(value).replace(/^https?:\/\//, "")) : String(value) }))]), { id: "about", hint: contig.info?.Virus ?? contig.info?.Organism ?? "" }) : null,
+    contig.genes.length ? fold("Genes table", () => tableFrom({ head: ["Name", "Kind", "Strand", "From", "To", "Parts"], rows: contig.genes.map(gene => [gene.name, gene.kind ?? "gene", gene.strand ?? "–", number(gene.start), number(gene.end), gene.parts?.length > 1 ? gene.parts.map(([a, b]) => `${number(a)}–${number(b)}`).join(", ") : "–"]) }), { id: "gene-table", hint: number(contig.genes.length) }) : null));
   root.append(sequenceBlock(contig, { at: query.get("at") ? Number(query.get("at")) : null, region: query.get("region"), gene: query.get("gene"), rc: query.get("rc") === "1", junctions: joinsAlong(name, { tier: "all" }) }, made => { viewer = made; }));
   return finish(`Donor ${shortLabel}`, root, "donors");
 }

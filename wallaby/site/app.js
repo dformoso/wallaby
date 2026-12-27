@@ -187,7 +187,10 @@ function step(way) {
 
 function drawFoot() {
   const when = META.generated ? new Date(META.generated).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
-  say($("foot"), [(META.dataset_title || META.dataset) && `Dataset ${META.dataset_title || META.dataset}`, `${DONOR.name} into ${RECIP.name}`, META.library === "rna" ? "RNA reads" : "", when && `written ${when}`, "Keys: / search, j/k rows, ? help"].filter(Boolean).join(" · "));
+  const foot = $("foot");
+  say(foot, when ? `Updated ${when}` : "");
+  const bar = foot?.closest?.("footer");
+  if (bar) bar.hidden = !when;
 }
 
 // ---------- A run in progress: status.json each second, and results.json when it has changed ----------

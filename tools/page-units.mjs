@@ -549,8 +549,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const panel = dom.rankInside(dom.TRANSFERS.find(t => t.id === 2));
     assert.ok(panel.textContent.includes("Check rank") && panel.textContent.includes("held from Confirmed") && panel.textContent.includes("Full ranking rules (Methods)"), "rankInside shows stat strip and Methods link");
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
-    assert.ok(help.textContent.includes("N/A checks excluded") && help.textContent.includes("held back"), "Methods §11 includes ranking rules");
-    assert.match(help.textContent, /The cautions.*Few pairs count.*A sample lacks the donor.*Held back/s);
+    assert.ok(help.textContent.includes("N/A & engine checks") && help.textContent.includes("held-back"), "Methods §11 includes ranking rules");
+    assert.match(help.textContent, /Cautions.*Few pairs count.*A sample lacks the donor.*Held back/s);
     const fp9 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: false }).findAll(n => n.tag === "svg")[0];
     const fp10 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: true }).findAll(n => n.tag === "svg")[0];
     assert.ok(Number(fp9.attrs.width) < 65 && Number(fp10.attrs.width) < 65, `compact widths expected, got ${fp9.attrs.width} and ${fp10.attrs.width}`);
@@ -636,7 +636,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(ov.textContent.includes("Show charts") && !ov.textContent.includes("Top recurrent sites"));
     ov.findAll(n => n.attrs["data-key"] === "overview-toggle")[0].click();
     assert.ok(ov.findAll(n => n.attrs["data-key"] === "overview-toggle")[0].textContent === "Hide");
-    assert.match(readFileSync(join(root, "wallaby/site/app.js"), "utf8"), /META\.dataset_title \|\| META\.dataset/, "app.js footer uses dataset_title");
+    assert.match(readFileSync(join(root, "wallaby/site/app.js"), "utf8"), /Updated \$\{when\}/, "app.js footer shows compact Updated timestamp");
+    assert.match(readFileSync(join(root, "wallaby/site/js/40-insertions.js"), "utf8"), /META\.dataset_title \|\| META\.dataset/, "datasetLine uses dataset_title");
 
     // >48 samples in By sample mode uses <canvas>
     dom.adopt(multiDoc(50));
@@ -1619,9 +1620,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const htmlSrc = readFileSync(join(root, "wallaby/site/index.html"), "utf8");
     const cssSrc = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
     assert.ok(appSrc.includes('methods: () => address("help")'), "app.js wires #/methods alias");
-    for (const lbl of ["Overview", "Reads", "Samples", "Donors", "Genes", "Run", "Methods", "Check"]) {
+    for (const lbl of ["Overview", "Reads", "Samples", "Donors", "Genes", "Run", "Methods"]) {
       assert.ok(htmlSrc.includes(`>${lbl}</a>`), `index.html top nav includes ${lbl}`);
     }
+    assert.ok(!htmlSrc.includes(">Check</a>"), "index.html top nav omits Check tab");
     assert.ok(htmlSrc.includes('id="theme-btn"'), "index.html includes compact theme toggle");
     assert.ok(!/id="more|more-btn|openMore/.test(`${htmlSrc}\n${appSrc}`), "More dropdown removed from HTML and app.js");
     assert.ok(!/\.pop\b|\.themes\b/.test(cssSrc), "unused .pop and .themes CSS removed");
@@ -1895,12 +1897,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(!samplesSub.includes("confirmed and probable insertions"), `viewSamples removes redundant Count label from subtitle: ${samplesSub}`);
     assert.ok(css.includes(".pagehead .actions .menu { display: inline-flex;") && css.includes(".subtabs + .pagehead"), "style.css keeps inline pagehead menu and tight subtabs gap");
 
-    // viewInsertions keeps .after with just Excluded: when loose > 0
+    // viewInsertions omits .after Excluded multi-map footer even when loose > 0
     dom.adopt({ ...baseDoc, loci: [{ key: "S_BLD:9", id: 9, chr: "chr1", start: 100, stop: 200, sample: "S_BLD", pairs: 4, fragments: 4, split: 0, discordant: 4, shared: 0, viruses: { hpv18: 4 } }] });
     const insWithLoose = dom.viewInsertions({ query: new URLSearchParams() }).node;
     const afters = insWithLoose.findAll(n => (n.attrs.class ?? "").includes("after"));
-    assert.equal(afters.length, 1);
-    assert.ok(afters[0].textContent.includes("Excluded:") && !afters[0].textContent.includes("Views:"));
+    assert.equal(afters.length, 0);
+    assert.ok(!insWithLoose.textContent.includes("Excluded:") && !insWithLoose.textContent.includes("Views:"));
 
     // viewDonors removes duplicate insights-strip and enriches Category chip hover tips
     const donorsNode = dom.viewDonors({ args: [], query: new URLSearchParams("all=1") }).node;
@@ -2329,7 +2331,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // Methods page includes #m-addons and #m-longread with SVGs
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
     assert.ok(help.findAll(n => n.attrs.id === "m-addons").length === 1 && help.findAll(n => n.attrs.id === "m-longread").length === 1, "Methods includes #m-addons and #m-longread");
-    assert.ok(help.textContent.includes("3,844 GB") && help.textContent.includes("Publication-grade Proven") && help.textContent.includes("bacterial 6mA/4mC"));
+    assert.ok(help.textContent.includes("Profile B .wra.cram keeps") && help.textContent.includes("Publication-grade Proven") && help.textContent.includes("bacterial 6mA/4mC"));
   });
   check("Chromosomes dense binning, unplaced contig folding, and .chr-bar space separation (no '122' gluing in #/check)", () => {
     const denseTransfers = [];
@@ -2503,9 +2505,9 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const ac = dom.assemblyCard({ id: 2, chr: "chr2", start: 500, source: "assembled", assembly: { assembly_mode: "two_flank_stubs", contig_len: 320, tsd_bp: 5, max_depth: 11, mean_agreement: 0.95, contig_seq: "ACGTACGTACGT", classification: { top_hit: "VIRAL|NC_032111.1", pident: 93.4, evalue: 1.2e-24, bits: 115, source: "mmseqs2" } } }).textContent;
     assert.ok(ac.includes("VIRAL|NC_032111.1") && ac.includes("Copy FASTA") && ac.includes("ACGTACGTACGT"), `assemblyCard missing fields: ${ac}`);
     const qText = dom.viewQuality({ args: [] }).node.textContent;
-    assert.ok(qText.includes("Sentinel") && qText.includes("Flora") && qText.includes("Kitome mod"), `viewQuality missing Sentinel col: ${qText.slice(0, 300)}`);
-    assert.ok(dom.viewSample({ args: ["S2"], query: new URLSearchParams() }).node.textContent.includes("Sentinel background screen"));
-    assert.ok(dom.viewSamples({ query: new URLSearchParams() }).node.textContent.includes("Sentinel: 3/3"));
+    assert.ok(qText.includes("Background") && qText.includes("Flora") && qText.includes("Kitome mod"), `viewQuality missing Background col: ${qText.slice(0, 300)}`);
+    assert.ok(dom.viewSample({ args: ["S2"], query: new URLSearchParams() }).node.textContent.includes("Background species screen"));
+    assert.ok(dom.viewSamples({ query: new URLSearchParams() }).node.textContent.includes("Background: 3/3"));
     const lrHost = new FakeNode("div");
     const lrReads = dom.readsOf(dom.TRANSFERS[0], "S1");
     dom.drawPile(lrHost, lrReads, lrReads.pairs, "human", { whole: lrReads.pairs });
@@ -2522,7 +2524,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       domContext.document.createElement = prevCreate2;
       dom.setLiveAddons(null);
     }
-    assert.ok(dom.datasetLine().textContent.includes("Enriched"), "datasetLine missing Enriched view indicator");
+    assert.ok(!dom.datasetLine().textContent.includes("Enriched"), "datasetLine omits unexplained Enriched pill");
     dom.adopt({
       ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "hiv1", chr: "chr1", start: 100, stop: 300, samples: ["S1"], n_samples: 1, loci: [] }]),
       donor: { name: "panel", length: 10000, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }, { name: "is1", label: "IS1", kind: "bacterial_te", length: 768 }, { name: "ctrl_Ac", label: "Ac", kind: "control", length: 4565 }] },
@@ -2926,7 +2928,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       vr.isConnected = true;
       assert.equal(dom.updateRunAddons(), true, "updateRunAddons works before telemetry arrives");
       assert.equal(dom.updateRunLive(), false, "updateRunLive returns false when !charts");
-      assert.ok(dom.usageTiles([{ t: 0, cores: [10] }], { seconds: 3700 }).textContent.includes("h:mm:ss"));
+      assert.ok(dom.usageTiles([{ t: 0, cores: [10] }], { seconds: 3700 }).textContent.includes("1:01:40") && !dom.usageTiles([{ t: 0, cores: [10] }], { seconds: 3700 }).textContent.includes("h:mm:ss"));
       const heatTexts = [];
       const origCE = domContext.document.createElement;
       domContext.document.createElement = tag => {
@@ -3032,26 +3034,20 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     teFoldEl.make?.();
     const teFoldText = teFoldEl.textContent;
     assert.ok(teFoldText.includes("expected 5 bp") && !teFoldText.includes("5–5"), `teFold TSD: ${teFoldText}`);
-    // [V4] viewDonors library fold computes joins lazily when opened
+    // [V4] viewDonors omits redundant library-numbers fold while rendering donor rows cleanly
     dom.adopt({
       ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
       donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000, genes: [] }, { name: "d2", label: "D2", kind: "virus", length: 1000, genes: [] }] },
       donor_junctions: [{ transfer: 1, contig: "d1", pos: 10, flank: "L", orientation: "+", fragments: 3 }],
     });
-    const donorsNode = dom.viewDonors({ args: [], query: new URLSearchParams() }).node;
-    const libFold = donorsNode.findAll(n => n.tag === "details" && n.textContent.includes("The whole library in numbers"))[0];
-    assert.ok(libFold, "library fold present");
-    libFold.make?.();
-    assert.ok(libFold.textContent.includes("Joins read through1") && libFold.textContent.includes("on 1 donor"), `library fold joins: ${libFold.textContent}`);
-    // Also handle donor_junctions entries without a `contig` key (single-donor shape)
-    dom.adopt({
-      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "d1" }]),
-      donor: { name: "p", length: 2000, contigs: [{ name: "d1", label: "D1", kind: "virus", length: 1000, genes: [] }, { name: "d2", label: "D2", kind: "virus", length: 1000, genes: [] }] },
-      donor_junctions: [{ transfer: 1, pos: 10, flank: "L", orientation: "+", fragments: 3 }],
-    });
-    const libFold2 = dom.viewDonors({ args: [], query: new URLSearchParams() }).node.findAll(n => n.tag === "details" && n.textContent.includes("The whole library in numbers"))[0];
-    libFold2.make?.();
-    assert.ok(libFold2.textContent.includes("Joins read through1") && libFold2.textContent.includes("on 1 donor"), `library fold missing-contig joins: ${libFold2.textContent}`);
+    const donorsNode = dom.viewDonors({ args: [], query: new URLSearchParams("all=1") }).node;
+    assert.equal(donorsNode.findAll(n => n.tag === "details" && n.textContent.includes("The whole library in numbers")).length, 0, "redundant library fold removed");
+    assert.ok(donorsNode.textContent.includes("D1"), "viewDonors renders donor rows");
+    // Compact copy-cleanup regression checks: single Full breakdown button, no Excluded multi-map footer on Overview
+    const insClean = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    assert.equal((insClean.textContent.match(/Full breakdown/g) ?? []).length, 1, "viewInsertion has a single Full breakdown button");
+    const ovClean = dom.viewInsertions({ query: new URLSearchParams() }).node;
+    assert.ok(!ovClean.textContent.includes("multi-map place"), "viewInsertions omits Excluded multi-map footer");
     // [V5] ungraded tier 0 stays Not graded (not Weak) in viewGenes hotspots, geneHoverLines, and genomeStrip
     const doc0 = {
       ...documentOf(null, [

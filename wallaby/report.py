@@ -422,13 +422,16 @@ def donors_line(results, shown):
     label_counts = Counter(labels.values())
     repeated = {label for label, n in label_counts.items() if n > 1}  # an address then says the name of the sequence
     items = []
-    for name, count in sorted(counts.items(), key=lambda each: -each[1]):
+    sorted_counts = sorted(counts.items(), key=lambda each: -each[1])
+    for name, count in sorted_counts[:10]:
         lbl = labels.get(name, str(name or "unknown"))
         if name is None:
             items.append(f"<li><b>{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
         else:
             key = name if name not in labels or labels[name] in repeated else lbl
             items.append(f"<li><b data-plain=\"{html.escape('donor=' + quote(str(key), safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
+    if len(sorted_counts) > 10:
+        items.append(f"<li>+{len(sorted_counts) - 10:,} more donors</li>")
     return "<ul class=\"levels\">" + "".join(items) + "</ul>"
 
 
@@ -445,7 +448,7 @@ def table(results, shown):
                  f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(d_lbl, d_lbl)] if labels else []), LEVELS.get(level(each), "")]
         rows.append("<tr>" + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in cells) + "</tr>")
     heads = ["Sample", "Locus ID", "Chromosome", "Start", "End", "Read pairs that cross", "Gene", *(["Donor"] if labels else []), "Evidence"]
-    more = (f"<p>The first {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>, in the engine's order.</p>" if len(shown) > SHOWN else "<p>In the engine's order.</p>") + "<p>The page itself, with its script, opens in the order of its checks.</p>"
+    more = f"<p>Top {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>.</p>" if len(shown) > SHOWN else ""
     return "<div class=\"tablewrap\"><table><thead><tr>" + "".join(f"<th scope=\"col\">{head}</th>" for head in heads) + f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>{more}"
 
 

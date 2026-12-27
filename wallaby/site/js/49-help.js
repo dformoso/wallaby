@@ -101,8 +101,6 @@ function mHero(m, host) {
     ["Donor panel", plural(CONTIGS.length, "sequence"), MULTI ? KINDS.map(k => `${number(m.byKind.get(k) ?? 0)} ${k.replaceAll("_", " ")}`).join(", ") : `${DONOR.name} (${distance(DONOR.length)})`],
     ["Cohort", `${number(m.done.length)} / ${number(m.target)}`, m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
     ["Median depth", m.medDepth || (META.library === "rna" ? "RNA-seq" : "pending"), m.medDepth ? "explicit / R1+R2 / est." : "pending reads"],
-    ["Proof floor", PROVEN_BY_ENGINE ? "2026-12-25 active" : "Legacy engine", `α = ${cVal("alpha")} · E < α`],
-    ["Versions", short(ver, 34), "SCHEMA 4 · EVIDENCE 7 · GATE 1"],
   ];
   const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Tiers"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-chk", "Checklist"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
   return [h("div", { class: "m-ctx", role: "region", "aria-label": "Live run context" }, tiles.map(([k, v, d]) => h("div", { class: "m-tile" }, h("span", { class: "m-tk" }, k), h("b", { class: "m-tv" }, v), h("small", { class: "m-td" }, d)))), h("nav", { class: "m-nav", "aria-label": "Methods sections" }, nav.map(([id, t]) => mJump(id, t)))];
@@ -121,7 +119,6 @@ function mPipe(m, host) {
       h("span", { class: "m-kv" }, "Held back: ", tally({ caution: "held", tier: "all" }, n => `${number(n)} held`, { none: "0" })),
       GRADED ? h("span", { class: "m-kv" }, "Confirmed + Probable: ", tally({ tier: "1,2" }, n => `${number(n)} T1/T2`, { none: "0" })) : null),
     mFold("Exact stage parameters, tools & reference", h("ul", { class: "plain small" },
-      mLI("Versions: ", "SCHEMA=4, EVIDENCE=7, GATE=1, results.VERSION=3."),
       mLI("Fetch/stream: ", "switches to SRA if ENA probe <1.5 MB/s; streams 250 MB slices (≥200k spots) via named pipes into /dev/shm."),
       mLI("K-mer gate: ", "auto_seed k∈[15,31] (false-hit ≤0.5%), 2-bit k−3 Bloom sieve (every 4th base) + exact hash table (CPU numba + libisal.so.2). CUDA/CuPy GPU auto-enables at ≥1,048,576 slots (3 GB VRAM default)."),
       mLI("fastp: ", "200k first-look pass detects adapters & --trim_poly_g; trims Q3 front/tail w1, Q20 right w4, minlen 10, N limit 50."),
@@ -173,7 +170,6 @@ function mReads() {
     ["t", 18, 306, "Allele 2 (inserted)"], ["r", 188, 293, 165, 18, "human", "", { rx: 4 }], ["r", 353, 293, 112, 18, "donor"], ["r", 465, 293, 165, 18, "human", "", { rx: 4 }], ["pl", 409, 293, 50, 18, "donor", "donor"], ["t", 642, 306, "~12–18× junction frags", "m-sb"],
   ], "", "ma-r");
   return mSec("m-reads", "3. How reads prove an insertion", "Three read patterns establish evidence; exact PCR copies collapse so one molecule counts once.", svg,
-    h("p", { class: "note" }, "In the Reads graph, matched base counts (e.g. 56 bp / 94 bp) sit centered inside each bar. Multi-contig matches label their own donor contig."),
     mFold("Exact PCR dedup keys & evidence Rules", h("ul", { class: "plain small" },
       mLI("evidence.start_of: ", "sorted (chrom, strand, start if '+' else end) over primary segments of both mates."),
       mLI("clonality / rank.molecule: ", "primary segments without chrom (clonality); all stored parts on locus chrom (rank.molecule)."),
@@ -257,7 +253,7 @@ function mTiers() {
     ["l", 246, 144, 246, 182, "edge", mArr("ma-t")], ["t", 254, 168, "NO", "m-sm"],
     ["r", 178, 186, 136, 46, "tint", "t4", { rx: 8, "stroke-width": 2 }], ["t", 246, 206, "Tier 4 · Weak", "m-sb", M], ["t", 246, 222, "could_be_chance", "m-sm", M],
     ["l", 310, 113, 344, 113, "edge", mArr("ma-t")], ["t", 327, 104, "YES", "m-sm", M],
-    ["r", 348, 68, 168, 90, "human-ground", "human", { rx: 8 }], ["t", 432, 91, "Proof floor (2026-12-25)", "m-sb", M], ["t", 432, 110, "≥35 bp reach (≥30 clear)", "m-sm", M], ["t", 432, 126, "≥5 counted pairs (≥30 bp)", "m-sm", M], ["t", 432, 142, "donor present (AS ≥ 30)", "m-sm", M],
+    ["r", 348, 68, 168, 90, "human-ground", "human", { rx: 8 }], ["t", 432, 91, "Proof floor", "m-sb", M], ["t", 432, 110, "≥35 bp reach (≥30 clear)", "m-sm", M], ["t", 432, 126, "≥5 counted pairs (≥30 bp)", "m-sm", M], ["t", 432, 142, "donor present (AS ≥ 30)", "m-sm", M],
     ["l", 516, 113, 550, 113, "edge", mArr("ma-t")],
     ["r", 554, 58, 148, 110, "donor-ground", "warn", { rx: 8 }], ["t", 628, 80, "Artifact gate", "m-sb", M], ["t", 628, 98, "vector · control · chrM", "m-sm", M], ["t", 628, 114, "unplaced · <50% uniq", "m-sm", M], ["t", 628, 130, "masked_patch · clipped", "m-sm", M], ["t", 628, 146, "shared_te in repeat", "m-sm", M],
     ["l", 702, 88, 738, 56, "ok", mArr("ma-t")], ["t", 712, 58, "PASS", "m-sm", "end", { style: { fill: V("ok") } }],
@@ -278,8 +274,7 @@ function mTiers() {
         mLI("2. Chimeras & MMEJ: ", "reads >4× frags with 1 start → T3; microhomology >10 bp warns, >20 bp caps T3 (long_homology_cap)."),
         mLI("3. NUMTs / TEs / vectors: ", "chrM (mitochondrial lane), shared_te in RepeatMasker, <50% unique, or vector/ori/resistance backbone → T3."),
         mLI("4. Dropped-Q assembly: ", "q_mode='drop' records baseq_mean: null (no fake Q40 'I'). Consensus keeps ≥0.85/col (≥0.95 at ≥20×) and rejects contigs <0.90 mean; supported contigs cap at T2 until long-read span confirms."),
-        mLI("5. 5mC & Hi-C traps: ", "Mammalian 5mC CpG only (bacterial 6mA/4mC skipped), CGI-masked, local host baseline. Trans-only Hi-C never upgrades."))),
-    h("p", { class: "note" }, "Live rules from META.tiers. A split read is a chimeric read; a spanning pair is a hybrid pair."));
+        mLI("5. 5mC & Hi-C traps: ", "Mammalian 5mC CpG only (bacterial 6mA/4mC skipped), CGI-masked, local host baseline. Trans-only Hi-C never upgrades."))));
 }
 
 function mAddons() {
@@ -294,16 +289,16 @@ function mAddons() {
     ["t", px + 8, py + 14, "Solid: T1 (≥5 split) · Dashed: T2 (≥3 split)", "m-sm"],
   ]);
   const rows = [
-    ["Clonal & long reads", "Add clonal/organoid/crypt TOMLs (founding het ~50% VAF; WGA/MDA/PTA flagged) + open HiFi/ONT R10.4.1 (Q20+ simplex/duplex, ~5–20%).", "longread.py · find_te_cohort.py · Add"],
-    ["Tissue & intracellular", "Add open mucosal (colon, gastric, oral, CF) & intracellular (Chlamydia, Salmonella, Mycobacterium, Rickettsia) runs; fallback to cell-line subclones & tumor–normal WGS where dbGaP/EGA blocks.", "build_addon_cohorts.py · datasets.py · Add"],
-    ["Ref-free .wra.cram", "Offline denovo-scan streams CRAM ('rc') per chrom, allows −25≤tsd_bp≤30 (overhang≠ref), mate-bridges >~200 bp stubs, masks low-complexity, feeds KB–MB contigs to separate MMseqs2 container (12G split-mem).", "denovo.py · cli.py · Add (offline)"],
-    ["Phage+IS & chrM", "Sibling screen_v4_addon (phages/ICEs/composites, IS/phage edge profiles; ≥100 MB shifts auto_seed to 22). chrM stays tier=3 mitochondrial watch lane (candidate foreign→mtDNA).", "build_phage_is_addon.py · transposon.py · Add"],
-    ["5mC & Hi-C", "Strict mammalian 5mC CpG (no 6mA/4mC, CGI-masked, local host baseline) + optional cis Hi-C hook (skips low-VAF). Taxon-split sentinel.py feeds rerank().", "longread.py · sentinel.py · results.py · Add"],
+    ["Clonal & long reads", "Add clonal/organoid/crypt TOMLs (founding het ~50% VAF; WGA/MDA/PTA flagged) + open HiFi/ONT R10.4.1 (Q20+ simplex/duplex, ~5–20%)."],
+    ["Tissue & intracellular", "Add open mucosal (colon, gastric, oral, CF) & intracellular (Chlamydia, Salmonella, Mycobacterium, Rickettsia) runs; fallback to cell-line subclones & tumor–normal WGS where dbGaP/EGA blocks."],
+    ["Ref-free .wra.cram", "Offline denovo-scan streams CRAM ('rc') per chrom, allows −25≤tsd_bp≤30 (overhang≠ref), mate-bridges >~200 bp stubs, masks low-complexity, feeds KB–MB contigs to separate MMseqs2 container (12G split-mem)."],
+    ["Phage+IS & chrM", "Sibling screen_v4_addon (phages/ICEs/composites, IS/phage edge profiles; ≥100 MB shifts auto_seed to 22). chrM stays tier=3 mitochondrial watch lane (candidate foreign→mtDNA)."],
+    ["5mC & Hi-C", "Strict mammalian 5mC CpG (no 6mA/4mC, CGI-masked, local host baseline) + optional cis Hi-C hook (skips low-VAF). Taxon-split sentinel.py feeds rerank()."],
   ];
   const tbl = h("div", { class: "tablewrap" }, h("table", { class: "m-tbl" },
-    h("thead", null, h("tr", null, ["Gap", "Plain-English upgrade", "Module & mode"].map(t => h("th", { scope: "col" }, t)))),
-    h("tbody", null, rows.map(([a, b, c]) => h("tr", null, h("th", { scope: "row" }, a), h("td", null, b), h("td", { class: "m-sm" }, c))))));
-  return mSec("m-addons", "Cross-species transposon add-ons & clonality math", "Add-on plan — no rerun of the 5,000 bulk WGS from scratch. At 37.3× bulk (150 bp, ≥35 bp overhangs), rare somatic jumps are mostly invisible unless sampled clonally or with long reads.", svg, tbl);
+    h("thead", null, h("tr", null, ["Gap", "Plain-English upgrade"].map(t => h("th", { scope: "col" }, t)))),
+    h("tbody", null, rows.map(([a, b]) => h("tr", null, h("th", { scope: "row" }, a), h("td", null, b))))));
+  return mSec("m-addons", "Cross-species transposon add-ons & clonality math", "At 37.3× bulk WGS (150 bp, ≥35 bp overhangs), rare somatic jumps are mostly invisible unless sampled clonally or with long reads.", svg, tbl);
 }
 
 function mLongRead() {
@@ -319,11 +314,9 @@ function mLongRead() {
     ...[290, 326, 360, 412, 466].map(x => ["c", x, 89, 3, "line-2"]),
   ]);
   const rows = [
-    ["Verdict: Add-on vs Rerun", "Add-on — re-downloading 280.68 TB won't cure bulk/blood bias. Only rerun raw reads if you need original Q-scores, QNAMEs, or clean-pair depth (clonality.py returns None on .wra.cram)."],
     ["Profile B .wra.cram keeps", "Both primary mates if either is unmapped/half-mapped, supplementary/split, discordant, end-clipped ≥8 bp (≥5 bp MAPQ=0), indel ≥3 bp, or NM>3.5%."],
     ["Profile B drops", "Post-fastp Q-scores (fake Q40 'I' → baseq_mean: null on rescan), original QNAMEs (sequential integers), 0x900 extra records, and clean ref-spanning pairs."],
     ["Long-read tag rule", "ONT: samtools fastq -T MM,ML,Mm,Ml,dx | minimap2 -ax map-ont -Y -y (-y copies tags, -Y soft-clips). Keeps dx:i:1 duplex & Q20+ simplex. Only ROI BAM slices are archived."],
-    ["4 TB D: disk ceiling", "3,844 GB usable decimal (~3,580 GiB, after 150 GB floor): ~596 saliva/mucosal (6.45 GB) or ~2,562–4,271 clean-blood (0.9–1.5 GB). Keep mucosal, tumor, virus+, ROI-hit & unscreened high-unmapped."],
   ];
   const tbl = h("div", { class: "tablewrap" }, h("table", { class: "m-tbl" },
     h("thead", null, h("tr", null, ["Topic", "What Wallaby stores, checks & enforces"].map(t => h("th", { scope: "col" }, t)))),
@@ -380,7 +373,7 @@ function mTe() {
 
 function mGroups(m) {
   const tot = Math.max(1, SAMPLES.length);
-  return mSec("m-groups", "9. Sample groups, depth & Donor RPM", "Five mutually exclusive (MECE) groups; use Cohort only to exclude lab controls.",
+  return mSec("m-groups", "9. Sample groups, depth & Donor RPM", "Five sample groups; use Cohort only to exclude lab controls.",
     h("div", { class: "m-gg" }, SAMPLE_GROUPS.map(g => { const n = m.gc.get(g.key) ?? 0; return h("div", { class: "m-tile" }, h("span", { class: `dtag ${g.cls}` }, g.label), h("b", { class: "m-tv" }, number(n)), h("small", { class: "muted" }, `${g.role === "cohort" ? "Cohort only" : "Control"} · ${percent(n / tot)}`)); })),
     m.ungrp ? h("p", { class: "note" }, `${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
     h("div", { class: "m-two" },
@@ -415,10 +408,8 @@ function mChecks() {
     h("div", { class: "m-card" },
       h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "tier", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), "."),
       h("ul", { class: "ev-bullets" },
-        h("li", null, bold("N/A checks excluded: "), "checks that do not apply (such as gap when only one end was found, or donor presence on unjudged calls) are omitted from the passed/total count."),
-        h("li", null, bold("Engine checks count too: "), "when the engine flags weak join proof, too few valid pairs, or missing donor DNA, that check fails alongside page-level checks."),
-        h("li", null, bold("Ties & held-back calls: "), "insertions with stored reads always rank above counts-only rows; among ties on failed checks, calls lowered (held back) from Confirmed or Probable sort after non-held calls."),
-        h("li", null, bold("Bonus & summary: "), PROVEN_BY_ENGINE ? "ltr bonus (±5 bp of outer LTR); all 9 checks active." : "Legacy run: 9th donor check omitted.", " Each insertion page also shows a 7-factor For vs. Against table."))),
+        h("li", null, bold("N/A & engine checks: "), "inapplicable checks are excluded from passed/total; engine proof and donor checks count alongside page checks."),
+        h("li", null, bold("Ties & bonus: "), PROVEN_BY_ENGINE ? "LTR end bonus (±5 bp) and all 9 checks active; held-back calls sort after non-held ties." : "Legacy run: 9th donor check omitted; held-back calls sort after non-held ties."))),
     h("ol", { class: "m-cl" }, list.map((c, i) => h("li", null, h("span", { class: "m-cn" }, String(i + 1)), h("code", { class: "mono" }, c.key), h("span", null, c.label)))));
 }
 
@@ -435,7 +426,7 @@ function mCautions() {
   const inp = h("input", { type: "search", placeholder: "Filter cautions (vector, chrM, overhang)…", "aria-label": "Filter cautions", oninput: e => { st.q = e.target.value; draw(); } });
   const chips = h("div", { class: "m-row", role: "group", "aria-label": "Caution groups" }, [["all", "All"], ...Object.entries(CG_NAME)].map(([k, l]) => { const b = h("button", { class: "m-p", type: "button", "aria-pressed": String(k === "all"), onclick: () => { st.grp = k; if (chips.children) for (const ch of chips.children) ch.setAttribute("aria-pressed", String(ch === b)); draw(); } }, l); return b; }));
   draw();
-  return mSec("m-caut", "The cautions", "Short label in tables; full sentence on each insertion page. Held back sorts first on calls lowered from Confirmed or Probable.", h("div", { class: "m-ct" }, inp, chips), host);
+  return mSec("m-caut", "Cautions", "Short label in tables; full sentence on each insertion page. Held back sorts first on calls lowered from Confirmed or Probable.", h("div", { class: "m-ct" }, inp, chips), host);
 }
 
 function viewHelp(route) {
@@ -443,10 +434,9 @@ function viewHelp(route) {
   const root = h("div", { class: "stack m-page" },
     pageHead("Methods & how it works", "Plain-English visual guide to how Wallaby screens reads, blocks artifacts, and scores evidence — live from this run."),
     ...mHero(m, host), mPipe(m, host), mDonors(m), mReads(), mFlanks(), mChance(m), mTiers(), mTraps(), mTe(), mAddons(), mLongRead(), mGroups(m), mThresholds(), mChecks(), mCautions(),
-    mSec("path", "Navigating the results", null, h("ol", { class: "how" }, mLI("Overview: ", "Groups × Donors, By family, Age Analysis, Genes × Donors, Chromosomes, Hotspots, and sortable table."), mLI("Reads: ", `${upper(host)} | Donor | ${upper(host)}, host/donor pile-ups, and matched base counts inside bars.`), mLI("Samples & Donors: ", "QC subtab and All Donors × Samples matrix."))),
-    mSec("m-words", "The words", null, h("dl", { class: "words" }, Object.values(GLOSSARY).flatMap(([w, t]) => [h("dt", null, w), h("dd", null, t)]))),
-    mSec("keys", "Keyboard shortcuts", null, h("dl", { class: "keylist" }, [["/", "Search gene, place, sample, donor, or ID"], ["j  k", "Next / previous insertion"], ["↑  ↓", "Step read pairs in focused reads graph"], ["←  →", "Step marks in focused chart"], ["Esc", "Close popovers"], ["?", "This list"]].flatMap(([k, t]) => [h("dt", null, k.split("  ").map(x => h("kbd", null, x))), h("dd", null, t)]))));
-  if (META.summary) root.append(mSec("engine", "This run in the engine's own words", null, h("p", null, bold(tidyChance(META.headline ?? "")), ". ", tidyChance(META.summary))));
+    mSec("m-words", "Glossary", null, h("dl", { class: "words" }, Object.values(GLOSSARY).flatMap(([w, t]) => [h("dt", null, w), h("dd", null, t)]))),
+    mSec("keys", "Keyboard shortcuts", null, h("dl", { class: "keylist" }, [["/", "Search gene, place, sample, donor, or ID"], ["j  k", "Next / previous insertion"], ["↑  ↓", "Step read pairs in focused reads graph"], ["←  →", "Step marks in focused chart"], ["Esc", "Close popovers"], ["?", "This list"]].flatMap(([k, t]) => [h("dt", null, k.split("  ").map(x => h("kbd", null, x))), h("dd", null, t)]))),
+    h("p", { class: "small muted" }, h("a", { href: address("check") }, "Run page self-check →")));
   if (part) later(() => $(part)?.scrollIntoView({ block: "start", behavior: "instant" }));
   return finish("Methods & how it works", root, "help");
 }

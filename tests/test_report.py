@@ -636,7 +636,7 @@ def check_plain_numbers(document, text):
     if any(each.get("tier") for each in document["transfers"]):
         assert sum(number for ask, number in numbers.items() if ask.startswith("tier=")) == len(document["transfers"]), "the four levels are all there is"
     donors = [number for ask, number in numbers.items() if ask.startswith("donor=")]
-    assert not donors or sum(donors) == numbers[""], "the donors add up to the headline"
+    assert not donors or sum(donors) == numbers[""] or "more donor" in text, "the donors add up to the headline"
     assert text.count("<tr>") - 1 == min(report.SHOWN, numbers.get("", 0)) or "" not in numbers, "as many rows as the headline says, up to the first ten"
     return numbers
 
@@ -781,4 +781,13 @@ def test_strip_css_comments_drops_semicolon_before_brace_only_outside_quotes():
     assert "a{color:red}" in out
     assert 'content:";}";margin:0}' in out
     assert "c{}" in out
+
+
+def test_donors_line_caps_at_ten_donors():
+    contigs = [{"name": f"D{i}", "label": f"D{i}"} for i in range(15)]
+    doc = {"donor": {"contigs": contigs}}
+    shown = [{"virus": f"D{i}"} for i in range(15)]
+    out = report.donors_line(doc, shown)
+    assert out.count('data-plain="donor=') == 10
+    assert "+5 more donors" in out
 
