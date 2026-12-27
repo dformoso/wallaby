@@ -167,12 +167,15 @@ check("the scene is what the tests below take it for", () => {
   assert.ok(items.filter(item => item.group === "chimeric" && item.weak).every(item => /^only \d+ bases of the read reach into the donor at the join$/.test(item.weak)));
   assert.ok(items.filter(item => item.group === "hybrid" && item.weak).every(item => item.weak === "it fits other places too"));
 });
-check("a long list is ordered before it is cut: the 40 rows drawn are the chimeric reads with the longest overhang, the longest first", () => {
-  const { items } = longPlace(), plan = api.planRows(items, { open: false }), overs = plan.pairs.map(overhang);
+check("a long list is ordered before it is cut and guarantees preview rows for every present strong section", () => {
+  const { items } = longPlace(), plan = api.planRows(items, { open: false });
   assert.equal(plan.pairs.length, api.FIRST_ROWS);
-  assert.ok(plan.pairs.every(pair => pair.group === "chimeric" && !pair.weak));
-  same(overs, Array.from({ length: 40 }, (_, at) => 95 - at), "95 down to 56, none missing");
-  assert.ok(plan.ranked.filter(pair => !plan.pairs.includes(pair)).every(pair => pair.group !== "chimeric" || overhang(pair) < 56), "no chimeric row that is left out is longer than one that is drawn");
+  const chim = plan.pairs.filter(pair => pair.group === "chimeric"), hyb = plan.pairs.filter(pair => pair.group === "hybrid");
+  assert.equal(chim.length, 32, "32 chimeric rows when 2 strong sections share 40 slots");
+  assert.equal(hyb.length, 8, "8 hybrid preview rows stay visible from the start");
+  same(chim.map(overhang), Array.from({ length: 32 }, (_, at) => 95 - at), "chimeric: 95 down to 64, none missing");
+  same(hyb.map(matchOf), Array.from({ length: 8 }, (_, at) => 84 - at), "hybrid: 84 down to 77, none missing");
+  assert.ok(plan.ranked.filter(pair => !plan.pairs.includes(pair)).every(pair => pair.group === "chimeric" ? overhang(pair) < 64 : matchOf(pair) < 77), "no omitted row outranks any drawn row in its own section");
   assert.equal(plan.ranked.length, 105, "a closed band is not among the rows that can be drawn");
 });
 check("the kinds keep their order, and in a kind that the cut runs through the strongest rows are drawn", () => {
@@ -211,7 +214,9 @@ check("what is drawn first is the strongest: the first chimeric row of the pictu
   const groups = api.groupedRows({ placed: layout.placed.filter(each => !each.pair.weak) });
   assert.equal(groups[0].name, "chimeric");
   same(groups[0].rows.slice(0, 4).map(each => overhang(each.pair)), [95, 94, 93, 92]);
-  assert.equal(groups[0].rows.length, 40);
+  assert.equal(groups[0].rows.length, 32);
+  assert.equal(groups[1].name, "hybrid");
+  assert.equal(groups[1].rows.length, 8);
 });
 
 // ---------- the weak band across the kinds of rows ----------
@@ -3600,6 +3605,23 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const txt = svg.textContent;
     assert.ok(txt.includes("Same join in several samples") && txt.includes("Same donor end elsewhere"), `expected full labels, got: ${txt}`);
     assert.ok(!txt.includes("..."), `unexpected ellipsis in y-axis labels: ${txt}`);
+  });
+  check("Reads view keeps all 4 present strong sections visible from the start with 16/8/8/8 preview rows", () => {
+    const detail = [];
+    for (let i = 0; i < 50; i++) detail.push([0, `c${i}`, [[940 - i, 1044, 0, 60, "+"]], [[500, 560, 104 + i, 0, "+"]], 3]);
+    for (let i = 0; i < 54; i++) detail.push([0, `h${i}`, [[900 - i, 960, 0, 0, "+"]], [[520, 580, 0, 0, "+"]], 2]);
+    for (let i = 0; i < 45; i++) detail.push([1, `u${i}`, [[900 - i, 960, 0, 0, "+"]], [[520, 580, 0, 0, "+"]], 2]);
+    for (let i = 0; i < 33; i++) detail.push([2, `d${i}`, [[900 - i, 960, 0, 0, "+"]], [[520, 580, 0, 0, "+"]], 2]);
+    const reads = dom.readsFrom([{ chr: "chr1", start: 900, stop: 1100, detail }], { best: { flank: "L", recipient: 1044, donor: 500, orientation: "+", fragments: 50, split: 50, clipped: 0, reach: [105, 61] }, donor: "d" });
+    reads.sample = "S1";
+    const items = reads.pairs.map(p => ({ ...p, n: 1, members: [p], weak: "" }));
+    const plan = api.planRows(items, { open: false });
+    assert.equal(plan.pairs.length, 40);
+    same(["chimeric", "hybrid", "human2", "donor2"].map(g => plan.pairs.filter(p => p.group === g).length), [16, 8, 8, 8]);
+    const host = new FakeNode("div"); host.clientWidth = 1000;
+    dom.drawAcross(host, reads, plan.pairs, plan.ranked);
+    const headings = host.findAll(n => n.tag === "h3" && (n.attrs.class ?? "").includes("rgroup")).map(h => h.textContent);
+    same(headings, ["Chimeric reads16 / 50", "Hybrid pairs8 / 54", "Both on human8 / 45", "Both on donor8 / 33"]);
   });
 }
 

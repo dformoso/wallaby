@@ -80,10 +80,23 @@ const strengthOf = pair => (pair.cross && !pair.weak ? overhangOf(pair) : reachO
 const byStrength = (a, b) => Boolean(a.weak) - Boolean(b.weak) || (a.weak ? 0 : GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)) || strengthOf(b) - strengthOf(a) || Number(Boolean(a.cross?.unclear)) - Number(Boolean(b.cross?.unclear));
 // The rows of one place that are drawn, `items` being the rows (each with its `weak` text, "" for a strong one). `open`: the band of weak rows is open; `more`: the whole list was asked for; `table`: the table lists
 // everything. Returns the strong and the weak rows, `ranked` (every row that can be drawn, in order) and `pairs` (the rows that are drawn). Each list is ordered first and cut after: what a cut hides is the weakest.
+const MIN_PER_GROUP = 8; // preview rows guaranteed to every present strong section (5 groups × 8 = 40 = FIRST_ROWS)
+function capStrong(ordered) {
+  if (ordered.length <= FIRST_ROWS) return ordered;
+  const byGroup = GROUP_ORDER.map(name => ordered.filter(item => item.group === name)).filter(g => g.length);
+  const take = byGroup.map(g => Math.min(g.length, MIN_PER_GROUP));
+  let spare = FIRST_ROWS - take.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < byGroup.length && spare > 0; i++) {
+    const add = Math.min(byGroup[i].length - take[i], spare);
+    take[i] += add;
+    spare -= add;
+  }
+  return byGroup.flatMap((g, i) => g.slice(0, take[i]));
+}
 function planRows(items, { open = false, more = false, table = false } = {}) {
-  const strong = items.filter(item => !item.weak), faint = items.filter(item => item.weak), rank = list => [...list].sort(byStrength), cap = list => (more || table ? list : list.slice(0, FIRST_ROWS));
+  const strong = items.filter(item => !item.weak), faint = items.filter(item => item.weak), rank = list => [...list].sort(byStrength), cap = (list, grouped = false) => (more || table ? list : grouped ? capStrong(list) : list.slice(0, FIRST_ROWS));
   const ranked = table ? rank(items) : rank([...strong, ...(open ? faint : [])]);
-  return { strong, faint, ranked, pairs: table ? ranked : [...cap(rank(strong)), ...(open ? cap(rank(faint)) : [])] };
+  return { strong, faint, ranked, pairs: table ? ranked : [...cap(rank(strong), true), ...(open ? cap(rank(faint)) : [])] };
 }
 // Pairs that are copies of one another become one row with the number of copies (`n`) and the pairs themselves (`members`), unless `every`, or the row was opened (`spread`)
 function mergeCopies(pairs, { spread = new Set(), every = false } = {}) {
