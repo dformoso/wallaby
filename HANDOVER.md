@@ -93,7 +93,7 @@ Verified `2026-12-27 ~12:40 (UTC+11)`.
 
 ### 5,000-WGS cohort layout
 - **Active Illumina batch:** `48` runs in `datasets/transposon_hgt_300.toml` (`33` done, `9` failed on legacy Windows 9p, `6` reading).
-- **Queued Illumina batches:** `4,902` runs across `197` files in `datasets/queue_te/` (`q_backfill_002.toml`, `te_002b_mucosal.toml`, `te_002c_retry.toml`, `te_003.toml`..`te_196.toml`).
+- **Queued Illumina batches:** `4,902` runs across `197` files in `datasets/queue_te/` (`q_backfill_002.toml`, `te_002b_mucosal.toml`, `te_002c_retry.toml`, `te_003.toml`..`te_196.toml`). `te_003.toml`..`te_196.toml` (`4,850` runs) are evenly interleaved with `1–2` clonal/organoid (`314` total, round-robin by study) + `0–1` new mucosal/barrier (`86` total, round-robin by study) at the front of every 25-sample wave, preserving age-stratified bulk order.
 - **Long-read cohort:** `50` runs (`13` HiFi, `37` ONT) in `datasets/addons/addon_longread.toml` (`0` finished so far; `SRR24181842` paused at `07:00`).
 - **Backfill reserve pool:** `101` S3-verified deep WGS candidates in `datasets/backfill_reserve_metadata.json`. `tools/backfill_failed.py` retries transient-FS failures once via `q_retry_*.toml` before replacing permanently failed runs to maintain the `4,950` Illumina target.
 
