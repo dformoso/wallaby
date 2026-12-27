@@ -342,6 +342,7 @@ function update(next) {
   if (DOC?.donor?.contigs?.length > (next.donor?.contigs?.length ?? 0) && (next.donor?.total_contigs ?? 0) >= DOC.donor.contigs.length) {
     next = { ...next, donor: { ...next.donor, contigs: DOC.donor.contigs }, library: DOC.library?.length >= DOC.donor.contigs.length ? DOC.library : next.library, ...(next.screen && DOC.screen?.donors?.length >= DOC.donor.contigs.length ? { screen: { ...next.screen, donors: DOC.screen.donors } } : {}) };
     delete next.donor.total_contigs;
+    delete next.donor.library_counts;
   }
   const seen = route.name === "insertion" ? BY_ID.get(Number(route.args[0])) : null, last = BY_ID.get(lastInsertion);
   adopt(next);

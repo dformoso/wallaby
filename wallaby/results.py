@@ -353,7 +353,9 @@ def _apply_cohort_plan(samples, cohort_plan, failures=None):
 
 
 _DONOR_ALIASES_CACHE = None
+_DONOR_OFFSETS_CACHE = None
 DEFAULT_DONOR_ALIASES_PATH = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donor_aliases.json"
+DEFAULT_DONOR_OFFSETS_PATH = DEFAULT_DONOR_ALIASES_PATH.with_name("donor_alias_offsets.json")
 
 
 def _load_donor_aliases(path=None):
@@ -369,6 +371,22 @@ def _load_donor_aliases(path=None):
         out = {}
     if path is None:
         _DONOR_ALIASES_CACHE = out
+    return out
+
+
+def _load_donor_alias_offsets(path=None):
+    """Loads {alias: int_offset} donor coordinate shift map (cached; returns {} if absent)."""
+    global _DONOR_OFFSETS_CACHE
+    if path is None and _DONOR_OFFSETS_CACHE is not None:
+        return _DONOR_OFFSETS_CACHE
+    target = Path(path) if path is not None else DEFAULT_DONOR_OFFSETS_PATH
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        out = {str(k): int(v) for k, v in raw.items() if k and isinstance(v, (int, float)) and not isinstance(v, bool)} if isinstance(raw, dict) else {}
+    except (OSError, ValueError, TypeError):
+        out = {}
+    if path is None:
+        _DONOR_OFFSETS_CACHE = out
     return out
 
 
@@ -415,7 +433,18 @@ def _remap_votes(votes, aliases):
     return dict(out.most_common())
 
 
-def _canonicalize_locus(locus, aliases):
+def _remap_bp(bp, aliases, offsets):
+    dc = bp.get("donor_chrom")
+    if dc not in aliases:
+        return bp
+    off = (offsets or {}).get(dc, 0)
+    out = {**bp, "donor_chrom": aliases[dc]}
+    if off and isinstance(out.get("donor"), int) and not isinstance(out.get("donor"), bool):
+        out["donor"] = out["donor"] + off
+    return out
+
+
+def _canonicalize_locus(locus, aliases, offsets=None):
     if not aliases or not isinstance(locus, dict):
         return locus
     out = dict(locus)
@@ -424,16 +453,30 @@ def _canonicalize_locus(locus, aliases):
     if out.get("virus"):
         out["virus"] = aliases.get(out["virus"], out["virus"])
     if out.get("breakpoints"):
-        out["breakpoints"] = [
-            {**bp, "donor_chrom": aliases[bp["donor_chrom"]]} if bp.get("donor_chrom") in aliases else bp
-            for bp in out["breakpoints"]
-        ]
+        out["breakpoints"] = [_remap_bp(bp, aliases, offsets) for bp in out["breakpoints"]]
     if isinstance(out.get("breakpoint"), dict) and out["breakpoint"].get("donor_chrom") in aliases:
-        out["breakpoint"] = {**out["breakpoint"], "donor_chrom": aliases[out["breakpoint"]["donor_chrom"]]}
+        out["breakpoint"] = _remap_bp(out["breakpoint"], aliases, offsets)
+    if out.get("detail"):
+        new_detail = []
+        for row in out["detail"]:
+            if isinstance(row, (list, tuple)) and len(row) >= 5 and isinstance(row[3], list):
+                changed = False
+                dparts = []
+                for part in row[3]:
+                    if isinstance(part, (list, tuple)) and len(part) >= 6 and part[5] in aliases:
+                        off = (offsets or {}).get(part[5], 0)
+                        dparts.append([part[0] + off, part[1] + off, part[2], part[3], part[4], aliases[part[5]]])
+                        changed = True
+                    else:
+                        dparts.append(part)
+                new_detail.append([row[0], row[1], row[2], dparts, *row[4:]] if changed else row)
+            else:
+                new_detail.append(row)
+        out["detail"] = new_detail
     return out
 
 
-def _canonicalize_document_donors(document, aliases):
+def _canonicalize_document_donors(document, aliases, offsets=None):
     """Deduplicates aliased donors across samples, loci, transfers, contigs, library, and screen."""
     if not aliases:
         return document
@@ -459,7 +502,7 @@ def _canonicalize_document_donors(document, aliases):
             sample["donor_depth"] = _merge_donor_depth(sample["donor_depth"], aliases)
     loci = document.get("loci") or []
     if loci:
-        document["loci"] = [_canonicalize_locus(loc, aliases) for loc in loci]
+        document["loci"] = [_canonicalize_locus(loc, aliases, offsets) for loc in loci]
     for tr in document.get("transfers") or []:
         if tr.get("viruses"):
             merged_v = _remap_votes(tr["viruses"], aliases)
@@ -472,12 +515,9 @@ def _canonicalize_document_donors(document, aliases):
         elif tr.get("virus") in aliases:
             tr["virus"] = aliases[tr["virus"]]
         if tr.get("joins"):
-            tr["joins"] = [
-                {**j, "donor_chrom": aliases[j["donor_chrom"]]} if j.get("donor_chrom") in aliases else j
-                for j in tr["joins"]
-            ]
+            tr["joins"] = [_remap_bp(j, aliases, offsets) for j in tr["joins"]]
         if isinstance(tr.get("breakpoint"), dict) and tr["breakpoint"].get("donor_chrom") in aliases:
-            tr["breakpoint"] = {**tr["breakpoint"], "donor_chrom": aliases[tr["breakpoint"]["donor_chrom"]]}
+            tr["breakpoint"] = _remap_bp(tr["breakpoint"], aliases, offsets)
     return document
 
 
@@ -496,6 +536,7 @@ def assemble(found):
     """The results document for a Findings."""
     names = found.samples
     aliases = _load_donor_aliases()
+    offsets = _load_donor_alias_offsets() if aliases else {}
     use_aliases = bool(aliases and len(found.contigs) > 1 and any(c.get("name") in aliases for c in found.contigs))
     contigs = [c for c in found.contigs if c.get("name") not in aliases] if use_aliases else found.contigs
     donor_library = [e for e in (found.donor_library or []) if e.get("name") not in aliases] if use_aliases else found.donor_library
@@ -512,7 +553,7 @@ def assemble(found):
         done = results_map.get(name)
         for locus in done["loci"] if done else []:
             loc = {**locus, "sample": name, "key": f"{name}:{locus['id']}"}
-            loci.append(_canonicalize_locus(loc, aliases) if use_aliases else loc)
+            loci.append(_canonicalize_locus(loc, aliases, offsets) if use_aliases else loc)
     warnings = list(found.warnings)
     if found.genes:
         unknown = annotate(loci, found.genes)
@@ -807,7 +848,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 tr["hic"] = hit
     aliases = _load_donor_aliases()
     if aliases and len(donor.get("contigs") or []) > 1:
-        _canonicalize_document_donors(document, aliases)
+        _canonicalize_document_donors(document, aliases, _load_donor_alias_offsets())
         loci = document.get("loci") or []
     contigs = donor.get("contigs") or []
     labels = {each["name"]: each["label"] for each in contigs if "name" in each and "label" in each}

@@ -77,8 +77,165 @@ const tierTip = (tier, extra = "") => [tierInfo(tier).label, ...tierBullets(tier
 
 // ---------- Taking a document in ----------
 
+const LIVE_DONOR_ALIASES = {
+  "NC_001802.1": ["K03455.1", 454],
+  "gnl|uv|J02400.1:1-5243-49": ["NC_001669.1", 0],
+  "gnl|uv|J02459.1:1-48502-49": ["NC_001416.1", 0],
+  "NC_075191.1": ["J04353.1", 0],
+  "NC_075233.1": ["M12732.1", 0],
+  "NC_075269.1": ["X74479.1", 0],
+  "NC_075270.1": ["X74481.1", 0],
+  "NC_001405.1": ["AC_000007.1", 0],
+};
+
+function canonicalizeDocDonors(doc) {
+  if (!doc || typeof doc !== "object") return doc;
+  const hit = n => Boolean(n && Object.prototype.hasOwnProperty.call(LIVE_DONOR_ALIASES, n));
+  const hasAlias = (doc.donor?.contigs ?? []).some(c => hit(c?.name))
+    || (doc.transfers ?? []).some(t => hit(t?.virus) || Object.keys(t?.viruses ?? {}).some(hit))
+    || (doc.loci ?? []).some(l => hit(l?.virus) || Object.keys(l?.viruses ?? {}).some(hit))
+    || (doc.screen?.cells ?? []).some(c => hit(c?.donor));
+  if (!hasAlias) return doc;
+  const canon = n => (hit(n) ? LIVE_DONOR_ALIASES[n][0] : n);
+  const offOf = n => (hit(n) ? LIVE_DONOR_ALIASES[n][1] : 0);
+  const remapBp = bp => {
+    if (!bp || !hit(bp.donor_chrom)) return bp;
+    const [target, off] = LIVE_DONOR_ALIASES[bp.donor_chrom];
+    return { ...bp, donor_chrom: target, ...(typeof bp.donor === "number" ? { donor: bp.donor + off } : {}) };
+  };
+  const remapVotes = map => {
+    const out = {};
+    for (const [k, v] of Object.entries(map)) {
+      const ck = canon(k);
+      out[ck] = (out[ck] ?? 0) + (Number(v) || 0);
+    }
+    return out;
+  };
+  const dedupNamed = arr => {
+    if (!Array.isArray(arr) || !arr.length) return { list: arr, dropped: [] };
+    const present = new Set(arr.map(x => x?.name).filter(Boolean));
+    const seen = new Set(), list = [], dropped = [];
+    for (const item of arr) {
+      const name = item?.name;
+      if (!name) { list.push(item); continue; }
+      if (hit(name)) {
+        const target = canon(name);
+        if (present.has(target) || seen.has(target)) { dropped.push(item); continue; }
+        seen.add(target);
+        list.push({ ...item, name: target });
+      } else if (!seen.has(name)) {
+        seen.add(name);
+        list.push(item);
+      } else {
+        dropped.push(item);
+      }
+    }
+    return { list, dropped };
+  };
+  if (doc.donor?.contigs?.length) {
+    const { list, dropped } = dedupNamed(doc.donor.contigs);
+    if (dropped.length) {
+      doc.donor.contigs = list;
+      if (typeof doc.donor.total_contigs === "number") doc.donor.total_contigs = Math.max(list.length, doc.donor.total_contigs - dropped.length);
+      if (doc.donor.library_counts) {
+        for (const c of dropped) if (c?.kind && typeof doc.donor.library_counts[c.kind] === "number") doc.donor.library_counts[c.kind] = Math.max(0, doc.donor.library_counts[c.kind] - 1);
+      }
+    }
+  }
+  if (doc.library?.length) doc.library = dedupNamed(doc.library).list;
+  if (doc.screen) {
+    if (doc.screen.donors?.length) doc.screen.donors = dedupNamed(doc.screen.donors).list;
+    const sampleSets = new Map();
+    if (doc.screen.cells?.length) {
+      const merged = new Map();
+      for (const cell of doc.screen.cells) {
+        const donor = canon(cell.donor), key = `${donor}\0${cell.sample}`;
+        const prev = merged.get(key);
+        if (prev) {
+          prev.reads = (prev.reads ?? 0) + (cell.reads ?? 0);
+          prev.weak = (prev.weak ?? 0) + (cell.weak ?? 0);
+          prev.per_million = (prev.per_million ?? 0) + (cell.per_million ?? 0);
+          prev.insertions = (prev.insertions ?? 0) + (cell.insertions ?? 0);
+        } else {
+          merged.set(key, { ...cell, donor });
+        }
+        let ss = sampleSets.get(donor);
+        if (!ss) { ss = new Set(); sampleSets.set(donor, ss); }
+        ss.add(cell.sample);
+      }
+      doc.screen.cells = [...merged.values()];
+    }
+    if (doc.screen.by_donor?.length) {
+      const merged = new Map();
+      for (const row of doc.screen.by_donor) {
+        const donor = canon(row.donor);
+        const prev = merged.get(donor);
+        if (prev) {
+          prev.reads = (prev.reads ?? 0) + (row.reads ?? 0);
+          prev.insertions = (prev.insertions ?? 0) + (row.insertions ?? 0);
+          prev.samples = sampleSets.has(donor) ? sampleSets.get(donor).size : Math.max(prev.samples ?? 0, row.samples ?? 0);
+        } else {
+          merged.set(donor, { ...row, donor, ...(sampleSets.has(donor) ? { samples: sampleSets.get(donor).size } : {}) });
+        }
+      }
+      doc.screen.by_donor = [...merged.values()];
+    }
+  }
+  for (const sample of doc.samples ?? []) {
+    const contigs = sample.donor_depth?.contigs;
+    if (!contigs?.length) continue;
+    const merged = new Map();
+    for (const c of contigs) {
+      const name = canon(c.name), isCanon = name === c.name;
+      const prev = merged.get(name);
+      if (prev) {
+        const reads = (prev.reads ?? 0) + (c.reads ?? 0);
+        const strong = (prev.strong ?? 0) + (c.strong ?? 0);
+        merged.set(name, isCanon ? { ...c, name, reads, strong } : { ...prev, name, reads, strong });
+      } else {
+        merged.set(name, isCanon ? c : { ...c, name });
+      }
+    }
+    sample.donor_depth.contigs = [...merged.values()];
+  }
+  for (const loc of doc.loci ?? []) {
+    if (loc.viruses) loc.viruses = remapVotes(loc.viruses);
+    if (loc.virus) loc.virus = canon(loc.virus);
+    if (loc.breakpoints) loc.breakpoints = loc.breakpoints.map(remapBp);
+    if (loc.breakpoint) loc.breakpoint = remapBp(loc.breakpoint);
+    if (loc.detail?.length) {
+      loc.detail = loc.detail.map(row => {
+        if (!Array.isArray(row) || row.length < 5 || !Array.isArray(row[3])) return row;
+        let changed = false;
+        const dparts = row[3].map(part => {
+          if (Array.isArray(part) && part.length >= 6 && hit(part[5])) {
+            changed = true;
+            const off = offOf(part[5]);
+            return [part[0] + off, part[1] + off, part[2], part[3], part[4], canon(part[5])];
+          }
+          return part;
+        });
+        return changed ? [row[0], row[1], row[2], dparts, ...row.slice(4)] : row;
+      });
+    }
+  }
+  for (const tr of doc.transfers ?? []) {
+    if (tr.viruses) {
+      tr.viruses = remapVotes(tr.viruses);
+      const top = Object.entries(tr.viruses).sort((a, b) => b[1] - a[1])[0]?.[0];
+      if (top) tr.virus = top;
+    } else if (tr.virus) {
+      tr.virus = canon(tr.virus);
+    }
+    if (tr.joins) tr.joins = tr.joins.map(remapBp);
+    if (tr.breakpoint) tr.breakpoint = remapBp(tr.breakpoint);
+  }
+  return doc;
+}
+
 function adopt(packed) {
   const doc = inflate(packed); // a packed document (05-pack.js) becomes the rows that the rest of the page reads; any other is as it is
+  canonicalizeDocDonors(doc);
   if (window.__boot) window.__boot.inflated = Math.round(performance.now()); // for whoever measures how long the page takes to open
   DOC = doc;
   META = doc.meta ?? {};

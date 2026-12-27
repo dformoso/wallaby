@@ -262,6 +262,31 @@ def build_aliases(donors, dup_pairs):
     return dict(sorted(aliases.items())), summary_clusters
 
 
+def compute_alias_offsets(aliases, seqs, k=40, step=20):
+    """Computes forward-strand coordinate offset `pos_canon - pos_alias` for aliased donors."""
+    offsets = {}
+    for alias, canon in sorted(aliases.items()):
+        s_a = seqs.get(alias, "")
+        s_c = seqs.get(canon, "")
+        if len(s_a) < k or len(s_c) < k:
+            continue
+        counts = Counter()
+        for i in range(0, len(s_a) - k + 1, step):
+            chunk = s_a[i:i + k]
+            if "N" in chunk:
+                continue
+            pos = s_c.find(chunk)
+            if pos >= 0:
+                counts[pos - i] += 1
+        if not counts:
+            continue
+        total = sum(counts.values())
+        off, hits = counts.most_common(1)[0]
+        if total >= 5 and hits / total >= 0.70 and off != 0:
+            offsets[alias] = int(off)
+    return dict(sorted(offsets.items()))
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build donor_aliases.json for screen_v5 duplicate donors.")
     parser.add_argument("--lib-dir", type=Path, default=DEFAULT_DIR)
@@ -273,6 +298,7 @@ def main():
     fa_path = args.lib_dir / "donors.fa"
     json_path = args.lib_dir / "donors.json"
     out_path = args.out or (args.lib_dir / "donor_aliases.json")
+    offsets_path = out_path.with_name("donor_alias_offsets.json")
 
     donors = json.loads(json_path.read_text(encoding="utf-8"))
     by_d = {d["name"]: d for d in donors}
@@ -281,10 +307,12 @@ def main():
 
     dup_pairs = find_duplicate_pairs(donors, seqs, threshold=args.threshold)
     aliases, clusters = build_aliases(donors, dup_pairs)
+    offsets = compute_alias_offsets(aliases, seqs)
     out_path.write_text(json.dumps(aliases, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    offsets_path.write_text(json.dumps(offsets, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    print(f"Clusters: {len(clusters):,} | Redundant aliases: {len(aliases):,} | Unique canonical donors: {len(donors) - len(aliases):,}")
-    print(f"Wrote {out_path}")
+    print(f"Clusters: {len(clusters):,} | Redundant aliases: {len(aliases):,} | Offsets: {len(offsets):,} | Unique canonical donors: {len(donors) - len(aliases):,}")
+    print(f"Wrote {out_path} and {offsets_path}")
     for winner, losers in clusters:
         wd = by_d[winner]
         if wd.get("kind") == "virus" or any(by_d[l].get("kind") == "virus" for l in losers) or "_" not in winner:

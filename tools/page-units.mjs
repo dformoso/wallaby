@@ -21,7 +21,7 @@ vm.createContext(context);
 vm.runInContext(`${files.join("\n")}
 RECIP = { name: "hg38", chromosomes: [] }; DONOR = { name: "KSHV", length: 130000, genes: [] };
 globalThis.__api = { mergeCopies, weakness, pairLines, crossOf, readsFrom, shareText, byChecks, SHORT, GROUPS, frameOf, tsdOf, placePair, planRows, strengthOf, layoutOf, groupedRows, copiesColumn, badgeWidth, badgeShape, rowHeight, overrun, pastWords, overhangOf, byOverhang, FIRST_ROWS, LOOSE, REACH,
-  adopt, get TRANSFERS() { return TRANSFERS; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, get PROVEN() { return PROVEN_BY_ENGINE; },
+  adopt, get TRANSFERS() { return TRANSFERS; }, get CONTIGS() { return CONTIGS; }, get LOCI() { return LOCI; }, get SCREEN() { return SCREEN; }, get SAMPLES() { return SAMPLES; }, select, count, filterFrom, conditions, cautionWord, insertionsCsv, CHECKS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, get PROVEN() { return PROVEN_BY_ENGINE; },
   parseAgeYears, sampleAgeYears, ageMatches, ageCorrelationStats, AGE_GROUPS, AGE_DECADES,
   SAMPLE_GROUPS, classifySampleGroup, cleanGroupFilter, sampleGroupMatches, sampleGroupLabel, sampleGroupTag, sampleDepthX, formatDepthX, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel };`, context, { filename: "page.js" });
 const api = context.__api;
@@ -3806,6 +3806,67 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     same(headings, ["Chimeric reads16 / 50", "Hybrid pairs8 / 54", "Both on human8 / 45", "Both on donor8 / 33"]);
   });
 }
+
+check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/breakpoint coordinates by +454 bp", () => {
+  api.adopt({
+    ...documentOf(NEW_LEGEND, [{
+      ...engineCall(1, { tier: 2 }),
+      virus: "NC_001802.1",
+      viruses: { "NC_001802.1": 3, "K03455.1": 2 },
+      loci: ["S1:1"],
+      breakpoint: { recipient: 1000, donor: 9067, flank: "L", orientation: "+", donor_chrom: "NC_001802.1", fragments: 5, split: 3, clipped: 0, reach: [40, 40] },
+      joins: [{ recipient: 1000, donor: 9067, flank: "L", orientation: "+", donor_chrom: "NC_001802.1", fragments: 5, split: 3, clipped: 0, reach: [40, 40] }],
+    }]),
+    donor: {
+      name: "multi", length: 18900, genes: [], total_contigs: 2, library_counts: { virus: 2 },
+      contigs: [
+        { name: "K03455.1", label: "HIV-1", kind: "virus", length: 9719, circular: false },
+        { name: "NC_001802.1", label: "Human immunodeficiency virus 1", kind: "virus", length: 9181, circular: false },
+      ],
+    },
+    library: [
+      { name: "K03455.1", label: "HIV-1", kind: "virus", length: 9719 },
+      { name: "NC_001802.1", label: "Human immunodeficiency virus 1", kind: "virus", length: 9181 },
+    ],
+    screen: {
+      donors: [
+        { name: "K03455.1", label: "HIV-1", kind: "virus", length: 9719 },
+        { name: "NC_001802.1", label: "Human immunodeficiency virus 1", kind: "virus", length: 9181 },
+      ],
+      cells: [
+        { donor: "K03455.1", sample: "S1", reads: 10, weak: 1, per_million: 2.0, insertions: 1 },
+        { donor: "NC_001802.1", sample: "S1", reads: 5, weak: 2, per_million: 1.5, insertions: 3 },
+      ],
+      by_donor: [
+        { donor: "K03455.1", reads: 10, insertions: 1, samples: 1 },
+        { donor: "NC_001802.1", reads: 5, insertions: 3, samples: 1 },
+      ],
+    },
+    samples: [{
+      name: "S1", stage: "done",
+      donor_depth: { contigs: [{ name: "NC_001802.1", reads: 8, strong: 6 }, { name: "K03455.1", reads: 2, strong: 2, length: 9719 }] },
+    }],
+    loci: [{
+      key: "S1:1", id: 1, sample: "S1", chr: "chr1", start: 900, stop: 1100, pairs: 5, fragments: 5, split: 3, discordant: 2, shared: 0,
+      viruses: { "NC_001802.1": 3, "K03455.1": 2 },
+      breakpoints: [{ recipient: 1000, donor: 9067, donor_chrom: "NC_001802.1" }],
+      detail: [[2, "S1.1", [[100, 149, 0, 0, "+"]], [[9067, 9133, 84, 0, "+", "NC_001802.1"]], 3]],
+    }],
+  });
+  same(api.CONTIGS.map(c => c.name), ["K03455.1"]);
+  assert.equal(api.TRANSFERS[0].virus, "K03455.1");
+  same(api.TRANSFERS[0].viruses, { "K03455.1": 5 });
+  assert.equal(api.TRANSFERS[0].breakpoint.donor_chrom, "K03455.1");
+  assert.equal(api.TRANSFERS[0].breakpoint.donor, 9521);
+  assert.equal(api.TRANSFERS[0].joins[0].donor_chrom, "K03455.1");
+  assert.equal(api.TRANSFERS[0].joins[0].donor, 9521);
+  same(api.LOCI[0].viruses, { "K03455.1": 5 });
+  same(api.LOCI[0].breakpoints[0], { recipient: 1000, donor: 9521, donor_chrom: "K03455.1" });
+  same(api.LOCI[0].detail[0][3][0], [9521, 9587, 84, 0, "+", "K03455.1"]);
+  same(api.SCREEN.cells, [{ donor: "K03455.1", sample: "S1", reads: 15, weak: 3, per_million: 3.5, insertions: 4 }]);
+  same(api.SCREEN.by_donor, [{ donor: "K03455.1", reads: 15, insertions: 4, samples: 1 }]);
+  same(api.SAMPLES[0].donor_depth.contigs, [{ name: "K03455.1", reads: 10, strong: 8, length: 9719 }]);
+});
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
 console.log("the page's rules hold");

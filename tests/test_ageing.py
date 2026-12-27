@@ -167,13 +167,18 @@ def test_canonicalize_document_donors_merges_aliases():
             }
         ],
         "loci": [
-            {"key": "S1:1", "viruses": {"NC_001802.1": 3, "K03455.1": 2}, "breakpoints": [{"donor_chrom": "NC_001802.1"}]},
+            {
+                "key": "S1:1",
+                "viruses": {"NC_001802.1": 3, "K03455.1": 2},
+                "breakpoints": [{"donor_chrom": "NC_001802.1", "donor": 9067}],
+                "detail": [[2, "S1.1", [[100, 149, 0, 0, "+"]], [[9067, 9133, 84, 0, "+", "NC_001802.1"]], 3]],
+            },
         ],
         "transfers": [
-            {"id": 1, "virus": "NC_001802.1", "viruses": {"NC_001802.1": 3, "K03455.1": 2}, "joins": [{"donor_chrom": "NC_001802.1"}], "breakpoint": {"donor_chrom": "NC_001802.1"}},
+            {"id": 1, "virus": "NC_001802.1", "viruses": {"NC_001802.1": 3, "K03455.1": 2}, "joins": [{"donor_chrom": "NC_001802.1", "donor": 9067}], "breakpoint": {"donor_chrom": "NC_001802.1", "donor": 9067}},
         ],
     }
-    _canonicalize_document_donors(doc, aliases)
+    _canonicalize_document_donors(doc, aliases, offsets={"NC_001802.1": 454})
     assert [c["name"] for c in doc["donor"]["contigs"]] == ["K03455.1", "NC_001669.1"]
     assert [e["name"] for e in doc["library"]] == ["K03455.1", "NC_001669.1"]
     assert [d["name"] for d in doc["screen"]["donors"]] == ["K03455.1", "NC_001669.1"]
@@ -185,7 +190,9 @@ def test_canonicalize_document_donors_merges_aliases():
     assert dd["K03455.1"]["mean"] == [1.5, 3.0]
     assert dd["NC_001669.1"]["reads"] == 15 and dd["NC_001669.1"]["length"] == 5243
     assert doc["loci"][0]["viruses"] == {"K03455.1": 5}
-    assert doc["loci"][0]["breakpoints"][0]["donor_chrom"] == "K03455.1"
+    assert doc["loci"][0]["breakpoints"][0] == {"donor_chrom": "K03455.1", "donor": 9521}
+    assert doc["loci"][0]["detail"][0][3][0] == [9521, 9587, 84, 0, "+", "K03455.1"]
     tr = doc["transfers"][0]
     assert tr["virus"] == "K03455.1" and tr["viruses"] == {"K03455.1": 5}
-    assert tr["joins"][0]["donor_chrom"] == "K03455.1" and tr["breakpoint"]["donor_chrom"] == "K03455.1"
+    assert tr["joins"][0] == {"donor_chrom": "K03455.1", "donor": 9521}
+    assert tr["breakpoint"] == {"donor_chrom": "K03455.1", "donor": 9521}
