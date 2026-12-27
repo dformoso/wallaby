@@ -3421,6 +3421,19 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       domContext.document.createElement = origCE;
     }
   });
+  check("Methods SVGs cap maxWidth uniformly at 1.08x viewBox width and .m-traps caps grid width", () => {
+    const help = dom.viewHelp({ query: new URLSearchParams() }).node;
+    const svgs = help.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").split(/\s+/).includes("m-svg"));
+    assert.ok(svgs.length >= 10, `expected >= 10 .m-svg diagrams, got ${svgs.length}`);
+    for (const svg of svgs) {
+      const m = /^0 0 (\d+(?:\.\d+)?) \d+(?:\.\d+)?$/.exec(svg.attrs.viewBox ?? "");
+      assert.ok(m, `missing valid viewBox on .m-svg: ${svg.attrs.viewBox}`);
+      const w = Number(m[1]);
+      assert.equal(svg.style?.maxWidth, `${Math.round(w * 1.08)}px`, `uniform 1.08x maxWidth for viewBox width ${w}`);
+    }
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.match(css, /\.m-traps\{[^}]*max-width:1120px[^}]*\}/, "style.css caps .m-traps width at 1120px");
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

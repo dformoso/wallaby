@@ -75,7 +75,7 @@ function mD(w, hh, lbl, ops, cls = "", arrow = "") {
     else if (k === "bt") { kids.push(s("rect", { x: a, y: b, width: Math.max(0, c), height: Math.max(0, d), rx: ex?.rx ?? 3, fill: V(f), ...(st ? { stroke: V(st) } : {}), ...ex }), s("text", { x: a + c / 2, y: b + d * 0.66, class: ex?.tc || "m-sb", "text-anchor": "middle" }, ex?.tx ?? "")); }
     else if (k === "pl") { kids.push(s("rect", { x: a - c / 2, y: b, width: c, height: d, rx: 2, fill: DK(f) }), s("text", { x: a, y: b + d * 0.72, class: "m-pt", "text-anchor": "middle" }, st)); }
   }
-  return s("svg", { class: `m-svg ${cls}`.trim(), viewBox: `0 0 ${w} ${hh}`, role: "img", "aria-label": lbl }, kids);
+  return s("svg", { class: `m-svg ${cls}`.trim(), viewBox: `0 0 ${w} ${hh}`, style: { maxWidth: `${Math.round(w * 1.08)}px` }, role: "img", "aria-label": lbl }, kids);
 }
 const mSec = (id, t, lead, ...k) => h("section", { class: "block m-sec", id, "aria-labelledby": `${id}-t` }, h("header", { class: "m-sh" }, h("h2", { id: `${id}-t` }, t), lead ? h("p", { class: "m-lead" }, lead) : null), k);
 const mFold = (t, ...k) => h("details", { class: "m-fold" }, h("summary", null, t), h("div", { class: "m-fb" }, k));
