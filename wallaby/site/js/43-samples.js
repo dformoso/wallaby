@@ -317,24 +317,29 @@ function donorsHere(sample, filter) {
 // Steps of one sample in the run
 
 const JOBS = {
-  download: ["Download", "var(--line-2)"], unpack: ["Unpacking", "var(--quiet)"], scan: ["Search for donor reads", "var(--donor)"],
-  archive: ["Cleaned archive (CRAM)", "var(--ok)"], "mm2-index": ["Archive index", "var(--edge)"],
-  recipient: ["Alignment to human", "var(--human)"], evidence: ["Evidence and places", "var(--ink)"], index: ["Genome index", "var(--edge)"],
+  download: ["Downloading", "var(--line-2)", "Fetching raw sequencing reads from the archive"],
+  unpack: ["Unpacking", "var(--quiet)", "Extracting compressed read files"],
+  scan: ["Scanning for foreign DNA", "var(--donor)", "Checking all reads against the donor library and keeping matches"],
+  archive: ["Saving compact backup", "var(--ok)", "Saving only unusual/non-human reads (~1 GB) to disk before deleting the raw download, so we can re-screen later without re-downloading"],
+  "mm2-index": ["Building backup index", "var(--edge)", "One-time human genome index used to create compact backups"],
+  recipient: ["Mapping to human genome", "var(--human)", "Placing donor-matching reads on human chromosomes"],
+  evidence: ["Finding insertion sites", "var(--ink)", "Checking split reads, read pairs, and confidence scores"],
+  index: ["Building genome index", "var(--edge)", "One-time search index for the reference genome"],
 };
 const jobKind = job => job.job.split(" ")[0];
-const jobLabel = j => (JOBS[jobKind(j)]?.[0] ?? j.job) + (j.live ? " (live)" : "");
+const jobLabel = j => (JOBS[jobKind(j)]?.[0] ?? j.job) + (j.live ? " · running now" : "");
 const wallTime = name => { const jobs = (RUN.jobs ?? []).filter(job => job.sample === name); return jobs.length ? top(jobs.map(job => job.end)) - least(jobs.map(job => job.start)) : null; };
 function sampleTimeline(host, jobs) {
   host.replaceChildren();
   const width = widthOf(host), first = least(jobs.map(job => job.start)), last = top(jobs.map(job => job.end)), span = Math.max(1, last - first), x = moment => 2 + (moment - first) / span * (width - 4);
   const svg = s("svg", { class: "chart", width, height: 56, viewBox: `0 0 ${width} 56`, role: "img", "aria-label": `The steps of this sample in the run: ${jobs.map(job => `${job.job} took ${clock(job.end - job.start)}`).join(", ")}.` });
   for (const job of jobs) {
-    const [name, fill] = JOBS[jobKind(job)] ?? [job.job, "var(--quiet)"], from = x(job.start), bar = s("rect", { x: from, y: 8, width: Math.max(3, x(job.end) - from - 1), height: 20, rx: 3, fill, "fill-opacity": job.threads === 0 ? 0.5 : 1 });
-    tipOn(bar, () => [name, `${clock(job.start)} to ${clock(job.end)}, took ${clock(job.end - job.start)}`, job.threads === 0 ? "uses no threads: it waits on the line" : plural(job.threads, "thread"), job.gb ? size(job.gb) : ""].filter(Boolean));
+    const [name, fill, desc] = JOBS[jobKind(job)] ?? [job.job, "var(--quiet)", ""], from = x(job.start), bar = s("rect", { x: from, y: 8, width: Math.max(3, x(job.end) - from - 1), height: 20, rx: 3, fill, "fill-opacity": job.threads === 0 ? 0.5 : 1 });
+    tipOn(bar, () => [name, desc, `${clock(job.start)} to ${clock(job.end)}, took ${clock(job.end - job.start)}`, job.threads === 0 ? "uses no threads: it waits on the line" : plural(job.threads, "thread"), job.gb ? size(job.gb) : ""].filter(Boolean));
     svg.append(bar);
   }
   svg.append(s("line", { class: "axis", x1: 2, x2: width - 2, y1: 36, y2: 36 }));
   for (const tick of ticks(first, last, width, 120)) svg.append(s("line", { class: "axis", x1: x(tick), x2: x(tick), y1: 36, y2: 40 }), s("text", { x: clamp(x(tick), 16, width - 20), y: 53, "text-anchor": "middle", class: "num" }, clock(tick)));
-  host.append(svg, h("div", { class: "legend" }, unique(jobs.map(jobKind)).map(kind => h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)" } }), JOBS[kind]?.[0] ?? kind))));
+  host.append(svg, h("div", { class: "legend" }, unique(jobs.map(jobKind)).map(kind => { const item = h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)" } }), JOBS[kind]?.[0] ?? kind); return JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item; })));
 }
 const jobsTable = jobs => ({ head: ["Step", "Threads", "Start", "End", "Took"], rows: jobs.map(job => [JOBS[jobKind(job)]?.[0] ?? job.job, job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) });

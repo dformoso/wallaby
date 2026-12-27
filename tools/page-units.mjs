@@ -3465,7 +3465,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.stageWord("reading"), "downloading");
     assert.equal(dom.stageWord("waiting"), "queued");
     assert.equal(dom.stageMark("reading").textContent, "downloading");
-    assert.equal(dom.jobLabel({ job: "archive", live: true }), "Cleaned archive (CRAM) (live)");
+    assert.equal(dom.jobLabel({ job: "archive", live: true }), "Saving compact backup · running now");
     dom.adopt({
       ...documentOf(NEW_LEGEND, []),
       samples: [{ name: "SRR13805670", stage: "archiving" }, { name: "SRR13823320", stage: "reading" }],

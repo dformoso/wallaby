@@ -405,13 +405,13 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
         const pctTxt = pctVal != null ? `${Math.round(pctVal)}%` : "";
         tipOn(bar, () => {
           const st = frame.startEpoch, spanTxt = st != null ? `${wallClock(st + job.start)}–${wallClock(st + job.end)}` : `${clock(job.start)}–${clock(job.end)}`;
-          return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}${pctTxt ? ` · ${pctTxt}` : ""}`, `${spanTxt}, ${wait ? "network" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean);
+          return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}${pctTxt ? ` · ${pctTxt}` : ""}`, JOBS[jobKind(job)]?.[2] || "", `${spanTxt}, ${wait ? "network" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean);
         });
         gantt.append(bar);
         if (pctTxt && to - from >= 30) gantt.append(s("text", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: wait ? "var(--ink)" : "#191919" }, class: "strong num" }, pctTxt));
       }
     });
-    legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => h("li", null, h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind))));
+    legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => { const item = h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind); return h("li", null, JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item); }));
   };
 
   // each processor thread over time, on a canvas because there can be thousands of cells
