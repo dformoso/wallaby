@@ -3588,6 +3588,19 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(narrowLayout && !narrowLayout.style?.gridTemplateColumns, "narrow fb-layout stacks in 1 column");
     assert.equal(Number(narrowLayout.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("family-bars"))[0]?.attrs?.width), 800, "narrow bar chart uses full 800px container width");
   });
+  check("Top cautions y-axis keeps full caution labels without ellipsis on wide panels", () => {
+    const sigHost = new FakeNode("div"); sigHost.clientWidth = 1000;
+    const rows = [
+      { v: { donor: "f1", flagCodes: ["shared_junction"], samples: ["S1"], genes: [], tier: 1 } },
+      { v: { donor: "f1", flagCodes: ["shared_donor_end"], samples: ["S1"], genes: [], tier: 1 } },
+    ];
+    dom.drawOverviewSignal(sigHost, { tier: "all" }, rows);
+    const svg = sigHost.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-cautions"))[0];
+    assert.ok(svg, "signal-cautions SVG rendered");
+    const txt = svg.textContent;
+    assert.ok(txt.includes("Same join in several samples") && txt.includes("Same donor end elsewhere"), `expected full labels, got: ${txt}`);
+    assert.ok(!txt.includes("..."), `unexpected ellipsis in y-axis labels: ${txt}`);
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

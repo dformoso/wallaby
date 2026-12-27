@@ -502,9 +502,10 @@ function drawOverviewSignal(host, filter, rows) {
   if (!topFlags.length) {
     rightBody = h("p", { class: "muted small" }, "No cautions.");
   } else {
-    const maxLbl = top(topFlags.map(([code]) => short(upper(cautionWord(code)), 21).length));
+    const lblCap = width < 380 ? 22 : 34;
+    const maxLbl = top(topFlags.map(([code]) => short(upper(cautionWord(code)), lblCap).length));
     const cFmt = cnt => `${number(cnt)} (${percent(cnt / total)})`;
-    const cLeft = clamp(Math.round(maxLbl * 6.5 + 14), 92, 152), cRight = Math.max(98, Math.ceil(top(topFlags.map(([, cnt]) => cFmt(cnt).length)) * 7.2 + 18)), cRowH = 21, cBarH = 13, cPlotW = Math.max(60, width - cLeft - cRight), cW = Math.max(width, cLeft + cPlotW + cRight);
+    const cLeft = clamp(Math.round(maxLbl * 6.8 + 16), 92, width < 380 ? 152 : 220), cRight = Math.max(98, Math.ceil(top(topFlags.map(([, cnt]) => cFmt(cnt).length)) * 7.2 + 18)), cRowH = 21, cBarH = 13, cPlotW = Math.max(60, width - cLeft - cRight), cW = Math.max(width, cLeft + cPlotW + cRight);
     const cSvg = s("svg", { class: "chart signal-cautions", width: cW, height: 8 + topFlags.length * cRowH, viewBox: `0 0 ${cW} ${8 + topFlags.length * cRowH}`, role: "group", "aria-label": "Top cautions across matching insertions" });
     topFlags.forEach(([code, cnt], i) => {
       const y = 4 + i * cRowH;
@@ -512,7 +513,7 @@ function drawOverviewSignal(host, filter, rows) {
       const label = upper(cautionWord(code));
       const link = s("a", { href: listHref({ ...filter, caution: code }) },
         s("rect", { x: 0, y: y - 2, width: cW, height: cRowH - 2, rx: 4, fill: "transparent" }),
-        s("text", { x: cLeft - 10, y: y + 10.5, "text-anchor": "end", class: "fb-label" }, short(label, 21)),
+        s("text", { x: cLeft - 10, y: y + 10.5, "text-anchor": "end", class: "fb-label" }, short(label, lblCap)),
         s("rect", { x: cLeft, y: y + 1, width: cPlotW, height: cBarH, rx: 4, fill: "var(--tint)" }),
         s("rect", { x: cLeft, y: y + 1, width: barW, height: cBarH, rx: 4, fill: "var(--warn)", "fill-opacity": 0.78 }),
         s("text", { x: cLeft + cPlotW + 10, y: y + 10.5, class: "num fb-val" }, `${number(cnt)} (${percent(cnt / total)})`));
