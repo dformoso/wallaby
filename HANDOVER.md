@@ -71,7 +71,7 @@ Verified `2026-12-27 ~12:40 (UTC+11)`.
 | --- | --- | --- | --- | --- | --- |
 | `tools\keep-going.ps1` | `42704` (wrapper `41976`) | `2026-12-26 12:43:10` | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\transposon_hgt_300.log` | Runs independently; Batch 1 legacy in-memory script. `outputs\queue\HALTED.txt` holds `SCHEDULED_RESTART_BATCH2:` sentinel so it exits cleanly after `a1003b48f645` finishes |
 | `tools\handoff_batch2.ps1` | `26684` | `2026-12-27 11:20:59` | `outputs\queue\handoff-batch2.pid` | `outputs\queue\handoff-batch2.log` | Background daemon task (`IsDaemon: true`); watches PID `42704` + container `a1003b48f645` (poll 30 s); aborts if a real halt overwrites `HALTED.txt`; otherwise clears sentinel, runs `backfill_failed.py --target 4950 --prune-master`, and transitions in-process to `keep-going.ps1 -Run` |
-| `tools\watch_archive.ps1` | `45000` | `2026-12-27 11:27:54` | `outputs\transposon_hgt_300\addons\watch-archive.pid` | `outputs\transposon_hgt_300\addons\watch-archive.log` | Background daemon task (`IsDaemon: true`); `-Watch -Threads 4` (current script: human-masked `wallaby_nt`, fixed `merge_addon_sidecars.py`, and `write_addons_status.py`) |
+| `tools\watch_archive.ps1` | `9088` | `2026-12-27 17:33:02` | `outputs\transposon_hgt_300\addons\watch-archive.pid` | `outputs\transposon_hgt_300\addons\watch-archive.log` | Background daemon task (`IsDaemon: true`); `-Watch -Threads 4` (`sync=600s`: refreshes `out_enriched/` whenever `out/results.json` is ≥10 min newer, plus on new `.wra.cram` archives; human-masked `wallaby_nt`, fixed `merge_addon_sidecars.py`, and `write_addons_status.py`) |
 | `tools\bandwidth-schedule.ps1` | `16888` | `2026-12-27 11:20:45` | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | Background daemon task (`IsDaemon: true`); `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 23 -PollSeconds 30` (current script: `outputs\.download_limit_kbps` = `1017` daytime) |
 | `tools\run_longread_cohort.ps1` | `19092` | `2026-12-27 11:20:53` | `outputs\longread_addon\longread-runner.pid` | `outputs\longread_addon\longread-runner.log` | Background daemon task (`IsDaemon: true`); `-NightOnly -Threads 4` (current script with `write_addons_status.py` hook; sleeping `07:00–23:00`; partial `SRR24181842` `112.1 GB` SRA kept in `/work/longread_tmp/SRR24181842` for resume at `23:00`) |
 | Docker Desktop keep-alive | `3476` | `2026-12-26 12:13:12` | — | — | Runs independently; keeps Docker Desktop alive (`while ($true) { Start-Sleep -Seconds 30 }`) |
@@ -81,8 +81,8 @@ Child processes spawned by `keep-going.ps1` (`42704`): `host-sampler.ps1` (PID `
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
 
 > [!IMPORTANT]
-> **In-memory script drift status (updated `2026-12-27 11:28`):**
-> - **`watch_archive.ps1` (`45000`), `bandwidth-schedule.ps1` (`16888`), and `run_longread_cohort.ps1` (`19092`)** were restarted cleanly and are all running current code.
+> **In-memory script drift status (updated `2026-12-27 17:34`):**
+> - **`watch_archive.ps1` (`9088`), `bandwidth-schedule.ps1` (`16888`), and `run_longread_cohort.ps1` (`19092`)** were restarted cleanly and are all running current code.
 > - **`keep-going.ps1` (PID `42704`)** still runs pre-`09d5a2e` cached code for Batch 1 (`--reads-dir /wallaby/outputs/.reads`, no `--prune-master`). `tools\handoff_batch2.ps1` (PID `26684`) is armed with sentinel `outputs\queue\HALTED.txt = SCHEDULED_RESTART_BATCH2: ...` to transition automatically into fresh `keep-going.ps1 -Run` (`--reads-dir /work/reads`, `--prune-master`, `stream.py` 3× retries) once `a1003b48f645` exits naturally. **Do NOT delete `HALTED.txt` while it holds the sentinel unless also stopping `handoff_batch2.ps1`.**
 
 ---

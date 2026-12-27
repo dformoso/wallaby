@@ -4,6 +4,7 @@ param(
     [string]$LongreadRoot = "outputs\longread_addon",
     [int]$Threads = 4,
     [int]$PollSeconds = 120,
+    [int]$SyncSeconds = 600,
     [switch]$Watch,
     [switch]$Status,
     [switch]$Stop
@@ -52,7 +53,7 @@ if ($Stop) {
 
 if ($Watch) {
     Set-Content -Path $pidFile -Value $PID -Encoding ascii
-    Say "watch-archive started (pid $PID, archive=$ArchiveDir, threads=$Threads, poll=${PollSeconds}s)"
+    Say "watch-archive started (pid $PID, archive=$ArchiveDir, threads=$Threads, poll=${PollSeconds}s, sync=${SyncSeconds}s)"
 }
 
 $repoMount = "${repo}:/wallaby"
@@ -163,7 +164,20 @@ while ($true) {
         if (Process-OneSample $cram) { $didAny = $true }
     }
     $enrichedIndex = Join-Path $repo (Join-Path $OutRoot "out_enriched\index.html")
-    if ($didAny -or ($firstPass -and -not (Test-Path $enrichedIndex))) {
+    $srcRes = Join-Path $repo (Join-Path $OutRoot "out\results.json")
+    $dstRes = Join-Path $repo (Join-Path $OutRoot "out_enriched\results.json")
+    $stale = $false
+    $ageSec = 0
+    if (Test-Path $srcRes) {
+        if (-not (Test-Path $dstRes)) {
+            $stale = $true
+        } else {
+            $ageSec = ((Get-Item $srcRes).LastWriteTimeUtc - (Get-Item $dstRes).LastWriteTimeUtc).TotalSeconds
+            if ($ageSec -ge $SyncSeconds) { $stale = $true }
+        }
+    }
+    if ($didAny -or $stale -or ($firstPass -and -not (Test-Path $enrichedIndex))) {
+        if ($stale -and -not $didAny) { Say ("out/results.json is {0:N0}s newer than out_enriched -> syncing" -f $ageSec) }
         Rebuild-Enriched
     } else {
         try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
