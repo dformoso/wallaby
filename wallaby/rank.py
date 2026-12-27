@@ -519,7 +519,7 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
     if transfer.get("is_control"):
         flags.append({"code": "negative_control", "text": "Matches a non-human eukaryotic negative-control TE (plant/insect/worm): expected to be absent from human DNA; indicates cross-mapping or contamination."})
     if transfer.get("contig_unverified"):
-        flags.append({"code": "contig_unverified", "text": "Reference-free assembled contig lacks full support (needs >=5 fragments, both flanks, consensus >=0.90 mean agreement, and an MMseqs2/BLAST hit)."})
+        flags.append({"code": "contig_unverified", "text": "Reference-free assembled contig lacks full support (needs >=5 fragments, both flanks with target coordinates, low-complexity-free consensus >=0.90 agreement, and a strong MMseqs2/BLAST hit or read/long-read support)."})
     if transfer.get("long_homology_cap"):
         flags.append({"code": "long_homology_cap", "text": "Shared microhomology at the join exceeds 20 bp, which exceeds typical MMEJ repair and mimics homologous cross-mapping."})
     if transfer.get("chimera_dup"):
@@ -536,15 +536,67 @@ def warn(transfer, members, calling=None, control=(), contig_kind=""):
     return flags
 
 
-def _supported_assembled_contig(transfer):
+_ADDON_PREFIXES = ("V3|", "V4ADDON|")
+
+
+def _lookup_contig(by_contig, name):
+    if not name:
+        return None
+    hit = by_contig.get(name)
+    if hit is not None:
+        return hit
+    for pfx in _ADDON_PREFIXES:
+        if name.startswith(pfx):
+            hit = by_contig.get(name[len(pfx):])
+            if hit is not None:
+                return hit
+    return None
+
+
+def _contig_kind(by_contig, name):
+    contig = _lookup_contig(by_contig, name)
+    kind = (contig or {}).get("kind") or ""
+    if kind:
+        return contig, kind
+    if not name:
+        return None, ""
+    raw = name
+    for pfx in _ADDON_PREFIXES:
+        if raw.startswith(pfx):
+            raw = raw[len(pfx):]
+            break
+    if raw.startswith("gnl|uv|") or name.startswith("SENTINEL_vector|"):
+        return contig, "vector"
+    if name.startswith("SENTINEL_"):
+        return contig, "control"
+    return contig, ""
+
+
+def _supported_assembled_contig(transfer, members=()):
     asm = transfer.get("assembly") or {}
     cls = asm.get("classification") or {}
-    return bool(
+    if not (
         asm.get("consensus_ok")
+        and not asm.get("low_complexity")
         and transfer.get("both_flanks")
         and transfer.get("fragments", 0) >= 5
         and cls.get("status") == "known_match"
-    )
+    ):
+        return False
+    has_reads = any(m.get("detail") for m in members)
+    has_lr = int((transfer.get("meth") or {}).get("n_span", 0) or 0) >= 2
+    if has_reads or has_lr:
+        return True
+    if cls.get("source") == "mmseqs2" or "bits" in cls or "evalue" in cls:
+        aln = cls.get("hits") or cls.get("alnlen") or 0
+        bits = cls.get("bits")
+        ev = cls.get("evalue")
+        return bool(
+            aln >= 50
+            and bits is not None and bits >= 75.0
+            and ev is not None and ev <= 1e-10
+        )
+    return True
 
 
 def _unexpected_kitome_hits(transfer):
@@ -594,10 +646,9 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         transfer["resolved"] = resolved(point)
         transfer["both_flanks"] = has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"])
         transfer["orientation"] = point.get("orientation") if point else None
-        contig = by_contig.get(transfer.get("virus") or "")
-        contig_kind = (contig or {}).get("kind") or ""
+        contig, contig_kind = _contig_kind(by_contig, transfer.get("virus") or "")
         fp = fingerprint_transfer(transfer, contig) if contig else None
-        if by_contig:
+        if by_contig or contig_kind:
             viruses = transfer.get("viruses")
             if not viruses:
                 agg = Counter()
@@ -605,11 +656,11 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                     agg.update(each.get("viruses", {}))
                 viruses = dict(agg)
             bp_chrom = point.get("donor_chrom") if resolved(point) else None
-            bp_kind = (by_contig.get(bp_chrom) or {}).get("kind") or "" if bp_chrom else ""
+            _, bp_kind = _contig_kind(by_contig, bp_chrom)
             tot_votes = sum(viruses.values())
-            vec_entries = [(name, cnt) for name, cnt in viruses.items() if (by_contig.get(name) or {}).get("kind") == "vector" and cnt > 0]
+            vec_entries = [(name, cnt) for name, cnt in viruses.items() if _contig_kind(by_contig, name)[1] == "vector" and cnt > 0]
             vec_votes = sum(cnt for _, cnt in vec_entries)
-            non_vec_top = max((cnt for name, cnt in viruses.items() if (by_contig.get(name) or {}).get("kind") != "vector"), default=0)
+            non_vec_top = max((cnt for name, cnt in viruses.items() if _contig_kind(by_contig, name)[1] != "vector"), default=0)
             is_vector = (
                 contig_kind == "vector"
                 or has_plasmid_backbone_markers(contig)
@@ -628,8 +679,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                         best_vec = None
                     if best_vec:
                         transfer["virus"] = best_vec
-                        contig = by_contig.get(best_vec)
-                        contig_kind = (contig or {}).get("kind") or ""
+                        contig, contig_kind = _contig_kind(by_contig, best_vec)
                         fp = fingerprint_transfer(transfer, contig) if contig else None
             elif contig_kind == "control":
                 transfer["is_control"] = True
@@ -666,7 +716,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             transfer["source"] = "assembled"
             if "assembly" not in transfer:
                 transfer["assembly"] = next((each["assembly"] for each in members if each.get("assembly")), {})
-        contig_unverified = bool(is_assembled and not _supported_assembled_contig(transfer))
+        contig_unverified = bool(is_assembled and not _supported_assembled_contig(transfer, members=members))
         if contig_unverified:
             transfer["contig_unverified"] = True
         chimera_dup = any(

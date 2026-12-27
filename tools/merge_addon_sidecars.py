@@ -24,6 +24,22 @@ def _write_json_atomic(path: Path, obj):
     tmp.replace(path)
 
 
+def _refresh_site_quality(sites):
+    """Re-evaluates low-complexity and N-fraction gates so cached denovo.json files pick up upgrades."""
+    for site in sites:
+        merged = site.get("merged_contig") or ""
+        left = site.get("left_contig") or ""
+        right = site.get("right_contig") or ""
+        acgt_src = merged or (left + right)
+        probe = merged or (f"{left}N{right}" if left and right else left or right)
+        non_n = (sum(1 for ch in acgt_src.upper() if ch in "ACGT") / len(acgt_src)) if acgt_src else 0.0
+        low_comp = denovo._is_low_complexity(probe) if probe else True
+        site["low_complexity"] = low_comp
+        if low_comp or non_n < 0.80:
+            site["consensus_ok"] = False
+            site["supported_contig"] = False
+
+
 def merge_sidecars(out_root: Path, longread_root: Path | None = None):
     addons_dir = out_root / "addons"
     addons_dir.mkdir(parents=True, exist_ok=True)
@@ -47,6 +63,7 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
             dn = json.loads(dn_fp.read_text(encoding="utf-8"))
             sites = dn.get("sites") or []
             denovo_total_sites += len(sites)
+            _refresh_site_quality(sites)
             tsv_fp = sdir / "mmseqs.tsv"
             if tsv_fp.exists() and tsv_fp.stat().st_size > 0:
                 hits = denovo.parse_mmseqs_tsv(tsv_fp)
@@ -54,7 +71,10 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
             dn_class = {**dn, "sites": sites, "loci": denovo.sites_to_loci(sample, sites)}
             _write_json_atomic(sdir / "denovo.classified.json", dn_class)
             for loc in dn_class["loci"]:
-                cls_status = ((loc.get("assembly") or {}).get("classification") or {}).get("status")
+                asm = loc.get("assembly") or {}
+                if not asm.get("consensus_ok"):
+                    continue
+                cls_status = (asm.get("classification") or {}).get("status")
                 if cls_status != "known_match":
                     continue
                 viruses = loc.get("viruses") or {}

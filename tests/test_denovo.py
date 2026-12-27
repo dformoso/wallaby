@@ -114,8 +114,9 @@ def test_detect_q_mode_and_mmseqs_roundtrip(tmp_path):
     site = {
         "chr": "chr1", "left_pos": 1004, "right_pos": 1001, "tsd_bp": 4,
         "left_clips": 4, "right_clips": 4, "total_clips": 8, "distinct_starts": 8,
-        "left_contig": "ACGTTAGCGCTTAGCTAGGCTAGC", "right_contig": "GCTTAGCTAGGCTAGCATGGCCAA",
-        "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAA", "merged": True, "overlap_bp": 16,
+        "left_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTG",
+        "right_contig": "CTAGCATGGCCAATTGCTAGCGATCGTACGTTA",
+        "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGTTA", "merged": True, "overlap_bp": 16,
         "assembly_mode": "merged", "mean_agreement": 0.99, "max_depth": 4,
         "overhang_mismatch_rate": 0.01, "low_complexity": False, "consensus_ok": True,
         "supported_contig": True, "q_mode": "drop", "baseq_mean": None,
@@ -123,7 +124,7 @@ def test_detect_q_mode_and_mmseqs_roundtrip(tmp_path):
     fa = write_contigs_fasta([site], tmp_path / "contigs.fa")
     assert fa.exists()
     tsv = tmp_path / "hits.tsv"
-    tsv.write_text(f"{site['contig_id']}\tIS26_custom\t98.5\t32\t1e-12\t65.0\n", encoding="utf-8")
+    tsv.write_text(f"{site['contig_id']}\tIS26_custom\t98.5\t52\t1e-16\t88.0\t1\t52\t52\t120\t171\n", encoding="utf-8")
     hits = parse_mmseqs_tsv(tsv)
     assert attach_external_hits([site], hits) == 1
     loci = sites_to_loci("S1", [site])
@@ -131,6 +132,75 @@ def test_detect_q_mode_and_mmseqs_roundtrip(tmp_path):
     assert loci[0]["q_mode"] == "drop"
     assert loci[0]["junction_quality"]["baseq_mean"] is None
     assert loci[0]["viruses"] == {"IS26_custom": 8}
+    assert loci[0]["donor"] == [120, 171]
+    bps = {bp["flank"]: bp for bp in loci[0]["breakpoints"]}
+    assert bps["L"]["donor"] == 120 and bps["L"]["orientation"] == "+"
+    assert bps["R"]["donor"] == 171 and bps["R"]["orientation"] == "+"
+
+
+def test_calibrated_low_complexity_and_mmseqs_gates(tmp_path):
+    # Microsatellites and elevated sliding-window SDUST are rejected
+    assert _is_low_complexity("ATAT" * 15) is True
+    assert _is_low_complexity("TGGTGATGGTGAGGATGGTGGTTGGTGGTGATGGTGATTGTAATG" * 2) is True
+    assert _is_low_complexity("CCTT" * 15) is True
+    # High-complexity 300 bp sequence passes (would fail naive whole-contig DUST >= 2.0 at >258 bp)
+    complex_300 = (
+        "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGT"
+        "GGATCCAGTCATGCTACGTAGCTTCCGATAGCAATGGCTACCTGACGTTA"
+        "TCAGTCGATGCAGCTTACGGTCAATGCTAGTCACGATGGATCCTAGCATG"
+        "CAGTAGCTAGTCCTAGACGTTACGTAGCATGGCTAGTCGATCAATGCTAG"
+        "GCTAGCATGCTACGTTGCAATCGATGCTAGGCTACGATCATGGTCAGCTA"
+        "TGCATGCTACGTAGCTTGGCATGCATAGCTGACGTAGCTTACGATGGCAA"
+    )
+    assert _is_low_complexity(complex_300) is False
+    # GC-rich KSHV-like 60 bp sequence (H2 ~ 2.78) passes (would fail naive H2 < 3.0)
+    kshv_gc = "CCTGCGGCGCCTCCCGCCCGGGCATGGGGCCGCGCGCCGCACGTAGCTGCAATGGCGTAC"
+    assert _is_low_complexity(kshv_gc) is False
+
+    # parse_mmseqs_tsv rejects short/weak/high-E/human-competing hits, accepts real hits
+    tsv = tmp_path / "adv.tsv"
+    tsv.write_text("\n".join([
+        "q_short\tVIRAL|A\t95.0\t35\t1e-9\t65.0",
+        "q_lowbits\tVIRAL|B\t90.0\t45\t1e-8\t55.0",
+        "q_highev\tVIRAL|C\t88.0\t45\t1e-5\t62.0",
+        "q_hcomp\tVIRAL|D\t92.0\t50\t1e-12\t78.0",
+        "q_hcomp\tHUMAN_SELF|rmsk|Alu\t90.0\t48\t1e-10\t70.0",
+        "q_6col\tVIRAL|E\t92.0\t50\t1e-12\t80.0",
+        "q_stub\tVIRAL|F\t94.0\t52\t1e-14\t84.0\t1\t52\t121\t400\t451",
+        "q_lowcov\tVIRAL|G\t95.0\t42\t1e-10\t70.0\t1\t42\t160\t10\t51",
+    ]) + "\n", encoding="utf-8")
+    hits = parse_mmseqs_tsv(tsv)
+    assert set(hits) == {"q_6col", "q_stub", "q_lowcov"}
+
+    # 6-col hit without target coords gets donor=None and locus donor=[0,0] (no fake 1..contig_len)
+    s_6col = {
+        "contig_id": "q_6col", "chr": "chr1", "left_pos": 500, "right_pos": 497, "tsd_bp": 4,
+        "left_clips": 4, "right_clips": 4, "total_clips": 8, "distinct_starts": 8,
+        "left_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATC",
+        "right_contig": "TAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGTTAGCA",
+        "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGTTAGCA",
+        "merged": True, "low_complexity": False, "consensus_ok": True, "supported_contig": True,
+    }
+    assert attach_external_hits([s_6col], hits) == 1
+    loc_6 = sites_to_loci("S1", [s_6col])[0]
+    assert loc_6["donor"] == [0, 0]
+    assert all(bp["donor"] is None and bp["orientation"] is None for bp in loc_6["breakpoints"])
+
+    # Unmerged stub: 52 bp hit on 60 bp left flank passes flank-aware qcov (52/60 >= 0.45) even though 52/121 < 0.45
+    s_stub = {
+        **s_6col, "contig_id": "q_stub", "merged": False, "merged_contig": "",
+        "left_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGTTAGCAATGCA",
+        "right_contig": "GGATCCAGTCATGCTACGTAGCTTCCGATAGCAATGGCTACCTGACGTTATCAGTCGATG",
+    }
+    assert attach_external_hits([s_stub], hits) == 1
+    loc_stub = sites_to_loci("S1", [s_stub])[0]
+    bps_stub = {bp["flank"]: bp for bp in loc_stub["breakpoints"]}
+    assert bps_stub["L"]["donor"] == 400 and bps_stub["R"]["donor"] is None
+
+    # Low coverage on merged contig (42 / 160 = 0.26 < 0.45) is rejected
+    s_lc = {**s_6col, "contig_id": "q_lowcov", "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGC" * 4}
+    assert attach_external_hits([s_lc], hits) == 0
+    assert s_lc["classification"]["status"] == "novel_or_unclassified"
 
 
 def test_discover_from_cram_requires_ref_and_streams_per_chrom(tmp_path):

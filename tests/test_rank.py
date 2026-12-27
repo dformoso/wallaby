@@ -1012,3 +1012,51 @@ def test_round2_rank_and_loci_regressions():
     u2 = locus("s1", 13, [bp_r], chr="chr6", start=1380, stop=1500, reads=3, fragments=3, split=3, discordant=0, unique=1, detail=[b1, b2])
     r_lu = rank_transfers([transfer([u1, u2], chr="chr6", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r])], [u1, u2], CALLING, 1, "panel")[0]
     assert r_lu["fragments"] == 4 and r_lu["tier"] == 3 and "low_uniqueness" in {f["code"] for f in r_lu["flags"]}
+
+
+def test_prefix_stripped_vector_sentinel_and_mmseqs_assembled_tier_gate():
+    contigs = [{"name": "gnl|uv|NGB00847.1:1-64", "label": "TruSeq", "kind": "vector", "length": 64}]
+    bp_l = {**point(1000, 4, donor=10, flank="L", orientation="+"), "reach": [70, 70]}
+    bp_r = {**point(1004, 4, donor=90, flank="R", orientation="+"), "reach": [70, 70]}
+    m_vec = [locus("s1", 1, [bp_l, bp_r], chr="chr1", start=900, stop=1200, fragments=6, unique=6, split=6, discordant=0)]
+
+    # V3| UniVec adapter strips prefix to match screen_v3 vector kind -> is_vector, lab_vector, T3 cap
+    t_uv = transfer(m_vec, chr="chr1", virus="V3|gnl|uv|NGB00847.1:1-64", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r])
+    r_uv = rank_transfers([t_uv], m_vec, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r_uv["is_vector"] is True and r_uv["tier"] == 3
+    assert "lab_vector" in {f["code"] for f in r_uv["flags"]}
+
+    # SENTINEL_yeast -> control (negative_control, T3); SENTINEL_vector -> vector (lab_vector, T3)
+    t_sy = transfer(m_vec, chr="chr2", virus="SENTINEL_yeast|NC_001224.1", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r])
+    r_sy = rank_transfers([t_sy], m_vec, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r_sy["is_control"] is True and r_sy["tier"] == 3
+    assert "negative_control" in {f["code"] for f in r_sy["flags"]}
+
+    t_sv = transfer(m_vec, chr="chr3", virus="SENTINEL_vector|V1", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r])
+    r_sv = rank_transfers([t_sv], m_vec, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r_sv["is_vector"] is True and r_sv["tier"] == 3
+
+    # Counts-only weak MMseqs2 assembled call caps at T3; strong MMseqs2 or long-read span passes to T2
+    t_weak_mm = transfer(
+        m_vec, chr="chr4", virus="VIRAL|NC_001", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r],
+        source="assembled",
+        assembly={"consensus_ok": True, "low_complexity": False, "classification": {"status": "known_match", "source": "mmseqs2", "hits": 42, "bits": 63.0, "evalue": 1e-8}},
+    )
+    r_weak_mm = rank_transfers([t_weak_mm], m_vec, CALLING, 1, "panel")[0]
+    assert r_weak_mm["tier"] == 3 and r_weak_mm["contig_unverified"] is True
+
+    t_strong_mm = transfer(
+        m_vec, chr="chr5", virus="VIRAL|NC_002", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r],
+        source="assembled",
+        assembly={"consensus_ok": True, "low_complexity": False, "classification": {"status": "known_match", "source": "mmseqs2", "hits": 62, "bits": 95.0, "evalue": 1e-18}},
+    )
+    r_strong_mm = rank_transfers([t_strong_mm], m_vec, CALLING, 1, "panel")[0]
+    assert r_strong_mm["tier"] == 2 and "contig_unverified" not in r_strong_mm
+
+    t_lr_mm = transfer(
+        m_vec, chr="chr6", virus="VIRAL|NC_003", split=6, discordant=0, breakpoint=bp_l, joins=[bp_l, bp_r],
+        source="assembled", meth={"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0},
+        assembly={"consensus_ok": True, "low_complexity": False, "classification": {"status": "known_match", "source": "mmseqs2", "hits": 42, "bits": 63.0, "evalue": 1e-8}},
+    )
+    r_lr_mm = rank_transfers([t_lr_mm], m_vec, CALLING, 1, "panel")[0]
+    assert r_lr_mm["tier"] <= 2 and "contig_unverified" not in r_lr_mm

@@ -35,8 +35,24 @@ def _best_overlap(left, right, min_overlap=12, max_mismatches=1):
     return 0
 
 
-def _is_low_complexity(seq, max_homopolymer=8, min_entropy=1.2):
-    """Returns True for homopolymer runs, dinucleotide tandem repeats, or low Shannon entropy."""
+def _window_dust(clean):
+    """NCBI SDUST-style 3-mer low-complexity score over one ACGT sequence window."""
+    length = len(clean) - 2
+    if length <= 1:
+        return 0.0
+    counts = Counter("".join(clean[i:i + 3]) for i in range(length))
+    return sum(v * (v - 1) / 2.0 for v in counts.values()) / (length - 1)
+
+
+def _is_low_complexity(
+    seq,
+    max_homopolymer=8,
+    min_entropy=1.2,
+    max_mean_dust=2.0,
+    max_win_dust=4.0,
+    min_di_entropy=2.6,
+):
+    """Returns True for homopolymers, tandem repeats, low 1-mer/2-mer entropy, or elevated sliding-window SDUST."""
     clean = [b for b in seq.upper() if b in "ACGT"]
     n = len(clean)
     if n < 12:
@@ -58,7 +74,19 @@ def _is_low_complexity(seq, max_homopolymer=8, min_entropy=1.2):
             return True
     counts = Counter(clean)
     entropy = -sum((c / n) * math.log2(c / n) for c in counts.values() if c > 0)
-    return entropy < min_entropy
+    if entropy < min_entropy:
+        return True
+    if n >= 24:
+        di_all = Counter("".join(clean[i:i + 2]) for i in range(n - 1))
+        m = n - 1
+        h2 = -sum((c / m) * math.log2(c / m) for c in di_all.values() if c > 0)
+        if h2 < min_di_entropy:
+            return True
+    if n <= 64:
+        return _window_dust(clean) >= max_mean_dust
+    vals = [_window_dust(clean[i:i + 64]) for i in range(0, n - 63, 16)]
+    vals.append(_window_dust(clean[-64:]))
+    return (sum(vals) / len(vals)) >= max_mean_dust or max(vals) >= max_win_dust
 
 
 def _overhang_matches_ref(overhang, ref_slice, max_mm_rate=0.15):
@@ -528,9 +556,21 @@ def write_contigs_fasta(sites, fasta_path):
     return path
 
 
-def parse_mmseqs_tsv(tsv_path, min_pident=80.0, min_alnlen=25):
-    """Parses standard 6+ column MMseqs2/BLAST tabular output (`query target pident alnlen evalue bits`)."""
+def parse_mmseqs_tsv(
+    tsv_path,
+    min_pident=80.0,
+    min_alnlen=40,
+    min_bits=60.0,
+    max_evalue=1e-7,
+    human_margin=10.0,
+):
+    """Parses 6- or 11-column MMseqs2/BLAST TSV (`query target pident alnlen evalue bits [qstart qend qlen tstart tend]`).
+
+    Applies bitscore/E-value/length floors and vetoes foreign hits when any `HUMAN_SELF|` hit
+    for the same query scores within `human_margin` bits.
+    """
     hits = {}
+    best_human = {}
     path = Path(tsv_path)
     if not path.exists():
         return hits
@@ -550,28 +590,65 @@ def parse_mmseqs_tsv(tsv_path, min_pident=80.0, min_alnlen=25):
                 bits = float(cols[5])
             except ValueError:
                 continue
-            if pident < min_pident or alnlen < min_alnlen:
+            if target.startswith("HUMAN_SELF|"):
+                if bits > best_human.get(qid, -1.0):
+                    best_human[qid] = bits
+            if pident < min_pident or alnlen < min_alnlen or bits < min_bits or evalue > max_evalue:
                 continue
             prev = hits.get(qid)
             if prev is None or bits > prev["bits"]:
-                hits[qid] = {
+                entry = {
                     "target": target,
                     "pident": pident,
                     "alnlen": alnlen,
                     "evalue": evalue,
                     "bits": bits,
                 }
+                if len(cols) >= 11:
+                    try:
+                        entry["qstart"] = int(float(cols[6]))
+                        entry["qend"] = int(float(cols[7]))
+                        entry["qlen"] = int(float(cols[8]))
+                        entry["tstart"] = int(float(cols[9]))
+                        entry["tend"] = int(float(cols[10]))
+                    except ValueError:
+                        pass
+                hits[qid] = entry
+    for qid in list(hits):
+        hit = hits[qid]
+        if not hit["target"].startswith("HUMAN_SELF|"):
+            if best_human.get(qid, 0.0) >= hit["bits"] - human_margin:
+                del hits[qid]
     return hits
 
 
-def attach_external_hits(sites, hits):
-    """Attaches parsed MMseqs2/BLAST hits to candidate sites using `contig_id`."""
+def _aligned_flank_len(site, hit):
+    """Returns effective aligned-query denominator (merged contig len, or aligned flank len for stubs)."""
+    if site.get("merged"):
+        return len(site.get("merged_contig") or "")
+    l_len = len(site.get("left_contig") or "")
+    r_len = len(site.get("right_contig") or "")
+    if hit.get("qstart") and hit.get("qend"):
+        qs, qe = min(hit["qstart"], hit["qend"]), max(hit["qstart"], hit["qend"])
+        if qe <= l_len and l_len > 0:
+            return l_len
+        if qs > l_len + 1 and r_len > 0:
+            return r_len
+        return max(l_len, r_len)
+    lo, hi = min(l_len, r_len), max(l_len, r_len)
+    return hi if (lo == 0 or hit["alnlen"] > lo) else lo
+
+
+def attach_external_hits(sites, hits, min_qcov=0.45):
+    """Attaches parsed MMseqs2/BLAST hits to candidate sites using `contig_id` and flank-aware `qcov`."""
     matched = 0
     for site in sites:
         cid = site.get("contig_id") or f"{site['chr']}:{site['left_pos']}-{site['right_pos']}"
         hit = hits.get(cid)
-        if hit:
-            site["classification"] = {
+        denom = _aligned_flank_len(site, hit) if hit else 0
+        qcov = (hit["alnlen"] / denom) if (hit and denom > 0) else None
+        if hit and (qcov is None or qcov >= min_qcov):
+            cls = {
                 "status": "known_match",
                 "top_hit": hit["target"],
                 "hits": hit["alnlen"],
@@ -580,8 +657,14 @@ def attach_external_hits(sites, hits):
                 "bits": hit["bits"],
                 "source": "mmseqs2",
             }
+            if qcov is not None:
+                cls["qcov"] = round(qcov, 4)
+            for key in ("qstart", "qend", "qlen", "tstart", "tend"):
+                if key in hit:
+                    cls[key] = hit[key]
+            site["classification"] = cls
             matched += 1
-        elif "classification" not in site:
+        elif hit is not None or "classification" not in site:
             site["classification"] = {"status": "novel_or_unclassified", "top_hit": None, "hits": 0, "kmer_fraction": 0.0, "matches": []}
     return matched
 
@@ -596,12 +679,32 @@ def sites_to_loci(sample_name, sites, start_id=1):
         l_len = len(site.get("left_contig") or "")
         r_len = len(site.get("right_contig") or "")
         merged_len = len(site.get("merged_contig") or "")
+        tstart = cls.get("tstart")
+        tend = cls.get("tend")
+        has_coords = isinstance(tstart, int) and isinstance(tend, int) and tstart >= 1 and tend >= 1
+        if has_coords:
+            orient = "+" if tstart <= tend else "-"
+            if site.get("merged"):
+                left_donor, right_donor = tstart, tend
+            else:
+                qs, qe = cls.get("qstart"), cls.get("qend")
+                if isinstance(qs, int) and isinstance(qe, int):
+                    qlo, qhi = min(qs, qe), max(qs, qe)
+                    left_donor = tstart if (l_len > 0 and qlo <= l_len) else None
+                    right_donor = tend if (r_len > 0 and qhi > l_len + 1) else None
+                else:
+                    left_donor, right_donor = tstart, None
+            locus_donor = [min(tstart, tend), max(tstart, tend)]
+        else:
+            orient = None
+            left_donor, right_donor = None, None
+            locus_donor = [0, 0]
         bp_left = {
             "recipient": site["left_pos"],
             "flank": "L",
-            "orientation": "+",
+            "orientation": orient if left_donor is not None else None,
             "donor_chrom": donor_name,
-            "donor": 1 if cls.get("top_hit") else None,
+            "donor": left_donor,
             "reads": site["left_clips"],
             "split": site["left_clips"],
             "clipped": site["left_clips"],
@@ -612,9 +715,9 @@ def sites_to_loci(sample_name, sites, start_id=1):
         bp_right = {
             "recipient": site["right_pos"],
             "flank": "R",
-            "orientation": "+",
+            "orientation": orient if right_donor is not None else None,
             "donor_chrom": donor_name,
-            "donor": max(1, merged_len or r_len) if cls.get("top_hit") else None,
+            "donor": right_donor,
             "reads": site["right_clips"],
             "split": site["right_clips"],
             "clipped": site["right_clips"],
@@ -640,7 +743,7 @@ def sites_to_loci(sample_name, sites, start_id=1):
             "shared": 0,
             "unique": site["total_clips"],
             "viruses": {donor_name: site["total_clips"]},
-            "donor": [1, max(1, merged_len or max(l_len, r_len))],
+            "donor": locus_donor,
             "score": float(2 * site["total_clips"]),
             "confidence": "medium" if site.get("supported_contig") else "low",
             "breakpoints": [bp_left, bp_right] if site["left_clips"] >= site["right_clips"] else [bp_right, bp_left],

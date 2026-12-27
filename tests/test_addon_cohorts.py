@@ -81,16 +81,25 @@ def test_build_sentinel_index_skip_mask_and_merge_addon_sidecars(tmp_path):
     site_foreign = {
         "chr": "chr1", "left_pos": 1004, "right_pos": 1001, "tsd_bp": 4,
         "left_clips": 4, "right_clips": 4, "total_clips": 8, "distinct_starts": 8,
-        "left_contig": "ACGTTAGCGCTTAGCTAGGCTAGC", "right_contig": "GCTTAGCTAGGCTAGCATGGCCAA",
-        "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAA", "merged": True, "overlap_bp": 16,
+        "left_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTG",
+        "right_contig": "CTAGCATGGCCAATTGCTAGCGATCGTACGTTA",
+        "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGTTA", "merged": True, "overlap_bp": 16,
         "assembly_mode": "merged", "mean_agreement": 0.99, "max_depth": 4,
         "overhang_mismatch_rate": 0.01, "low_complexity": False, "consensus_ok": True,
         "supported_contig": True, "q_mode": "drop", "baseq_mean": None, "contig_id": "c_foreign",
     }
     site_chrm = {**site_foreign, "left_pos": 2004, "right_pos": 2001, "contig_id": "c_chrm"}
     site_unk = {**site_foreign, "left_pos": 3004, "right_pos": 3001, "contig_id": "c_unknown"}
-    (sdir / "denovo.json").write_text(json.dumps({"sample": "S1", "sites": [site_foreign, site_chrm, site_unk], "loci": []}), encoding="utf-8")
-    (sdir / "mmseqs.tsv").write_text("c_foreign\tVIRAL|NC_001\t99.0\t32\t1e-12\t64\nc_chrm\tHUMAN_SELF|chrM\t100.0\t32\t1e-15\t70\n", encoding="utf-8")
+    site_msat = {**site_foreign, "left_pos": 4004, "right_pos": 4001, "merged_contig": "ATAT" * 15, "contig_id": "c_msat"}
+    site_highn = {**site_foreign, "left_pos": 5004, "right_pos": 5001, "merged_contig": "ACGTTAGCGCTTAGCTAGGCTAGCA" + "N" * 30, "contig_id": "c_highn"}
+    (sdir / "denovo.json").write_text(json.dumps({"sample": "S1", "sites": [site_foreign, site_chrm, site_unk, site_msat, site_highn], "loci": []}), encoding="utf-8")
+    (sdir / "mmseqs.tsv").write_text(
+        "c_foreign\tVIRAL|NC_001\t99.0\t52\t1e-16\t88\t1\t52\t52\t100\t151\n"
+        "c_chrm\tHUMAN_SELF|chrM\t100.0\t52\t1e-16\t90\t1\t52\t52\t10\t61\n"
+        "c_msat\tVIRAL|NC_002\t95.0\t52\t1e-16\t88\t1\t52\t52\t1\t52\n"
+        "c_highn\tVIRAL|NC_003\t95.0\t52\t1e-16\t88\t1\t52\t52\t1\t52\n",
+        encoding="utf-8",
+    )
     (sdir / "rescan_v4.json").write_text(json.dumps({"sample": "S1", "loci": [{"key": "S1:rs1", "sample": "S1", "id": 1}]}), encoding="utf-8")
     lr_root = tmp_path / "lr"
     (lr_root / "LR1").mkdir(parents=True)
@@ -98,8 +107,8 @@ def test_build_sentinel_index_skip_mask_and_merge_addon_sidecars(tmp_path):
 
     rep = mmod.merge_sidecars(out_root, lr_root)
     assert rep["samples_sentinel"] == 1
-    assert rep["denovo_total_sites"] == 3
-    assert rep["denovo_foreign_loci"] == 1  # HUMAN_SELF|chrM and assembled_unknown excluded!
+    assert rep["denovo_total_sites"] == 5
+    assert rep["denovo_foreign_loci"] == 1  # HUMAN_SELF|chrM, assembled_unknown, microsatellite, and high-N excluded!
     assert rep["rescan_v4_loci"] == 1
     assert rep["longread_calls"] == 1
     extra = json.loads((out_root / "addons" / "merged_extra_loci.json").read_text(encoding="utf-8"))

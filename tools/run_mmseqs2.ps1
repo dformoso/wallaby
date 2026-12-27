@@ -44,7 +44,7 @@ docker run --rm --memory=20g `
     --search-type 3 `
     --split-memory-limit $SplitMemory `
     --threads $Threads `
-    --format-output "query,target,pident,alnlen,evalue,bits"
+    --format-output "query,target,pident,alnlen,evalue,bits,qstart,qend,qlen,tstart,tend"
 
 if ($LASTEXITCODE -ne 0) {
     throw "MMseqs2 search failed with exit code $LASTEXITCODE"
