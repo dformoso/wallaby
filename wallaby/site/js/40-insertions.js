@@ -200,8 +200,19 @@ function fieldMenu(label, field, everything, values, filter, at, list = "inserti
   let gFast = null;
   if (list === "genes" && field === "sample") {
     const allG = new Set(), byS = new Map();
-    for (const t of select(rest)) for (const g of t.v.genes) { const u = g.toUpperCase(); allG.add(u); for (const sn of t.v.samples) { let st = byS.get(sn); if (!st) byS.set(sn, st = new Set()); st.add(u); } }
+    for (const t of select(rest)) for (const g of t.v.genes) { allG.add(g); for (const sn of t.v.samples) { let st = byS.get(sn); if (!st) byS.set(sn, st = new Set()); st.add(g); } }
     gFast = { total: allG.size, counts: new Map([...byS].map(([sn, st]) => [sn, st.size])) };
+  } else if (list === "hotspots" && field === "sample") {
+    const inside = new Set(select(rest)), counts = new Map();
+    let total = 0;
+    for (const s of DOC?.hotspots ?? []) {
+      const rows = (s.transfers ?? []).map(id => BY_ID.get(id)).filter(t => inside.has(t));
+      if (rows.length < 2) continue;
+      const seen = new Set(), sc = new Map();
+      for (const t of rows) { const u = unique(t.v.samples); for (const sn of u) { seen.add(sn); const e = sc.get(sn) ?? [0, 0]; e[0]++; e[1] |= u.length > 1; sc.set(sn, e); } }
+      if (seen.size > 1) { total++; for (const [sn, [n, m]] of sc) if (n > 1 && m) counts.set(sn, (counts.get(sn) ?? 0) + 1); }
+    }
+    gFast = { total, counts };
   }
   const fast = gFast ?? (list === "insertions" && FACET_FIELDS.has(field) ? facetCounts(f, field) : null);
   const countOf = value => (fast ? (fast.counts.get(String(value)) ?? 0) : sizeOf(list, { ...f, [field]: value }));

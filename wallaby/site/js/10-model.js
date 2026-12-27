@@ -997,7 +997,7 @@ const watch = {
 // ---------- Places as text ----------
 
 function parseRegion(text) {
-  const found = /^(chr\w+|\w+):([\d,]+)(?:[-–]([\d,]+))?$/i.exec(text.trim());
+  const found = /^(\w[\w.-]*):([\d,]+)(?:[-–]([\d,]+))?$/i.exec(text.trim());
   if (!found) return null;
   const start = Number(found[2].replaceAll(",", "")), stop = found[3] ? Number(found[3].replaceAll(",", "")) : start;
   return { chr: found[1].toLowerCase().startsWith("chr") || !CHROM.has(`chr${found[1]}`) ? found[1] : `chr${found[1]}`, start: Math.min(start, stop), stop: Math.max(start, stop) };

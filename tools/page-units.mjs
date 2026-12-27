@@ -522,7 +522,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -3358,6 +3358,47 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const vmNode = dom.viewMatrix({ query: new URLSearchParams() }).node;
     const turned = vmNode.findAll(n => n.tag === "th" && n.attrs.class === "turned");
     assert.ok(turned.length === 80 && vmNode.textContent.includes("Showing 80 of 500 samples."), `viewMatrix cols=${turned.length}`);
+  });
+  check("Round 12 regressions: V1 fieldMenu hotspots single-pass, V2 gFast case-sensitive, V3 parseRegion dotted/dashed contigs", () => {
+    // [V1] fieldMenu(..., "hotspots") matches hotspotsOf() incl. shared [S1,S2], [S1,S2]+[S1], and single-sample [S1]+[S1]+[S3]
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), chr: "chr1", start: 100, stop: 200, genes: "Myc", samples: ["S1", "S2"], n_samples: 2 },
+        { ...engineCall(2, { tier: 1 }), chr: "chr1", start: 150, stop: 250, genes: "MYC", samples: ["S1", "S2"], n_samples: 2 },
+        { ...engineCall(3, { tier: 1 }), chr: "chr1", start: 300, stop: 400, samples: ["S1"], n_samples: 1 },
+        { ...engineCall(4, { tier: 1 }), chr: "chr1", start: 350, stop: 450, samples: ["S1"], n_samples: 1 },
+        { ...engineCall(5, { tier: 1 }), chr: "chr1", start: 380, stop: 480, samples: ["S3"], n_samples: 1 },
+        { ...engineCall(6, { tier: 1 }), chr: "NC_000001.11", start: 1000, stop: 1200, samples: ["S1"], n_samples: 1 },
+        { ...engineCall(7, { tier: 1 }), chr: "chr1-alt", start: 10, stop: 20, samples: ["S1"], n_samples: 1 },
+      ]),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, annotated: true },
+      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }, { name: "S3", stage: "done" }],
+      hotspots: [
+        { chr: "chr1", start: 100, stop: 250, transfers: [1, 2] },       // active; S1=yes, S2=yes, S3=no
+        { chr: "chr1", start: 300, stop: 480, transfers: [3, 4, 5] },    // active; S1=no (union {S1}), S2=no, S3=no
+        { chr: "chr1", start: 100, stop: 400, transfers: [1, 3] },       // active; S1=yes (union {S1,S2}), S2=no (1 row)
+      ],
+    });
+    const opts = node => Object.fromEntries(node.findAll(n => n.tag === "option").map(o => [o.textContent.replace(/\s*\(\d+\)$/, "").trim(), Number(o.attrs["data-count"])]));
+    const hsMenu = dom.fieldMenu("Sample", "sample", "All samples", ["S1", "S2", "S3"].map(v => ({ value: v, text: v })), { tier: "all" }, () => "#", "hotspots");
+    const hsCounts = opts(hsMenu);
+    assert.equal(hsCounts["All samples"], dom.hotspotsOf({ tier: "all" }).length, "hotspots All samples parity");
+    assert.equal(hsCounts.S1, dom.hotspotsOf({ tier: "all", sample: "S1" }).length, "hotspots S1 parity");
+    assert.equal(hsCounts.S2, dom.hotspotsOf({ tier: "all", sample: "S2" }).length, "hotspots S2 parity");
+    assert.equal(hsCounts.S3, undefined, "hotspots excludes S3 with 0");
+    assert.equal(hsCounts["All samples"], 3); assert.equal(hsCounts.S1, 2); assert.equal(hsCounts.S2, 1);
+    // [V2] gFast preserves raw gene casing to match selectGenes()
+    const gMenu = dom.fieldMenu("Sample", "sample", "All samples", ["S1", "S2", "S3"].map(v => ({ value: v, text: v })), { tier: "all" }, () => "#", "genes");
+    const gCounts = opts(gMenu);
+    assert.equal(gCounts["All samples"], dom.selectGenes({ tier: "all" }).length, "gFast Myc+MYC parity");
+    assert.equal(gCounts["All samples"], 2);
+    assert.equal(gCounts.S1, 2); assert.equal(gCounts.S2, 2);
+    // [V3] parseRegion accepts dotted and dashed contig names
+    same(dom.parseRegion("NC_000001.11:1000-2000"), { chr: "NC_000001.11", start: 1000, stop: 2000 });
+    same(dom.parseRegion("chr1-alt:10-20"), { chr: "chr1-alt", start: 10, stop: 20 });
+    assert.equal(dom.select({ region: "NC_000001.11:1000-2000", tier: "all" }).length, 1);
+    assert.equal(dom.select({ region: "chr1-alt:10-20", tier: "all" }).length, 1);
+    assert.ok(dom.searchAll("NC_000001.11:1000-2000").length >= 1, "searchAll finds dotted contig region");
   });
 }
 
