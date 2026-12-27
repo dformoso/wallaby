@@ -431,6 +431,8 @@ function drawOverviewFamilies(host, filter, rows) {
   const barW = wide ? clamp(Math.round(totalW * 0.40), 380, 560) : totalW;
   const barHost = h("div", { class: "fb-host" });
   drawFamilyBars(barHost, filter, ordered.slice(0, 12), libCounts, barW);
+  const meta = h("p", { class: "muted small fb-meta" }, shown.length < ordered.length ? `${number(shown.length)} of ${plural(ordered.length, "family", "families")}` : plural(ordered.length, "family", "families"), bioFirst ? [" · ", tipQ("bio first", "Biological donors sorted ahead of vectors and controls.")] : null);
+  barHost.prepend(meta);
   const famTable = tableFrom({
       head: ["Family", "Kind", "Donors hit", "Samples", "Studies", "Insertions", "Best", ANNOTATED ? "Top genes" : ""].filter(Boolean),
       rows: shown.map(row => {
@@ -450,9 +452,7 @@ function drawOverviewFamilies(host, filter, rows) {
         ];
       }),
     });
-  host.append(
-    h("p", { class: "muted small" }, shown.length < ordered.length ? `${number(shown.length)} of ${plural(ordered.length, "family", "families")}` : plural(ordered.length, "family", "families"), bioFirst ? [" · ", tipQ("bio first", "Biological donors sorted ahead of vectors and controls.")] : null),
-    h("div", { class: "fb-layout", style: wide ? { gridTemplateColumns: `${barW}px minmax(0, 1fr)` } : null }, barHost, famTable));
+  host.append(h("div", { class: "fb-layout", style: wide ? { gridTemplateColumns: `${barW}px minmax(0, 1fr)` } : null }, barHost, famTable));
 }
 
 function drawOverviewSignal(host, filter, rows) {

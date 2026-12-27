@@ -697,12 +697,17 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .cohort-matrix tr.hl > th.cm-row, .cohort-matrix thead th.hl, .cohort-matrix td.hl { background: var(--tint-2); }
 .heatmap tr.hl > th.hm-row, .heatmap thead th.hl .hm-rot,
 .cohort-matrix tr.hl > th.cm-row, .cohort-matrix thead th.hl .hm-rot { color: var(--ink); font-weight: 650; }
-.fb-host { display: grid; gap: var(--s-2); }
+.fb-host { display: grid; gap: 6px; }
+.fb-meta { margin: 0; line-height: 1.3; }
 .fb-layout { display: grid; gap: var(--s-4); align-items: start; grid-template-columns: minmax(0, 1fr); }
 .fb-layout > .tablewrap { max-height: 360px; overflow: auto; }
-.fb-layout thead th { position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.fb-layout table { font-size: 12px; line-height: 1.25; }
+.fb-layout th, .fb-layout td { padding: 3px 8px; vertical-align: middle; }
+.fb-layout th:first-child, .fb-layout td:first-child { padding-left: 4px; }
+.fb-layout thead th { position: sticky; top: 0; padding: 0 8px 5px; background: var(--bg); font-size: 11px; z-index: 1; }
+.fb-layout thead th:first-child { padding-left: 4px; }
 .family-bars a:hover rect:first-child { fill: var(--tint-2); }
-.family-bars .fb-label { fill: var(--ink); font-size: 13px; }
+.family-bars .fb-label { fill: var(--ink); font-size: 12px; }
 .family-bars .fb-val { fill: var(--ink-2); font-size: 12px; }
 .fb-legend .kdot { margin-right: 0; }
 .hotspot-sw { background: color-mix(in srgb, var(--warn) 38%, transparent); border: 1px solid var(--warn); }
