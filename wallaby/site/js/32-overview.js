@@ -1,6 +1,22 @@
 // 32-overview: overview tabs (Genes×Donors, Groups×Donors, Chromosomes, Hotspots).
 
-const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 14, donorMode: "auto", groupBy: "", ageMetric: "count", expanded: new Set() };
+const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 0, donorMode: "auto", groupBy: "", ageMetric: "count", expanded: new Set() };
+const availW = host => Math.max(300, Math.floor((typeof host?.clientWidth === "number" && host.clientWidth > 0 ? host.clientWidth : 0) || Math.max(0, (typeof $("view")?.clientWidth === "number" ? $("view").clientWidth : 0) - 28) || 600));
+const fitDonorCols = (host, rowW = 250) => clamp(Math.floor((availW(host) - rowW) / 35), 10, 48);
+function donorColOpts(autoCols, total, cur) {
+  if (total <= autoCols) return [];
+  const vals = [50, 80, 120].filter(n => n > autoCols && n < total);
+  if (cur > autoCols && cur < total && !vals.includes(cur)) vals.push(cur);
+  vals.sort((a, b) => a - b);
+  const out = [[0, `Fit (${autoCols})`], ...vals.map(n => [n, `Top ${n}`])];
+  if (total <= 120) out.push([total, `All ${number(total)}`]);
+  return out.length > 1 ? out : [];
+}
+function effDonorLimit(autoCols, total, cur) {
+  if (!cur || cur <= autoCols) return { limit: autoCols, sel: 0 };
+  if (cur >= total) return { limit: total, sel: total <= 120 ? total : 0 };
+  return { limit: cur, sel: cur };
+}
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
 const RPM_TIP = [
   "How much donor DNA is in the sample (matching reads per million, adjusted for depth).",
@@ -142,7 +158,13 @@ function overviewBlock(filter) {
     section.replaceChildren(head, host);
   };
   redraw();
-  registerDraw(() => { if (!overviewState.collapsed && (overviewState.tab === "chroms" || overviewState.tab === "families" || overviewState.tab === "age" || overviewState.tab === "signal" || overviewState.tab === "scatter" || (overviewState.tab === "cohort" && overviewState.groupBy === "sample" && SAMPLES.length > 48))) redraw(); }, section);
+  registerDraw(() => {
+    if (overviewState.collapsed) return;
+    const t = overviewState.tab;
+    if (t === "chroms" || t === "families" || t === "age" || t === "signal" || t === "scatter"
+      || (t === "cohort" && ((overviewState.groupBy === "sample" && SAMPLES.length > 48) || (!overviewState.donorLimit && fitDonorCols(host, 250) !== host._cols)))
+      || (t === "heatmap" && !overviewState.donorLimit && fitDonorCols(host, 220) !== host._cols)) redraw();
+  }, section);
   return section;
 }
 
@@ -156,8 +178,11 @@ function geneHeatFill(n, bestTier, maxCount) {
 }
 
 function drawGeneDonorHeatmap(host, filter, rows, redraw) {
+  const autoCols = fitDonorCols(host, 220);
+  const reqLimit = overviewState.donorLimit > autoCols ? overviewState.donorLimit : autoCols;
+  host._cols = autoCols;
   const distinctActive = unique(rows.map(t => t.v.donor)).length;
-  const colMode = overviewState.donorMode === "auto" ? (distinctActive > 18 ? "family" : "donor") : overviewState.donorMode;
+  const colMode = overviewState.donorMode === "auto" ? (distinctActive > autoCols ? "family" : "donor") : overviewState.donorMode;
   const bioFirst = kindBioFirst(filter?.kind);
   const cols = (() => {
     if (colMode === "family" && MULTI) {
@@ -170,11 +195,13 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
         cur.members.add(transfer.v.donor);
       }
       const list = [...buckets.values()].sort((a, b) => ((bioFirst ? (isBioKind(a.kind) ? 0 : 1) - (isBioKind(b.kind) ? 0 : 1) : 0) || (b.n - a.n) || a.label.localeCompare(b.label)));
-      return { shown: list.slice(0, overviewState.donorLimit > 0 ? overviewState.donorLimit : list.length), total: list.length, isFamily: true };
+      return { shown: list.slice(0, reqLimit), total: list.length, isFamily: true };
     }
-    const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: false, filter });
+    const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: false, limit: reqLimit, filter });
     return { shown: donors.map(c => ({ key: c.name, label: donorShortLabel(c.name, 14), isFamily: false, contig: c })), total: donorTotal, isFamily: false };
   })();
+  const { sel: selLim } = effDonorLimit(autoCols, cols.total, overviewState.donorLimit);
+  const dOpts = donorColOpts(autoCols, cols.total, overviewState.donorLimit);
   if (!cols.shown.length) {
     host.append(h("p", { class: "muted overview-empty" }, "No donors match."));
     return;
@@ -206,6 +233,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
 
   const controls = h("div", { class: "overview-tools" },
     MULTI ? seg("Columns", [["donor", "By donor"], ["family", "By family"]], colMode, value => { overviewState.donorMode = value; redraw(); }) : null,
+    dOpts.length ? choose(cols.isFamily ? "Families shown" : "Donors shown", dOpts.map(([v, t]) => [String(v), t]), String(selLim), value => { overviewState.donorLimit = Number(value); redraw(); }) : null,
     allGenes.length > 15 ? choose("Genes shown", [[15, "Top 15"], [25, "Top 25"], [40, "Top 40"], [0, `All ${number(allGenes.length)}`]].map(([v, t]) => [String(v), t]), String(overviewState.geneLimit), value => { overviewState.geneLimit = Number(value); redraw(); }) : null,
     h("span", { class: "muted small" }, cols.total > cols.shown.length ? `${number(cols.shown.length)} of ${number(cols.total)} ${cols.isFamily ? "families" : "donors"}` : plural(cols.shown.length, cols.isFamily ? "family" : "donor", cols.isFamily ? "families" : "donors"), ANNOTATED ? ` · ${plural(allGenes.length, "gene")}` : ""),
     levelLegend());
@@ -631,11 +659,16 @@ const modalityBuckets = (samples = SAMPLES) => bucketBy(samples, "mod", MOD_ORDE
 const contextBuckets = (samples = SAMPLES) => bucketBy(samples, "ctx", CTX_ORDER, CTX_LABEL, s => SAMPLE_CTX.get(s.name) ?? "other");
 
 function drawCohortDonorMatrix(host, filter, rows, redraw) {
-  const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: true, filter });
+  const autoCols = fitDonorCols(host, 250);
+  const reqLimit = overviewState.donorLimit > autoCols ? overviewState.donorLimit : autoCols;
+  host._cols = autoCols;
+  const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: true, limit: reqLimit, filter });
   if (!donors.length) {
     host.append(h("p", { class: "muted overview-empty" }, "No donor reads or calls."));
     return;
   }
+  const { sel: selLim } = effDonorLimit(autoCols, donorTotal, overviewState.donorLimit);
+  const dOpts = donorColOpts(autoCols, donorTotal, overviewState.donorLimit);
   const transfersByDonor = groupedBy(rows, transfer => transfer.v.donor);
   const canStudy = SAMPLES.some(sample => sample.study) || SAMPLES.length > 24;
   const grpOpts = [...(HAS_SAMPLE_GROUPS ? [["group", "By group"]] : []), ...(HAS_MODALITIES ? [["modality", "By modality"]] : []), ...(HAS_CONTEXTS ? [["context", "By context"]] : []), ...(canStudy ? [["study", "By study"]] : []), ["sample", "By sample"]];
@@ -645,6 +678,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
 
   const controls = h("div", { class: "overview-tools" },
     grpOpts.length > 1 ? seg("Group cohort rows", grpOpts, overviewState.groupBy, key => { overviewState.groupBy = key; redraw(); }) : null,
+    dOpts.length ? choose("Donors shown", dOpts.map(([v, t]) => [String(v), t]), String(selLim), value => { overviewState.donorLimit = Number(value); redraw(); }) : null,
     h("span", { class: "muted small" },
       grouped ? `${plural(groups.length, "group")} · ${plural(SAMPLES.length, "sample")}` : plural(SAMPLES.length, "sample"),
       donorTotal > donors.length ? ` · top ${number(donors.length)} of ${number(donorTotal)} donors` : ` · ${plural(donors.length, "donor")}`),

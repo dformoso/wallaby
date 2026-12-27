@@ -3434,6 +3434,76 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
     assert.match(css, /\.m-traps\{[^}]*max-width:1120px[^}]*\}/, "style.css caps .m-traps width at 1120px");
   });
+  check("Groups x Donors and Genes x Donors scale donor columns to available width and respect manual selector", () => {
+    const prevTab = dom.overviewState.tab, prevLim = dom.overviewState.donorLimit, prevMode = dom.overviewState.donorMode, prevGrp = dom.overviewState.groupBy, prevCol = dom.overviewState.collapsed;
+    const prevGet = domContext.document.getElementById;
+    const viewEl = new FakeNode("div");
+    viewEl.clientWidth = 928; // view - 28 = 900 -> fitDonorCols(250) = 18
+    domContext.document.getElementById = id => (id === "view" ? viewEl : prevGet(id));
+    try {
+      const contigs = Array.from({ length: 65 }, (_, i) => ({ name: `d${i + 1}`, label: `D${i + 1}`, kind: "virus", length: 5000, circular: false }));
+      const calls = contigs.map((c, i) => ({
+        ...engineCall(i + 1, { tier: 1 }), virus: c.name, genes: `G${(i % 5) + 1}`, where: "intron",
+        samples: [i % 2 ? "S1" : "S2"], n_samples: 1,
+        breakpoint: joinFor(1000 * (i + 1), { donor_chrom: c.name }), joins: [joinFor(1000 * (i + 1), { donor_chrom: c.name })],
+      }));
+      dom.adopt({
+        ...documentOf(NEW_LEGEND, calls),
+        meta: { tiers: NEW_LEGEND, calling: { alpha: 0.05 }, annotated: true, finished: true },
+        donor: { name: "multi", length: 325000, genes: [], contigs },
+        samples: [
+          { name: "S1", stage: "done", tissue: "whole blood", study: "PRJ1" },
+          { name: "S2", stage: "done", tissue: "normal colon", study: "PRJ2" },
+        ],
+      });
+      dom.clearDraws();
+      dom.overviewState.collapsed = false;
+      dom.overviewState.tab = "cohort";
+      dom.overviewState.groupBy = "group";
+      dom.overviewState.donorLimit = 0;
+      const sec = dom.overviewBlock({});
+      const hmCols = () => sec.findAll(n => n.tag === "th" && (n.attrs.class ?? "").split(/\s+/).includes("hm-col"));
+      assert.equal(hmCols().length, 18, "900px width fits 18 donor columns in Groups x Donors");
+      // Simulate wide monitor resize and connected redraw
+      const ovHost = sec.findAll(n => (n.attrs.class ?? "").includes("overview-body"))[0];
+      sec.isConnected = true;
+      ovHost.clientWidth = 1650;
+      viewEl.clientWidth = 1680;
+      dom.redrawAll();
+      assert.equal(hmCols().length, 40, "1650px width expands Groups x Donors to 40 donor columns");
+      const donorSel = sec.findAll(n => n.tag === "label" && (n.attrs.class ?? "").includes("menu") && n.children[0]?.textContent === "Donors shown")[0]?.findAll(n => n.tag === "select")[0];
+      assert.ok(donorSel, "Donors shown selector appears when total donors exceed fit count");
+      same(donorSel.findAll(n => n.tag === "option").map(o => o.textContent), ["Fit (40)", "Top 50", "All 65"]);
+      // Manual Top 50 sticks across resizes
+      dom.overviewState.donorLimit = 50;
+      const sec50 = dom.overviewBlock({});
+      const host50 = sec50.findAll(n => (n.attrs.class ?? "").includes("overview-body"))[0];
+      sec50.isConnected = true;
+      host50.clientWidth = 900;
+      viewEl.clientWidth = 928;
+      dom.redrawAll();
+      assert.equal(sec50.findAll(n => n.tag === "th" && (n.attrs.class ?? "").split(/\s+/).includes("hm-col")).length, 50, "manual Top 50 stays at 50 across resize");
+      // Genes x Donors scales past 14 on wide screens
+      dom.overviewState.tab = "heatmap";
+      dom.overviewState.donorMode = "donor";
+      dom.overviewState.donorLimit = 0;
+      viewEl.clientWidth = 1680;
+      const secHm = dom.overviewBlock({});
+      const hmHost = secHm.findAll(n => (n.attrs.class ?? "").includes("overview-body"))[0];
+      secHm.isConnected = true;
+      hmHost.clientWidth = 1650;
+      dom.redrawAll();
+      assert.ok(secHm.findAll(n => n.tag === "th" && (n.attrs.class ?? "").split(/\s+/).includes("hm-col")).length >= 40, "Genes x Donors scales to >= 40 donor columns at 1680px");
+    } finally {
+      dom.clearDraws();
+      domContext.document.getElementById = prevGet;
+      dom.overviewState.tab = prevTab;
+      dom.overviewState.donorLimit = prevLim;
+      dom.overviewState.donorMode = prevMode;
+      dom.overviewState.groupBy = prevGrp;
+      dom.overviewState.collapsed = prevCol;
+    }
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
