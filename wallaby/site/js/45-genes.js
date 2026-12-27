@@ -73,17 +73,40 @@ function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
   return h("section", { class: "cohort-summary genes-summary", "aria-label": "Gene region breakdown and top genes" }, leftCard, rightCard);
 }
 
+const genesMatrixState = { collapsed: false, geneLimit: 20, donorLimit: 0, donorMode: "auto" };
+
+function genesMatrixBlock(filter, rows) {
+  if (!ANNOTATED || !rows.length) return null;
+  const host = h("div", { class: "overview-body" });
+  const section = h("section", { class: "block overview", id: "genes-matrix", "aria-label": "Genes by donors heatmap" });
+  const redraw = () => {
+    const toggle = h("button", { class: "btn quiet small", type: "button", onclick: () => { genesMatrixState.collapsed = !genesMatrixState.collapsed; redraw(); } }, genesMatrixState.collapsed ? "Show chart" : "Hide");
+    const head = h("header", { class: "overview-head" }, h("h2", null, MULTI ? "Genes × Donors" : "Genes"), h("div", { class: "actions" }, toggle));
+    if (genesMatrixState.collapsed) { section.replaceChildren(head); return; }
+    host.replaceChildren();
+    drawGeneDonorHeatmap(host, filter, rows, redraw, { preview: false, state: genesMatrixState });
+    section.replaceChildren(head, host);
+  };
+  redraw();
+  registerDraw(() => { if (!genesMatrixState.collapsed && !genesMatrixState.donorLimit && fitDonorCols(host, 220) !== host._cols) redraw(); }, section);
+  return section;
+}
+
 function viewGenes(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genes", askOf(ofMap(other))), genes = selectGenes(filter), spots = hotspotsOf(filter), all = sizeOf("hotspots", { tier: "all" }), root = h("div", { class: "stack" });
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), true], ["Along the Chromosomes", address("genome", askOf(filter)), false]]),
     pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `${HOST()} genes hit by ${levelled(filter)}` : "2+ sample clusters (unannotated)", levelMenu(filter, at)));
   if (ANNOTATED || all) root.append(mapFilters(filter, at, ANNOTATED ? "genes" : "hotspots"));
   if (ANNOTATED) {
+    const rows = select(filter);
     const whereCounts = new Map();
-    for (const transfer of select(filter)) if (transfer.v.where) whereCounts.set(transfer.v.where, (whereCounts.get(transfer.v.where) ?? 0) + 1);
+    for (const transfer of rows) if (transfer.v.where) whereCounts.set(transfer.v.where, (whereCounts.get(transfer.v.where) ?? 0) + 1);
     const where = [...whereCounts.keys()].sort((a, b) => (whereCounts.get(b) ?? 0) - (whereCounts.get(a) ?? 0));
     if (!genes.length && where.length) root.append(h("p", { class: "sentence" }, "Of ", insertionTally(filter), ", ", where.flatMap((name, i) => [i ? (i === where.length - 1 ? " and " : ", ") : "", tally({ ...filter, where: name }, found => `${number(found)} ${found === 1 ? "lies" : "lie"} ${name === "intergenic" ? "between genes" : name === "intron" ? "in an intron" : name === "exon" ? "in an exon" : `in ${name}`}`)]), "."));
-    if (genes.length) root.append(genesOverviewStrip(filter, genes, whereCounts, spots));
+    if (genes.length) {
+      root.append(genesMatrixBlock(filter, rows));
+      root.append(genesOverviewStrip(filter, genes, whereCounts, spots));
+    }
     root.append(h("div", { class: "listhead" }, h("p", { role: "status", "data-total": genes.length }, bold(number(genes.length)), ` ${genes.length === 1 ? "gene" : "genes"} hit by ${levelled(filter)}`)));
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([
       { key: "gene", label: "Gene", render: row => tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },

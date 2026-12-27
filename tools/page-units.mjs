@@ -3504,6 +3504,70 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       dom.overviewState.collapsed = prevCol;
     }
   });
+  check("Overview Genes x Donors is a screen-fitted preview linking to Genes, and Genes opens with the full heatmap", () => {
+    const prevTab = dom.overviewState.tab, prevLim = dom.overviewState.donorLimit, prevMode = dom.overviewState.donorMode, prevCol = dom.overviewState.collapsed;
+    try {
+      const contigs = [
+        { name: "d_gene", label: "D_GENE", kind: "virus", length: 5000, circular: false },
+        { name: "d_inter", label: "D_INTER", kind: "virus", length: 5000, circular: false },
+        { name: "d_unann", label: "D_UNANN", kind: "virus", length: 5000, circular: false },
+        { name: "d_unann2", label: "D_UNANN2", kind: "virus", length: 5000, circular: false },
+      ];
+      const calls = [
+        ...Array.from({ length: 25 }, (_, i) => ({
+          ...engineCall(i + 1, { tier: 1 }), virus: "d_gene", genes: `G${String(i + 1).padStart(2, "0")}`, where: "intron",
+          samples: ["S1"], n_samples: 1,
+          breakpoint: joinFor(1000 * (i + 1), { donor_chrom: "d_gene" }), joins: [joinFor(1000 * (i + 1), { donor_chrom: "d_gene" })],
+        })),
+        ...Array.from({ length: 5 }, (_, i) => ({
+          ...engineCall(40 + i, { tier: 1 }), virus: "d_inter", genes: "", where: "intergenic",
+          samples: ["S1"], n_samples: 1,
+          breakpoint: joinFor(40000 + 1000 * i, { donor_chrom: "d_inter" }), joins: [joinFor(40000 + 1000 * i, { donor_chrom: "d_inter" })],
+        })),
+        { ...engineCall(60, { tier: 1 }), virus: "d_unann", genes: "", where: "", samples: ["S1"], n_samples: 1, breakpoint: joinFor(60000, { donor_chrom: "d_unann" }), joins: [joinFor(60000, { donor_chrom: "d_unann" })] },
+        { ...engineCall(61, { tier: 1 }), virus: "d_unann2", genes: "", where: "", samples: ["S1"], n_samples: 1, breakpoint: joinFor(61000, { donor_chrom: "d_unann2" }), joins: [joinFor(61000, { donor_chrom: "d_unann2" })] },
+      ];
+      dom.adopt({
+        ...documentOf(NEW_LEGEND, calls),
+        meta: { tiers: NEW_LEGEND, calling: { alpha: 0.05 }, annotated: true, finished: true },
+        donor: { name: "multi", length: 20000, genes: [], contigs },
+        samples: [{ name: "S1", stage: "done" }],
+      });
+      dom.overviewState.tab = "heatmap";
+      dom.overviewState.donorMode = "donor";
+      dom.overviewState.donorLimit = 0;
+      dom.overviewState.collapsed = false;
+      const ov = dom.overviewBlock({});
+      // Preview row cap <= 12 gene rows + rollup link to #/genes
+      const geneRows = ov.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr" && !(n.attrs.class ?? "").includes("hm-rollup") && !(n.attrs.class ?? "").includes("hm-inter"));
+      assert.ok(geneRows.length <= 12, `overview preview should show <= 12 gene rows, got ${geneRows.length}`);
+      const rollupLink = ov.findAll(n => n.tag === "tr" && (n.attrs.class ?? "").includes("hm-rollup"))[0]?.findAll(n => n.tag === "a")[0];
+      assert.ok(rollupLink && rollupLink.attrs.href.includes("#/genes") && /more genes →/.test(rollupLink.textContent), `expected rollup link to #/genes, got ${rollupLink?.textContent}`);
+      // No Genes shown or Donors shown dropdowns in preview, and All genes & options -> link present
+      const menus = ov.findAll(n => n.tag === "label" && (n.attrs.class ?? "").includes("menu")).map(l => l.children[0]?.textContent);
+      assert.ok(!menus.includes("Genes shown") && !menus.includes("Donors shown"), `preview must omit full dropdowns, got ${menus}`);
+      assert.ok(ov.findAll(n => n.tag === "a" && n.textContent.includes("All genes & options →") && n.attrs.href.includes("#/genes")).length === 1, "preview links to All genes & options");
+      // Gene-hitting donor sorted before intergenic-only, unannotated ghost columns excluded
+      const colLabels = ov.findAll(n => n.tag === "th" && (n.attrs.class ?? "").includes("hm-col")).map(th => th.textContent);
+      assert.equal(colLabels.length, 2, `ghost unannotated donors must be omitted, got ${colLabels}`);
+      assert.ok(colLabels[0].startsWith("D_GENE") && colLabels[1].startsWith("D_INTER"), `gene-hitting donor must come first, got ${colLabels}`);
+
+      // Genes page opens with #genes-matrix before .genes-summary and genes table, with full Genes shown dropdown
+      const vg = dom.viewGenes({ query: new URLSearchParams() }).node;
+      const flat = [];
+      vg.findAll(n => { if (n.attrs?.id === "genes-matrix" || (n.attrs?.class ?? "").includes("genes-summary") || (n.tag !== "a" && n.attrs?.["data-list"] === "genes")) flat.push(n.attrs.id || n.attrs["data-list"] || n.attrs.class); return false; });
+      const iMat = flat.findIndex(x => x === "genes-matrix"), iSum = flat.findIndex(x => String(x).includes("genes-summary")), iTbl = flat.findIndex(x => x === "genes");
+      assert.ok(iMat >= 0 && iSum > iMat && iTbl > iSum, `expected #genes-matrix before .genes-summary and genes table, got ${flat}`);
+      const gMenu = vg.findAll(n => n.tag === "label" && (n.attrs.class ?? "").includes("menu") && n.children[0]?.textContent === "Genes shown")[0];
+      assert.ok(gMenu, "Genes page includes Genes shown dropdown");
+      same(gMenu.findAll(n => n.tag === "option").map(o => o.textContent), ["Top 15", "Top 25", "Top 40", "All 25"]);
+    } finally {
+      dom.overviewState.tab = prevTab;
+      dom.overviewState.donorLimit = prevLim;
+      dom.overviewState.donorMode = prevMode;
+      dom.overviewState.collapsed = prevCol;
+    }
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

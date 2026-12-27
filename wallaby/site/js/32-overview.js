@@ -3,6 +3,7 @@
 const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 0, donorMode: "auto", groupBy: "", ageMetric: "count", expanded: new Set() };
 const availW = host => Math.max(300, Math.floor((typeof host?.clientWidth === "number" && host.clientWidth > 0 ? host.clientWidth : 0) || Math.max(0, (typeof $("view")?.clientWidth === "number" ? $("view").clientWidth : 0) - 28) || 600));
 const fitDonorCols = (host, rowW = 250) => clamp(Math.floor((availW(host) - rowW) / 35), 10, 48);
+const fitGeneRows = () => clamp(Math.floor(((typeof window?.innerHeight === "number" && window.innerHeight > 0 ? window.innerHeight : 900) - 420) / 30), 6, 12);
 function donorColOpts(autoCols, total, cur) {
   if (total <= autoCols) return [];
   const vals = [50, 80, 120].filter(n => n > autoCols && n < total);
@@ -139,7 +140,7 @@ function overviewBlock(filter) {
     if (!rows.length && overviewState.tab !== "cohort" && overviewState.tab !== "age") {
       host.append(h("p", { class: "muted overview-empty" }, "No insertions match."));
     } else if (overviewState.tab === "heatmap") {
-      drawGeneDonorHeatmap(host, f, rows, redraw);
+      drawGeneDonorHeatmap(host, f, rows, redraw, { preview: true });
     } else if (overviewState.tab === "families") {
       drawOverviewFamilies(host, f, rows);
     } else if (overviewState.tab === "age") {
@@ -163,7 +164,7 @@ function overviewBlock(filter) {
     const t = overviewState.tab;
     if (t === "chroms" || t === "families" || t === "age" || t === "signal" || t === "scatter"
       || (t === "cohort" && ((overviewState.groupBy === "sample" && SAMPLES.length > 48) || (!overviewState.donorLimit && fitDonorCols(host, 250) !== host._cols)))
-      || (t === "heatmap" && !overviewState.donorLimit && fitDonorCols(host, 220) !== host._cols)) redraw();
+      || (t === "heatmap" && (fitDonorCols(host, 220) !== host._cols || fitGeneRows() !== host._rows))) redraw();
   }, section);
   return section;
 }
@@ -177,31 +178,43 @@ function geneHeatFill(n, bestTier, maxCount) {
   return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${p}%, var(--tint))`, fg: `light-dark(${lf},${df})` };
 }
 
-function drawGeneDonorHeatmap(host, filter, rows, redraw) {
+function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, state = overviewState } = {}) {
   const autoCols = fitDonorCols(host, 220);
-  const reqLimit = overviewState.donorLimit > autoCols ? overviewState.donorLimit : autoCols;
-  host._cols = autoCols;
-  const distinctActive = unique(rows.map(t => t.v.donor)).length;
-  const colMode = overviewState.donorMode === "auto" ? (distinctActive > autoCols ? "family" : "donor") : overviewState.donorMode;
+  const reqLimit = preview ? autoCols : (state.donorLimit > autoCols ? state.donorLimit : autoCols);
+  const visRows = ANNOTATED ? (() => { const kept_ = rows.filter(t => t.v.genes.length > 0 || t.v.where === "intergenic"); return kept_.length ? kept_ : rows; })() : rows;
+  const geneHits = new Map();
+  for (const t of visRows) if (t.v.genes.length) geneHits.set(t.v.donor, (geneHits.get(t.v.donor) ?? 0) + 1);
+  const distinctActive = unique(visRows.map(t => t.v.donor)).length;
+  const colMode = state.donorMode === "auto" ? (distinctActive > autoCols ? "family" : "donor") : state.donorMode;
   const bioFirst = kindBioFirst(filter?.kind);
   const cols = (() => {
     if (colMode === "family" && MULTI) {
       const buckets = new Map();
-      for (const transfer of rows) {
+      for (const transfer of visRows) {
         const fam = donorFamily(transfer.v.donor), ck = CONTIG.get(transfer.v.donor)?.kind ?? "donor";
         let cur = buckets.get(fam);
-        if (!cur) { cur = { key: fam, label: fam, isFamily: true, kind: ck, n: 0, members: new Set() }; buckets.set(fam, cur); }
+        if (!cur) { cur = { key: fam, label: fam, isFamily: true, kind: ck, n: 0, gn: 0, members: new Set() }; buckets.set(fam, cur); }
         cur.n++;
+        if (transfer.v.genes.length) cur.gn++;
         cur.members.add(transfer.v.donor);
       }
-      const list = [...buckets.values()].sort((a, b) => ((bioFirst ? (isBioKind(a.kind) ? 0 : 1) - (isBioKind(b.kind) ? 0 : 1) : 0) || (b.n - a.n) || a.label.localeCompare(b.label)));
+      const list = [...buckets.values()].sort((a, b) =>
+        ((b.gn > 0) - (a.gn > 0))
+        || (bioFirst ? (isBioKind(a.kind) ? 0 : 1) - (isBioKind(b.kind) ? 0 : 1) : 0)
+        || (b.gn - a.gn)
+        || (b.n - a.n)
+        || a.label.localeCompare(b.label));
       return { shown: list.slice(0, reqLimit), total: list.length, isFamily: true };
     }
-    const { shown: donors, total: donorTotal } = activeDonors(rows, { includeReads: false, limit: reqLimit, filter });
-    return { shown: donors.map(c => ({ key: c.name, label: donorShortLabel(c.name, 14), isFamily: false, contig: c })), total: donorTotal, isFamily: false };
+    const { shown: allDonors, total: donorTotal } = activeDonors(visRows, { includeReads: false, limit: 0, filter });
+    const ordered = allDonors.sort((a, b) => {
+      const ga = geneHits.get(a.name) ?? 0, gb = geneHits.get(b.name) ?? 0;
+      return ((gb > 0) - (ga > 0)) || (gb - ga);
+    });
+    return { shown: ordered.slice(0, reqLimit).map(c => ({ key: c.name, label: donorShortLabel(c.name, 14), isFamily: false, contig: c })), total: donorTotal, isFamily: false };
   })();
-  const { sel: selLim } = effDonorLimit(autoCols, cols.total, overviewState.donorLimit);
-  const dOpts = donorColOpts(autoCols, cols.total, overviewState.donorLimit);
+  const { sel: selLim } = effDonorLimit(autoCols, cols.total, state.donorLimit);
+  const dOpts = preview ? [] : donorColOpts(autoCols, cols.total, state.donorLimit);
   if (!cols.shown.length) {
     host.append(h("p", { class: "muted overview-empty" }, "No donors match."));
     return;
@@ -210,7 +223,9 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
   const colFilterOf = (baseFilter, col) => (col.isFamily ? { ...baseFilter, family: col.key } : { ...baseFilter, donor: MULTI ? [col.key] : [] });
 
   const allGenes = ANNOTATED ? [...selectGenes(filter)].sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length || a.best - b.best || a.gene.localeCompare(b.gene)) : [];
-  const limit = overviewState.geneLimit > 0 ? overviewState.geneLimit : allGenes.length;
+  const limit = preview ? fitGeneRows() : (state.geneLimit > 0 ? state.geneLimit : allGenes.length);
+  host._cols = autoCols;
+  host._rows = limit;
   const shownGenes = allGenes.slice(0, limit);
   const restGenes = allGenes.slice(shownGenes.length);
   const intergenicCount = ANNOTATED && (!filter.where || filter.where.split(",").includes("intergenic")) ? count({ ...filter, where: "intergenic" }) : 0;
@@ -232,11 +247,12 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
   }
 
   const controls = h("div", { class: "overview-tools" },
-    MULTI ? seg("Columns", [["donor", "By donor"], ["family", "By family"]], colMode, value => { overviewState.donorMode = value; redraw(); }) : null,
-    dOpts.length ? choose(cols.isFamily ? "Families shown" : "Donors shown", dOpts.map(([v, t]) => [String(v), t]), String(selLim), value => { overviewState.donorLimit = Number(value); redraw(); }) : null,
-    allGenes.length > 15 ? choose("Genes shown", [[15, "Top 15"], [25, "Top 25"], [40, "Top 40"], [0, `All ${number(allGenes.length)}`]].map(([v, t]) => [String(v), t]), String(overviewState.geneLimit), value => { overviewState.geneLimit = Number(value); redraw(); }) : null,
-    h("span", { class: "muted small" }, cols.total > cols.shown.length ? `${number(cols.shown.length)} of ${number(cols.total)} ${cols.isFamily ? "families" : "donors"}` : plural(cols.shown.length, cols.isFamily ? "family" : "donor", cols.isFamily ? "families" : "donors"), ANNOTATED ? ` · ${plural(allGenes.length, "gene")}` : ""),
-    levelLegend());
+    MULTI ? seg("Columns", [["donor", "By donor"], ["family", "By family"]], colMode, value => { state.donorMode = value; redraw(); }) : null,
+    !preview && dOpts.length ? choose(cols.isFamily ? "Families shown" : "Donors shown", dOpts.map(([v, t]) => [String(v), t]), String(selLim), value => { state.donorLimit = Number(value); redraw(); }) : null,
+    !preview && allGenes.length > 15 ? choose("Genes shown", [[15, "Top 15"], [25, "Top 25"], [40, "Top 40"], [0, `All ${number(allGenes.length)}`]].map(([v, t]) => [String(v), t]), String(state.geneLimit), value => { state.geneLimit = Number(value); redraw(); }) : null,
+    h("span", { class: "muted small" }, cols.total > cols.shown.length ? `${number(cols.shown.length)} of ${number(cols.total)} ${cols.isFamily ? "families" : "donors"}` : plural(cols.shown.length, cols.isFamily ? "family" : "donor", cols.isFamily ? "families" : "donors"), ANNOTATED ? ` · ${shownGenes.length < allGenes.length ? `${number(shownGenes.length)} of ${plural(allGenes.length, "gene")}` : plural(allGenes.length, "gene")}` : ""),
+    preview && ANNOTATED ? h("a", { class: "small", href: address("genes", askOf(filter)) }, "All genes & options →") : null,
+    GRADED ? levelLegend() : null);
 
   const headerCells = cols.shown.map((col, ci) => {
     const cellFilter = colFilterOf(filter, col);
@@ -287,7 +303,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw) {
     bodyRows.push(h("tr", { class: "hm-rollup" },
       h("th", { scope: "row", class: "hm-row" },
         h("span", { class: "hm-r" },
-          h("span", { class: "muted" }, `${number(restGenes.length)} more genes`),
+          preview && ANNOTATED ? h("a", { class: "muted", href: address("genes", askOf(filter)) }, `${number(restGenes.length)} more genes →`) : h("span", { class: "muted" }, `${number(restGenes.length)} more genes`),
           " ",
           h("small", { class: "hm-pill" }, "other"))),
       cols.shown.map((col, ci) => {
