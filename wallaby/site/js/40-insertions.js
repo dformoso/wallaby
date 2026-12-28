@@ -4,30 +4,48 @@
 
 const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such as chr17_KI270729v1_random may go over two lines
 // `fixed`: what the page of the table is about, and so does not need a column of its own
-function statusTag(transfer) {
-  const kind = CONTIG.get(transfer.v.donor)?.kind;
-  const tag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip);
-  if (transfer.is_control || kind === "control" || kind === "negative_control") return tag("bad", "Control", "Negative control element — unexpected in human DNA; inspect for artifact");
-  if (kind === "human_te_control") return tag("info", "Human TE ctrl", "Endogenous human mobile element positive-control comparator");
-  if (transfer.v.flagCodes.includes("index_hop_veto")) return tag("bad", "Index-hop", "Exact join seen at ≥10× higher depth in another sample of the same study");
-  if (transfer.v.flagCodes.includes("ch_cancer_driver")) return tag("warn", "CH driver", "Lies in a clonal-hematopoiesis cancer driver gene (excluded from selection test)");
-  if (transfer.is_vector || kind === "vector" || transfer.v.flagCodes.includes("lab_tool_risk")) return tag("muted", "Vector", "Lab vector, plasmid or sequencing adapter decoy");
-  if (transfer.human_repeat?.inside && (kind === "shared_te" || kind === "bacterial_te")) return tag("warn", "Known human TE", () => ["Inside annotated human repeat", `${transfer.human_repeat.family || "TE"}${transfer.human_repeat.name ? ` (${transfer.human_repeat.name})` : ""}`]);
-  const fp = transfer.te_fingerprint;
-  if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion") return tag("ok", fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓", () => ["Canonical transposition", [fp.observed_tsd_bp != null ? `${fp.observed_tsd_bp} bp TSD` : "", fp.terminal ? `${fp.terminal} end matched` : ""].filter(Boolean).join(" · ")]);
-  if (fp?.verdict === "terminus_matched" || (fp?.termini_ok && !fp?.vector_risk)) return tag("ok", fp.terminal === "LTR" ? "LTR end" : fp.terminal === "TIR" ? "TIR end" : "TIR/LTR end", "Breakpoint falls at the element's terminal repeat end");
-  if (transfer.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te")) return tag("ok", "Outside human TE", "No RepeatMasker human TE within 500 bp of breakpoint");
+const dtag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip);
+function contextTag(t) {
+  const kind = CONTIG.get(t.v.donor)?.kind, codes = t.v.flagCodes;
+  if (t.is_control || kind === "control" || kind === "negative_control") return dtag("bad", "Neg. control", "Negative-control donor (archaea, synthetic decoy, or plasmid) — measures false-positive background");
+  if (kind === "human_te_control") return dtag("info", "Human TE ctrl", "Endogenous human mobile element positive-control comparator");
+  if (codes.includes("index_hop_veto")) return dtag("bad", "Index-hop", "Exact join seen at ≥10× higher depth in another sample of the same study");
+  if (codes.includes("ch_cancer_driver")) return dtag("warn", "CH driver", "Lies in a clonal-hematopoiesis cancer driver gene (excluded from selection test)");
+  if (t.is_vector || kind === "vector" || codes.includes("lab_tool_risk")) return dtag("muted", "Vector", !t.is_vector && kind !== "vector" && codes.includes("lab_tool_risk") ? "Common lab transposon tool (e.g. piggyBac/Tol2) — verify against vector carry-over" : "Lab vector, plasmid or sequencing adapter decoy");
+  if (t.human_repeat?.inside && (kind === "shared_te" || kind === "bacterial_te")) return dtag("warn", "Known human TE", () => ["Inside annotated human repeat", `${t.human_repeat.family || "TE"}${t.human_repeat.name ? ` (${t.human_repeat.name})` : ""}`]);
   return null;
 }
-function extraTags(transfer) {
-  const tag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip), out = [];
-  if (transfer.source === "assembled") out.push(tag("info", "Assembled", "Assembled directly from clipped reads without a reference library, then matched by sequence search"));
-  const m = transfer.meth;
+function tsdEndTag(t) {
+  const kind = CONTIG.get(t.v.donor)?.kind, fp = t.te_fingerprint, obs = observedTsdBp(t);
+  const muted = Boolean(t.is_control || t.is_vector || kind === "control" || kind === "negative_control" || kind === "vector");
+  if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion" || fp?.verdict === "canonical_vector") {
+    return dtag("ok", fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓", () => [fp.verdict === "canonical_vector" ? "Canonical transposition (lab-tool vector)" : "Canonical transposition", [obs != null ? `${obs} bp TSD` : "", fp.terminal ? `${fp.terminal} end matched` : ""].filter(Boolean).join(" · ")]);
+  }
+  if (obs != null && obs >= 1 && obs <= 30) {
+    const note = fp?.termini_ok && fp.terminal && fp.terminal !== "none" ? `${fp.terminal} end matched` : fp?.verdict === "internal_fragment" ? "internal break" : "";
+    return dtag(muted ? "muted" : "info", `TSD ${obs} bp`, () => [`${obs} bp target-site duplication observed`, [note, "Both insertion ends resolved"].filter(Boolean).join(" · ")]);
+  }
+  if (fp?.verdict === "terminus_matched" || fp?.verdict === "vector_terminus" || fp?.left_at_end === true || fp?.right_at_end === true || fp?.termini_ok === true || Boolean(t.v?.checks?.bonus)) {
+    const term = fp?.terminal && fp.terminal !== "none" ? fp.terminal : t.v?.checks?.bonus ? "LTR" : "";
+    const lbl = term === "LTR" ? "LTR end" : term === "TIR" ? "TIR end" : term === "polyA" ? "1 end" : fp?.verdict === "terminus_matched" ? "TIR/LTR end" : "1 end";
+    return dtag(muted || fp?.vector_risk ? "muted" : "ok", lbl, term === "polyA" ? "One element terminus matched (non-LTR end; TSD requires both ends)" : fp?.vector_risk ? "Breakpoint at a lab-tool / vector terminal repeat end" : "Breakpoint falls at the element's outer terminal repeat end");
+  }
+  return null;
+}
+function statusTag(t) {
+  const kind = CONTIG.get(t.v.donor)?.kind;
+  return contextTag(t) ?? tsdEndTag(t) ?? (t.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te") ? dtag("ok", "Outside human TE", "No RepeatMasker human TE within 500 bp of breakpoint") : null);
+}
+function extraTags(t) {
+  const out = [];
+  if (contextTag(t)) { const te = tsdEndTag(t); if (te) out.push(te); }
+  if (t.source === "assembled") out.push(dtag("info", "Assembled", "Assembled directly from clipped reads without a reference library, then matched by sequence search"));
+  const m = t.meth;
   if (m) {
     const lbl = m.cgi_masked ? "5mC ?" : m.ok === true ? "5mC ✓" : m.ok === false ? "5mC ✕" : "5mC ?";
     const cls = m.cgi_masked ? "muted" : m.ok === true ? "ok" : m.ok === false ? "warn" : "muted";
     const tip = m.cgi_masked ? `CpG-island masked (${number(m.n_cpg ?? 0)} CpG)` : `${m.host_pct != null ? `Host ${m.host_pct}%` : "Host n/a"} vs ${m.ins_pct != null ? `ins ${m.ins_pct}%` : "ins n/a"} (${number(m.n_cpg ?? 0)} CpG)`;
-    out.push(tag(cls, lbl, tip));
+    out.push(dtag(cls, lbl, tip));
   }
   return out;
 }
@@ -90,7 +108,7 @@ function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
     return empty("Nothing to list", done.length ? `${plural(done.length, "sample")} ${done.length === 1 ? "was" : "were"} checked. ${plural(sum(done, "donor_pairs"), "read pair")} reach ${MULTI ? "a donor" : DONOR.name}, and ${number(sum(done, "crossing"))} of them also match ${HOST()} DNA, but no place in the genome has enough of these to count as an insertion.` : "No sample has finished yet.");
   }
   if (!ways.length && TRANSFERS.length) { // nothing here at any level: then the way is out of this page
-    const all = count({}) ? {} : count({ tsd: "all" }) ? { tsd: "all" } : { tier: "all", tsd: "all" };
+    const all = count({}) ? {} : { tier: "all" };
     text.push("There is none at any evidence level.");
     ways.push({ filter: all, count: count(all), text: `the ${number(count(all))} of the whole run`, href: listHref(all) });
   }
@@ -264,15 +282,7 @@ function facetChips(enabled, label, fld, order, labels, tips, f, at, list, match
 const modChips = (f, at = listHref, list = "insertions") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_MOD.get(n) ?? "bulk") === k), k => activeModKeys().includes(k));
 const ctxChips = (f, at = listHref, list = "insertions") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_CTX.get(n) ?? "other") === k), k => activeCtxKeys().includes(k));
 const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PROOFS, "Proof", "proof", PROOF_ORDER, PROOF_LABEL, PROOF_TIPS, f, at, list, (t, k) => transferProofs(t).includes(k), k => TRANSFERS.some(t => transferProofs(t).includes(k)));
-function tsdChips(filter, at = listHref, list = "insertions") {
-  if (!TRANSFERS.length) return null;
-  const f = tidy(filter), rest = without(f, "tsd"), cur = f.tsd === "all" ? [] : (tsdEndsOf(f) ?? []), allC = tidy({ ...f, tsd: MAIN_TSD ? "all" : "" });
-  const base = list === "insertions" ? select(rest) : null;
-  const nOf = k => (base ? base.filter(t => t.v.tsdEnds === k).length : sizeOf(list, { ...rest, tsd: k }));
-  return h("div", { class: "choice", role: "group", "aria-label": "TSD & ends" }, h("span", { class: "label" }, "TSD & ends"),
-    chip("All", { href: at(allC), count: base ? base.length : sizeOf(list, rest), current: f.tsd === "all" || (!MAIN_TSD && !f.tsd), key: "tsd-all", val: MAIN_TSD ? "all" : "", list }),
-    TSD_ORDER.map(k => mChip(TSD_LABEL[k] ?? k, "tsd", k, cur, f, at, nOf(k), { list, tip: TSD_TIPS[k] })));
-}
+const tsdChips = (f, at = listHref, list = "insertions") => facetChips(TRANSFERS.length > 0, "TSD & ends", "tsd", TSD_ORDER, TSD_LABEL, TSD_TIPS, f, at, list, (t, k) => t.v.tsdEnds === k, () => true);
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
   return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
@@ -283,7 +293,7 @@ function filterBar(filter, { at = listHref } = {}) {
 
 // The answer in one line
 function headline() {
-  const rows = select({ tsd: "all" }), samples = unique(rows.flatMap(transfer => transfer.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(samples)} of ${plural(SAMPLES.length, "sample")}`;
+  const rows = select({}), samples = unique(rows.flatMap(transfer => transfer.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(samples)} of ${plural(SAMPLES.length, "sample")}`;
   if (!rows.length) return TRANSFERS.length ? "No confirmed, probable or possible insertion" : "No putative insertion found";
   return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
@@ -300,7 +310,7 @@ function datasetLine() {
 
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
-  root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({ tsd: "all" }) }, headline()), datasetLine(),
+  root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
     MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null));
   const warn = notices({ overview: true });
   if (warn) root.append(warn);
@@ -308,7 +318,7 @@ function viewInsertions(route) {
     root.append(filterBar(filter));
     const overview = overviewBlock(filter);
     if (overview) root.append(overview);
-    if (!select({ tsd: "all" }).length && sameFilter(filter, {})) root.append(insertionsTable(filter)); // nothing worth listing: the empty table says what there is
+    if (!select({}).length && sameFilter(filter, {})) root.append(insertionsTable(filter)); // nothing worth listing: the empty table says what there is
     else root.append(h("section", { class: "stack-s", "aria-label": "Putative insertions" }, listHead(filter), insertionsTable(filter)));
   } else root.append(insertionsTable(filter));
   return finish("Putative insertions", root, "insertions");

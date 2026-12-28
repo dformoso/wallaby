@@ -182,181 +182,121 @@ function geneHeatFill(n, bestTier, maxCount) {
   return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${p}%, var(--tint))`, fg: `light-dark(${lf},${df})` };
 }
 
+function geneColOpts(total, cur) {
+  if (total <= 20 && (!cur || cur >= total)) return [];
+  const vals = [20, 40, 80].filter(n => n < total);
+  if (cur > 0 && cur < total && !vals.includes(cur)) vals.push(cur);
+  vals.sort((a, b) => a - b);
+  return vals.length ? [...vals.map(n => [n, `Top ${n}`]), [0, `All ${number(total)}`]] : [];
+}
+
 function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, state = overviewState } = {}) {
-  const autoCols = fitDonorCols(host, 220);
-  const reqLimit = preview ? autoCols : (state.donorLimit > autoCols ? state.donorLimit : autoCols);
+  const autoCols = fitDonorCols(host, 220), autoRows = preview ? fitGeneRows() : 25;
+  host._cols = autoCols;
+  host._rows = autoRows;
   const visRows = ANNOTATED ? (() => { const kept_ = rows.filter(t => t.v.genes.length > 0 || t.v.where === "intergenic"); return kept_.length ? kept_ : rows; })() : rows;
   const geneHits = new Map();
   for (const t of visRows) if (t.v.genes.length) geneHits.set(t.v.donor, (geneHits.get(t.v.donor) ?? 0) + 1);
-  const distinctActive = unique(visRows.map(t => t.v.donor)).length;
-  const colMode = state.donorMode === "auto" ? (distinctActive > autoCols ? "family" : "donor") : state.donorMode;
-  const bioFirst = kindBioFirst(filter?.kind);
-  const cols = (() => {
-    if (colMode === "family" && MULTI) {
-      const buckets = new Map();
-      for (const transfer of visRows) {
-        const fam = donorFamily(transfer.v.donor), ck = CONTIG.get(transfer.v.donor)?.kind ?? "donor";
-        let cur = buckets.get(fam);
-        if (!cur) { cur = { key: fam, label: fam, isFamily: true, kind: ck, n: 0, gn: 0, members: new Set() }; buckets.set(fam, cur); }
-        cur.n++;
-        if (transfer.v.genes.length) cur.gn++;
-        cur.members.add(transfer.v.donor);
-      }
-      const list = [...buckets.values()].sort((a, b) =>
-        ((b.gn > 0) - (a.gn > 0))
-        || (bioFirst ? (isBioKind(a.kind) ? 0 : 1) - (isBioKind(b.kind) ? 0 : 1) : 0)
-        || (b.gn - a.gn)
-        || (b.n - a.n)
-        || a.label.localeCompare(b.label));
-      return { shown: list.slice(0, reqLimit), total: list.length, isFamily: true };
-    }
-    const { shown: allDonors, total: donorTotal } = activeDonors(visRows, { includeReads: false, limit: 0, filter });
-    const ordered = allDonors.sort((a, b) => {
-      const ga = geneHits.get(a.name) ?? 0, gb = geneHits.get(b.name) ?? 0;
-      return ((gb > 0) - (ga > 0)) || (gb - ga);
-    });
-    return { shown: ordered.slice(0, reqLimit).map(c => ({ key: c.name, label: donorShortLabel(c.name, 14), isFamily: false, contig: c })), total: donorTotal, isFamily: false };
-  })();
-  const { sel: selLim } = effDonorLimit(autoCols, cols.total, state.donorLimit);
-  const dOpts = preview ? [] : donorColOpts(autoCols, cols.total, state.donorLimit);
-  if (!cols.shown.length) {
-    host.append(h("p", { class: "muted overview-empty" }, "No donors match."));
-    return;
-  }
-  const colKeyOf = transfer => (cols.isFamily ? donorFamily(transfer.v.donor) : transfer.v.donor);
-  const colFilterOf = (baseFilter, col) => (col.isFamily ? { ...baseFilter, family: col.key } : { ...baseFilter, donor: MULTI ? [col.key] : [] });
-
-  const allGenes = ANNOTATED ? [...selectGenes(filter)].sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length || a.best - b.best || a.gene.localeCompare(b.gene)) : [];
-  const limit = preview ? fitGeneRows() : (state.geneLimit > 0 ? state.geneLimit : allGenes.length);
-  host._cols = autoCols;
-  host._rows = limit;
-  const shownGenes = allGenes.slice(0, limit);
-  const restGenes = allGenes.slice(shownGenes.length);
-  const intergenicCount = ANNOTATED && (!filter.where || filter.where.split(",").includes("intergenic")) ? count({ ...filter, where: "intergenic" }) : 0;
-
-  // Build lookup: gene -> colKey -> { count, bestTier }
-  const matrix = new Map();
-  let maxCell = 1;
-  for (const row of shownGenes) {
-    const cellMap = new Map();
-    for (const transfer of row.rows) {
-      const ck = colKeyOf(transfer);
-      const cur = cellMap.get(ck) ?? { n: 0, best: 9 };
+  const rowMode = state.donorMode === "auto" ? (unique(visRows.map(t => t.v.donor)).length > autoRows ? "family" : "donor") : state.donorMode;
+  const bioFirst = kindBioFirst(filter?.kind), isFam = rowMode === "family" && MULTI;
+  const allRows = isFam ? (() => {
+    const b = new Map();
+    for (const t of visRows) {
+      const fam = donorFamily(t.v.donor), ck = CONTIG.get(t.v.donor)?.kind ?? "donor";
+      let cur = b.get(fam);
+      if (!cur) b.set(fam, cur = { key: fam, label: fam, isFamily: true, kind: ck, n: 0, gn: 0, members: new Set() });
       cur.n++;
-      cur.best = Math.min(cur.best, transfer.v.tier || 9);
-      cellMap.set(ck, cur);
-      if (cur.n > maxCell) maxCell = cur.n;
+      if (t.v.genes.length) cur.gn++;
+      cur.members.add(t.v.donor);
     }
-    matrix.set(row.gene, cellMap);
+    return [...b.values()].sort((a, z) => ((z.gn > 0) - (a.gn > 0)) || (bioFirst ? (isBioKind(a.kind) ? 0 : 1) - (isBioKind(z.kind) ? 0 : 1) : 0) || (z.gn - a.gn) || (z.n - a.n) || a.label.localeCompare(z.label));
+  })() : activeDonors(visRows, { includeReads: false, limit: 0, filter }).shown
+    .sort((a, z) => { const ga = geneHits.get(a.name) ?? 0, gb = geneHits.get(z.name) ?? 0; return ((gb > 0) - (ga > 0)) || (gb - ga); })
+    .map(c => ({ key: c.name, label: donorShortLabel(c.name, 20), isFamily: false, kind: c.kind, contig: c }));
+  if (!allRows.length) { host.append(h("p", { class: "muted overview-empty" }, "No donors match.")); return; }
+  const { limit: rowLimit, sel: selDonor } = preview ? { limit: autoRows, sel: 0 } : effDonorLimit(autoRows, allRows.length, state.donorLimit);
+  const dOpts = preview ? [] : donorColOpts(autoRows, allRows.length, state.donorLimit);
+  const shownRows = allRows.slice(0, rowLimit), restRows = allRows.slice(shownRows.length);
+  const rkOf = t => (isFam ? donorFamily(t.v.donor) : t.v.donor);
+  const rfOf = (base, r) => (r.isFamily ? { ...base, family: r.key } : { ...base, donor: MULTI ? [r.key] : [] });
+  const rowTitle = r => (r.isFamily ? donorCommonName(r.label) : donorCommonName(r.contig.name));
+
+  const allGenes = ANNOTATED ? [...selectGenes(filter)].sort((a, z) => z.samples - a.samples || z.rows.length - a.rows.length || a.best - z.best || a.gene.localeCompare(z.gene)) : [];
+  const gOpts = preview ? [] : geneColOpts(allGenes.length, state.geneLimit);
+  const geneLimit = preview ? autoCols : (state.geneLimit > 0 && state.geneLimit < allGenes.length ? state.geneLimit : allGenes.length);
+  const selGene = state.geneLimit > 0 && state.geneLimit < allGenes.length ? String(state.geneLimit) : "0";
+  const shownGenes = allGenes.slice(0, geneLimit), restGenes = allGenes.slice(shownGenes.length);
+  const interFilter = { ...filter, where: "intergenic" };
+  const interN = ANNOTATED && (!filter.where || filter.where.split(",").includes("intergenic")) ? count(interFilter) : 0;
+
+  const matrix = new Map(), interByRow = new Map(), restGeneByRow = new Map();
+  let maxCell = 1;
+  const bump = (map, k, tier) => { const cur = map.get(k) ?? { n: 0, best: 9 }; cur.n++; cur.best = Math.min(cur.best, tier || 9); map.set(k, cur); if (cur.n > maxCell) maxCell = cur.n; };
+  for (const g of shownGenes) for (const t of g.rows) { const rk = rkOf(t); let rm = matrix.get(rk); if (!rm) matrix.set(rk, rm = new Map()); bump(rm, g.gene, t.v.tier); }
+  if (interN) for (const t of select(interFilter)) bump(interByRow, rkOf(t), t.v.tier);
+  if (restGenes.length) {
+    const restSet = new Set(restGenes.map(g => g.gene));
+    for (const t of rows) if (t.v.genes.some(g => restSet.has(g))) { const rk = rkOf(t); restGeneByRow.set(rk, (restGeneByRow.get(rk) ?? 0) + 1); }
   }
 
   const controls = h("div", { class: "overview-tools" },
-    MULTI ? seg("Columns", [["donor", "By donor"], ["family", "By family"]], colMode, value => { state.donorMode = value; redraw(); }) : null,
-    !preview && dOpts.length ? choose(cols.isFamily ? "Families shown" : "Donors shown", dOpts.map(([v, t]) => [String(v), t]), String(selLim), value => { state.donorLimit = Number(value); redraw(); }) : null,
-    !preview && allGenes.length > 15 ? choose("Genes shown", [[15, "Top 15"], [25, "Top 25"], [40, "Top 40"], [0, `All ${number(allGenes.length)}`]].map(([v, t]) => [String(v), t]), String(state.geneLimit), value => { state.geneLimit = Number(value); redraw(); }) : null,
-    h("span", { class: "muted small" }, cols.total > cols.shown.length ? `${number(cols.shown.length)} of ${number(cols.total)} ${cols.isFamily ? "families" : "donors"}` : plural(cols.shown.length, cols.isFamily ? "family" : "donor", cols.isFamily ? "families" : "donors"), ANNOTATED ? ` · ${shownGenes.length < allGenes.length ? `${number(shownGenes.length)} of ${plural(allGenes.length, "gene")}` : plural(allGenes.length, "gene")}` : ""),
+    MULTI ? seg("Rows", [["donor", "By donor"], ["family", "By family"]], rowMode, value => { state.donorMode = value; redraw(); }) : null,
+    !preview && dOpts.length ? choose(isFam ? "Families shown" : "Donors shown", dOpts.map(([v, t]) => [String(v), t]), String(selDonor), value => { state.donorLimit = Number(value); redraw(); }) : null,
+    !preview && gOpts.length ? choose("Genes shown", gOpts.map(([v, t]) => [String(v), t]), selGene, value => { state.geneLimit = Number(value); redraw(); }) : null,
+    h("span", { class: "muted small" },
+      allRows.length > shownRows.length ? `${number(shownRows.length)} of ${number(allRows.length)} ${isFam ? "families" : "donors"}` : plural(shownRows.length, isFam ? "family" : "donor", isFam ? "families" : "donors"),
+      ANNOTATED ? ` · ${shownGenes.length < allGenes.length ? `${number(shownGenes.length)} of ${plural(allGenes.length, "gene")}` : plural(allGenes.length, "gene")}` : ""),
     preview && ANNOTATED ? h("a", { class: "small", href: address("genes", askOf(filter)) }, "All genes & options →") : null,
     GRADED ? levelLegend() : null);
 
-  const headerCells = cols.shown.map((col, ci) => {
-    const cellFilter = colFilterOf(filter, col);
-    const n = count(cellFilter);
-    const link = h("a", { href: listHref(cellFilter), "data-count": n, "data-list": "insertions" },
-      h("span", { class: "hm-rot" }, short(col.label, 16)), h("small", { class: "hm-tot" }, number(n)));
-    tipOn(link, () => (col.isFamily ? familyHoverLines(col.label, "", [...col.members], [plural(n, "insertion")]) : [...donorHoverLines(col.contig.name), `${plural(n, "insertion")}`]));
-    return h("th", { scope: "col", class: "hm-col", "data-col": ci }, link);
+  const tdEmpty = (ci, cls = "") => h("td", { class: `hm-td${cls}`, "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
+  const tdMuted = (ci, n, title = "", cls = "") => (n ? h("td", { class: `hm-td${cls}`, "data-col": ci }, h("span", { class: "hm-muted-n", title: title || undefined }, number(n))) : tdEmpty(ci, cls));
+  const tdCell = (ci, cell, cf, row, lbl, cls = "") => {
+    if (!cell) return tdEmpty(ci, cls);
+    const n = count(cf), bt = cell.best % 9, fill = geneHeatFill(n, bt, maxCell);
+    const link = h("a", { class: "hm-cell", href: listHref(cf), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg }, "aria-label": `${row.label} × ${lbl}: ${plural(n, "insertion")}, best ${tierWord(bt)}` }, number(n));
+    tipOn(link, () => [`${rowTitle(row)} × ${lbl}`, `${plural(n, "insertion")}, best ${tierWord(bt)}`]);
+    return h("td", { class: `hm-td${cls}`, "data-col": ci }, link);
+  };
+
+  const headerCells = ANNOTATED ? [
+    ...shownGenes.map((g, ci) => h("th", { scope: "col", class: "hm-col", "data-col": ci }, tipOn(h("a", { href: geneHref(g.gene, askOf(filter)) }, h("span", { class: "hm-rot" }, short(g.gene, 16)), h("small", { class: "hm-tot" }, number(g.rows.length))), () => geneHoverLines(g.gene)))),
+    ...(interN ? [h("th", { scope: "col", class: "hm-col hm-inter-col", "data-col": shownGenes.length }, tipOn(h("a", { href: listHref(interFilter), "data-count": interN, "data-list": "insertions" }, h("span", { class: "hm-rot" }, "Between genes"), h("small", { class: "hm-tot" }, number(interN))), "Intergenic insertions outside annotated genes"))] : []),
+    ...(restGenes.length ? [h("th", { scope: "col", class: "hm-col hm-rollup-col", "data-col": shownGenes.length + (interN ? 1 : 0) }, tipOn(preview ? h("a", { href: address("genes", askOf(filter)) }, h("span", { class: "hm-rot" }, `+${number(restGenes.length)} more`)) : h("span", { class: "hm-rot muted" }, `+${number(restGenes.length)} more`), `${plural(restGenes.length, "more gene")} not shown as columns`))] : []),
+  ] : [h("th", { scope: "col", class: "hm-col", "data-col": 0 }, h("span", { class: "hm-rot" }, "All insertions"), h("small", { class: "hm-tot" }, number(rows.length)))];
+
+  const bodyRows = shownRows.map(row => {
+    const rf = rfOf(filter, row), tot = count(rf), rm = matrix.get(row.key);
+    const rLink = tipOn(h("a", { class: "main", href: listHref(rf), "data-count": tot, "data-list": "insertions" }, short(row.label, 20)), () => (row.isFamily ? familyHoverLines(row.label, "", [...row.members], [plural(tot, "insertion")]) : [...donorHoverLines(row.contig.name), plural(tot, "insertion")]));
+    const cells = ANNOTATED ? [
+      ...shownGenes.map((g, ci) => tdCell(ci, rm?.get(g.gene), rfOf({ ...filter, gene: g.gene }, row), row, g.gene)),
+      ...(interN ? [tdCell(shownGenes.length, interByRow.get(row.key), rfOf(interFilter, row), row, "Between genes", " hm-inter-col")] : []),
+      ...(restGenes.length ? [tdMuted(shownGenes.length + (interN ? 1 : 0), restGeneByRow.get(row.key) ?? 0, `${plural(restGeneByRow.get(row.key) ?? 0, "insertion")} in the other ${number(restGenes.length)} genes`, " hm-rollup-col")] : []),
+    ] : [h("td", { class: "hm-td", "data-col": 0 }, h("a", { class: "hm-cell", href: listHref(rf), "data-count": tot, "data-list": "insertions", style: { "--hm-bg": geneHeatFill(tot, 2, Math.max(1, rows.length)).bg, "--hm-fg": geneHeatFill(tot, 2, Math.max(1, rows.length)).fg } }, number(tot)))];
+    return h("tr", null, h("th", { scope: "row", class: "hm-row" }, h("span", { class: "hm-r" }, kindDot(row.kind), rLink, " ", h("small", { class: "hm-pill" }, number(tot)))), cells);
   });
 
-  const bodyRows = [];
-  for (const row of shownGenes) {
-    const cellMap = matrix.get(row.gene);
-    bodyRows.push(h("tr", null,
-      h("th", { scope: "row", class: "hm-row" },
-        h("span", { class: "hm-r" },
-          tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, short(row.gene, 20)), () => geneHoverLines(row.gene)),
-          " ",
-          h("small", { class: "hm-pill" }, plural(row.samples, "sample")))),
-      cols.shown.map((col, ci) => {
-        const cell = cellMap.get(col.key);
-        if (!cell) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
-        const cellFilter = colFilterOf({ ...filter, gene: row.gene }, col);
-        const n = count(cellFilter);
-        const bt = cell.best % 9, fill = geneHeatFill(n, bt, maxCell);
-        const link = h("a", {
-          class: "hm-cell",
-          href: listHref(cellFilter),
-          "data-count": n,
-          "data-list": "insertions",
-          style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg },
-          "aria-label": `${row.gene} with ${col.label}: ${plural(n, "insertion")}, best ${tierWord(bt)}`,
-        }, number(n));
-        tipOn(link, () => [`${row.gene} × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(bt)}`]);
-        return h("td", { class: "hm-td", "data-col": ci }, link);
-      })));
-  }
-
-  if (restGenes.length) {
-    const restSet = new Set(restGenes.map(each => each.gene));
-    const perCol = new Map();
-    for (const transfer of rows) {
-      if (transfer.v.genes.some(gene => restSet.has(gene))) {
-        const ck = colKeyOf(transfer);
-        perCol.set(ck, (perCol.get(ck) ?? 0) + 1);
-      }
+  if (restRows.length) {
+    const restKeys = new Set(restRows.map(r => r.key)), restGSet = new Set(restGenes.map(g => g.gene)), perGene = new Map();
+    let restInter = 0, restOther = 0;
+    for (const t of visRows) {
+      if (!restKeys.has(rkOf(t))) continue;
+      if (t.v.where === "intergenic") restInter++;
+      let inOther = false;
+      for (const g of t.v.genes) if (restGSet.has(g)) inOther = true; else perGene.set(g, (perGene.get(g) ?? 0) + 1);
+      if (inOther) restOther++;
     }
-    bodyRows.push(h("tr", { class: "hm-rollup" },
-      h("th", { scope: "row", class: "hm-row" },
-        h("span", { class: "hm-r" },
-          preview && ANNOTATED ? h("a", { class: "muted", href: address("genes", askOf(filter)) }, `${number(restGenes.length)} more genes →`) : h("span", { class: "muted" }, `${number(restGenes.length)} more genes`),
-          " ",
-          h("small", { class: "hm-pill" }, "other"))),
-      cols.shown.map((col, ci) => {
-        const n = perCol.get(col.key) ?? 0;
-        return h("td", { class: "hm-td", "data-col": ci }, n ? h("span", { class: "hm-muted-n", title: `${plural(n, "insertion")} in the other ${number(restGenes.length)} genes` }, number(n)) : h("span", { class: "hm-empty", "aria-hidden": "true" }));
-      })));
+    const noun = isFam ? "families" : "donors";
+    const rCells = ANNOTATED ? [
+      ...shownGenes.map((g, ci) => tdMuted(ci, perGene.get(g.gene) ?? 0, `${plural(perGene.get(g.gene) ?? 0, "insertion")} from other ${noun}`)),
+      ...(interN ? [tdMuted(shownGenes.length, restInter, "", " hm-inter-col")] : []),
+      ...(restGenes.length ? [tdMuted(shownGenes.length + (interN ? 1 : 0), restOther, "", " hm-rollup-col")] : []),
+    ] : [tdMuted(0, restRows.length)];
+    bodyRows.push(h("tr", { class: "hm-rollup" }, h("th", { scope: "row", class: "hm-row" }, h("span", { class: "hm-r" }, preview && ANNOTATED ? h("a", { class: "muted", href: address("genes", askOf(filter)) }, `${number(restRows.length)} more ${noun} →`) : h("span", { class: "muted" }, `${number(restRows.length)} more ${noun}`), " ", h("small", { class: "hm-pill" }, "other"))), rCells));
   }
 
-  if (intergenicCount) {
-    const interFilter = { ...filter, where: "intergenic" };
-    bodyRows.push(h("tr", { class: "hm-inter" },
-      h("th", { scope: "row", class: "hm-row" },
-        h("span", { class: "hm-r" },
-          tipOn(h("a", { class: "main", href: listHref(interFilter), "data-count": intergenicCount, "data-list": "insertions" }, "Between genes"), "Intergenic insertions outside annotated genes"),
-          " ",
-          h("small", { class: "hm-pill" }, `${number(intergenicCount)} total`))),
-      cols.shown.map((col, ci) => {
-        const cellFilter = colFilterOf(interFilter, col);
-        const n = count(cellFilter);
-        if (!n) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
-        const cellBest = least(select(cellFilter).map(transfer => transfer.v.tier || 9)) % 9;
-        const fill = geneHeatFill(n, cellBest, Math.max(maxCell, n));
-        const link = h("a", {
-          class: "hm-cell",
-          href: listHref(cellFilter),
-          "data-count": n,
-          "data-list": "insertions",
-          style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg },
-          "aria-label": `Between genes with ${col.label}: ${plural(n, "insertion")}`,
-        }, number(n));
-        tipOn(link, () => [`Between genes × ${col.isFamily ? donorCommonName(col.label) : donorCommonName(col.contig.name)}`, `${plural(n, "insertion")}, best ${tierWord(cellBest)}`]);
-        return h("td", { class: "hm-td", "data-col": ci }, link);
-      })));
-  }
-
-  if (!ANNOTATED) {
-    bodyRows.push(h("tr", null,
-      h("th", { scope: "row", class: "hm-row" }, h("span", null, "All insertions")),
-      cols.shown.map((col, ci) => {
-        const cellFilter = colFilterOf(filter, col);
-        const n = count(cellFilter);
-        const fill = geneHeatFill(n, 2, Math.max(1, rows.length));
-        const link = h("a", { class: "hm-cell", href: listHref(cellFilter), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg } }, number(n));
-        return h("td", { class: "hm-td", "data-col": ci }, link);
-      })));
-  }
-
-  const table = h("table", { class: "heatmap", "aria-label": cols.isFamily ? "Genes by donor families heatmap" : "Genes by donors heatmap" },
-    h("thead", null, h("tr", null, h("th", { scope: "col", class: "hm-row" }, ANNOTATED ? "Gene" : "Scope"), headerCells)),
+  const table = h("table", { class: "heatmap", "aria-label": isFam ? "Donor families by genes heatmap" : "Donors by genes heatmap" },
+    h("thead", null, h("tr", null, h("th", { scope: "col", class: "hm-row" }, isFam ? "Family" : "Donor"), headerCells)),
     h("tbody", null, bodyRows));
   wireCrosshair(table);
   host.append(controls, h("div", { class: "tablewrap heatmap-wrap" }, table));
@@ -566,7 +506,7 @@ function drawOverviewScatter(host, filter, rows) {
   }
   svg.append(s("line", { class: "axis", x1: left, x2: left + plotW, y1: topPad + plotH, y2: topPad + plotH }),
     s("line", { class: "axis", x1: left, x2: left, y1: topPad, y2: topPad + plotH }),
-    s("text", { x: left + plotW / 2, y: height - 8, "text-anchor": "middle", class: "sc-axis-lbl" }, "Distinct fragments (log)"),
+    s("text", { x: left + plotW / 2, y: height - 8, "text-anchor": "middle", class: "sc-axis-lbl" }, "Independent supporting fragments (log scale)"),
     s("text", { x: 14, y: topPad + plotH / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${topPad + plotH / 2})`, class: "sc-axis-lbl" }, "Significance (−log₁₀ E)"));
 
   // Alpha threshold line
@@ -574,7 +514,7 @@ function drawOverviewScatter(host, filter, rows) {
   if (Math.log1p(alphaY) <= yMaxL) {
     const py = yPos(alphaY);
     svg.append(s("line", { class: "alpha-line", x1: left, x2: left + plotW, y1: py, y2: py }),
-      s("text", { x: left + plotW - 4, y: py - 5, "text-anchor": "end", class: "halo alpha-lbl" }, `α = ${ALPHA}`));
+      s("text", { x: left + plotW - 4, y: py - 5, "text-anchor": "end", class: "halo alpha-lbl" }, `α = ${ALPHA} significance cutoff`));
   }
 
   // Draw weak/vector first so high-tier biological points sit on top
@@ -647,12 +587,13 @@ function drawOverviewScatter(host, filter, rows) {
   svg.addEventListener("blur", () => show(-1));
 
   const kindsShown = unique(plotted.map(t => CONTIG.get(t.v.donor)?.kind ?? "donor"));
-  host.append(svg,
-    h("div", { class: "legend fb-legend" },
-      kindsShown.map(kind => h("span", null, kindDot(kind), kindName(kind))),
-      h("span", null, "size = samples"),
-      h("span", null, h("i", { class: "sw ev-ring-sw" }), tipQ("ring = 2+ studies / TIR·LTR", "Outlined points appear in 2+ studies or match a TIR/LTR end."))),
-    rows.length > plotted.length ? h("p", { class: "note small" }, tipQ(`Top ${number(plotted.length)} / ${number(rows.length)} shown`, "Filter above to inspect the remaining matching insertions.")) : null);
+  const intro = h("p", { class: "small muted sc-intro" }, `Each dot is one putative insertion — right = more independent supporting read pairs/fragments, up = stronger statistical significance (−log₁₀ E), dashed line = α = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
+  const legend = h("div", { class: "legend fb-legend" },
+    kindsShown.map(kind => h("span", null, kindDot(kind), kindName(kind))),
+    h("span", null, "Dot size = samples"),
+    h("span", null, h("i", { class: "sw ev-ring-sw" }), tipQ("Ring = 2+ studies or element end", "Outlined dot appears in 2+ independent studies or lands right at a transposon/retrovirus end (TIR/LTR).")));
+  host.append(intro, svg, legend);
+  if (rows.length > plotted.length) host.append(h("p", { class: "note small" }, tipQ(`Top ${number(plotted.length)} of ${number(rows.length)} shown`, "Filter above to inspect the remaining matching insertions.")));
 }
 
 // ---------- Tab 2: Groups × Donors cohort matrix ----------

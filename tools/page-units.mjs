@@ -799,9 +799,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     });
     dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
     const ov = dom.overviewBlock({});
-    const ths = ov.findAll(n => n.tag === "th" && n.attrs.class === "hm-row" && n.textContent.includes("PCAT1"));
+    const ths = ov.findAll(n => n.tag === "th" && n.attrs.class === "hm-row" && n.textContent.includes("HPV18"));
     assert.equal(ths.length, 1);
-    assert.ok(ths[0].textContent.includes("PCAT1 4 samples"), `expected gap between gene and sample count, got ${JSON.stringify(ths[0].textContent)}`);
+    assert.ok(ths[0].textContent.includes("HPV18 1"), `expected gap between donor and call count, got ${JSON.stringify(ths[0].textContent)}`);
+    assert.ok(ov.findAll(n => n.tag === "th" && (n.attrs.class ?? "").includes("hm-col") && n.textContent.includes("PCAT1")).length === 1, "PCAT1 rendered as gene column header");
     const tip = dom.geneHoverLines("PCAT1").join("\n");
     assert.match(tip, /PCAT1 — prostate cancer associated transcript 1/);
     assert.match(tip, /RNA, long non-coding · 8q24\.21/);
@@ -841,7 +842,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 1)).textContent, "Outside human TE");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 2)).textContent, "Known human TE");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 3)).textContent, "Vector");
-    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 4)).textContent, "Control");
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 4)).textContent, "Neg. control");
   });
   check("Loop 2 adds crosshair data-col, omits ic-bar, renders SVG family bars, and chromosome hotspot shading with data-chr", () => {
     const contigs = [
@@ -860,7 +861,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       hotspots: [{ chr: "chr1", start: 1000, stop: 5300, transfers: [1, 2] }],
     });
     dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
+    const ov = dom.overviewBlock({ tier: "all" });
     assert.equal(ov.findAll(n => (n.attrs.class ?? "").includes("ic-bar")).length, 0, "no unused insight tier mini-bars in overviewBlock");
     assert.ok(ov.findAll(n => n.tag === "th" && n.attrs["data-col"] === "0").length >= 1, "heatmap column header carries data-col");
     assert.ok(ov.findAll(n => n.tag === "td" && n.attrs["data-col"] === "0").length >= 1, "heatmap cells carry data-col");
@@ -979,7 +980,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       loci: [locus],
     });
     dom.overviewState.tab = "signal"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
+    const ov = dom.overviewBlock({ tier: "all" });
     assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-funnel")).length, 0, "Signal & Cautions omits redundant Evidence tiers funnel SVG");
     assert.ok(!ov.textContent.includes("Evidence tiers"), "Signal & Cautions omits redundant Evidence tiers heading");
     assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-cautions")).length, 1, "Signal & Cautions renders top cautions SVG");
@@ -1036,7 +1037,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   });
   check("Loop 7 Evidence Map tab renders scatter SVG with points, alpha line, and accented rings", () => {
     dom.overviewState.tab = "scatter"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
+    const ov = dom.overviewBlock({ tier: "all" });
     const svg = ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("evidence-scatter"))[0];
     assert.ok(svg, "Evidence Map SVG rendered");
     assert.equal(svg.findAll(n => n.attrs.class === "ev-pt").length, 3, "plots all 3 transfers");
@@ -1184,7 +1185,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(cs.textContent.includes("Open Ageing Verdict page"));
 
     dom.overviewState.tab = "age"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
+    const ov = dom.overviewBlock({ tier: "all" });
     assert.ok(ov.textContent.includes("Open the Ageing Verdict page"), "Overview age tab links to #/ageing instead of pooled scatter");
   });
   check("Live status.json telemetry updates #/run readings, KPI usage, active jobs, and charts across gaps", () => {
@@ -1353,7 +1354,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(dom.statusTag(byId(6)).textContent, "TSD + LTR ✓", "canonical HIV-1 shows TSD + LTR ✓ even inside human repeat");
     assert.equal(dom.statusTag(byId(7)).textContent, "TSD + TIR ✓", "canonical bacterial TE shows TSD + TIR ✓");
     assert.equal(dom.statusTag(byId(8)), null, "non-TE DNA virus inside repeat does not show bogus Known human TE tag");
-    assert.equal(dom.statusTag(byId(10)), null, "vector_risk terminus does not get a green TIR/LTR end badge");
+    assert.equal(dom.statusTag(byId(10)).textContent, "TIR end", "vector_risk terminus still displays structural TIR end pill");
+    assert.equal(dom.statusTag(byId(10)).attrs.class, "dtag muted", "vector_risk terminus uses muted pill rather than green ok badge");
     const nonTermDiag = dom.teFingerprintDiagram({ family: "HAdV-5", class: "virus", terminal: "none", left_at_end: null, right_at_end: null, termini_ok: null, verdict: "viral_integration" });
     assert.ok(nonTermDiag.textContent.includes("L: n/a") && nonTermDiag.textContent.includes("R: n/a"), "non-TE DNA virus diagram shows n/a instead of unresolved");
 
@@ -2211,14 +2213,15 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       samples,
       screen: { donors: contigs, cells, by_donor: [] },
     });
-    // Genes × Donors
+    // Genes × Donors (Donors as rows, Genes as columns)
     dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
     const hm = dom.overviewBlock({});
-    const pcatTh = hm.findAll(n => n.tag === "th" && n.attrs.class === "hm-row" && n.textContent.includes("PCAT1"))[0];
-    assert.ok(pcatTh, "PCAT1 row exists");
-    assert.ok(pcatTh.textContent.includes("PCAT1 4 samples"), `expected "PCAT1 4 samples", got ${JSON.stringify(pcatTh.textContent)}`);
-    assert.equal(pcatTh.findAll(n => (n.attrs.class ?? "") === "hm-r").length, 1, "PCAT1 row uses .hm-r");
-    assert.equal(pcatTh.findAll(n => (n.attrs.class ?? "") === "hm-pill").length, 1, "PCAT1 row uses .hm-pill");
+    const donorTh = hm.findAll(n => n.tag === "th" && n.attrs.class === "hm-row" && n.textContent.includes("HPV18"))[0];
+    assert.ok(donorTh, "HPV18 donor row exists");
+    assert.ok(donorTh.textContent.includes("HPV18 1"), `expected "HPV18 1", got ${JSON.stringify(donorTh.textContent)}`);
+    assert.equal(donorTh.findAll(n => (n.attrs.class ?? "") === "hm-r").length, 1, "HPV18 row uses .hm-r");
+    assert.equal(donorTh.findAll(n => (n.attrs.class ?? "") === "hm-pill").length, 1, "HPV18 row uses .hm-pill");
+    assert.ok(hm.findAll(n => n.tag === "th" && (n.attrs.class ?? "").includes("hm-col") && n.textContent.includes("PCAT1")).length === 1, "PCAT1 gene column exists");
 
     // Groups × Donors
     dom.overviewState.tab = "cohort"; dom.overviewState.groupBy = "study"; dom.overviewState.expanded = new Set(["PRJNA1"]);
@@ -2367,7 +2370,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
       loci: [],
     });
-    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
+    const ov = dom.overviewBlock({ tier: "all" });
     ov.findAll(n => n.tag === "button" && n.textContent === "Chromosomes")[0].click();
     const bars = ov.findAll(n => n.attrs.class === "chr-bar");
     const chr12Bar = bars.find(n => (n.findAll(c => c.attrs.class === "chr-name")[0]?.textContent ?? "") === "12");
@@ -2464,7 +2467,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       loci: [],
     });
     dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = "group"; dom.overviewState.expanded.clear();
-    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
+    const ov = dom.overviewBlock({ tier: "all" });
     const btn = ov.findAll(n => n.tag === "button" && n.attrs.class === "cm-expand")[0];
     assert.ok(btn, ".cm-expand button missing");
     assert.doesNotMatch(btn.textContent, /[▸▾]/, "triangle glyph must not appear");
@@ -2679,10 +2682,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const fSvg = famWide.findAll(n => n.tag === "svg")[0], fTrack = fSvg.findAll(n => n.tag === "rect" && n.attrs.fill === "var(--tint)")[0];
     assert.ok(Number(fSvg.attrs.width) - (Number(fTrack.attrs.x) + Number(fTrack.attrs.width)) > 118, `family bar right should grow beyond 118 for '10,000 (33 samples)'`);
     // [V2] drawGeneDonorHeatmap doesn't mutate selectGenes cache
-    const cached = dom.selectGenes({ tier: "all", tsd: "all" }), firstBefore = cached[0].gene;
+    const cached = dom.selectGenes({ tier: "all" }), firstBefore = cached[0].gene;
     const hmHost = new FakeNode("div"); hmHost.clientWidth = 900;
-    dom.drawGeneDonorHeatmap(hmHost, { tier: "all", tsd: "all" }, dom.TRANSFERS, () => {});
-    assert.equal(dom.selectGenes({ tier: "all", tsd: "all" })[0].gene, firstBefore);
+    dom.drawGeneDonorHeatmap(hmHost, { tier: "all" }, dom.TRANSFERS, () => {});
+    assert.equal(dom.selectGenes({ tier: "all" })[0].gene, firstBefore);
     // [V6] Between genes hidden when where=exon
     const hmExon = new FakeNode("div"); hmExon.clientWidth = 900;
     dom.drawGeneDonorHeatmap(hmExon, { tier: "all", where: "exon" }, [], () => {});
@@ -3670,7 +3673,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       viewEl.clientWidth = 928;
       dom.redrawAll();
       assert.equal(sec50.findAll(n => n.tag === "th" && (n.attrs.class ?? "").split(/\s+/).includes("hm-col")).length, 50, "manual Top 50 stays at 50 across resize");
-      // Genes x Donors scales past 14 on wide screens
+      // Genes x Donors (inverted: Donors as rows, Genes as columns) caps donor rows in preview and scales gene columns with width
       dom.overviewState.tab = "heatmap";
       dom.overviewState.donorMode = "donor";
       dom.overviewState.donorLimit = 0;
@@ -3680,7 +3683,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       secHm.isConnected = true;
       hmHost.clientWidth = 1650;
       dom.redrawAll();
-      assert.ok(secHm.findAll(n => n.tag === "th" && (n.attrs.class ?? "").split(/\s+/).includes("hm-col")).length >= 40, "Genes x Donors scales to >= 40 donor columns at 1680px");
+      assert.equal(secHm.findAll(n => n.tag === "th" && (n.attrs.class ?? "").split(/\s+/).includes("hm-col")).length, 5, "inverted Genes x Donors shows all 5 gene columns");
+      assert.ok(secHm.findAll(n => n.tag === "tr" && (n.attrs.class ?? "").includes("hm-rollup")).length === 1, "65 donors roll up cleanly in preview");
     } finally {
       dom.clearDraws();
       domContext.document.getElementById = prevGet;
@@ -3725,21 +3729,19 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       dom.overviewState.donorLimit = 0;
       dom.overviewState.collapsed = false;
       const ov = dom.overviewBlock({});
-      // Preview row cap <= 12 gene rows + rollup link to #/genes
-      const geneRows = ov.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr" && !(n.attrs.class ?? "").includes("hm-rollup") && !(n.attrs.class ?? "").includes("hm-inter"));
-      assert.ok(geneRows.length <= 12, `overview preview should show <= 12 gene rows, got ${geneRows.length}`);
-      const rollupLink = ov.findAll(n => n.tag === "tr" && (n.attrs.class ?? "").includes("hm-rollup"))[0]?.findAll(n => n.tag === "a")[0];
-      assert.ok(rollupLink && rollupLink.attrs.href.includes("#/genes") && /more genes →/.test(rollupLink.textContent), `expected rollup link to #/genes, got ${rollupLink?.textContent}`);
+      // Inverted layout: Donors as rows (gene-hitting before intergenic, ghost unannotated donors omitted), Genes as columns
+      const donorRows = ov.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr" && !(n.attrs.class ?? "").includes("hm-rollup"));
+      assert.equal(donorRows.length, 2, `ghost unannotated donors must be omitted, got ${donorRows.length}`);
+      const rowLabels = donorRows.map(tr => tr.findAll(n => n.tag === "th")[0].textContent);
+      assert.ok(rowLabels[0].startsWith("D_GENE") && rowLabels[1].startsWith("D_INTER"), `gene-hitting donor must come first, got ${rowLabels}`);
+      const colRollup = ov.findAll(n => n.tag === "th" && (n.attrs.class ?? "").includes("hm-rollup-col"))[0]?.findAll(n => n.tag === "a")[0];
+      assert.ok(colRollup && colRollup.attrs.href.includes("#/genes") && /\+\d+ more/.test(colRollup.textContent), `expected gene column rollup link to #/genes, got ${colRollup?.textContent}`);
       // No Genes shown or Donors shown dropdowns in preview, and All genes & options -> link present
       const menus = ov.findAll(n => n.tag === "label" && (n.attrs.class ?? "").includes("menu")).map(l => l.children[0]?.textContent);
       assert.ok(!menus.includes("Genes shown") && !menus.includes("Donors shown"), `preview must omit full dropdowns, got ${menus}`);
       assert.ok(ov.findAll(n => n.tag === "a" && n.textContent.includes("All genes & options →") && n.attrs.href.includes("#/genes")).length === 1, "preview links to All genes & options");
-      // Gene-hitting donor sorted before intergenic-only, unannotated ghost columns excluded
-      const colLabels = ov.findAll(n => n.tag === "th" && (n.attrs.class ?? "").includes("hm-col")).map(th => th.textContent);
-      assert.equal(colLabels.length, 2, `ghost unannotated donors must be omitted, got ${colLabels}`);
-      assert.ok(colLabels[0].startsWith("D_GENE") && colLabels[1].startsWith("D_INTER"), `gene-hitting donor must come first, got ${colLabels}`);
 
-      // Genes page opens with #genes-matrix before .genes-summary and genes table, with full Genes shown dropdown
+      // Genes page opens with #genes-matrix before .genes-summary and genes table, with non-blank Genes shown dropdown
       const vg = dom.viewGenes({ query: new URLSearchParams() }).node;
       const flat = [];
       vg.findAll(n => { if (n.attrs?.id === "genes-matrix" || (n.attrs?.class ?? "").includes("genes-summary") || (n.tag !== "a" && n.attrs?.["data-list"] === "genes")) flat.push(n.attrs.id || n.attrs["data-list"] || n.attrs.class); return false; });
@@ -3747,7 +3749,9 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       assert.ok(iMat >= 0 && iSum > iMat && iTbl > iSum, `expected #genes-matrix before .genes-summary and genes table, got ${flat}`);
       const gMenu = vg.findAll(n => n.tag === "label" && (n.attrs.class ?? "").includes("menu") && n.children[0]?.textContent === "Genes shown")[0];
       assert.ok(gMenu, "Genes page includes Genes shown dropdown");
-      same(gMenu.findAll(n => n.tag === "option").map(o => o.textContent), ["Top 15", "Top 25", "Top 40", "All 25"]);
+      same(gMenu.findAll(n => n.tag === "option").map(o => o.textContent), ["Top 20", "All 25"]);
+      const gSel = gMenu.findAll(n => n.tag === "select")[0];
+      assert.equal(gSel.value, "20", "Genes shown select value matches an actual option (never blank)");
     } finally {
       dom.overviewState.tab = prevTab;
       dom.overviewState.donorLimit = prevLim;
@@ -3866,13 +3870,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     });
     const byId = id => dom.TRANSFERS.find(t => t.id === id);
     same([dom.transferTsdEnds(byId(1)), dom.transferTsdEnds(byId(2)), dom.transferTsdEnds(byId(3))], ["tsd", "one_end", "none"]);
-    same(dom.select({}).map(t => t.id).sort((a, b) => a - b), [1, 2]);
-    same(dom.select({ tsd: "all" }).map(t => t.id).sort((a, b) => a - b), [1, 2, 3]);
+    same(dom.select({}).map(t => t.id).sort((a, b) => a - b), [1, 2, 3]);
     same(dom.select({ tsd: "tsd" }).map(t => t.id), [1]);
+    same(dom.select({ tsd: "tsd,one_end" }).map(t => t.id).sort((a, b) => a - b), [1, 2]);
     same(dom.select({ tsd: "none" }).map(t => t.id), [3]);
-    assert.equal(dom.tidy({ tsd: "tsd,one_end" }).tsd, "");
-    assert.equal(dom.tidy({ tsd: "tsd,one_end,none" }).tsd, "all");
-    assert.equal(dom.filterFrom(new URLSearchParams("tsd=all")).tsd, "all");
+    assert.equal(dom.tidy({ tsd: "tsd,one_end,none" }).tsd, "");
+    assert.equal(dom.tidy({ tsd: "all" }).tsd, "");
     assert.equal(dom.filterFrom(new URLSearchParams("tsd=one_end")).tsd, "one_end");
     assert.equal(dom.ofMap({ tsd: "tsd" }).tsd, "tsd");
     const box = dom.tsdChips({});
@@ -3880,8 +3883,91 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       assert.ok(box.textContent.includes(part), `missing ${part} in ${box.textContent}`);
     }
     const curOf = node => node.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]);
-    same(curOf(box), ["tsd", "one_end"]);
-    same(curOf(dom.tsdChips({ tsd: "all" })), ["all"]);
+    same(curOf(box), [""]);
+  });
+  // === overview-tables ===
+  check("Donor pills show both context/risk and structural TSD/TIR/LTR tags side-by-side, matching transferTsdEnds, and disambiguate Sample vs Donor controls", () => {
+    const contigs = [
+      { name: "piggyBac", label: "piggyBac", kind: "foreign_euk_te", length: 2472 },
+      { name: "pfos2a", label: "Cloning vector pFosill-2", kind: "negative_control", length: 134 },
+      { name: "pfos2b", label: "Cloning vector pFosill-2", kind: "negative_control", length: 178 },
+      { name: "df_te", label: "DF002407927", kind: "foreign_euk_te", length: 1200 },
+      { name: "df_line", label: "DF007628765", kind: "foreign_euk_te", length: 1500 },
+      { name: "hiv1", label: "HIV-1", kind: "virus", length: 9719 },
+    ];
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1, flags: [flag("lab_tool_risk", "Lab tool")] }), virus: "piggyBac", samples: ["ERR1"], n_samples: 1, lab_tool_risk: true, te_fingerprint: { verdict: "canonical_vector", terminal: "TIR", termini_ok: true, observed_tsd_bp: 4, tsd_match: true, vector_risk: true, left_at_end: true, right_at_end: true } },
+        { ...engineCall(2, { tier: 2, flags: [flag("lab_tool_risk", "Lab tool")] }), virus: "piggyBac", samples: ["ERR1"], n_samples: 1, lab_tool_risk: true, te_fingerprint: { verdict: "vector_terminus", terminal: "TIR", termini_ok: true, observed_tsd_bp: null, vector_risk: true, right_at_end: true } },
+        { ...engineCall(3, { tier: 3, flags: [flag("lab_vector", "Vector")] }), virus: "pfos2a", samples: ["ERR1", "SRR2"], n_samples: 2, is_vector: true, te_fingerprint: { verdict: "non_terminal", terminal: "none", observed_tsd_bp: 19, vector_risk: true } },
+        { ...engineCall(4, { tier: 3 }), virus: "df_te", samples: ["SRR2"], n_samples: 1, te_fingerprint: { verdict: "non_terminal", terminal: "none", observed_tsd_bp: 10 } },
+        { ...engineCall(5, { tier: 3 }), virus: "df_line", samples: ["SRR2"], n_samples: 1, te_fingerprint: { verdict: "terminus_matched", terminal: "polyA", termini_ok: true, left_at_end: true } },
+        { ...engineCall(6, { tier: 1 }), virus: "hiv1", samples: ["SRR2"], n_samples: 1, te_fingerprint: { verdict: "canonical_transposition", terminal: "LTR", termini_ok: true, observed_tsd_bp: 5, tsd_match: true, left_at_end: true, right_at_end: true } },
+      ]),
+      donor: { name: "multi", length: 20000, genes: [], contigs },
+      samples: [
+        { name: "ERR1", stage: "done", sample_group: "control_cell_line", cell_line: "HeLa" },
+        { name: "SRR2", stage: "done", sample_group: "control_primary", disease: "HIV-1" },
+      ],
+    });
+    const byId = id => dom.TRANSFERS.find(t => t.id === id);
+    const allTags = id => [dom.statusTag(byId(id)), ...dom.extraTags(byId(id))].filter(Boolean);
+    same(allTags(1).map(n => n.textContent), ["Vector", "TSD + TIR ✓"], "piggyBac shows both Vector and TSD + TIR ✓");
+    same(allTags(1).map(n => n.attrs.class), ["dtag muted", "dtag ok"]);
+    same(allTags(2).map(n => n.textContent), ["Vector", "TIR end"], "1-end piggyBac shows Vector and TIR end");
+    same(allTags(3).map(n => n.textContent), ["Neg. control", "TSD 19 bp"], "pFosill shows Neg. control and muted TSD 19 bp");
+    same(allTags(3).map(n => n.attrs.class), ["dtag bad", "dtag muted"]);
+    same(allTags(4).map(n => n.textContent), ["TSD 10 bp"], "non-canonical TSD shows info TSD 10 bp");
+    assert.equal(allTags(4)[0].attrs.class, "dtag info");
+    same(allTags(5).map(n => n.textContent), ["1 end"], "polyA terminus shows 1 end");
+    same(allTags(6).map(n => n.textContent), ["TSD + LTR ✓"], "canonical HIV-1 shows TSD + LTR ✓ once");
+    // Sample vs Donor control disambiguation
+    const sCol = dom.insertionColumns({}).find(c => c.key === "sample");
+    const cell1 = new FakeNode("div"); cell1.append(...sCol.render(byId(1)));
+    assert.ok(cell1.textContent.includes("Pos. ctrl (cell)"), `expected Pos. ctrl (cell), got ${cell1.textContent}`);
+    const cell2 = new FakeNode("div"); cell2.append(...sCol.render(byId(6)));
+    assert.ok(cell2.textContent.includes("Pos. ctrl (primary)"), `expected Pos. ctrl (primary), got ${cell2.textContent}`);
+    assert.match(readTip(dom.statusTag(byId(3))), /Negative-control donor/);
+    assert.match(dom.familyHoverLines("Negative controls", "negative_control", ["pfos2a", "pfos2b"]).join("\n"), /Includes: pFosill-2$/m, "familyHoverLines deduplicates identical short labels");
+  });
+  check("Evidence Map never passes null to DOM append and includes plain-English caption and cutoff label", () => {
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", log10_e: -20, samples: ["S1"], n_samples: 1 },
+      ]),
+      donor: { name: "multi", length: 9719, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9719 }] },
+      samples: [{ name: "S1", stage: "done" }],
+    });
+    const host = new FakeNode("div"); host.clientWidth = 900;
+    const rawAppend = host.append.bind(host);
+    const badArgs = [];
+    host.append = (...args) => { for (const a of args) if (a == null) badArgs.push(a); return rawAppend(...args); };
+    dom.drawOverviewScatter(host, { tier: "all" }, dom.TRANSFERS);
+    assert.equal(badArgs.length, 0, `drawOverviewScatter must never pass null/undefined to host.append, got ${badArgs.length}`);
+    assert.ok(!host.textContent.includes("null"), `Evidence Map must not render literal 'null': ${host.textContent}`);
+    assert.ok(host.textContent.includes("Each dot is one putative insertion") && host.textContent.includes("significance cutoff") && host.textContent.includes("Click any dot to inspect its reads"), `missing plain-English explanation: ${host.textContent}`);
+  });
+  check("Inverted Genes x Donors heatmap keeps Genes shown select valid across 31 and 100 genes", () => {
+    const contigs = [{ name: "d1", label: "piggyBac", kind: "foreign_euk_te", length: 2472 }];
+    const calls = Array.from({ length: 31 }, (_, i) => ({
+      ...engineCall(i + 1, { tier: 1 }), virus: "d1", genes: `GENE${i + 1}`, where: "intron", samples: ["S1"], n_samples: 1,
+      breakpoint: joinFor(1000 * (i + 1), { donor_chrom: "d1" }), joins: [joinFor(1000 * (i + 1), { donor_chrom: "d1" })],
+    }));
+    dom.adopt({ ...documentOf(NEW_LEGEND, calls), donor: { name: "multi", length: 2472, genes: [], contigs }, samples: [{ name: "S1", stage: "done" }] });
+    const host = new FakeNode("div"); host.clientWidth = 1200;
+    const st = { geneLimit: 20, donorLimit: 0, donorMode: "donor" };
+    dom.drawGeneDonorHeatmap(host, { tier: "all" }, dom.TRANSFERS, () => {}, { preview: false, state: st });
+    const sel = host.findAll(n => n.tag === "select")[0];
+    const optVals = sel.findAll(n => n.tag === "option").map(o => o.attrs.value);
+    assert.ok(optVals.includes(sel.value), `select value ${JSON.stringify(sel.value)} must match an option in ${JSON.stringify(optVals)}`);
+    assert.equal(host.findAll(n => n.tag === "thead")[0].findAll(n => n.tag === "th" && (n.attrs.class ?? "").includes("hm-row"))[0].textContent, "Donor");
+    // When stale geneLimit exceeds gene count (e.g. 40 > 31), select cleanly falls back to "0" (All 31)
+    st.geneLimit = 40;
+    const host2 = new FakeNode("div"); host2.clientWidth = 1200;
+    dom.drawGeneDonorHeatmap(host2, { tier: "all" }, dom.TRANSFERS, () => {}, { preview: false, state: st });
+    const sel2 = host2.findAll(n => n.tag === "select")[0];
+    assert.equal(sel2.value, "0");
+    assert.ok(sel2.findAll(n => n.tag === "option").some(o => o.attrs.value === "0" && o.textContent === "All 31"));
   });
 }
 

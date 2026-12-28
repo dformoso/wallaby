@@ -294,7 +294,7 @@ const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sampl
 // The donors that this sample has reads of: joined to human or only there
 function donorsHere(sample, filter) {
   const foundByDonor = new Map();
-  for (const transfer of select({ tier: filter.tier, tsd: "all", sample: sample.name })) {
+  for (const transfer of select({ tier: filter.tier, sample: sample.name })) {
     foundByDonor.set(transfer.v.donor, (foundByDonor.get(transfer.v.donor) ?? 0) + 1);
   }
   const sReads = SAMPLE_READS.get(sample.name);
@@ -308,7 +308,7 @@ function donorsHere(sample, filter) {
   rows.sort((a, b) => b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   return block("Donors in sample", { id: "donors-here" }, sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, donorShortLabel(row.contig.name, 36)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
-    { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tally({ tier: filter.tier, tsd: "all", sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
+    { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tally({ tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
     { key: "reads", label: "Reads", numeric: true, render: row => readsCell(row.contig.name, sample.name), value: row => row.reads?.reads ?? 0 },
     { key: "rate", label: "RPM", numeric: true, tip: "Donor DNA in this sample (reads / million, depth-adjusted)", render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
   ], rows, { id: "donors-here", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));

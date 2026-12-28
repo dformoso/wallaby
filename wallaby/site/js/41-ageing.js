@@ -73,7 +73,7 @@ function ageingCalStep(cal, kpis) {
     h("div", { class: "age-checks-3" },
       h("article", { class: "age-check" },
         h("div", { class: "age-check-top" }, bold("Wave 0 viral baselines"), h("span", { class: `dtag ${viralPill[1]}` }, viralPill[0])),
-        h("div", { class: "k-val num" }, tally({ tier: "1,2", kind: "virus", tsd: "all" }, n => `${number(n)} verified`, { none: "0 verified" })),
+        h("div", { class: "k-val num" }, tally({ tier: "1,2", kind: "virus" }, n => `${number(n)} verified`, { none: "0 verified" })),
         h("small", { class: "muted" }, "Proves we detect real integrations (HIV-1, HPV18, KSHV, HAdV-5, HBV).")),
       h("article", { class: "age-check" },
         h("div", { class: "age-check-top" }, bold("Inherited human TE recall"), h("span", { class: `dtag ${meiPill[1]}` }, meiPill[0])),
@@ -103,10 +103,10 @@ function ageingMapStep() {
     return `${number(done)} / ${number(total)}${wga ? ` (${number(wga)} WGA excl.)` : ""}`;
   };
   const callRows = [
-    ["Confirmed & Probable · Foreign biological", bold("Counted in verdict"), "High-confidence non-viral foreign insertions (aged samples only; excludes chimeras & human paralogs).", tally({ tier: "1,2", kind: "foreign_euk_te,bacterial_mge,euk_microbe_diet", group: "cohort", tsd: "all" }, number, { none: "0" })],
-    ["Confirmed & Probable · Viruses & phages", "Positive baseline", "Wave 0 calibration only — kept out of non-viral LGT counts.", tally({ tier: "1,2", kind: "virus", tsd: "all" }, number, { none: "0" })],
-    ["Confirmed & Probable · Negative controls", "False-positive floor", "Archaea, synthetic decoys & lab vectors — raises noise floor if > 0.", tally({ tier: "1,2", kind: "negative_control", tsd: "all" }, number, { none: "0" })],
-    ["Possible & Weak (incl. Held back)", "Excluded from verdict", "Stay in Overview & Chapter 6 below for inspection without inflating rates.", [tally({ tier: "3,4", tsd: "all" }, number, { none: "0" }), " (", tally({ caution: "held", tier: "all", tsd: "all" }, n => `${number(n)} held`, { none: "0 held" }), ")"]],
+    ["Confirmed & Probable · Foreign biological", bold("Counted in verdict"), "High-confidence non-viral foreign insertions (aged samples only; excludes chimeras & human paralogs).", tally({ tier: "1,2", kind: "foreign_euk_te,bacterial_mge,euk_microbe_diet", group: "cohort" }, number, { none: "0" })],
+    ["Confirmed & Probable · Viruses & phages", "Positive baseline", "Wave 0 calibration only — kept out of non-viral LGT counts.", tally({ tier: "1,2", kind: "virus" }, number, { none: "0" })],
+    ["Confirmed & Probable · Negative controls", "False-positive floor", "Archaea, synthetic decoys & lab vectors — raises noise floor if > 0.", tally({ tier: "1,2", kind: "negative_control" }, number, { none: "0" })],
+    ["Possible & Weak (incl. Held back)", "Excluded from verdict", "Stay in Overview & Chapter 6 below for inspection without inflating rates.", [tally({ tier: "3,4" }, number, { none: "0" }), " (", tally({ caution: "held", tier: "all" }, n => `${number(n)} held`, { none: "0 held" }), ")"]],
   ];
   const modRows = [
     ["Clonal colonies / organoids", "~0.85 cells (0 if WGA)", "Whole colony inherits 1 founding cell's insertions (~50% VAF); WGA excluded for chimera noise.", modStats("clonal")],

@@ -32,7 +32,7 @@ const KIND_NAMES = {
     negative_control: "Extremophile archaea, synthetic decoys & lab vectors (FP baseline)",
     bacterial_te: "Transposons found only in bacteria", shared_te: "Transposons shared between bacteria & humans", transposon: "Mobile DNA elements", vector: "Cloning vectors, primers & adapters (decoy sink)", control: "Non-human negative control elements", donor: "Other donor sequences",
   },
-  SG_TIPS = { cohort: "Primary human samples (excludes controls)", control_cell_line: "Lab cell lines (positive controls)", control_primary: "Primary positive-control samples", primary_blood: "Blood, PBMC, saliva or marrow", primary_solid: "Non-tumor solid tissue", primary_tumor: "Tumor tissue or blood malignancy" };
+  SG_TIPS = { cohort: "Primary human samples (excludes controls)", control_cell_line: "Lab cell lines — positive controls with known integrations (e.g. HeLa/HPV18, HEK293/HAdV-5, BC-3/KSHV)", control_primary: "Primary positive-control samples with known viral integrations (e.g. HIV-1, HBV, HPV16)", primary_blood: "Blood, PBMC, saliva or marrow", primary_solid: "Non-tumor solid tissue", primary_tumor: "Tumor tissue or blood malignancy" };
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
@@ -410,8 +410,8 @@ function formatAgeShort(ageVal) {
 
 // MECE sample groups
 const SAMPLE_GROUPS = [
-  ["control_cell_line", "Control (cell line)", "Control", "control", "sg-ctl-cell"],
-  ["control_primary", "Control (primary)", "Control", "control", "sg-ctl-prim"],
+  ["control_cell_line", "Control (cell line)", "Pos. ctrl (cell)", "control", "sg-ctl-cell"],
+  ["control_primary", "Control (primary)", "Pos. ctrl (primary)", "control", "sg-ctl-prim"],
   ["primary_blood", "Blood / saliva", "Blood/saliva", "cohort", "sg-blood"],
   ["primary_solid", "Solid tissue", "Solid tissue", "cohort", "sg-solid"],
   ["primary_tumor", "Primary tumor", "Tumor", "cohort", "sg-tumor"],
@@ -446,7 +446,7 @@ const sampleGroupLabel = c => (!c ? "" : c === "cohort" ? "Cohort only" : c === 
 const sampleGroupMatches = (c, w) => !w || String(w).split(",").some(k => (k === "cohort" || k === "control" ? sampleGroupInfo(c)?.role === k : c === k));
 function sampleGroupTag(s, { quietNormal = false } = {}) {
   const c = typeof s === "string" ? SAMPLE_GROUP.get(s) ?? "" : SAMPLE_GROUP.get(s?.name) ?? classifySampleGroup(s), g = sampleGroupInfo(c);
-  return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : tipOn(h("small", { class: `dtag ${g.cls}`, tabindex: "0" }, quietNormal ? g.short : g.label), () => [g.label, SG_TIPS[c] || ""].filter(Boolean));
+  return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : tipOn(h("small", { class: `dtag ${g.cls}`, tabindex: "0" }, quietNormal || g.role === "control" ? g.short : g.label), () => [g.role === "control" ? `Positive-control sample (${c === "control_cell_line" ? "cell line" : "primary"})` : g.label, SG_TIPS[c] || ""].filter(Boolean));
 }
 // Orthogonal modality & barrier/tissue/infection context (keeps the 5 MECE SAMPLE_GROUPS intact)
 const MOD_INFO = { clonal: ["Clonal", "ctx-clonal", "Natural clonal expansion / organoid / crypt"], hifi: ["HiFi", "info", "PacBio HiFi long-read WGS"], ont: ["ONT", "info", "Oxford Nanopore R10.4.1 WGS"], wga: ["WGA", "warn", "MDA/PTA/MALBAC amplified (chimera & dropout risk)"] };
@@ -512,14 +512,14 @@ const TSD_ORDER = ["tsd", "one_end", "none"],
 const cleanTsdFilter = r => cleanCsv(r, TSD_ORDER, TSD_ORDER);
 const tsdMatches = csvMatches;
 const tsdFilterLabel = c => listOf(c.split(",").map(k => (k === "none" ? "no TSD/ends" : TSD_LABEL[k] ?? k)), 3);
+function observedTsdBp(t) {
+  const obs = t?.te_fingerprint?.observed_tsd_bp;
+  if (obs != null) return obs;
+  const { left, right } = endsOf(t?.joins ?? (t?.breakpoint ? [t.breakpoint] : []), t?.breakpoint ?? null);
+  return left?.donor != null && right?.donor != null ? left.recipient - right.recipient + 1 : null;
+}
 function transferTsdEnds(t, v = t?.v) {
-  const fp = t?.te_fingerprint;
-  let obs = fp?.observed_tsd_bp;
-  if (obs == null) {
-    const joins = t?.joins ?? (t?.breakpoint ? [t.breakpoint] : []);
-    const { left, right } = endsOf(joins, t?.breakpoint ?? null);
-    if (left?.donor != null && right?.donor != null) obs = left.recipient - right.recipient + 1;
-  }
+  const fp = t?.te_fingerprint, obs = observedTsdBp(t);
   if (obs != null && obs >= 1 && obs <= 30) return "tsd";
   if (fp?.left_at_end === true || fp?.right_at_end === true || fp?.termini_ok === true || Boolean(v?.checks?.bonus)) return "one_end";
   return "none";
@@ -754,7 +754,7 @@ function familyHoverLines(family, kind = "", memberNames = [], extra = []) {
   const lines = [cn !== family ? cn : `${family} · ${kindName(fk)}`];
   const blurb = donorBlurb(family) || KIND_TIPS[fk];
   if (blurb) lines.push(blurb);
-  if (members.length) lines.push(`Includes: ${listOf(members.map(c => donorShortLabel(c.name, 20)), 4)}`);
+  if (members.length) lines.push(`Includes: ${listOf(unique(members.map(c => donorShortLabel(c.name, 20))), 4)}`);
   return [...lines, ...extra.filter(Boolean)];
 }
 function donorNameList(names, max = 3) {

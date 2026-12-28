@@ -179,12 +179,11 @@ function viewDonor(route) {
   if (!contig) return notFound("There is no such donor", `No donor is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("donors", { all: true }) }, "All donors"), "donors");
   const name = contig.name, label = contig.label, shortLabel = donorShortLabel(name, 48), query = route.query, fixed_ = { donor: MULTI ? [name] : [] }, filter = tidy({ ...filterFrom(query), ...fixed_ }), at = other => address(`donor/${encodeURIComponent(name)}`, { ...askOf(other), donor: [] });
   const reads = donorReads(name), info = Object.entries(contig.info ?? {}).filter(([key]) => !["length", "accession", "name"].includes(key.toLowerCase())), sample = BY_SAMPLE.has(query.get("sample")) ? query.get("sample") : "", site = BY_ID.get(Number(query.get("site"))), root = h("div", { class: "stack" });
-  let listed = tidy({ ...filter, sample: "" }); // "sample" says here whose reads come first; it does not narrow the list
-  if (!query.has("tsd") && !count(listed) && count({ ...listed, tsd: "all" })) listed = tidy({ ...listed, tsd: "all" });
+  const listed = tidy({ ...filter, sample: "" }); // "sample" says here whose reads come first; it does not narrow the list
   if (MULTI) root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("donors") }, icon("left"), "All donors"), site ? h("a", { class: "back", href: insertionHref(site) }, `Back to insertion ${site.id}`) : null));
   const cassetteCnt = contig.genes.filter(g => g.kind === "IS" || g.kind === "phage").length;
   root.append(h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Donor ", hTip(shortLabel, () => donorHoverLines(name))), h("p", { class: "sub" }, [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), contig.length ? plural(contig.length, "base") : "", contig.circular ? "circular" : "linear", cassetteCnt ? `${cassetteCnt} IS/phage feature${cassetteCnt === 1 ? "" : "s"}` : "", name !== label ? name : ""].filter(Boolean).join(" · "))));
-  const all = count({ ...fixed_, tier: "all", tsd: "all" }), mainOnes = count({ ...fixed_, tsd: "all" });
+  const all = count({ ...fixed_, tier: "all" }), mainOnes = count(fixed_);
   root.append(h("p", { class: "sentence" }, reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(SAMPLES.length, "sample")}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? `, but no insertion: ${unjoinedNote(contig)}.` : "."));
 
   // where along it the joins lie, and how deep the reads
@@ -212,13 +211,13 @@ function viewDonor(route) {
     genesHit ? h("p", { class: "note" }, "Genes hit: ", tally(ofMap(listed), found => plural(found, `${HOST()} gene`), { list: "genes" })) : null));
 
   const foundBySample = new Map();
-  for (const t of select({ ...fixed_, tier: listed.tier, tsd: listed.tsd, sample: "" })) for (const sn of t.v.samples) foundBySample.set(sn, (foundBySample.get(sn) ?? 0) + 1);
+  for (const t of select({ ...fixed_, tier: listed.tier, sample: "" })) for (const sn of t.v.samples) foundBySample.set(sn, (foundBySample.get(sn) ?? 0) + 1);
   const holders = SAMPLES.map(each => ({ sample: each.name, reads: READS.get(name)?.get(each.name), found: foundBySample.get(each.name) ?? 0 })).filter(row => row.reads || row.found).sort((a, b) => (b.sample === sample) - (a.sample === sample) || b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   if (holders.length) {
     const drawn = holders.filter(row => depthOfDonor(name, row.sample)).slice(0, 16);
     root.append(block("Samples", { id: "holders" }, sortableTable([
       { key: "sample", label: "Sample", render: row => tipOn(h("a", { class: "main", href: sampleHref(row.sample) }, row.sample), () => sampleHoverLines(row.sample)), value: row => row.sample },
-      { key: "found", label: "Calls", numeric: true, render: row => tally({ ...fixed_, tier: listed.tier, tsd: listed.tsd, sample: row.sample }), value: row => row.found },
+      { key: "found", label: "Calls", numeric: true, render: row => tally({ ...fixed_, tier: listed.tier, sample: row.sample }), value: row => row.found },
       { key: "reads", label: "Reads", numeric: true, render: row => readsCell(name, row.sample), value: row => row.reads?.reads ?? 0 },
       { key: "rate", label: "RPM", tip: "Donor DNA in this sample (reads / million, depth-adjusted)", numeric: true, render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
     ], holders, { id: `holders-${name}`, limit: 10, rowHref: row => sampleHref(row.sample), rowClass: row => (row.sample === sample ? "here" : ""), label: `Samples with reads of ${label}` }),

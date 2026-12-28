@@ -1,6 +1,6 @@
 // 11-filter: single URL-backed filter applied by select(); every list count is count() (verified by 90-check.js).
 
-let MAIN = [1, 2], MAIN_TSD = null; // the evidence levels and TSD classes that a list shows when none is asked for
+let MAIN = [1, 2]; // the evidence levels that a list shows when none is asked for
 const kept = new Map(); // what select() has worked out, until the document changes
 let byDonor = new Map(), bySample = new Map();
 let MAIN_TOTAL = 0, DONOR_MAIN_COUNTS = new Map(), GENE_MAIN_COUNTS = new Map(), SAMPLE_MAIN_COUNTS = new Map(), FAMILY_COUNTS = new Map();
@@ -9,7 +9,6 @@ function resetLists() {
   kept.clear();
   const have = tier => TRANSFERS.some(transfer => transfer.v.tier === tier);
   MAIN = !GRADED ? null : !have(1) && !have(2) && have(3) ? [3] : [1, 2]; // nothing is confirmed or probable: the possible ones are what there is
-  MAIN_TSD = TRANSFERS.some(t => (!MAIN || MAIN.includes(t.v.tier)) && (t.v.tsdEnds === "tsd" || t.v.tsdEnds === "one_end")) ? ["tsd", "one_end"] : null;
   byDonor = new Map();
   bySample = new Map();
   MAIN_TOTAL = 0;
@@ -71,12 +70,7 @@ function tidy(filter = {}) {
   f.mod = cleanModFilter(f.mod);
   f.ctx = cleanCtxFilter(f.ctx);
   f.proof = cleanProofFilter(f.proof);
-  const askedTsd = String(f.tsd ?? "");
-  if (askedTsd === "all") f.tsd = MAIN_TSD ? "all" : "";
-  else {
-    const ts = cleanCsv(askedTsd, TSD_ORDER), list = ts ? ts.split(",") : [];
-    f.tsd = !list.length || (MAIN_TSD && String(list) === String(MAIN_TSD)) ? "" : list.length === TSD_ORDER.length ? (MAIN_TSD ? "all" : "") : ts;
-  }
+  f.tsd = cleanTsdFilter(f.tsd);
   f.source = f.source === "assembled" || f.source === "library" ? f.source : "";
   f.comp = f.comp === "mitochondrial" || f.comp === "nuclear" ? f.comp : "";
   f.shared = Boolean(f.shared);
@@ -100,9 +94,8 @@ function askOf(filter) {
 const sameFilter = (a, b) => address("", askOf(a)) === address("", askOf(b));
 const listHref = filter => address("insertions", askOf(filter));
 const placesHref = filter => address("places", askOf({ ...filter, tier: "" }));
-const without = (filter, field) => ({ ...filter, [field]: field === "tier" || field === "tsd" ? "all" : NO_FILTER[field] });
+const without = (filter, field) => ({ ...filter, [field]: field === "tier" ? "all" : NO_FILTER[field] });
 const tiersOf = filter => (filter.tier === "all" ? null : filter.tier ? filter.tier.split(",").map(Number) : MAIN); // null: every level
-const tsdEndsOf = filter => (filter.tsd === "all" ? null : filter.tsd ? filter.tsd.split(",") : MAIN_TSD);
 
 // ---------- What passes it ----------
 
@@ -118,7 +111,7 @@ const TESTS = {
   mod: f => (!f.mod ? null : t => t.v.samples.some(n => modMatches(SAMPLE_MOD.get(n) ?? "bulk", f.mod))),
   ctx: f => (!f.ctx ? null : t => t.v.samples.some(n => ctxMatches(SAMPLE_CTX.get(n) ?? "other", f.ctx))),
   proof: f => (!f.proof ? null : t => proofMatches(t, f.proof)),
-  tsd: f => { const ts = tsdEndsOf(f); return ts && (t => ts.includes(t.v.tsdEnds)); },
+  tsd: f => (!f.tsd ? null : t => tsdMatches(t.v.tsdEnds, f.tsd)),
   chr: f => (f.chr ? transfer => transfer.chr === f.chr : null),
   where: f => { const wanted = f.where.split(",").filter(Boolean); return wanted.length ? transfer => wanted.includes(transfer.v.where || "unknown") : null; },
   gene: f => { const wanted = f.gene.toUpperCase(); return wanted ? transfer => transfer.v.genes.some(name => name.toUpperCase() === wanted) : null; },
@@ -214,7 +207,7 @@ function conditions(filter) {
   if (f.mod) put("mod", modFilterLabel(f.mod));
   if (f.ctx) put("ctx", ctxFilterLabel(f.ctx));
   if (f.proof) put("proof", proofFilterLabel(f.proof));
-  if (f.tsd && f.tsd !== "all") put("tsd", tsdFilterLabel(f.tsd));
+  if (f.tsd) put("tsd", tsdFilterLabel(f.tsd));
   if (f.chr) put("chr", f.chr);
   if (f.gene) put("gene", `gene ${f.gene}`);
   if (f.where) put("where", f.where.split(",").map(where => WHERE[where] ?? where).join(" or "));
@@ -299,7 +292,6 @@ function waysOut(filter, fixed = {}) {
   const f = tidy(filter), ways = [], put = (other, text) => { const found = count(other); if (found && !ways.some(way => sameFilter(way.filter, other))) ways.push({ filter: tidy(other), count: found, text: text(found) }); };
   const tiers = tiersOf(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
   if (tiers) for (const tier of [1, 2, 3, 4]) if (!tiers.includes(tier)) put({ ...f, tier: String(tier) }, found => `${number(found)} ${tierWord(tier)}`);
-  if (tsdEndsOf(f) && !("tsd" in fixed)) put({ ...f, tsd: "all" }, found => `${number(found)} including no TSD/ends`);
   if (ways.length) return ways; // the same question has an answer at another level: that is the nearest
   for (const { field, text } of loose) put(without(f, field), found => `${number(found)} without the condition ${text}`);
   if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), tier: "all" }, found => `${number(found)} of any evidence level without the condition ${text}`);
