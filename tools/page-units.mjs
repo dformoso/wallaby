@@ -4032,5 +4032,155 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
   same(api.SAMPLES[0].donor_depth.contigs, [{ name: "K03455.1", reads: 10, strong: 8, length: 9719 }]);
 });
 
+// === run-controls ===
+{
+  class FakeNodeRC {
+    constructor(tag, text = "") { this.tag = tag; this.text = text; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    getAttribute(name) { return this.attrs[name] ?? null; }
+    removeAttribute(name) { delete this.attrs[name]; }
+    addEventListener(name, fn) { (this.listeners[name] ??= []).push(fn); }
+    append(...kids) { for (const kid of kids) if (kid != null && kid !== false) this.children.push(kid instanceof FakeNodeRC ? kid : new FakeNodeRC("#text", String(kid))); }
+    prepend(...kids) { const add = []; for (const kid of kids) if (kid != null && kid !== false) add.push(kid instanceof FakeNodeRC ? kid : new FakeNodeRC("#text", String(kid))); this.children.unshift(...add); }
+    appendChild(kid) { this.append(kid); return kid; }
+    insertBefore(kid, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, kid); else this.children.unshift(kid); return kid; }
+    querySelector(sel) { if (sel === ".wrap") return this.findAll(n => (n.attrs.class ?? "").split(/\s+/).includes("wrap"))[0] ?? null; if (sel === "p") return this.findAll(n => n.tag === "p")[0] ?? null; return null; }
+    click() { for (const fn of this.listeners.click ?? []) fn({ target: this, preventDefault() {} }); }
+    replaceChildren(...kids) { this.children = []; this.append(...kids); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(child => child.textContent).join(""); }
+    set textContent(value) { this.text = String(value); this.children = this.tag === "#text" ? [] : [new FakeNodeRC("#text", String(value))]; }
+    findAll(pred, out = []) { if (pred(this)) out.push(this); for (const child of this.children) child.findAll(pred, out); return out; }
+  }
+  const rcFiles = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "43-samples", "48-run"].map(name => readFileSync(join(root, "wallaby/site/js", `${name}.js`), "utf8"));
+  const rcCtx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: FakeNodeRC, requestAnimationFrame: run => run(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: () => null, createElement: tag => { const n = new FakeNodeRC(tag); if (tag === "canvas") n.getContext = () => ({ setTransform() {}, scale() {}, clearRect() {}, fillRect() {}, fillText() {} }); return n; }, createElementNS: (_, tag) => new FakeNodeRC(tag), createTextNode: text => new FakeNodeRC("#text", text), body: new FakeNodeRC("body"), documentElement: Object.assign(new FakeNodeRC("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", hostname: "127.0.0.1" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
+  rcCtx.globalThis = rcCtx;
+  vm.createContext(rcCtx);
+  vm.runInContext(`${rcFiles.join("\n")}\nglobalThis.__rc = { adopt, effectiveRunReadings, effectiveRunJobs, effectiveRunUsage, seriesStep, runStartEpoch, runCharts, setLive(t, s, h) { liveTelemetry = t; liveStarted = s; liveHistory = h; } };`, rcCtx, { filename: "rc-run.js" });
+  const rc = rcCtx.__rc;
+
+  check("run-controls: 24h rolling history survives batch restart, aligns job offsets, and eliminates 50s publish gaps while preserving real >3m gaps", () => {
+    const batchStart = 1798482000;
+    const histStart = batchStart - 20 * 3600; // 20 hours of prior batches
+    const history = [];
+    for (let s = 0; s <= 20 * 3600; s += 180) {
+      history.push({ ep: histStart + s, cpu: 50, cores: [50, 50], memory_gb: 15, down_mbps: 120, gpu: 10, gpu_memory_gb: 7 });
+    }
+    rc.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, finished: false },
+      samples: [{ name: "S1", stage: "scanning" }],
+      run: { threads: 2, memory_gb: 32, started: batchStart, history, telemetry: [{ t: 0, cpu: 60, cores: [60, 60], memory_gb: 16 }], jobs: [{ job: "scan", sample: "S1", start: 10, end: 120, threads: 2 }], usage: { seconds: 120, cpu_mean: 60 } },
+    });
+    rc.setLive([{ t: 10, cpu: 62, cores: [62, 62], memory_gb: 16 }, { t: 62, cpu: 64, cores: [64, 64], memory_gb: 16 }], batchStart, history);
+    const readings = rc.effectiveRunReadings();
+    assert.ok(readings.at(-1).t > 20 * 3600, `expected >20h span across restart, got ${readings.at(-1).t}`);
+    assert.equal(rc.runStartEpoch(readings), histStart);
+    const jobs = rc.effectiveRunJobs(readings);
+    assert.equal(jobs[0].start, 20 * 3600 + 10, "current batch job offset aligns to 24h timeline");
+
+    // 52s publish stall stays connected (1 SVG path per panel), whereas a real 400s pause splits into 2 paths
+    rc.adopt({ ...documentOf(NEW_LEGEND, []), run: { threads: 2, memory_gb: 32, telemetry: [], jobs: [], usage: {} } });
+    rc.setLive([], null, []);
+    const stallSeries = [
+      { t: 0, cpu: 40, cores: [40], memory_gb: 10 },
+      { t: 15, cpu: 42, cores: [42], memory_gb: 10 },
+      { t: 67, cpu: 45, cores: [45], memory_gb: 10 }, // 52s publish stall
+      { t: 82, cpu: 46, cores: [46], memory_gb: 10 },
+    ];
+    const chartNoGap = rc.runCharts(stallSeries, [], {});
+    chartNoGap.update(stallSeries, [], {});
+    const cpuPaths1 = chartNoGap.findAll(n => n.tag === "path" && n.attrs.fill === "none");
+    assert.equal(cpuPaths1.length, 2, "52s stall renders 1 continuous path per panel (CPU + RAM = 2)");
+
+    const realPauseSeries = [
+      { t: 0, cpu: 40, cores: [40], memory_gb: 10 },
+      { t: 15, cpu: 42, cores: [42], memory_gb: 10 },
+      { t: 420, cpu: 45, cores: [45], memory_gb: 10 }, // 405s genuine pause
+      { t: 435, cpu: 46, cores: [46], memory_gb: 10 },
+    ];
+    const chartRealGap = rc.runCharts(realPauseSeries, [], {});
+    chartRealGap.update(realPauseSeries, [], {});
+    const cpuPaths2 = chartRealGap.findAll(n => n.tag === "path" && n.attrs.fill === "none");
+    assert.equal(cpuPaths2.length, 4, "real >3min pause splits into 2 segments per panel (CPU + RAM = 4)");
+  });
+
+  await checkLater("run-controls: interactive mountRunControls / paintRunControls / sendControl handle offline, confirm cancel, stop, resume, and bandwidth toggle", async () => {
+    const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
+    const ctrlSlice = appSrc.slice(appSrc.indexOf("const CTRL_LOCAL ="), appSrc.indexOf("\nwindow.__boot.firstView"));
+    assert.ok(ctrlSlice.includes("mountRunControls") && ctrlSlice.includes("sendControl"), "control functions present in app.js");
+    const liveAside = new FakeNodeRC("aside"); liveAside.attrs.id = "live"; liveAside.hidden = true;
+    const liveWrap = new FakeNodeRC("div"); liveWrap.attrs.class = "wrap";
+    const liveP = new FakeNodeRC("p"); const liveState = new FakeNodeRC("strong", "Running"); liveState.attrs.id = "live-state";
+    liveP.append(liveState); liveWrap.append(liveP); liveAside.append(liveWrap);
+    const byId = { live: liveAside, "live-state": liveState };
+    const calls = [], toasts = [];
+    let allowConfirm = false;
+    const ctrlCtx = {
+      console, Node: FakeNodeRC, served: true, stalled: false, liveControl: null,
+      location: { hostname: "127.0.0.1", protocol: "http:" },
+      $: id => byId[id] ?? null,
+      say(node, text) { if (node) node.textContent = text; },
+      toast(msg) { toasts.push(msg); },
+      confirm() { return allowConfirm; },
+      document: { createElement: tag => new FakeNodeRC(tag), createTextNode: text => new FakeNodeRC("#text", text) },
+      fetch: async (url, opts = {}) => {
+        calls.push({ url, method: opts.method ?? "GET", body: opts.body ?? null });
+        if (url.endsWith("/pause")) return { ok: true, status: 200, json: async () => ({ ok: true, state: "paused", bandwidth_mode: "scheduled", limit_kbps: 1017 }) };
+        if (url.endsWith("/stop")) return { ok: true, status: 200, json: async () => ({ ok: true, state: "stopped", bandwidth_mode: "scheduled", limit_kbps: 1017 }) };
+        if (url.endsWith("/resume")) return { ok: true, status: 200, json: async () => ({ ok: true, state: "running", from_stopped: true, bandwidth_mode: "scheduled", limit_kbps: 1017 }) };
+        if (url.endsWith("/bandwidth")) return { ok: true, status: 200, json: async () => ({ ok: true, state: "running", bandwidth_mode: JSON.parse(opts.body).mode, limit_kbps: null }) };
+        return { ok: false, status: 404, json: async () => null };
+      },
+      setTimeout() { return 0; },
+    };
+    const coreHead = readFileSync(join(root, "wallaby/site/js/00-core.js"), "utf8");
+    const hSlice = coreHead.slice(coreHead.indexOf("function fillNode("), coreHead.indexOf("\nconst s ="));
+    ctrlCtx.globalThis = ctrlCtx;
+    vm.createContext(ctrlCtx);
+    vm.runInContext(`${hSlice}\n${ctrlSlice}\nglobalThis.__ctrl = { mountRunControls, paintRunControls, sendControl, setState(v) { liveControl = v; paintRunControls(); } };`, ctrlCtx, { filename: "rc-ctrl.js" });
+    const nodes = ctrlCtx.__ctrl.mountRunControls();
+    assert.ok(nodes && nodes.pauseBtn.disabled && nodes.stopBtn.disabled && nodes.resumeBtn.disabled && nodes.bwBtn.disabled, "offline disables all 4 buttons");
+    assert.ok(nodes.bar.title.includes("127.0.0.1:8771"), "offline tooltip mentions control daemon");
+
+    // Online running state
+    ctrlCtx.__ctrl.setState({ ok: true, state: "running", bandwidth_mode: "scheduled", limit_kbps: 1017 });
+    assert.equal(liveAside.hidden, false);
+    assert.equal(nodes.pauseBtn.disabled, false);
+    assert.equal(nodes.stopBtn.disabled, false);
+    assert.equal(nodes.resumeBtn.disabled, true);
+    assert.equal(nodes.bwBtn.textContent, "Full 10pm–7am");
+
+    // Stop cancelled by confirm() -> zero POST calls
+    allowConfirm = false;
+    nodes.stopBtn.click();
+    assert.equal(calls.length, 0, "Stop cancelled by confirm() must not POST");
+
+    // Stop confirmed -> POST /api/control/stop -> state becomes stopped, button becomes Restart
+    allowConfirm = true;
+    nodes.stopBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(calls.at(-1).url, "http://127.0.0.1:8771/api/control/stop");
+    assert.equal(calls.at(-1).method, "POST");
+    assert.equal(liveState.textContent, "Stopped");
+    assert.equal(nodes.resumeBtn.textContent, "Restart");
+    assert.equal(nodes.resumeBtn.disabled, false);
+
+    // Restart -> POST /api/control/resume -> running
+    nodes.resumeBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(calls.at(-1).url, "http://127.0.0.1:8771/api/control/resume");
+    assert.equal(liveState.textContent, "Running");
+
+    // Bandwidth toggle -> POST /api/control/bandwidth {"mode":"full_24_7"}
+    nodes.bwBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(calls.at(-1).url, "http://127.0.0.1:8771/api/control/bandwidth");
+    assert.equal(calls.at(-1).body, '{"mode":"full_24_7"}');
+    assert.equal(nodes.bwBtn.textContent, "Full 24/7");
+  });
+}
+
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
 console.log("the page's rules hold");

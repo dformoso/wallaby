@@ -1,6 +1,7 @@
 // 48-run: how the run went: the machine over time, the schedule of jobs, settings, versions, time by step, failures.
 
-const GUTTER = 52, EDGE = 12;
+const GUTTER = 52, EDGE = 12, RUN_WINDOW_S = 86400;
+let liveHistory = [], liveControl = null;
 const MOMENTS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800];
 const RUN_TZ = "Australia/Sydney";
 const tzParts = (ep, o) => new Intl.DateTimeFormat("en-AU", { timeZone: RUN_TZ, hourCycle: "h23", ...o }).formatToParts(new Date(ep * 1000));
@@ -20,6 +21,7 @@ const wallClock = (ep, { withSec = false, withDate = false } = {}) => {
   return withDate ? `${partVal(ps, "day")} ${partVal(ps, "month")} ${hm}` : hm;
 };
 function runStartEpoch(readings) {
+  if (finite(readings?._startEpoch)) return readings._startEpoch;
   if (typeof liveStarted !== "undefined" && finite(liveStarted)) return liveStarted;
   if (finite(RUN.started)) return RUN.started;
   const gen = META.generated ? Date.parse(META.generated) / 1000 : NaN;
@@ -45,17 +47,28 @@ function axisMoments(startEpoch, end, pixels) {
   return { step, ticks: ticks.length ? ticks : [0, end] };
 }
 function seriesStep(readings) {
-  const base = RUN.telemetry?.length >= 2 ? RUN.telemetry : readings, dts = [];
-  for (let i = 1; i < base.length; i++) { const d = base[i].t - base[i - 1].t; if (d > 0) dts.push(d); }
-  return Math.max(5, median(dts) || 5);
+  const s = readings?.length >= 2 ? readings : (RUN.telemetry ?? []), d = [];
+  for (let i = 1; i < s.length; i++) if (s[i].t > s[i - 1].t) d.push(s[i].t - s[i - 1].t);
+  return d.length ? Math.max(5, d.sort((a, b) => a - b)[Math.floor((d.length - 1) * 0.75)] || 5) : 5;
 }
 
 function effectiveRunReadings() {
-  const base = RUN.telemetry ?? [];
-  if (!liveTelemetry.length) return base;
-  const lastBase = base.length ? base.at(-1).t : -1;
-  const extra = liveTelemetry.filter(reading => finite(reading?.t) && reading.t > lastBase + 0.5);
-  return extra.length ? [...base, ...extra] : base;
+  const h = liveHistory.length ? liveHistory : (RUN.history ?? []), base = RUN.telemetry ?? [];
+  if (h.length) {
+    const st = typeof liveStarted !== "undefined" && finite(liveStarted) ? liveStarted : finite(RUN.started) ? RUN.started : null, pts = h.filter(r => finite(r?.ep));
+    if (st != null) {
+      let last = pts.at(-1)?.ep ?? -Infinity;
+      for (const r of (liveTelemetry.length ? liveTelemetry : base)) if (finite(r?.t)) { const ep = +(st + r.t).toFixed(1); if (ep > last + 0.5) { pts.push({ ...r, ep }); last = ep; } }
+    }
+    if (pts.length) {
+      pts.sort((a, b) => a.ep - b.ep);
+      const ws = Math.max(pts[0].ep, pts.at(-1).ep - RUN_WINDOW_S), out = pts.filter(r => r.ep >= ws).map(r => ({ ...r, t: Math.max(0, +(r.ep - ws).toFixed(1)) }));
+      out._startEpoch = ws; out._jobOffset = st != null ? Math.max(0, +(st - ws).toFixed(1)) : 0;
+      return out;
+    }
+  }
+  const lb = base.at(-1)?.t ?? -1, ex = liveTelemetry.filter(r => finite(r?.t) && r.t > lb + 0.5);
+  return ex.length ? [...base, ...ex] : base;
 }
 
 const maxFin = a => { let m = -Infinity, ok = 0; for (const x of a) if (finite(x) && x > m) { m = x; ok = 1; } return ok ? m : null; };
@@ -70,7 +83,7 @@ function effectiveRunUsage(r) {
   };
   const dts = a => { const w = a.map((x, i) => (i ? Math.max(0, x.t - a[i - 1].t) : 1)); if (a.length > 1) w[0] = median(w.slice(1).filter(d => d > 0)) || 1; return w; };
   const over90 = x => (finite(x.cpu) ? +(x.cpu > 90) : null), pk = (a, f) => maxFin(a.map(x => x[f])), p95 = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), p = 0.95 * (s.length - 1), lo = Math.floor(p), hi = Math.min(s.length - 1, lo + 1); return s[lo] + (s[hi] - s[lo]) * (p - lo); };
-  if (u.seconds != null && u.cpu_mean != null) {
+  if (!r._jobOffset && u.seconds != null && u.cpu_mean != null) {
     const be = t0 + u.seconds, bw = Math.max(0, u.seconds), ex = r.filter(x => finite(x.t) && x.t > be + 0.5);
     let p = be; const ew = ex.map(x => { const d = Math.max(0, x.t - p); p = x.t; return d; }), o = { ...u };
     if (ex.length) {
@@ -97,7 +110,8 @@ function effectiveRunUsage(r) {
 }
 
 function effectiveRunJobs(readings) {
-  const base = (RUN.jobs ?? []).map(j => ({ ...j }));
+  const off = finite(readings?._jobOffset) ? readings._jobOffset : 0;
+  const base = (RUN.jobs ?? []).map(j => ({ ...j, start: (j.start ?? 0) + off, end: (j.end ?? 0) + off }));
   if (!liveStages.size || !readings.length) return base;
   const nowT = readings.at(-1).t, sk = { reading: "download", scanning: "scan", archiving: "archive", aligning: "recipient", evidence: "evidence" };
   for (const [sn, info] of liveStages) {
@@ -106,7 +120,7 @@ function effectiveRunJobs(readings) {
     if (!k) continue;
     const m = base.findLast(j => j.sample === sn && jobKind(j) === k);
     if (m) { m.end = Math.max(m.end ?? 0, nowT); m.live = true; if (finite(info.pct)) m.pct = clamp(info.pct, 0, 100); continue; }
-    const start = clamp(finite(info.since) ? info.since : 0, 0, nowT);
+    const start = clamp(off + (finite(info.since) ? info.since : 0), 0, nowT);
     base.push({ job: k, sample: sn, start, end: Math.max(nowT, start + 1), threads: k === "download" ? 0 : (RUN.scan_threads || 1), live: true, ...(finite(info.pct) ? { pct: clamp(info.pct, 0, 100) } : {}) });
   }
   return base;
@@ -152,7 +166,7 @@ function updateRunLive() {
   if (!runLive || runLive.root.isConnected === false) return false;
   const r = effectiveRunReadings(), u = effectiveRunUsage(r), j = effectiveRunJobs(r);
   if (!r.length || !runLive.charts) return false;
-  if (runLive.sub) runLive.sub.textContent = runSub(u, liveTelemetry.length > 0 && r.length > (RUN.telemetry?.length ?? 0));
+  if (runLive.sub) runLive.sub.textContent = runSub(u, (liveTelemetry.length > 0 || liveHistory.length > 0) && (r.length > (RUN.telemetry?.length ?? 0) || Boolean(r._jobOffset)));
   patchFacts(runLive.tiles, usageTiles(r, u));
   runLive.charts.update(r, j, u);
   if (runLive.progHost) {
@@ -193,7 +207,7 @@ function updateRunAddons() {
 }
 function viewRun() {
   const root = h("div", { class: "stack" }), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
-  const liveMore = liveTelemetry.length > 0 && readings.length > (RUN.telemetry?.length ?? 0), head = pageHead("Run & machine", runSub(used, liveMore));
+  const liveMore = (liveTelemetry.length > 0 || liveHistory.length > 0) && (readings.length > (RUN.telemetry?.length ?? 0) || Boolean(readings._jobOffset)), head = pageHead("Run & machine", runSub(used, liveMore));
   root.append(head);
   const warn = notices();
   if (warn) root.append(warn);
@@ -359,7 +373,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       }
       const valid = readings.filter(reading => panel.value(reading) != null);
       if (valid.length) {
-        const segs = [], gapCut = Math.max(30, seriesStep(readings) * 3);
+        const segs = [], gapCut = Math.max(180, seriesStep(readings) * 4);
         for (const reading of valid) {
           const prev = segs.at(-1)?.at(-1);
           if (!prev || reading.t - prev.t > gapCut) segs.push([reading]);
@@ -441,9 +455,11 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     context.fillText("idle", width - EDGE - 48 - 5 * 14 - 6, 16);
     for (let thread = 0; thread < threads; thread++) if (thread === 0 || (thread + 1) % 8 === 0 || thread === threads - 1) context.fillText(String(thread + 1), GUTTER - 8, top0 + thread * cell + cell / 2 + 4);
     context.fillStyle = ink;
-    const step = seriesStep(readings), maxSpan = Math.max(10, step * 2.5);
+    const step = seriesStep(readings), maxSpan = Math.max(180, step * 4);
     readings.forEach((reading, index) => {
-      const from = x(reading.t), nextT = index + 1 < readings.length ? Math.min(readings[index + 1].t, reading.t + maxSpan) : Math.min(frame.end, reading.t + step), to = x(nextT);
+      const dt = index + 1 < readings.length ? readings[index + 1].t - reading.t : step;
+      const nextT = index + 1 < readings.length ? (dt <= maxSpan ? readings[index + 1].t : reading.t + Math.min(step, dt)) : Math.min(frame.end, reading.t + step);
+      const from = x(reading.t), to = x(nextT);
       reading.cores?.forEach((busy, thread) => {
         if (!busy) return;
         context.globalAlpha = Math.min(1, busy / 100);

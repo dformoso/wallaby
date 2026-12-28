@@ -268,8 +268,8 @@ function paintStatus(status) {
   if (status.time !== lastTime) { moving = lastTime != null; [lastTime, changed] = [status.time, performance.now()]; }
   const silent = silence(status), was = stalled;
   stalled = silent > SKEW;
-  $("live").classList.toggle("stalled", stalled);
-  say($("live-state"), stalled ? "Stopped?" : "Running");
+  $("live").classList.toggle("stalled", stalled && (!liveControl || liveControl.state === "running"));
+  say($("live-state"), ({ paused: "Paused", stopped: "Stopped" })[liveControl?.state] ?? (stalled ? "Stopped?" : "Running"));
   const target = status.cohort_target || META.cohort_target || 0;
   const batchText = `${number(done)} of ${plural(total, "sample")} done`;
   say($("live-count"), target > total ? `${number(done)} of ${number(target)} WGS done (${batchText} in batch).` : `${batchText}.`);
@@ -316,8 +316,13 @@ function paintStatus(status) {
   const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);
   const pctMoved = entries.some(([name, each]) => liveStages.get(name)?.pct !== each.pct);
   liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, since: each.since, message: each.message, note: each.note, pct: finite(each.pct) ? each.pct : null }]));
+  const hi = Array.isArray(status.history) ? status.history : [];
+  if (hi.length) liveHistory = hi;
   if (readings.length) {
-    if (status.started != null && liveStarted != null && Math.abs(status.started - liveStarted) > 5) liveTelemetry = [];
+    if (status.started != null && liveStarted != null && Math.abs(status.started - liveStarted) > 5) {
+      if (!hi.length && liveTelemetry.length) liveHistory = [...liveHistory, ...liveTelemetry.filter(r => finite(r?.t)).map(r => ({ ...r, ep: +(liveStarted + r.t).toFixed(1) }))].slice(-1200);
+      liveTelemetry = [];
+    }
     if (status.started != null) liveStarted = status.started;
     for (const r of readings) {
       if (!finite(r?.t)) continue;
@@ -327,7 +332,7 @@ function paintStatus(status) {
     }
     if (liveTelemetry.length > 3600) liveTelemetry = liveTelemetry.slice(-3600);
   }
-  const refreshRun = route.name === "run" && (readings.length > 0 || entries.length > 0) && (different || pctMoved || was !== stalled || performance.now() - lastRunPaint >= 3000);
+  const refreshRun = route.name === "run" && (readings.length > 0 || hi.length > 0 || entries.length > 0) && (different || pctMoved || was !== stalled || performance.now() - lastRunPaint >= 3000);
   if (refreshRun) {
     lastRunPaint = performance.now();
     if (was === stalled && typeof updateRunLive === "function" && updateRunLive()) return;
@@ -351,7 +356,7 @@ function update(next) {
   lastInsertion = again(last)?.id ?? null;
   const now = again(seen);
   if (now && now.id !== seen.id) { try { history.replaceState(null, "", insertionHref(now, Object.fromEntries(route.query))); } catch { /* the address keeps the old number */ } }
-  if (META.finished !== false) { following = stalled = false; liveStages.clear(); liveTelemetry = []; liveStarted = null; $("live").hidden = true; }
+  if (META.finished !== false) { following = stalled = false; liveStages.clear(); liveTelemetry = []; liveStarted = null; if (!liveControl) $("live").hidden = true; }
   drawFoot();
   renderSoon();
 }
@@ -391,9 +396,68 @@ function pollAddons() {
   };
   setTimeout(tick, 0);
 }
+const CTRL_LOCAL = location.protocol === "http:" && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+const CTRL_BASE = CTRL_LOCAL ? `${location.protocol}//${location.hostname}:8771/api/control` : "";
+let ctrlBusy = false, ctrlNodes = null;
+function mountRunControls() {
+  const wrap = CTRL_LOCAL && !ctrlNodes ? $("live")?.querySelector?.(".wrap") : null;
+  if (!wrap) return ctrlNodes;
+  const p = wrap.querySelector("p"), mk = (id, c, t, fn, x) => h("button", { type: "button", id, class: c ? `ctrl-btn ${c}` : "ctrl-btn", onclick: fn, ...x }, t);
+  const pauseBtn = mk("ctrl-pause", "", "Pause", () => sendControl("pause"));
+  const stopBtn = mk("ctrl-stop", "danger", "Stop & free RAM", () => { if (confirm("Stop all Wallaby work and containers to free RAM?")) sendControl("stop"); });
+  const resumeBtn = mk("ctrl-resume", "ok", "Resume", () => sendControl("resume"));
+  const bwBtn = mk("ctrl-bw", "bw", "Full 10pm–7am", () => sendControl("bandwidth", { mode: liveControl?.bandwidth_mode === "full_24_7" ? "scheduled" : "full_24_7" }), { "aria-pressed": "false" });
+  const note = h("span", { class: "ctrl-note muted" }), bar = h("div", { id: "live-ctrl", class: "live-ctrl offline", role: "group", "aria-label": "Run controls" }, note, pauseBtn, stopBtn, resumeBtn, bwBtn);
+  if (p) { const hd = h("div", { class: "live-head" }); wrap.insertBefore(hd, p); hd.append(p, bar); } else wrap.prepend(bar);
+  ctrlNodes = { bar, note, pauseBtn, stopBtn, resumeBtn, bwBtn };
+  paintRunControls();
+  return ctrlNodes;
+}
+function paintRunControls() {
+  if (!ctrlNodes) return;
+  const c = liveControl, on = !!c, dis = !on || ctrlBusy, st = c?.state ?? "", b24 = c?.bandwidth_mode === "full_24_7", off = "Control server offline (127.0.0.1:8771)", live = $("live");
+  if (live) {
+    live.classList.toggle("paused", st === "paused"); live.classList.toggle("stopped", st === "stopped");
+    if (on) { live.hidden = false; if (st === "paused" || st === "stopped" || !stalled) say($("live-state"), ({ paused: "Paused", stopped: "Stopped" })[st] ?? "Running"); }
+  }
+  const { bar, note, pauseBtn: pb, stopBtn: sb, resumeBtn: rb, bwBtn: bb } = ctrlNodes;
+  const s = (e, d, t, l) => { e.disabled = d; e.title = on ? t : off; if (l != null) say(e, l); };
+  bar.classList.toggle("offline", !on); bar.title = on ? "" : off;
+  say(note, ctrlBusy ? "Working…" : on ? "" : "Controls offline");
+  s(pb, dis || st !== "running", "Pause work");
+  s(sb, dis || st === "stopped", "Stop daemons & containers");
+  s(rb, dis || st === "running", st === "stopped" ? "Restart daemons" : "Resume work", st === "stopped" ? "Restart" : "Resume");
+  bb.classList.toggle("on", b24); bb.setAttribute("aria-pressed", String(b24));
+  s(bb, dis, b24 ? "Full 24/7 (click for 10pm–7am)" : "10pm–7am full, 50 Mbps day (click for 24/7)", b24 ? "Full 24/7" : "Full 10pm–7am");
+}
+async function sendControl(a, body) {
+  if (!CTRL_BASE || ctrlBusy) return;
+  ctrlBusy = true; paintRunControls();
+  try {
+    const url = `${CTRL_BASE}/${a}`, r = await fetch(url, { method: "POST", cache: "no-store", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) throw new Error(d?.error || `HTTP ${r.status}`);
+    liveControl = d;
+    toast(d.ok === false && d.errors?.[0] ? `Partial: ${d.errors[0]}` : ({ pause: "Paused", stop: "Stopped", resume: d.from_stopped ? "Restarted" : "Resumed", bandwidth: d.bandwidth_mode === "full_24_7" ? "Full 24/7" : "Full 10pm–7am" }[a] || "Done"));
+  } catch (e) { toast(`Control error: ${e?.message || "offline"}`); }
+  finally { ctrlBusy = false; paintRunControls(); }
+}
+function pollControl() {
+  if (!CTRL_LOCAL) return;
+  mountRunControls();
+  const t = async () => {
+    let ok = false;
+    try { const url = `${CTRL_BASE}/status`, r = await fetch(url, { cache: "no-store" }); if (r.ok) { const d = await r.json(); if (typeof d?.state === "string") { liveControl = d; ok = true; } } } catch {}
+    if (!ok) liveControl = null;
+    paintRunControls();
+    setTimeout(t, ok ? 5000 : 12000);
+  };
+  setTimeout(t, 0);
+}
 window.__boot.firstView = Math.round(performance.now()); // milliseconds since the page began to load
 follow();
 pollAddons();
+pollControl();
 
 // On paper every fold is open and the drawings are as wide as the paper (A4 or Letter, upright): they are made again for it, and once more for the screen
 addEventListener("beforeprint", () => {

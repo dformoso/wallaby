@@ -17,8 +17,18 @@ New-Item -ItemType Directory -Force $state, (Join-Path $repo 'datasets\queue\don
 $log = Join-Path $state 'keep-going.log'
 $pidFile = Join-Path $state 'keep-going.pid'
 $halt = Join-Path $state 'HALTED.txt'
+$pausedFile = Join-Path $repo 'outputs\.paused'
+$stoppedFile = Join-Path $repo 'outputs\.stopped'
 function Say($t) { ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $t) | Add-Content $log }
 function Alive($id) { [bool]($id -and (Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue)) }
+function Wait-IfPaused {
+    $logged = $false
+    while ((Test-Path $pausedFile) -and -not (Test-Path $stoppedFile)) {
+        if (-not $logged) { Say 'paused (outputs/.paused): waiting quietly'; $logged = $true }
+        Start-Sleep -Seconds 10
+    }
+    if ($logged -and -not (Test-Path $stoppedFile)) { Say 'resumed (outputs/.paused removed)' }
+}
 function Engine { (docker ps -q --filter 'label=com.docker.compose.service=engine' 2>$null) -join '' }
 function Trouble {
     $pool = (Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB
@@ -82,6 +92,9 @@ Set-Content $pidFile $PID -Encoding ascii
 Say "keep-going started (pid $PID)"
 $attempts = 0; $giveUp = $false
 while ($true) {
+    if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present: exiting cleanly'; break }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present: exiting cleanly'; break }
     if (Test-Path $halt) { Say ('halted: ' + (Get-Content $halt -Raw).Trim()); break }
     $why = Trouble
     if ($why) { Set-Content $halt ("$(Get-Date -Format s) $why"); Say "HALT before a round: $why"; break }
@@ -144,6 +157,8 @@ while ($true) {
     Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT)) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE) archive=$($ArchiveMount)->$($ArchiveDir)"
     & .\wallaby.ps1 run $master --source sra --reads-dir /work/reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" @archArgs 2>&1 | Add-Content (Join-Path $state "$name.log")
     Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
+    if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present after run: exiting cleanly'; break }
+    if (Test-Path $pausedFile) { Wait-IfPaused; continue }
     if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
     if (Pending) {
         if ($attempts -ge 3) { Say 'samples still unfinished after 3 attempts: moving on to the next batch'; $giveUp = $true } else { Say 'the run did not complete: trying again'; Start-Sleep -Seconds 60 }

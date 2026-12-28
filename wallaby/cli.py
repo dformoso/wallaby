@@ -1,6 +1,7 @@
 """Command line of wallaby."""
 import argparse
 import asyncio
+import datetime as _dt
 import json
 import os
 import platform
@@ -28,6 +29,300 @@ from .versions import package_versions
 HOST_FILE = Path("outputs/.host/host.csv")  # written by tools/host-sampler.ps1 while wallaby.ps1 runs the engine
 SCAN_COST_GATE = 3  # CPU seconds a million pairs costs a scan that starts with the gate: 1.2 for the gate itself, 7 end to end on small samples
 SCAN_COST_CLASSIC = 45  # and one that does not, measured 43 to 50
+HISTORY_FILE = "telemetry_24h.jsonl"
+HISTORY_WINDOW_S = 86400.0
+HISTORY_BUCKET_S = 15.0
+HISTORY_EXPORT_POINTS = 480
+_HIST_SCALARS = ("cpu", "memory_gb", "read_mb_s", "write_mb_s", "down_mbps",
+                 "host_cpu", "host_memory_gb", "gpu", "gpu_memory_gb", "gpu_watts")
+
+
+def _avg_telemetry_chunk(chunk, epoch_val):
+    """Averages a non-empty list of merged telemetry dicts into one epoch-stamped record."""
+    out = {"ep": round(float(epoch_val), 1)}
+    for key in _HIST_SCALARS:
+        vals = [each[key] for each in chunk if key in each and isinstance(each[key], (int, float))]
+        if vals:
+            out[key] = round(sum(vals) / len(vals), 1)
+    core_rows = [each["cores"] for each in chunk if isinstance(each.get("cores"), list) and each["cores"]]
+    if core_rows:
+        n_cores = min(len(row) for row in core_rows)
+        if n_cores > 0:
+            out["cores"] = [round(sum(row[i] for row in core_rows) / len(core_rows)) for i in range(n_cores)]
+    return out
+
+
+def _thin_history(records, max_points=HISTORY_EXPORT_POINTS):
+    """Time-bucketed thinning of epoch-stamped telemetry records to at most `max_points`, keeping the last 60s crisp."""
+    if len(records) <= max_points:
+        return [dict(r) for r in records]
+    latest = records[-1]["ep"]
+    tail_cut = latest - 60.0
+    head = [r for r in records if r["ep"] < tail_cut]
+    tail = [r for r in records if r["ep"] >= tail_cut]
+    if len(tail) > max_points // 3:
+        keep_tail = max(1, max_points // 4)
+        step_t = max(1, -(-len(tail) // keep_tail))
+        tail = [_avg_telemetry_chunk(tail[i:i + step_t], tail[min(len(tail) - 1, i + step_t - 1)]["ep"])
+                for i in range(0, len(tail), step_t)]
+    budget = max(1, max_points - len(tail))
+    if not head or len(head) <= budget:
+        return [*head, *tail]
+    t0, t1 = head[0]["ep"], head[-1]["ep"]
+    span = max(1.0, t1 - t0)
+    bin_s = span / budget
+    buckets = []
+    cur = []
+    cur_bin = 0
+    for r in head:
+        b = int((r["ep"] - t0) / bin_s)
+        if cur and b != cur_bin:
+            buckets.append(_avg_telemetry_chunk(cur, cur[-1]["ep"]))
+            cur = []
+        cur.append(r)
+        cur_bin = b
+    if cur:
+        buckets.append(_avg_telemetry_chunk(cur, cur[-1]["ep"]))
+    return [*buckets, *tail]
+
+
+class TelemetryHistory:
+    """Persists a rolling 24-hour telemetry log across container/batch restarts and backfills transient gaps from host.csv."""
+
+    def __init__(self, out_dir, dataset_name="", window_s=HISTORY_WINDOW_S, bucket_s=HISTORY_BUCKET_S):
+        self.out_dir = Path(out_dir)
+        self.path = self.out_dir / HISTORY_FILE
+        self.dataset_name = dataset_name
+        self.window_s = float(window_s)
+        self.bucket_s = float(bucket_s)
+        self.records = []
+        self._last_idx = 0
+        self._last_prune = 0.0
+        self._lock = threading.Lock()
+
+    def load(self, now_epoch=None):
+        now = time.time() if now_epoch is None else float(now_epoch)
+        cutoff = now - self.window_s
+        loaded = []
+        if self.path.exists():
+            try:
+                for line in self.path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        continue
+                    ep = rec.get("ep")
+                    if isinstance(ep, (int, float)) and cutoff <= ep <= now + 10.0 and isinstance(rec.get("cpu"), (int, float)):
+                        loaded.append(rec)
+            except OSError:
+                loaded = []
+        if not loaded:
+            loaded = self._bootstrap_from_results(now, cutoff)
+        loaded.sort(key=lambda r: r["ep"])
+        # Deduplicate near-identical timestamps
+        deduped = []
+        for rec in loaded:
+            if not deduped or rec["ep"] > deduped[-1]["ep"] + 0.5:
+                deduped.append(rec)
+        with self._lock:
+            self.records = deduped
+            self._last_prune = now
+        if deduped:
+            self._rewrite_locked()
+        return len(deduped)
+
+    def _bootstrap_from_results(self, now, cutoff):
+        res_path = self.out_dir / "results.json"
+        if not res_path.exists():
+            return []
+        try:
+            doc = json.loads(res_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return []
+        if not isinstance(doc, dict):
+            return []
+        meta = doc.get("meta") or {}
+        if self.dataset_name and meta.get("dataset") and meta.get("dataset") != self.dataset_name:
+            return []
+        run = doc.get("run") or {}
+        if isinstance(run.get("history"), list) and run["history"]:
+            return [r for r in run["history"] if isinstance(r, dict) and isinstance(r.get("ep"), (int, float)) and cutoff <= r["ep"] <= now + 10.0]
+        tel = run.get("telemetry") or []
+        if not tel:
+            return []
+        start_ep = run.get("started")
+        if not isinstance(start_ep, (int, float)):
+            gen = meta.get("generated")
+            last_t = tel[-1].get("t") if isinstance(tel[-1], dict) else None
+            if isinstance(gen, str) and isinstance(last_t, (int, float)):
+                try:
+                    start_ep = _dt.datetime.fromisoformat(gen).timestamp() - float(last_t)
+                except ValueError:
+                    start_ep = None
+        if not isinstance(start_ep, (int, float)):
+            return []
+        seeded = []
+        for each in tel:
+            if not isinstance(each, dict) or not isinstance(each.get("t"), (int, float)) or not isinstance(each.get("cpu"), (int, float)):
+                continue
+            ep = round(float(start_ep) + float(each["t"]), 1)
+            if cutoff <= ep <= now + 10.0:
+                rec = {"ep": ep}
+                for key in _HIST_SCALARS:
+                    if key in each and isinstance(each[key], (int, float)):
+                        rec[key] = each[key]
+                if isinstance(each.get("cores"), list):
+                    rec["cores"] = each["cores"]
+                seeded.append(rec)
+        return seeded
+
+    def _rewrite_locked(self):
+        try:
+            self.out_dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            lines = [json.dumps(r, separators=(",", ":")) for r in self.records]
+            tmp.write_text(("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
+            results_module.replace_file(tmp, self.path)
+        except OSError:
+            pass
+
+    def _append_lines(self, rows):
+        if not rows:
+            return
+        try:
+            self.out_dir.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as fh:
+                for r in rows:
+                    fh.write(json.dumps(r, separators=(",", ":")) + "\n")
+        except OSError:
+            pass
+
+    def _backfill_from_host(self, telemetry, prev_rec, gap_start, gap_end):
+        """Synthesizes bucket_s records across a transient container stall using continuous host.csv readings."""
+        host_rows = [(ep, vals) for ep, vals in list(getattr(telemetry, "host", ())) if gap_start + 1.0 < ep < gap_end - 1.0]
+        if not host_rows:
+            return []
+        filled = []
+        bucket_start = gap_start + self.bucket_s
+        while bucket_start < gap_end - 1.0:
+            bucket_end = min(gap_end - 1.0, bucket_start + self.bucket_s)
+            slice_rows = [vals for ep, vals in host_rows if bucket_start - self.bucket_s <= ep <= bucket_end]
+            if slice_rows:
+                rec = {"ep": round(bucket_start, 1)}
+                for key in ("host_cpu", "host_memory_gb", "gpu", "gpu_memory_gb", "gpu_watts"):
+                    vals = [v[key] for v in slice_rows if key in v and isinstance(v[key], (int, float))]
+                    if vals:
+                        rec[key] = round(sum(vals) / len(vals), 1)
+                if "host_cpu" in rec:
+                    rec["cpu"] = rec["host_cpu"]
+                elif prev_rec and "cpu" in prev_rec:
+                    rec["cpu"] = prev_rec["cpu"]
+                if prev_rec:
+                    for carry in ("memory_gb", "down_mbps", "read_mb_s", "write_mb_s"):
+                        if carry in prev_rec:
+                            rec[carry] = prev_rec[carry]
+                    if isinstance(prev_rec.get("cores"), list) and prev_rec["cores"]:
+                        if "cpu" in rec and prev_rec.get("cpu", 0) > 1:
+                            scale = rec["cpu"] / prev_rec["cpu"]
+                            rec["cores"] = [min(100, max(0, round(c * scale))) for c in prev_rec["cores"]]
+                        else:
+                            rec["cores"] = list(prev_rec["cores"])
+                if "cpu" in rec:
+                    filled.append(rec)
+            bucket_start += self.bucket_s
+        return filled
+
+    def record(self, telemetry, force=False):
+        """Flushes new Telemetry samples in time-bounded buckets to the rolling 24h store. Returns count added."""
+        if telemetry.begun_epoch is None:
+            return 0
+        raw = list(telemetry.samples)
+        if len(raw) <= self._last_idx:
+            return 0
+        pending = raw[self._last_idx:]
+        span = (pending[-1]["t"] - pending[0]["t"]) if len(pending) >= 2 else 0.0
+        if not force and span < self.bucket_s and len(pending) < int(self.bucket_s):
+            return 0
+        merged = telemetry.merged(pending)
+        if not merged:
+            return 0
+        begun = float(telemetry.begun_epoch)
+        # Split into wall-clock buckets of self.bucket_s so stalls never create oversized buckets
+        groups = []
+        cur = []
+        bucket_t0 = merged[0]["t"]
+        for sample in merged:
+            if cur and (sample["t"] - bucket_t0) >= self.bucket_s:
+                groups.append(cur)
+                cur = []
+                bucket_t0 = sample["t"]
+            cur.append(sample)
+        if cur:
+            if force or (cur[-1]["t"] - bucket_t0) >= self.bucket_s * 0.8 or len(cur) >= int(self.bucket_s):
+                groups.append(cur)
+                consumed = len(merged)
+            else:
+                consumed = len(merged) - len(cur)
+        else:
+            consumed = len(merged)
+        if not groups:
+            return 0
+        added = []
+        with self._lock:
+            prev_rec = self.records[-1] if self.records else None
+            for grp in groups:
+                ep = round(begun + grp[-1]["t"], 1)
+                if prev_rec is not None and ep - prev_rec["ep"] > self.bucket_s * 1.6 and (ep - prev_rec["ep"]) <= 600.0:
+                    for bf in self._backfill_from_host(telemetry, prev_rec, prev_rec["ep"], ep):
+                        self.records.append(bf)
+                        added.append(bf)
+                        prev_rec = bf
+                rec = _avg_telemetry_chunk(grp, ep)
+                if prev_rec is None or rec["ep"] > prev_rec["ep"] + 0.5:
+                    self.records.append(rec)
+                    added.append(rec)
+                    prev_rec = rec
+            self._last_idx += consumed
+            now_ep = prev_rec["ep"] if prev_rec else time.time()
+            need_prune = (now_ep - self._last_prune) >= 1800.0
+            if need_prune:
+                cutoff = now_ep - self.window_s
+                self.records = [r for r in self.records if r["ep"] >= cutoff]
+                self._last_prune = now_ep
+                self._rewrite_locked()
+        if added and not need_prune:
+            self._append_lines(added)
+        return len(added)
+
+    def export(self, telemetry=None, max_points=HISTORY_EXPORT_POINTS):
+        """Returns up to `max_points` epoch-stamped readings covering up to the last 24 hours."""
+        with self._lock:
+            combined = list(self.records)
+        if telemetry is not None and telemetry.begun_epoch is not None:
+            raw = list(telemetry.samples)
+            if raw:
+                tail = telemetry.merged(raw[-30:])
+                begun = float(telemetry.begun_epoch)
+                last_ep = combined[-1]["ep"] if combined else -1.0
+                for each in tail:
+                    ep = round(begun + each["t"], 1)
+                    if ep > last_ep + 0.5:
+                        rec = {"ep": ep}
+                        for key in _HIST_SCALARS:
+                            if key in each and isinstance(each[key], (int, float)):
+                                rec[key] = each[key]
+                        if isinstance(each.get("cores"), list):
+                            rec["cores"] = each["cores"]
+                        combined.append(rec)
+                        last_ep = ep
+        if not combined:
+            return []
+        latest = combined[-1]["ep"]
+        cutoff = latest - self.window_s
+        windowed = [r for r in combined if r["ep"] >= cutoff]
+        return _thin_history(windowed, max_points=max_points)
 
 
 def first_line(*command):
@@ -153,6 +448,8 @@ async def execute(dataset, settings, port=0, quiet=False):
     settings.out.mkdir(parents=True, exist_ok=True)
     telemetry = Telemetry()
     telemetry.start()
+    history = TelemetryHistory(settings.out, dataset_name=dataset.name)
+    await asyncio.to_thread(history.load, telemetry.begun_epoch)
     budget = Budget(settings.threads, settings.memory_gb)
     genes = await asyncio.to_thread(load_genes, dataset.recipient_annotation) if dataset.recipient_annotation else None
     repeats = (await asyncio.to_thread(load_repeats, dataset.recipient_repeats)
@@ -165,6 +462,13 @@ async def execute(dataset, settings, port=0, quiet=False):
 
     def write(findings):
         found = results_module.assemble(findings)
+        run_blk = found.get("run")
+        if isinstance(run_blk, dict):
+            if telemetry.begun_epoch is not None:
+                run_blk["started"] = round(telemetry.begun_epoch, 1)
+            hist_pts = history.export(telemetry)
+            if hist_pts:
+                run_blk["history"] = hist_pts
         results_module.write(found, settings.out)
         report.write_page(found, settings.out / "index.html.tmp")
         results_module.replace_file(settings.out / "index.html.tmp", settings.out / "index.html")
@@ -186,6 +490,8 @@ async def execute(dataset, settings, port=0, quiet=False):
     async def heartbeat():
         """Writes status.json each second: what each sample is doing and the latest machine readings."""
         complained = host_complained = False
+        cached_history = history.export(telemetry)
+        last_hist_export = 0.0
         while True:
             try:
                 try:
@@ -195,9 +501,17 @@ async def execute(dataset, settings, port=0, quiet=False):
                     if not host_complained:
                         print(f"could not read the Windows readings: {error!r}", file=sys.stderr)
                     host_complained = True
+                added = await asyncio.to_thread(history.record, telemetry)
+                now_mono = time.monotonic()
+                if added or now_mono - last_hist_export >= 15.0:
+                    cached_history = await asyncio.to_thread(history.export, telemetry)
+                    last_hist_export = now_mono
+                raw_samples = list(telemetry.samples)
                 status = {"time": time.time(), "started": telemetry.begun_epoch, "dataset": dataset.name,
                           "threads": settings.threads, "busy": budget.busy_threads(), "samples": dict(run.status),
-                          "telemetry": telemetry.merged(telemetry.samples[-1800:-30:15] + telemetry.samples[-30:])}
+                          "telemetry": telemetry.merged(raw_samples[-1800:-30:15] + raw_samples[-30:])}
+                if cached_history:
+                    status["history"] = cached_history
                 if dataset.cohort_target > 0:
                     status["cohort_target"] = dataset.cohort_target
                 await asyncio.to_thread(results_module.write_json, settings.out / "status.json", status)
@@ -237,6 +551,7 @@ async def execute(dataset, settings, port=0, quiet=False):
         telemetry.stop()
         await asyncio.sleep(1.5)  # the Windows sampler writes once a second, so let its last reading land
         telemetry.attach_host(HOST_FILE)
+        history.record(telemetry, force=True)
         found = await publisher.close()
     finally:
         beat.cancel()

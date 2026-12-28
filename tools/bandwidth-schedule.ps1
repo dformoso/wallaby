@@ -21,7 +21,11 @@ New-Item -ItemType Directory -Force $stateDir | Out-Null
 $pidFile = Join-Path $stateDir "bandwidth-schedule.pid"
 $logFile = Join-Path $stateDir "bandwidth-schedule.log"
 $limitFile = Join-Path $repo "outputs\.download_limit_kbps"
+$modeFile = Join-Path $repo "outputs\.bandwidth_mode"
+$stoppedFile = Join-Path $repo "outputs\.stopped"
 $tcImage = "wallaby-tc:latest"
+$tcChecked = @{}
+$hasTcImage = [bool]((docker images -q $tcImage 2>$null) -join "")
 
 function Say($msg) {
     $line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $msg
@@ -37,6 +41,14 @@ function Is-Daytime {
 function Get-TargetKbps {
     return [math]::Max(100, [int][math]::Floor($DayMbps * 1000000.0 / 8.0 / 1024.0 / [math]::Max(1, $Downloads)))
 }
+function Read-BandwidthMode {
+    if (-not (Test-Path $modeFile)) { return "scheduled" }
+    try {
+        $v = (Get-Content -Path $modeFile -Raw -ErrorAction Stop).Trim().ToLower()
+        if ($v -eq "full_24_7" -or $v -eq "scheduled") { return $v }
+    } catch {}
+    return "scheduled"
+}
 function Read-LimitFile {
     if (-not (Test-Path $limitFile)) { return $null }
     try { return (Get-Content -Path $limitFile -Raw -ErrorAction Stop).Trim() } catch { return $null }
@@ -49,7 +61,7 @@ function Write-LimitFile($kbps) {
     Move-Item -Path $tmp -Destination $limitFile -Force
 }
 function Get-EngineContainers {
-    $lines = docker ps --format "{{.ID}} {{.Names}} {{.Image}}" 2>$null
+    $lines = docker ps --filter "status=running" --format "{{.ID}} {{.Names}} {{.Image}}" 2>$null
     $ids = @()
     foreach ($ln in $lines) {
         if (-not $ln) { continue }
@@ -74,8 +86,9 @@ function Clear-Cap($cid) {
 
 if ($Status) {
     $alive = (Test-Path $pidFile) -and (Alive (Get-Content $pidFile -ErrorAction SilentlyContinue))
-    $window = if (Is-Daytime) { "DAYTIME (${StartHour}:00-${EndHour}:00) -> capped at ${DayMbps} Mbps" } else { "NIGHTTIME (${EndHour}:00-${StartHour}:00) -> uncapped full speed" }
-    "bandwidth-schedule: $(if ($alive) { 'running (pid ' + (Get-Content $pidFile) + ')' } else { 'NOT running' }) | $window"
+    $mode = Read-BandwidthMode
+    $window = if ($mode -eq "full_24_7") { "FULL 24/7 (uncapped)" } elseif (Is-Daytime) { "DAYTIME (${StartHour}:00-${EndHour}:00) -> capped at ${DayMbps} Mbps" } else { "NIGHTTIME (${EndHour}:00-${StartHour}:00) -> uncapped full speed" }
+    "bandwidth-schedule: $(if ($alive) { 'running (pid ' + (Get-Content $pidFile) + ')' } else { 'NOT running' }) | mode=$mode | $window"
     $cur = Read-LimitFile
     if ($cur -and $cur -match '^\d+$') {
         $aggMbps = [math]::Round(([int]$cur * 8.0 * [math]::Max(1, $Downloads)) / 1000.0, 2)
@@ -112,14 +125,28 @@ if ($Stop) {
 }
 
 function Step-Schedule {
-    foreach ($cid in (Get-EngineContainers)) {
-        if (Has-Ingress $cid) {
-            if (Clear-Cap $cid) {
-                Say "[TC-CLEAR] removed legacy tc ingress qdisc from $cid"
+    if ($hasTcImage) {
+        foreach ($cid in (Get-EngineContainers)) {
+            if ($tcChecked.ContainsKey($cid)) { continue }
+            if (Has-Ingress $cid) {
+                if (Clear-Cap $cid) {
+                    Say "[TC-CLEAR] removed legacy tc ingress qdisc from $cid"
+                    $tcChecked[$cid] = $true
+                } else {
+                    Say "[WARN] failed to clear legacy tc ingress qdisc from $cid"
+                }
             } else {
-                Say "[WARN] failed to clear legacy tc ingress qdisc from $cid"
+                $tcChecked[$cid] = $true
             }
         }
+    }
+    $mode = Read-BandwidthMode
+    if ($mode -eq "full_24_7") {
+        if (Test-Path $limitFile) {
+            Remove-Item -Path $limitFile -Force -ErrorAction SilentlyContinue
+            Say "[UNCAP] removed outputs/.download_limit_kbps (full_24_7 mode)"
+        }
+        return
     }
     if (Is-Daytime) {
         $perProcKbps = Get-TargetKbps
@@ -159,6 +186,7 @@ Set-Content -Path $pidFile -Value $PID -Encoding ascii
 Say "bandwidth-schedule started (pid $PID, day=${DayMbps}Mbps/${Downloads}dl ${StartHour}:00-${EndHour}:00, poll=${PollSeconds}s)"
 try {
     while ($true) {
+        if (Test-Path $stoppedFile) { Say "stopped flag present: exiting"; break }
         Step-Schedule
         Start-Sleep -Seconds $PollSeconds
     }

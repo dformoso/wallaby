@@ -8,12 +8,44 @@ param([Parameter(Mandatory)][string]$Path, [int]$Seconds = 1, [int]$Minutes = 0)
 
 $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
-# One handle for the whole run, shared with readers. Add-Content opened and closed the file every second and, when it met a reader or a
-# second sampler at the wrong moment, could hang while holding it: the engine could then neither read the file nor write status.json.
-$stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+# Preserve up to 26 hours of prior host readings across container restarts (instead of truncating to 0),
+# while bounding file size cleanly so Telemetry.attach_host stays fast.
+$header = "epoch,cpu,memory_gb,gpu,gpu_memory_gb,gpu_watts"
+$keepFrom = ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) - 93600
+if (Test-Path $Path) {
+    try {
+        $kept = New-Object System.Collections.Generic.List[string]
+        $kept.Add($header)
+        $fsIn = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $sr = New-Object System.IO.StreamReader($fsIn, [System.Text.Encoding]::ASCII)
+            $null = $sr.ReadLine()
+            while (-not $sr.EndOfStream) {
+                $ln = $sr.ReadLine()
+                if (-not $ln) { continue }
+                $comma = $ln.IndexOf(',')
+                if ($comma -le 0) { continue }
+                $ep = 0.0
+                if ([double]::TryParse($ln.Substring(0, $comma), [System.Globalization.NumberStyles]::Float, $invariant, [ref]$ep) -and $ep -ge $keepFrom) {
+                    $kept.Add($ln)
+                }
+            }
+            $sr.Close()
+        } finally {
+            $fsIn.Close()
+        }
+        $tmp = "$Path.tmp"
+        [System.IO.File]::WriteAllLines($tmp, $kept, [System.Text.Encoding]::ASCII)
+        Move-Item -Path $tmp -Destination $Path -Force
+    } catch {}
+}
+# One handle for the whole run, shared with readers. OpenOrCreate + Seek(End) appends seamlessly without truncating.
+$existed = (Test-Path $Path) -and ((Get-Item $Path).Length -gt 0)
+$stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+[void]$stream.Seek(0, [System.IO.SeekOrigin]::End)
 $writer = New-Object System.IO.StreamWriter($stream, [System.Text.Encoding]::ASCII)
 $writer.AutoFlush = $true
-$writer.WriteLine("epoch,cpu,memory_gb,gpu,gpu_memory_gb,gpu_watts")
+if (-not $existed) { $writer.WriteLine($header) }
 $total = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
 $until = if ($Minutes -gt 0) { (Get-Date).AddMinutes($Minutes) } else { $null }
 

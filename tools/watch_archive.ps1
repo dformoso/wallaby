@@ -17,6 +17,8 @@ $addonsDir = Join-Path $repo (Join-Path $OutRoot "addons")
 New-Item -ItemType Directory -Force $addonsDir | Out-Null
 $pidFile = Join-Path $addonsDir "watch-archive.pid"
 $logFile = Join-Path $addonsDir "watch-archive.log"
+$pausedFile = Join-Path $repo "outputs\.paused"
+$stoppedFile = Join-Path $repo "outputs\.stopped"
 $engineImg = "dformoso/wallaby-engine:2026.12"
 $refInContainer = "/work/indexes/hg38-977b85a30d/hg38.analysisSet.noEBV.fa"
 $sentIndex = if (Test-Path (Join-Path $repo "data\ref_genomes\sentinel_v2\sentinel_index.json")) { "/wallaby/data/ref_genomes/sentinel_v2/sentinel_index.json" } else { "/wallaby/data/ref_genomes/sentinel/sentinel_index.json" }
@@ -34,6 +36,14 @@ function Say($msg) {
     Write-Host $line
 }
 function Alive($id) { [bool]($id -and (Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue)) }
+function Wait-IfPaused {
+    $logged = $false
+    while ((Test-Path $pausedFile) -and -not (Test-Path $stoppedFile)) {
+        if (-not $logged) { Say "paused (outputs/.paused): waiting quietly"; $logged = $true }
+        Start-Sleep -Seconds 10
+    }
+    if ($logged -and -not (Test-Path $stoppedFile)) { Say "resumed (outputs/.paused removed)" }
+}
 
 if ($Status) {
     $alive = (Test-Path $pidFile) -and (Alive (Get-Content $pidFile -ErrorAction SilentlyContinue))
@@ -164,11 +174,20 @@ function Rebuild-Enriched {
 
 $firstPass = $true
 while ($true) {
+    if (Test-Path $stoppedFile) { Say "stopped flag (outputs/.stopped) present: exiting"; break }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { Say "stopped flag (outputs/.stopped) present: exiting"; break }
     $crams = @(Get-ChildItem $ArchiveDir -Filter "*.wra.cram" -File -ErrorAction SilentlyContinue | Sort-Object Name)
     $didAny = $false
     foreach ($cram in $crams) {
+        if (Test-Path $stoppedFile) { break }
+        Wait-IfPaused
+        if (Test-Path $stoppedFile) { break }
         if (Process-OneSample $cram) { $didAny = $true }
     }
+    if (Test-Path $stoppedFile) { Say "stopped flag (outputs/.stopped) present: exiting"; break }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { Say "stopped flag (outputs/.stopped) present: exiting"; break }
     $enrichedIndex = Join-Path $repo (Join-Path $OutRoot "out_enriched\index.html")
     $srcRes = Join-Path $repo (Join-Path $OutRoot "out\results.json")
     $dstRes = Join-Path $repo (Join-Path $OutRoot "out_enriched\results.json")
@@ -190,6 +209,11 @@ while ($true) {
     }
     $firstPass = $false
     if (-not $Watch) { break }
-    Start-Sleep -Seconds $PollSeconds
+    $slept = 0
+    while ($slept -lt $PollSeconds) {
+        if (Test-Path $stoppedFile) { break }
+        Start-Sleep -Seconds ([math]::Min(10, $PollSeconds - $slept))
+        $slept += 10
+    }
 }
 Remove-Item $pidFile -ErrorAction SilentlyContinue

@@ -21,6 +21,9 @@ $tmpRoot = Join-Path $outDir "_tmp"
 New-Item -ItemType Directory -Force $outDir, $tmpRoot | Out-Null
 $pidFile = Join-Path $outDir "longread-runner.pid"
 $logFile = Join-Path $outDir "longread-runner.log"
+$pausedFile = Join-Path $repo "outputs\.paused"
+$stoppedFile = Join-Path $repo "outputs\.stopped"
+$modeFile = Join-Path $repo "outputs\.bandwidth_mode"
 $engineImg = "dformoso/wallaby-engine:2026.12"
 $refInContainer = "/work/indexes/hg38-977b85a30d/hg38.analysisSet.noEBV.fa"
 $cgiBedIn = "/wallaby/data/annotation/hg38.cpgIslandExt.bed"
@@ -138,30 +141,52 @@ $roiMount = "${RoiDir}:/roi"
 $outRel = $OutRoot.Replace("\", "/")
 $dlName = "wallaby-longread-dl"
 
+function Is-FullBandwidth247 {
+    if (-not (Test-Path $modeFile)) { return $false }
+    try { return ((Get-Content -Path $modeFile -Raw -ErrorAction Stop).Trim().ToLower() -eq "full_24_7") } catch { return $false }
+}
 function Is-DayWindow {
+    if (Is-FullBandwidth247) { return $false }
     $h = (Get-Date).Hour
     if ($DayStartHour -lt $DayEndHour) { return ($h -ge $DayStartHour) -and ($h -lt $DayEndHour) }
     return ($h -ge $DayStartHour) -or ($h -lt $DayEndHour)
 }
+function Wait-IfPaused {
+    $logged = $false
+    while ((Test-Path $pausedFile) -and -not (Test-Path $stoppedFile)) {
+        if (-not $logged) { Say "Paused (outputs/.paused): waiting quietly"; $logged = $true }
+        Start-Sleep -Seconds 10
+    }
+    if ($logged -and -not (Test-Path $stoppedFile)) { Say "Resumed (outputs/.paused removed)" }
+}
 function Wait-ForNight {
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { return }
     if (-not $NightOnly) { return }
     $announced = $false
-    while (Is-DayWindow) {
+    while ((Is-DayWindow) -and -not (Test-Path $stoppedFile)) {
+        Wait-IfPaused
+        if (Test-Path $stoppedFile) { return }
+        if (-not (Is-DayWindow)) { break }
         if (-not $announced) {
             Say ("Daytime window ({0:D2}:00-{1:D2}:00): sleeping until {1:D2}:00 so total pipeline download stays <= 50 Mbps" -f $DayStartHour, $DayEndHour)
             $announced = $true
         }
-        Start-Sleep -Seconds 60
+        Start-Sleep -Seconds 30
     }
 }
 
 foreach ($r in $runs) {
+    if (Test-Path $stoppedFile) { Say "Stopped flag (outputs/.stopped) present: exiting"; break }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { Say "Stopped flag (outputs/.stopped) present: exiting"; break }
     $acc = $r.accession
     $sdir = Join-Path $outDir $acc
     $doneJson = Join-Path $sdir "longread.json"
     if (Test-Path $doneJson) { continue }
     if (-not $r.url) { Say "[$acc] SKIP no URL"; continue }
     Wait-ForNight
+    if (Test-Path $stoppedFile) { Say "Stopped flag (outputs/.stopped) present: exiting"; break }
     New-Item -ItemType Directory -Force $sdir | Out-Null
     $leaf = if ($r.source_kind -eq "sra") { "$acc.sra" } else { ($r.url -split "/")[-1] }
     $dlDir = "/work/longread_tmp/$acc"
@@ -185,8 +210,25 @@ foreach ($r in $runs) {
             $dlArgs = @("run", "--rm", "--name", $dlName, "-v", $workMount, "--entrypoint", "aria2c", $engineImg) + $ariaArgs
             $dlProc = Start-Process -FilePath "docker" -NoNewWindow -PassThru -RedirectStandardOutput $dlLog -RedirectStandardError (Join-Path $sdir "download.err.log") -ArgumentList $dlArgs
             $pausedForDay = $false
+            $stoppedRun = $false
             while (-not $dlProc.HasExited) {
-                Start-Sleep -Seconds 30
+                Start-Sleep -Seconds 10
+                if ((Test-Path $stoppedFile) -and -not $dlProc.HasExited) {
+                    docker stop -t 15 $dlName 2>$null | Out-Null
+                    $dlProc.WaitForExit(20000) | Out-Null
+                    $keepPartial = $true
+                    $stoppedRun = $true
+                    Say "[$acc] stopped aria2c (outputs/.stopped); partial kept in $dlDir"
+                    break
+                }
+                if ((Test-Path $pausedFile) -and -not $dlProc.HasExited) {
+                    docker stop -t 15 $dlName 2>$null | Out-Null
+                    $dlProc.WaitForExit(20000) | Out-Null
+                    $pausedForDay = $true
+                    $keepPartial = $true
+                    Say "[$acc] paused aria2c (outputs/.paused); partial kept in $dlDir"
+                    break
+                }
                 if ($NightOnly -and (Is-DayWindow) -and -not $dlProc.HasExited) {
                     docker stop -t 15 $dlName 2>$null | Out-Null
                     $dlProc.WaitForExit(20000) | Out-Null
@@ -196,6 +238,7 @@ foreach ($r in $runs) {
                     break
                 }
             }
+            if ($stoppedRun) { $dlFailed = $true; break }
             if ($pausedForDay) { continue }
             $keepPartial = $false
             if ($dlProc.ExitCode -ne 0) {
@@ -207,7 +250,10 @@ foreach ($r in $runs) {
             }
             break
         }
+        if (Test-Path $stoppedFile) { break }
         if ($dlFailed) { continue }
+        Wait-IfPaused
+        if (Test-Path $stoppedFile) { $keepPartial = $true; break }
         $mmFlag = if (Test-Path (Join-Path $repo "data\mmseqs2_db\wallaby_nt_v2.dbtype")) { @("--mmseqs-db", "/wallaby/data/mmseqs2_db/wallaby_nt_v2") } else { @() }
         Say "[$acc] running wallaby longread-scan (platform=$($r.modality), threads=$Threads)"
         docker run --rm --cpus=$Threads --memory=20g -e PYTHONPATH=/wallaby `
