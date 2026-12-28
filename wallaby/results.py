@@ -20,7 +20,7 @@ from collections import Counter
 
 from .ageing import canonical_kind, compute_ageing
 from .pack import pack
-from .rank import LABELS, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers, resolved
+from .rank import LABELS, TIER_SCHEMA, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers, resolved
 from .significance import chain_reach, log10_chains
 
 VERSION = 3
@@ -179,8 +179,8 @@ def cohort_summary(transfers, samples, tables):
 
 
 def describe(transfers, donor, recipient, samples, loci=(), annotated=True, labels=None):
-    """The headline of the page and the sentence under it. The headline counts the insertions that are confirmed or probable;
-    the weaker ones are in the sentence, so that a long tail of weak calls does not make the first figure look bigger."""
+    """The headline of the page and the sentence under it. The headline counts Tier 1–2 (Complete + Strong) insertions;
+    lower-tier and blocked calls are summarized in the sentence so a long tail never inflates the headline figure."""
     if not transfers:
         if loci:
             return (f"No gene transfers from {donor} found",
@@ -188,7 +188,8 @@ def describe(transfers, donor, recipient, samples, loci=(), annotated=True, labe
                     f"places, so none counts as a transfer.")
         return f"No gene transfers from {donor} found", "No place in the genome has enough reads from both genomes."
     sure = [each for each in transfers if each["tier"] <= 2]
-    weaker = len(transfers) - len(sure)
+    lower = [each for each in transfers if each["tier"] in (3, 4)]
+    blocked = [each for each in transfers if each["tier"] == 5]
     top = transfers[0]
     if sure:
         positive = {name for each in sure for name in each["samples"]}
@@ -201,11 +202,21 @@ def describe(transfers, donor, recipient, samples, loci=(), annotated=True, labe
         else:
             only = named.get(next(iter(counts), ""), donor) if len(named) > 1 else donor
             headline = f"{len(sure):,} putative {only} gene transfer{'s' * (len(sure) > 1)} into {recipient}, in {where}"
-        sentence = f"{weaker:,} more {'is' if weaker == 1 else 'are'} only possible or weak. " if weaker else ""
+        parts = []
+        if lower:
+            parts.append(f"{len(lower):,} moderate or low")
+        if blocked:
+            parts.append(f"{len(blocked):,} blocked")
+        sentence = (f"{' and '.join(parts)} more. " if parts else "")
     else:
-        headline = f"No confirmed or probable {donor} gene transfers found"
-        sentence = (f"{len(transfers):,} place{'s' * (len(transfers) > 1)} {'has' if len(transfers) == 1 else 'have'} weaker "
-                    "evidence (possible or weak). ")
+        headline = f"No Tier 1–2 {donor} gene transfers found"
+        parts = []
+        if lower:
+            parts.append(f"{len(lower):,} moderate or low")
+        if blocked:
+            parts.append(f"{len(blocked):,} blocked")
+        detail = f" ({', '.join(parts)})" if parts else ""
+        sentence = f"{len(transfers):,} place{'s' * (len(transfers) > 1)} {'has' if len(transfers) == 1 else 'have'} lower-tier or blocked evidence{detail}. "
     if top.get("genes"):
         place = f"in {top['genes']} on {top['chr']}"
     else:
@@ -646,6 +657,7 @@ def assemble(found):
             "dataset": found.dataset, "library": found.library, "note": RNA_NOTE if found.library == "rna" else "",
             **({"dataset_title": found.dataset_title} if getattr(found, "dataset_title", "") else {}),
             "warnings": warnings, "calling": asdict(found.calling), "annotated": found.genes is not None,
+            "tier_schema": TIER_SCHEMA,
             "tiers": legend(found.calling),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "finished": not any(each.get("stage") not in ("done", "failed") for each in samples),
@@ -962,6 +974,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                                   samples, loci, meta.get("annotated", True), labels or None)
     meta["headline"] = headline
     meta["summary"] = sentence
+    meta["tier_schema"] = TIER_SCHEMA
     meta["tiers"] = legend(calling)
     meta["generated"] = datetime.now().astimezone().isoformat(timespec="seconds")
     document["ageing"] = compute_ageing(document)
@@ -1022,10 +1035,10 @@ def write(results, folder):
                   "; ".join(each["why"])] for each in results["transfers"]])
     write_table(os.path.join(folder, "samples.csv"),
                 ["sample", "accession", "stage", "input_gb", "sequenced_pairs", "viral_pairs", "viral_fraction", "insertions",
-                 "confirmed", "probable", "possible", "weak"],
+                 "tier1_complete", "tier2_strong", "tier3_moderate", "tier4_low", "tier5_blocked"],
                 [[each["name"], each.get("accession", ""), each.get("stage", ""), each.get("input_gb") or "",
                   each.get("sequenced", ""), each.get("donor_pairs", ""), each.get("viral_fraction", ""),
-                  len(each.get("insertions", [])), *(each.get("tiers", {}).get(str(tier), "") for tier in (1, 2, 3, 4))]
+                  len(each.get("insertions", [])), *(each.get("tiers", {}).get(str(tier), "") for tier in (1, 2, 3, 4, 5))]
                  for each in results["samples"]])
     rows = []
     for each in results["loci"]:

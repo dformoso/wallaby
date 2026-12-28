@@ -74,10 +74,23 @@ def plain_numbers(page_text):
 def counted(document, ask):
     """How many insertions the results have for what a number of the page says that it counts, from the document alone."""
     asked, rows = dict(parse_qsl(ask)), document["transfers"]
-    levels = {each["id"]: 4 if each.get("tier") and each.get("significant") is False else each.get("tier") for each in rows}
+    levels = {each["id"]: 5 if each.get("tier") == 5 else 4 if each.get("tier") and each.get("significant") is False else each.get("tier") for each in rows}
     if any(levels.values()):
         have = set(levels.values())
-        wanted = {1, 2, 3, 4} if asked.get("tier") == "all" else {int(asked["tier"])} if "tier" in asked else {3} if 3 in have and not have & {1, 2} else {1, 2}
+        five = document.get("meta", {}).get("tier_schema") == 5 or len(document.get("meta", {}).get("tiers") or []) >= 5 or 5 in have
+        all_t = {1, 2, 3, 4, 5} if five else {1, 2, 3, 4}
+        if asked.get("tier") == "all":
+            wanted = all_t
+        elif "tier" in asked:
+            wanted = {int(asked["tier"])}
+        elif have & {1, 2}:
+            wanted = {1, 2}
+        elif 3 in have:
+            wanted = {3}
+        elif five and 4 in have:
+            wanted = {4}
+        else:
+            wanted = {1, 2}
         rows = [each for each in rows if levels[each["id"]] in wanted]
     if asked.get("caution") == "held":  # the calls that the engine's checks lowered (docs/results-format.md: held)
         rows = [each for each in rows if each.get("held") in (1, 2)]
@@ -393,7 +406,11 @@ def check_document(doc):
     need(isinstance(meta.get("annotated"), bool) and isinstance(meta.get("finished"), bool), "meta.annotated and meta.finished are booleans")
     need(number(meta.get("calling", {}).get("alpha")), "meta.calling.alpha is a number")
     tiers = meta.get("tiers", [])
-    need([each.get("tier") for each in tiers] == [1, 2, 3, 4] and all(isinstance(each.get("label"), str) and isinstance(each.get("rule"), str) for each in tiers), "meta.tiers has the four tiers, with label and rule")
+    tier_nums = [each.get("tier") for each in tiers]
+    five_tier = meta.get("tier_schema") == 5 or tier_nums == [1, 2, 3, 4, 5]
+    valid_tiers = (1, 2, 3, 4, 5) if five_tier else (1, 2, 3, 4)
+    need(tier_nums == list(valid_tiers) and all(isinstance(each.get("label"), str) and isinstance(each.get("rule"), str) for each in tiers),
+         "meta.tiers has the expected tiers, with label and rule")
 
     donor = doc.get("donor", {})
     need(isinstance(donor.get("name"), str) and isinstance(donor.get("length"), int) and donor["length"] > 0 and isinstance(donor.get("circular"), bool), "donor has name, length, circular")
@@ -445,10 +462,10 @@ def check_document(doc):
             need(isinstance(locus.get("viruses"), dict) and set(locus["viruses"]) <= set(lengths), f"locus {locus.get('key')} has its viruses")
         need(all(each[0] in (0, 1, 2, 3) for each in locus.get("detail", [])), f"locus {locus.get('key')} has pair kinds 0 to 3")
 
-    own_tiers = {name: {1: 0, 2: 0, 3: 0, 4: 0} for name in names}
+    own_tiers = {name: {t: 0 for t in valid_tiers} for name in names}
     for each in transfers:
         label = f"transfer {each.get('id')}"
-        need(each.get("tier") in (1, 2, 3, 4) and each.get("tier_label") == tiers[each["tier"] - 1]["label"] if each.get("tier") in (1, 2, 3, 4) and tiers else False, f"{label} has a tier and its label")
+        need(each.get("tier") in valid_tiers and each.get("tier_label") == tiers[each["tier"] - 1]["label"] if each.get("tier") in valid_tiers and tiers else False, f"{label} has a tier and its label")
         need(each.get("chr") in chromosomes and isinstance(each.get("start"), int) and each["start"] <= each.get("stop", -1), f"{label} has a place")
         need(isinstance(each.get("samples"), list) and each.get("n_samples") == len(each.get("samples", [])) and set(each.get("samples", [])) <= set(names), f"{label} has samples")
         need(all(key in keys for key in each.get("loci", [])) and each.get("loci"), f"{label} has loci that exist")
@@ -468,13 +485,13 @@ def check_document(doc):
         need(isinstance(each.get("flags"), list) and all(isinstance(flag.get("code"), str) and isinstance(flag.get("text"), str) for flag in each["flags"]), f"{label}.flags are {{code, text}}")
         need(isinstance(each.get("significant"), bool) and number(each.get("log10_e")) and isinstance(each.get("chance"), str), f"{label} has significant, log10_e and chance")
         if not each.get("significant", True):
-            need(each.get("tier") == 4 and any(flag["code"] == "could_be_chance" for flag in each.get("flags", [])), f"{label} is not significant, so it is tier 4 and carries the caution")
+            need(each.get("tier") in ((4, 5) if five_tier else (4,)) and any(flag["code"] == "could_be_chance" for flag in each.get("flags", [])), f"{label} is not significant, so it is tier 4 (or blocked tier 5) and carries the caution")
         rows = each.get("by_sample", [])
         need({row.get("sample") for row in rows} == set(each.get("samples", [])), f"{label}.by_sample covers its samples")
         for row in rows:
-            need(row.get("tier") in (1, 2, 3, 4) and number(row.get("log10_e")) and row.get("locus") in keys and isinstance(row.get("fragments"), int), f"{label}.by_sample has a tier of its own, log10_e and a locus")
+            need(row.get("tier") in valid_tiers and number(row.get("log10_e")) and row.get("locus") in keys and isinstance(row.get("fragments"), int), f"{label}.by_sample has a tier of its own, log10_e and a locus")
             need(row.get("breakpoint") is None or isinstance(row["breakpoint"].get("recipient"), int), f"{label}.by_sample breakpoint")
-            if row.get("sample") in own_tiers and row.get("tier") in (1, 2, 3, 4):
+            if row.get("sample") in own_tiers and row.get("tier") in valid_tiers:
                 own_tiers[row["sample"]][row["tier"]] += 1
         for model in each.get("gene_models", []):
             need(isinstance(model.get("name"), str) and model.get("start") <= model.get("end") and all(first <= last for first, last in model.get("exons", [])), f"{label} has gene models")
@@ -707,11 +724,11 @@ def test_the_scenes_cover_what_the_page_has_to_show(made):
 
     cohort, weak, empty, failures, plain = load("cohort"), load("weak"), load("empty"), load("failures"), load("unannotated")
     tiers = {each["tier"] for each in cohort["transfers"]}
-    assert tiers == {1, 2, 3, 4} and len(cohort["samples"]) >= 30
+    assert {1, 2, 3, 4} <= tiers <= {1, 2, 3, 4, 5} and len(cohort["samples"]) >= 30
     assert any(not each["significant"] for each in cohort["transfers"]), "some place is not significant"
     assert any(not each["significant"] for each in cohort["loci"])
     assert any(each["key"] not in {key for found in cohort["transfers"] for key in found["loci"]} for each in cohort["loci"]), "some locus makes no transfer"
-    assert {each["tier"] for each in weak["transfers"]} <= {3, 4} and weak["transfers"], "nothing is confirmed or probable"
+    assert {each["tier"] for each in weak["transfers"]} <= {3, 4, 5} and weak["transfers"], "nothing is high confidence (tier 1-2)"
     assert empty["transfers"] == [] and empty["loci"]
     assert any(key not in {each["name"] for each in failures["samples"]} for key in failures["failures"]), "a failure that belongs to the run"
     assert plain["meta"]["annotated"] is False
@@ -791,4 +808,25 @@ def test_donors_line_caps_at_ten_donors():
     out = report.donors_line(doc, shown)
     assert out.count('data-plain="donor=') == 10
     assert "+5 more donors" in out
+
+
+def test_five_tier_prelude_level_and_never_auto_opens_tier_5():
+    from wallaby.rank import legend
+    doc = tiny()
+    doc["meta"]["tier_schema"] = 5
+    doc["meta"]["tiers"] = legend()
+    # Tier 5 stays level 5 even when significant is False
+    assert report.level({"tier": 5, "significant": False}) == 5
+    assert report.level({"tier": 1, "significant": False}) == 4
+    # Fallback order: (1, 2) -> (3,) -> (4,), NEVER auto-opens Tier 5
+    doc["transfers"][0].update(tier=4, tier_label="Tier 4 · Low")
+    text4 = report.prelude(doc)
+    assert "low-support insertion" in text4 and "MCL1" in text4
+    assert plain_numbers(text4) == {"": 1, "tier=1": 0, "tier=2": 0, "tier=3": 0, "tier=4": 1, "tier=5": 0}
+    # Only Tier 5 present -> NEVER auto-opened!
+    doc["transfers"][0].update(tier=5, tier_label="Tier 5 · Blocked", significant=False)
+    text5 = report.prelude(doc)
+    assert "No clean biological insertion found" in text5 and "MCL1" not in text5
+    assert plain_numbers(text5) == {"tier=1": 0, "tier=2": 0, "tier=3": 0, "tier=4": 0, "tier=5": 1}
+    assert report.main_levels([{"tier": 5}], five_tier=True) == (1, 2)
 

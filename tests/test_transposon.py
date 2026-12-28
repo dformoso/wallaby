@@ -197,12 +197,12 @@ def test_dfam_line_r1_l2_cr1_and_class_profiles():
     }
     fp_r1 = fingerprint_transfer(r1_tr, r1_contig)
     assert fp_r1["family"] == "LINE (R1)" and fp_r1["terminal"] == "polyA"
-    assert fp_r1["expected_tsd"] == [7, 20] and fp_r1["observed_tsd_bp"] == 10 and fp_r1["tsd_match"] is True
+    assert fp_r1["expected_tsd"] == [5, 20] and fp_r1["observed_tsd_bp"] == 10 and fp_r1["tsd_match"] is True
     assert fp_r1["left_at_end"] is False and fp_r1["right_at_end"] is False and fp_r1["termini_ok"] is False
     assert fp_r1["verdict"] == "internal_fragment"
-    assert all("TIR/LTR" not in n for n in fp_r1["notes"]) and any("5'/3' end" in n for n in fp_r1["notes"])
+    assert all("TIR/LTR" not in n for n in fp_r1["notes"]) and any("3' poly(A)" in n for n in fp_r1["notes"])
 
-    # L2 (tick) LINE/L2 — L at 3' end (4011/4011), R internal (3984): note distinguishes L matched vs R internal, never calls it TIR/LTR
+    # L2 (tick) LINE/L2 — minus-strand 3' poly(A) end at L (4011/4011) with 5' truncation at R (3984) and 11 bp TSD (canonical TPRT)
     l2_contig = {"name": "DF007626884", "label": "DF007626884", "kind": "foreign_euk_te", "length": 4011, "genes": [], "info": {"Class": "LINE/L2."}}
     l2_tr = {
         "virus": "DF007626884",
@@ -213,17 +213,163 @@ def test_dfam_line_r1_l2_cr1_and_class_profiles():
         ],
     }
     fp_l2 = fingerprint_transfer(l2_tr, l2_contig)
-    assert fp_l2["left_at_end"] is True and fp_l2["right_at_end"] is False and fp_l2["termini_ok"] is False
-    assert fp_l2["observed_tsd_bp"] == 11 and fp_l2["tsd_match"] is True
-    assert any("Left join matches 5'/3' end" in n and "right join is an internal break" in n for n in fp_l2["notes"])
+    assert fp_l2["left_at_end"] is True and fp_l2["right_at_end"] is False and fp_l2["termini_ok"] is True
+    assert fp_l2["observed_tsd_bp"] == 11 and fp_l2["tsd_match"] is True and fp_l2["verdict"] == "canonical_transposition"
+    assert any("3' poly(A)" in n and "5' truncation" in n for n in fp_l2["notes"])
     assert all("TIR/LTR" not in n for n in fp_l2["notes"])
+
+    # 5' end matched but 3' poly(A) internal: partial-end note never says TIR/LTR
+    l2_5p_only = {
+        "virus": "DF007626884",
+        "breakpoint": {"recipient": 35867081, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "DF007626884", "split": 9},
+        "joins": [
+            {"recipient": 35867081, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "DF007626884", "split": 9},
+            {"recipient": 35867071, "donor": 2000, "flank": "R", "orientation": "+", "donor_chrom": "DF007626884", "split": 11},
+        ],
+    }
+    fp_l2_5p = fingerprint_transfer(l2_5p_only, l2_contig)
+    assert fp_l2_5p["left_at_end"] is True and fp_l2_5p["right_at_end"] is False and fp_l2_5p["termini_ok"] is False
+    assert any("5' end matches element start" in n for n in fp_l2_5p["notes"]) and all("TIR/LTR" not in n for n in fp_l2_5p["notes"])
 
     # Additional Dfam 4.0 classes recognized without matching human DNA
     assert family_of("DF1", "DF1", {"Class": "Long terminal repeat of retrovirus-like element; None."})["terminal"] == "LTR"
     assert family_of("DF2", "DF2", {"Class": "DNA/TcMar-Fot1."})["tsd"] == (2, 2)
-    assert family_of("DF3", "DF3", {"Class": "DNA/PIF-Harbinger."})["tsd"] == (3, 3)
+    assert family_of("DF3", "DF3", {"Class": "DNA/PIF-Harbinger."})["tsd"] == (2, 3)
     assert family_of("DF4", "DF4", {"Class": "PLE/Chlamys."})["terminal"] == "polyA"
     assert family_of("DF5", "DF5", {"Class": "DNA/."})["terminal"] == "TIR"
     assert family_of("DF6", "DF6", {"Class": "LINE/RTE-X."})["terminal"] == "polyA"
     assert family_of("DF7", "DF7", {"Class": "Unknown/."}) is None
     assert family_of("sample_1", "human blood DNA") is None
+
+
+def test_family_of_isfinder_and_dfam_class_fallbacks():
+    # info["Family"] & _-delimited ISfinder names
+    assert family_of("IS1016_IS1595_IS1016", "IS1016", {"Family": "IS1595"})["family"] == "IS1595"
+    assert family_of("IS1016_IS1595_IS1016", "IS1016")["family"] == "IS1595"  # works even without info
+    assert family_of("IS982A_IS982_IS982", "IS982A")["tsd"] == (5, 9)
+    assert family_of("IS1221B_IS3_IS150", "IS1221B")["tsd"] == (3, 4)
+    assert family_of("IS4Sa_IS4_IS4Sa", "IS4Sa", {"Family": "IS4"})["tsd"] == (9, 13)
+    assert family_of("IS91A_IS91_IS91", "IS91A", {"Family": "IS91"})["tsd"] == (0, 0)
+    # Tn3-family natural elements do NOT inherit Tn3 lab-vector risk
+    assert family_of("Tn21_el", "Tn21", {"Family": "Tn3-family (Tn21)"})["vector_risk"] is False
+    assert family_of("Tn3", "Tn3")["vector_risk"] is True
+
+    # Generic Dfam class fallbacks (and wild DNA/PiggyBac. does not get vector_risk=True)
+    df_pb = family_of("DF007628387", "DF007628387", {"Class": "DNA/PiggyBac."})
+    assert df_pb["tsd"] == (4, 4) and df_pb["tsd_motif"] == "TTAA" and df_pb["vector_risk"] is False
+    assert family_of("DF000000121", "DF000000121", {"Class": "DNA/."})["terminal"] == "TIR"
+    assert family_of("DF000001090", "DF000001090", {"Class": "DNA/hAT-Ac."})["tsd"] == (8, 8)
+    assert family_of("DF000000001", "DF000000001", {"Class": "LTR/."})["terminal"] == "LTR"
+    assert family_of("DF000000002", "DF000000002", {"Class": "Long terminal repeat of retrovirus-like element; None."})["terminal"] == "LTR"
+    assert family_of("DF000000003", "DF000000003", {"Class": "LINE/CR1."})["terminal"] == "polyA"
+    assert family_of("DF000000004", "DF000000004", {"Class": "SINE/MIR."})["terminal"] == "polyA"
+    assert family_of("DF000000005", "DF000000005", {"Class": "RC/Helitron."})["tsd"] == (0, 0)
+    assert family_of("DF000000006", "DF000000006", {"Class": "PLE/Naiad."})["terminal"] == "polyA"
+    assert family_of("DF000001098", "DF000001098", {"Class": "Unknown/."}) is None
+
+
+def test_microhomology_slack_capped_at_4bp():
+    contig = {"name": "piggyBac", "label": "piggyBac", "kind": "transposon", "length": 2472, "genes": [], "info": {}}
+    # 18 bp host overlap with 15 bp MH MUST NOT pass as a 4 bp piggyBac TSD (old bug!)
+    tr_bad = {
+        "virus": "piggyBac",
+        "breakpoint": {"recipient": 1018, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "piggyBac", "split": 5, "microhomology": 8},
+        "joins": [
+            {"recipient": 1018, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "piggyBac", "split": 5, "microhomology": 8},
+            {"recipient": 1001, "donor": 2472, "flank": "R", "orientation": "+", "donor_chrom": "piggyBac", "split": 4, "microhomology": 7},
+        ],
+    }
+    fp_bad = fingerprint_transfer(tr_bad, contig)
+    assert fp_bad["observed_tsd_bp"] == 18 and fp_bad["tsd_match"] is False and fp_bad["verdict"] != "canonical_vector"
+
+    # 8 bp host overlap with 4 bp MH (cap = 4) -> 8 - 4 = 4 <= 4 passes; 9 bp fails
+    tr_ok = {
+        "virus": "piggyBac",
+        "breakpoint": {"recipient": 1008, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "piggyBac", "split": 5, "microhomology": 2},
+        "joins": [
+            {"recipient": 1008, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "piggyBac", "split": 5, "microhomology": 2},
+            {"recipient": 1001, "donor": 2472, "flank": "R", "orientation": "+", "donor_chrom": "piggyBac", "split": 4, "microhomology": 2},
+        ],
+    }
+    assert fingerprint_transfer(tr_ok, contig)["tsd_match"] is True
+
+
+def test_5prime_truncated_polya_line_and_consistent_notes():
+    line = {"name": "DF_L1", "label": "DF_L1", "kind": "foreign_euk_te", "length": 6000, "genes": [], "info": {"Class": "LINE/L1."}}
+    # Plus strand: 5' truncated at donor=3500 (L), 3' polyA end at donor=6000 (R), 14 bp TSD
+    tr_plus = {
+        "virus": "DF_L1",
+        "breakpoint": {"recipient": 2014, "donor": 3500, "flank": "L", "orientation": "+", "donor_chrom": "DF_L1", "split": 5},
+        "joins": [
+            {"recipient": 2014, "donor": 3500, "flank": "L", "orientation": "+", "donor_chrom": "DF_L1", "split": 5},
+            {"recipient": 2001, "donor": 6000, "flank": "R", "orientation": "+", "donor_chrom": "DF_L1", "split": 4},
+        ],
+    }
+    fp_p = fingerprint_transfer(tr_plus, line)
+    assert fp_p["left_at_end"] is False and fp_p["right_at_end"] is True
+    assert fp_p["termini_ok"] is True and fp_p["tsd_match"] is True and fp_p["verdict"] == "canonical_transposition"
+    assert all("TIR/LTR" not in n for n in fp_p["notes"])
+
+    # Minus strand: 3' polyA end at donor=6000 (L), 5' truncated at donor=4200 (R), 12 bp TSD
+    tr_minus = {
+        "virus": "DF_L1",
+        "breakpoint": {"recipient": 2012, "donor": 6000, "flank": "L", "orientation": "-", "donor_chrom": "DF_L1", "split": 5},
+        "joins": [
+            {"recipient": 2012, "donor": 6000, "flank": "L", "orientation": "-", "donor_chrom": "DF_L1", "split": 5},
+            {"recipient": 2001, "donor": 4200, "flank": "R", "orientation": "-", "donor_chrom": "DF_L1", "split": 4},
+        ],
+    }
+    fp_m = fingerprint_transfer(tr_minus, line)
+    assert fp_m["termini_ok"] is True and fp_m["tsd_match"] is True and fp_m["verdict"] == "canonical_transposition"
+
+    # Internal polyA break (neither end at 3' polyA) must NOT call it TIR/LTR
+    tr_int = {
+        "virus": "DF_L1",
+        "breakpoint": {"recipient": 2012, "donor": 2000, "flank": "L", "orientation": "+", "donor_chrom": "DF_L1", "split": 5},
+        "joins": [
+            {"recipient": 2012, "donor": 2000, "flank": "L", "orientation": "+", "donor_chrom": "DF_L1", "split": 5},
+            {"recipient": 2001, "donor": 4000, "flank": "R", "orientation": "+", "donor_chrom": "DF_L1", "split": 4},
+        ],
+    }
+    fp_int = fingerprint_transfer(tr_int, line)
+    assert fp_int["termini_ok"] is False and fp_int["verdict"] == "internal_fragment"
+    assert any("3' poly(A)" in n for n in fp_int["notes"]) and all("TIR/LTR" not in n for n in fp_int["notes"])
+
+    # TIR element with one end at terminus and one internal: note does not contradict left_at_end=True
+    ty = {"name": "Ty3", "label": "Ty3", "kind": "transposon", "length": 5351, "genes": [], "info": {}}
+    tr_one_end = {
+        "virus": "Ty3",
+        "breakpoint": {"recipient": 2005, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "Ty3", "split": 5},
+        "joins": [
+            {"recipient": 2005, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "Ty3", "split": 5},
+            {"recipient": 2001, "donor": 2500, "flank": "R", "orientation": "+", "donor_chrom": "Ty3", "split": 4},
+        ],
+    }
+    fp_oe = fingerprint_transfer(tr_one_end, ty)
+    assert fp_oe["left_at_end"] is True and fp_oe["right_at_end"] is False and fp_oe["termini_ok"] is False
+    assert any("One end matches the LTR terminus" in n for n in fp_oe["notes"])
+
+
+def test_zero_tsd_tes_support_canonical_scar():
+    for name, kind, length, info in (
+        ("IS605_el", "bacterial_mge", 1800, {"Family": "IS200/IS605"}),
+        ("IS1182_el", "bacterial_mge", 1600, {"Family": "IS1182"}),
+        ("IS110_el", "bacterial_mge", 1550, {"Family": "IS110"}),
+        ("Tn916", "bacterial_mge", 18000, {}),
+        ("DF_Hel", "foreign_euk_te", 4000, {"Class": "RC/Helitron."}),
+    ):
+        contig = {"name": name, "label": name, "kind": kind, "length": length, "genes": [], "info": info}
+        tr = {
+            "virus": name,
+            "breakpoint": {"recipient": 1000, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": name, "split": 5},
+            "joins": [
+                {"recipient": 1000, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": name, "split": 5},
+                {"recipient": 1001, "donor": length, "flank": "R", "orientation": "+", "donor_chrom": name, "split": 4},
+            ],
+        }
+        fp = fingerprint_transfer(tr, contig)
+        assert fp["observed_tsd_bp"] == 0 and fp["termini_ok"] is True and fp["tsd_match"] is True and fp["verdict"] == "canonical_transposition", name
+        # Large host overlap (10 bp) fails zero-TSD check
+        tr_wide = {**tr, "joins": [tr["joins"][0], {**tr["joins"][1], "recipient": 991}]}
+        fp_wide = fingerprint_transfer(tr_wide, contig)
+        assert fp_wide["observed_tsd_bp"] == 10 and fp_wide["tsd_match"] is False, name

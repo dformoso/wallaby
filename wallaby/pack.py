@@ -289,7 +289,7 @@ def genes_table(transfers):
     for transfer in transfers:
         position = transfer["breakpoint"]["recipient"] if transfer["breakpoint"] else transfer["start"]
         for name in dict.fromkeys(each for each in transfer.get("genes", "").split(", ") if each):
-            row = table.setdefault(name, {"gene": name, "n_transfers": 0, "n_samples": 0, "samples": set(), "transfers": [], "best_tier": 4, "positions": [], "where": Counter()})
+            row = table.setdefault(name, {"gene": name, "n_transfers": 0, "n_samples": 0, "samples": set(), "transfers": [], "best_tier": transfer["tier"], "positions": [], "where": Counter()})
             row["n_transfers"] += 1
             row["samples"].update(transfer["samples"])
             row["transfers"].append(transfer["id"])

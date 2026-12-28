@@ -73,7 +73,7 @@ def test_a_run_whose_only_sample_has_no_reads_of_the_donor_holds_every_insertion
     monkeypatch.setattr(generator, "result_of", without_donor)
     document = generator.SCENES["single"](random.Random("single 1"))
     held = [each for each in document["transfers"] if each.get("held")]
-    assert held and all(each["tier"] == 3 and each["held"] in (1, 2) for each in held)
+    assert held and all(each["tier"] == 5 and each["held"] in (1, 2) for each in held)
     assert all(any(flag["code"] == "donor_absent" for flag in each["flags"]) for each in held)
     assert document["cohort"]["by_tier"]["1"] == 0 and document["cohort"]["by_tier"]["2"] == 0
     loci = {each["key"]: each for each in document["loci"]}
@@ -101,7 +101,7 @@ def test_a_donor_is_in_a_sample_by_the_reads_that_score_30_or_more_and_not_by_al
     assert document["cohort"]["by_tier"]["1"] == 0 and document["cohort"]["by_tier"]["2"] == 0
     monkeypatch.setattr(generator, "result_of", with_depth(89531, 89531))  # and one that has the donor
     document = generator.SCENES["single"](random.Random("single 1"))
-    assert not [each for each in document["transfers"] if each.get("held")] and document["cohort"]["by_tier"] == {"1": 2, "2": 2, "3": 4, "4": 4}
+    assert not [each for each in document["transfers"] if each.get("held")] and document["cohort"]["by_tier"] == {"1": 0, "2": 4, "3": 3, "4": 5, "5": 0}
 
 
 def test_no_made_up_run_has_a_call_that_the_checks_lowered():
@@ -196,13 +196,15 @@ def test_rerank_updates_tables_cohort_screen_and_preserves_metadata():
     }
     rerank(document)
     by_chr = {t["chr"]: t for t in document["transfers"]}
+    assert document["meta"]["tier_schema"] == 5
+    assert [t["tier"] for t in document["meta"]["tiers"]] == [1, 2, 3, 4, 5]
     assert by_chr["chr1"]["tier"] == 1 and by_chr["chr1"]["te_fingerprint"]["verdict"] == "canonical_transposition"
-    assert by_chr["chr2"]["tier"] == 3 and by_chr["chr2"]["held"] == 1 and by_chr["chr2"]["virus"] == "L09137.2"
+    assert by_chr["chr2"]["tier"] == 5 and by_chr["chr2"]["held"] == 2 and by_chr["chr2"]["virus"] == "L09137.2"
     assert by_chr["chr2"]["human_repeat"]["name"] == "L1PA16"  # preserved without RepeatMasker BED
-    assert by_chr["chrM"]["tier"] == 3 and by_chr["chrM"]["held"] == 1
-    assert document["cohort"]["by_tier"] == {"1": 1, "2": 0, "3": 2, "4": 0}
+    assert by_chr["chrM"]["tier"] == 5 and by_chr["chrM"]["held"] == 2
+    assert document["cohort"]["by_tier"] == {"1": 1, "2": 0, "3": 0, "4": 0, "5": 2}
     assert document["cohort"]["cohort_target"] == 300
-    assert document["samples"][0]["tiers"] == {"1": 1, "2": 0, "3": 2, "4": 0}
+    assert document["samples"][0]["tiers"] == {"1": 1, "2": 0, "3": 0, "4": 0, "5": 2}
     assert document["samples"][0]["study"] == "PRJ1" and document["samples"][0]["donor_age"] == "45y"
     assert document["gene_info"] == {"RCOR3": {"name": "REST corepressor 3"}}
     assert {c["donor"]: c["insertions"] for c in document["screen"]["cells"]} == {"K03455.1": 1, "Tn3": 0, "L09137.2": 0}
@@ -493,3 +495,37 @@ def test_timeline_extends_open_jobs_to_now():
     ], now=120.5)
     assert out[0]["end"] == 50.0 and "live" not in out[0]
     assert out[1]["end"] == 120.5 and out[1]["live"] is True
+
+
+def test_rerank_preserves_clipped_mates_when_detail_stripped_and_writes_5tier_csv(tmp_path):
+    from wallaby.results import write
+
+    doc = {
+        "version": 3,
+        "meta": {"calling": {"alpha": 0.05}, "annotated": True, "finished": True},
+        "donor": {"name": "panel", "length": 1500, "circular": False, "genes": [],
+                  "contigs": [{"name": "IS1", "label": "IS1", "kind": "bacterial_mge", "length": 1500, "circular": False}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000]]},
+        "samples": [{"name": "S1", "stage": "done", "alone": 5}],
+        "transfers": [{
+            "id": 1, "rank": 1, "tier": 3, "chr": "chr1", "start": 1000, "stop": 1040,
+            "samples": ["S1"], "n_samples": 1, "loci": ["S1:1"], "reads": 4, "split": 0, "discordant": 4,
+            "score": 4.0, "confidence": "low", "donor": [1, 100], "virus": "IS1", "viruses": {"IS1": 4},
+            "genes": "", "where": "", "gene_models": [], "breakpoint": None, "joins": [],
+            "clipped_mates": True,
+        }],
+        "loci": [{
+            "id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 1000, "stop": 1040,
+            "reads": 4, "pairs": 4, "fragments": 4, "types": ["1Md_1Mr"], "kinds": {"1Md_1Mr": 4},
+            "split": 0, "discordant": 4, "shared": 0, "unique": 4, "score": 4.0, "confidence": "low",
+            "donor": [1, 100], "viruses": {"IS1": 4}, "breakpoints": [], "detail": [],
+        }],
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    rerank(doc)
+    tr = doc["transfers"][0]
+    assert tr["clipped_mates"] is True and tr["tier"] == 5 and tr["tier_label"] == "Tier 5 · Blocked"
+    assert "clipped_mates" in {f["code"] for f in tr["flags"]}
+    write(doc, tmp_path)
+    header = (tmp_path / "samples.csv").read_text(encoding="utf-8").splitlines()[0]
+    assert "tier1_complete,tier2_strong,tier3_moderate,tier4_low,tier5_blocked" in header

@@ -24,7 +24,8 @@ from .pack import pack, unpack
 SITE = Path(__file__).parent / "site"
 SLOT = re.compile(r"\{\{(\w+)\}\}")
 SHOWN = 10  # insertions listed in the plain-HTML answer
-LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
+LEVELS = {1: "Tier 1 · Complete", 2: "Tier 2 · Strong", 3: "Tier 3 · Moderate", 4: "Tier 4 · Low", 5: "Tier 5 · Blocked"}
+LEGACY_LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
 _REGEX_PREFIX_WORDS = frozenset({"return", "throw", "case", "delete", "void", "typeof", "yield", "await", "in", "instanceof", "new", "of", "do", "else", "export", "default", "extends"})
 _COND_WORDS = frozenset({"if", "while", "for", "with"})
 _REGEX_AFTER_PUNCT = frozenset("([{,;:=!?~&|^+-*%<>}")
@@ -360,18 +361,44 @@ def tidy(text):
     return re.sub(r"10\^(\d+)", lambda found: "10" + found[1].translate(SUPERSCRIPT), text or "")
 
 
+def _is_five_tier(results):
+    meta = results.get("meta") or {}
+    if meta.get("tier_schema") == 5:
+        return True
+    tiers = meta.get("tiers") or []
+    if len(tiers) >= 5 or any((t.get("tier") == 5) for t in tiers if isinstance(t, dict)):
+        return True
+    return any(isinstance(t, dict) and t.get("tier") == 5 for t in (results.get("transfers") or []))
+
+
+def _levels_map(results):
+    return LEVELS if _is_five_tier(results) else LEGACY_LEVELS
+
+
 def level(transfer):
-    """The evidence level of an insertion, 1 to 4, as the page has it: what chance explains is weak, whatever else is said of it. 0 without tiers."""
+    """The evidence level of an insertion, 1 to 5 (or 1 to 4 for legacy docs). Tier 5 (Blocked) stays 5 even when not significant; 0 without tiers."""
     tier = transfer.get("tier")
-    return 0 if tier not in LEVELS else 4 if transfer.get("significant") is False else tier
+    if tier not in LEVELS:
+        return 0
+    if tier == 5:
+        return 5
+    return 4 if transfer.get("significant") is False else tier
 
 
-def main_levels(transfers):
-    """The levels that the first table opens with: confirmed and probable, or the possible ones when there is nothing better. None: the document has no levels."""
+def main_levels(transfers, five_tier=None):
+    """The levels that the first table opens with: Tier 1–2, fallback Tier 3, then (for 5-tier) Tier 4; NEVER auto-opens Tier 5. None: no levels."""
     have = {level(each) for each in transfers}
     if transfers and have == {0}:
         return None
-    return (3,) if 3 in have and not have & {1, 2} else (1, 2)
+    if have & {1, 2}:
+        return (1, 2)
+    if 3 in have:
+        return (3,)
+    if five_tier is None:
+        five_tier = 5 in have
+    if five_tier and 4 in have:
+        return (4,)
+    return (1, 2)
 
 
 def prelude(results):
@@ -384,22 +411,35 @@ def prelude(results):
 
 def answer(results):
     transfers = sorted((each for each in results.get("transfers") or [] if isinstance(each, dict)), key=lambda each: each.get("rank") or 0)
-    samples, main = results.get("samples") or [], main_levels(transfers)
+    five = _is_five_tier(results)
+    lmap = _levels_map(results)
+    samples, main = results.get("samples") or [], main_levels(transfers, five_tier=five)
     shown = [each for each in transfers if main is None or level(each) in main]
     if not shown:
-        title = "No confirmed, probable or possible insertion" if transfers else "No putative insertion found"
-        return f"<h1>{title}</h1>" + (levels_line(transfers) if transfers else "")
+        if not transfers:
+            title = "No putative insertion found"
+        elif five:
+            title = "No clean biological insertion found"
+        else:
+            title = "No confirmed, probable or possible insertion"
+        return f"<h1>{title}</h1>" + (levels_line(transfers, lmap) if transfers else "")
     where = {name for each in shown for name in each.get("samples") or []}
-    kind = "possible" if main == (3,) else "putative"
+    if main == (3,):
+        kind = "moderate" if five else "possible"
+    elif main == (4,):
+        kind = "low-support"
+    else:
+        kind = "putative"
     in_who = "1 sample" if len(samples) == 1 else f'{len(where):,} of {plural(len(samples), "sample")}' if samples else plural(len(where), "sample")
     title = f"<h1><b data-plain=\"\">{len(shown):,}</b> {kind} insertion{'' if len(shown) == 1 else 's'} in {in_who}</h1>"
-    return title + (levels_line(transfers) if main else "") + donors_line(results, shown) + table(results, shown)
+    return title + (levels_line(transfers, lmap) if main else "") + donors_line(results, shown) + table(results, shown, lmap)
 
 
-def levels_line(transfers):
+def levels_line(transfers, lmap=None):
     """How many insertions there are at each evidence level."""
-    counts = {tier: sum(level(each) == tier for each in transfers) for tier in LEVELS}
-    return "<ul class=\"levels\">" + "".join(f"<li><b data-plain=\"tier={tier}\">{count:,}</b> {LEVELS[tier].lower()}</li>" for tier, count in counts.items()) + "</ul>"
+    lmap = lmap or (LEVELS if any(level(each) == 5 for each in transfers) else LEGACY_LEVELS)
+    counts = {tier: sum(level(each) == tier for each in transfers) for tier in lmap}
+    return "<ul class=\"levels\">" + "".join(f"<li><b data-plain=\"tier={tier}\">{count:,}</b> {lmap[tier].lower()}</li>" for tier, count in counts.items()) + "</ul>"
 
 
 def donor_labels(results):
@@ -435,8 +475,9 @@ def donors_line(results, shown):
     return "<ul class=\"levels\">" + "".join(items) + "</ul>"
 
 
-def table(results, shown):
+def table(results, shown, lmap=None):
     """The first insertions, with the columns of the page's own table."""
+    lmap = lmap or _levels_map(results)
     labels, loci = donor_labels(results), {each.get("key"): each for each in results.get("loci") or [] if isinstance(each, dict)}
     rows = []
     for each in shown[:SHOWN]:
@@ -445,7 +486,7 @@ def table(results, shown):
         pairs = int(pairs) if isinstance(pairs, (int, float)) and math.isfinite(pairs) else 0
         d_lbl = labels.get(each.get("virus")) or ""
         cells = [f"{samples[0]}{f' and {len(samples) - 1:,} more' if len(samples) > 1 else ''}" if samples else "", str(each.get("id", "")), each.get("chr") or "", f"{int(each.get('start') or 0):,}", f"{int(each.get('stop') or 0):,}",
-                 f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(d_lbl, d_lbl)] if labels else []), LEVELS.get(level(each), "")]
+                 f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(d_lbl, d_lbl)] if labels else []), lmap.get(level(each), "")]
         rows.append("<tr>" + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in cells) + "</tr>")
     heads = ["Sample", "Locus ID", "Chromosome", "Start", "End", "Read pairs that cross", "Gene", *(["Donor"] if labels else []), "Evidence"]
     more = f"<p>Top {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>.</p>" if len(shown) > SHOWN else ""
