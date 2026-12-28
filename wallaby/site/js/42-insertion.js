@@ -38,7 +38,7 @@ function mechBadge(tr) {
 }
 function readsStatusTag(tr) {
   const b = statusTag(tr), fp = resolveTeFp(tr), tx = b?.textContent ?? "";
-  if (!fp || fp.terminal === "none" || fp.vector_risk || (b && tx !== "TIR/LTR end" && tx !== "TSD + TIR ✓")) return b;
+  if (!fp || fp.terminal === "none" || fp.vector_risk || (b && !/^(TIR\/LTR end|TIR end|LTR end|1 end|TSD \+ (?:TIR|LTR) ✓)$/.test(tx))) return b;
   const mk = (s_, tp) => tipOn(h("small", { class: "dtag ok", tabindex: "0" }, s_), tp);
   if (/^canonical_/.test(fp.verdict ?? "")) return mk(`TSD + ${fp.terminal === "LTR" || fp.terminal === "TIR" ? fp.terminal : "5'/3' end"} ✓`, `Canonical (${termLbl(fp.terminal)})`);
   if (fp.verdict === "terminus_matched" || fp.termini_ok) {
