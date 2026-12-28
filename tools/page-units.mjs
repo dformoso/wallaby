@@ -860,7 +860,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       hotspots: [{ chr: "chr1", start: 1000, stop: 5300, transfers: [1, 2] }],
     });
     dom.overviewState.tab = "heatmap"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all" });
+    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
     assert.equal(ov.findAll(n => (n.attrs.class ?? "").includes("ic-bar")).length, 0, "no unused insight tier mini-bars in overviewBlock");
     assert.ok(ov.findAll(n => n.tag === "th" && n.attrs["data-col"] === "0").length >= 1, "heatmap column header carries data-col");
     assert.ok(ov.findAll(n => n.tag === "td" && n.attrs["data-col"] === "0").length >= 1, "heatmap cells carry data-col");
@@ -979,7 +979,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       loci: [locus],
     });
     dom.overviewState.tab = "signal"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all" });
+    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
     assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-funnel")).length, 0, "Signal & Cautions omits redundant Evidence tiers funnel SVG");
     assert.ok(!ov.textContent.includes("Evidence tiers"), "Signal & Cautions omits redundant Evidence tiers heading");
     assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-cautions")).length, 1, "Signal & Cautions renders top cautions SVG");
@@ -1036,7 +1036,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   });
   check("Loop 7 Evidence Map tab renders scatter SVG with points, alpha line, and accented rings", () => {
     dom.overviewState.tab = "scatter"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all" });
+    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
     const svg = ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("evidence-scatter"))[0];
     assert.ok(svg, "Evidence Map SVG rendered");
     assert.equal(svg.findAll(n => n.attrs.class === "ev-pt").length, 3, "plots all 3 transfers");
@@ -1184,7 +1184,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(cs.textContent.includes("Open Ageing Verdict page"));
 
     dom.overviewState.tab = "age"; dom.overviewState.collapsed = false;
-    const ov = dom.overviewBlock({ tier: "all" });
+    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
     assert.ok(ov.textContent.includes("Open the Ageing Verdict page"), "Overview age tab links to #/ageing instead of pooled scatter");
   });
   check("Live status.json telemetry updates #/run readings, KPI usage, active jobs, and charts across gaps", () => {
@@ -2367,7 +2367,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
       loci: [],
     });
-    const ov = dom.overviewBlock({ tier: "all" });
+    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
     ov.findAll(n => n.tag === "button" && n.textContent === "Chromosomes")[0].click();
     const bars = ov.findAll(n => n.attrs.class === "chr-bar");
     const chr12Bar = bars.find(n => (n.findAll(c => c.attrs.class === "chr-name")[0]?.textContent ?? "") === "12");
@@ -2464,7 +2464,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       loci: [],
     });
     dom.overviewState.tab = ""; dom.overviewState.collapsed = false; dom.overviewState.groupBy = "group"; dom.overviewState.expanded.clear();
-    const ov = dom.overviewBlock({ tier: "all" });
+    const ov = dom.overviewBlock({ tier: "all", tsd: "all" });
     const btn = ov.findAll(n => n.tag === "button" && n.attrs.class === "cm-expand")[0];
     assert.ok(btn, ".cm-expand button missing");
     assert.doesNotMatch(btn.textContent, /[▸▾]/, "triangle glyph must not appear");
@@ -2679,10 +2679,10 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const fSvg = famWide.findAll(n => n.tag === "svg")[0], fTrack = fSvg.findAll(n => n.tag === "rect" && n.attrs.fill === "var(--tint)")[0];
     assert.ok(Number(fSvg.attrs.width) - (Number(fTrack.attrs.x) + Number(fTrack.attrs.width)) > 118, `family bar right should grow beyond 118 for '10,000 (33 samples)'`);
     // [V2] drawGeneDonorHeatmap doesn't mutate selectGenes cache
-    const cached = dom.selectGenes({ tier: "all" }), firstBefore = cached[0].gene;
+    const cached = dom.selectGenes({ tier: "all", tsd: "all" }), firstBefore = cached[0].gene;
     const hmHost = new FakeNode("div"); hmHost.clientWidth = 900;
-    dom.drawGeneDonorHeatmap(hmHost, { tier: "all" }, dom.TRANSFERS, () => {});
-    assert.equal(dom.selectGenes({ tier: "all" })[0].gene, firstBefore);
+    dom.drawGeneDonorHeatmap(hmHost, { tier: "all", tsd: "all" }, dom.TRANSFERS, () => {});
+    assert.equal(dom.selectGenes({ tier: "all", tsd: "all" })[0].gene, firstBefore);
     // [V6] Between genes hidden when where=exon
     const hmExon = new FakeNode("div"); hmExon.clientWidth = 900;
     dom.drawGeneDonorHeatmap(hmExon, { tier: "all", where: "exon" }, [], () => {});
@@ -3866,16 +3866,22 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     });
     const byId = id => dom.TRANSFERS.find(t => t.id === id);
     same([dom.transferTsdEnds(byId(1)), dom.transferTsdEnds(byId(2)), dom.transferTsdEnds(byId(3))], ["tsd", "one_end", "none"]);
+    same(dom.select({}).map(t => t.id).sort((a, b) => a - b), [1, 2]);
+    same(dom.select({ tsd: "all" }).map(t => t.id).sort((a, b) => a - b), [1, 2, 3]);
     same(dom.select({ tsd: "tsd" }).map(t => t.id), [1]);
-    same(dom.select({ tsd: "tsd,one_end" }).map(t => t.id).sort((a, b) => a - b), [1, 2]);
     same(dom.select({ tsd: "none" }).map(t => t.id), [3]);
-    assert.equal(dom.tidy({ tsd: "tsd,one_end,none" }).tsd, "");
+    assert.equal(dom.tidy({ tsd: "tsd,one_end" }).tsd, "");
+    assert.equal(dom.tidy({ tsd: "tsd,one_end,none" }).tsd, "all");
+    assert.equal(dom.filterFrom(new URLSearchParams("tsd=all")).tsd, "all");
     assert.equal(dom.filterFrom(new URLSearchParams("tsd=one_end")).tsd, "one_end");
     assert.equal(dom.ofMap({ tsd: "tsd" }).tsd, "tsd");
     const box = dom.tsdChips({});
     for (const part of ["All 3", "TSD (both ends) 1", "1 end (LTR/TIR) 1", "None 1"]) {
       assert.ok(box.textContent.includes(part), `missing ${part} in ${box.textContent}`);
     }
+    const curOf = node => node.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]);
+    same(curOf(box), ["tsd", "one_end"]);
+    same(curOf(dom.tsdChips({ tsd: "all" })), ["all"]);
   });
 }
 

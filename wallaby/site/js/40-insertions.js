@@ -90,7 +90,7 @@ function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
     return empty("Nothing to list", done.length ? `${plural(done.length, "sample")} ${done.length === 1 ? "was" : "were"} checked. ${plural(sum(done, "donor_pairs"), "read pair")} reach ${MULTI ? "a donor" : DONOR.name}, and ${number(sum(done, "crossing"))} of them also match ${HOST()} DNA, but no place in the genome has enough of these to count as an insertion.` : "No sample has finished yet.");
   }
   if (!ways.length && TRANSFERS.length) { // nothing here at any level: then the way is out of this page
-    const all = count({}) ? {} : { tier: "all" };
+    const all = count({}) ? {} : count({ tsd: "all" }) ? { tsd: "all" } : { tier: "all", tsd: "all" };
     text.push("There is none at any evidence level.");
     ways.push({ filter: all, count: count(all), text: `the ${number(count(all))} of the whole run`, href: listHref(all) });
   }
@@ -264,7 +264,15 @@ function facetChips(enabled, label, fld, order, labels, tips, f, at, list, match
 const modChips = (f, at = listHref, list = "insertions") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_MOD.get(n) ?? "bulk") === k), k => activeModKeys().includes(k));
 const ctxChips = (f, at = listHref, list = "insertions") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (t, k) => t.v.samples.some(n => (SAMPLE_CTX.get(n) ?? "other") === k), k => activeCtxKeys().includes(k));
 const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PROOFS, "Proof", "proof", PROOF_ORDER, PROOF_LABEL, PROOF_TIPS, f, at, list, (t, k) => transferProofs(t).includes(k), k => TRANSFERS.some(t => transferProofs(t).includes(k)));
-const tsdChips = (f, at = listHref, list = "insertions") => facetChips(TRANSFERS.length > 0, "TSD & ends", "tsd", TSD_ORDER, TSD_LABEL, TSD_TIPS, f, at, list, (t, k) => t.v.tsdEnds === k, () => true);
+function tsdChips(filter, at = listHref, list = "insertions") {
+  if (!TRANSFERS.length) return null;
+  const f = tidy(filter), rest = without(f, "tsd"), cur = f.tsd === "all" ? [] : (tsdEndsOf(f) ?? []), allC = tidy({ ...f, tsd: MAIN_TSD ? "all" : "" });
+  const base = list === "insertions" ? select(rest) : null;
+  const nOf = k => (base ? base.filter(t => t.v.tsdEnds === k).length : sizeOf(list, { ...rest, tsd: k }));
+  return h("div", { class: "choice", role: "group", "aria-label": "TSD & ends" }, h("span", { class: "label" }, "TSD & ends"),
+    chip("All", { href: at(allC), count: base ? base.length : sizeOf(list, rest), current: f.tsd === "all" || (!MAIN_TSD && !f.tsd), key: "tsd-all", val: MAIN_TSD ? "all" : "", list }),
+    TSD_ORDER.map(k => mChip(TSD_LABEL[k] ?? k, "tsd", k, cur, f, at, nOf(k), { list, tip: TSD_TIPS[k] })));
+}
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
   return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
@@ -275,7 +283,7 @@ function filterBar(filter, { at = listHref } = {}) {
 
 // The answer in one line
 function headline() {
-  const rows = select({}), samples = unique(rows.flatMap(transfer => transfer.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(samples)} of ${plural(SAMPLES.length, "sample")}`;
+  const rows = select({ tsd: "all" }), samples = unique(rows.flatMap(transfer => transfer.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(samples)} of ${plural(SAMPLES.length, "sample")}`;
   if (!rows.length) return TRANSFERS.length ? "No confirmed, probable or possible insertion" : "No putative insertion found";
   return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
@@ -292,7 +300,7 @@ function datasetLine() {
 
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
-  root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
+  root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({ tsd: "all" }) }, headline()), datasetLine(),
     MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null));
   const warn = notices({ overview: true });
   if (warn) root.append(warn);
@@ -300,7 +308,7 @@ function viewInsertions(route) {
     root.append(filterBar(filter));
     const overview = overviewBlock(filter);
     if (overview) root.append(overview);
-    if (!select({}).length && sameFilter(filter, {})) root.append(insertionsTable(filter)); // nothing worth listing: the empty table says what there is
+    if (!select({ tsd: "all" }).length && sameFilter(filter, {})) root.append(insertionsTable(filter)); // nothing worth listing: the empty table says what there is
     else root.append(h("section", { class: "stack-s", "aria-label": "Putative insertions" }, listHead(filter), insertionsTable(filter)));
   } else root.append(insertionsTable(filter));
   return finish("Putative insertions", root, "insertions");
