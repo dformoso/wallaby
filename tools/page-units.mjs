@@ -3562,25 +3562,25 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     for (const n of early.findAll(() => true)) n.isConnected = true;
     dom.redrawAll();
     const earlyTxt = early.textContent;
-    assert.ok(early.findAll(n => n.attrs.id === "ageing-map").length === 1, "renders #ageing-map bridge block");
-    assert.ok(earlyTxt.includes("Does foreign DNA accelerate human ageing?") && earlyTxt.includes("1. First, prove our detectors work") && earlyTxt.includes("2. What counts here — and what stays separate") && earlyTxt.includes("3. Do foreign insertions rise with age?") && earlyTxt.includes("4. If not rising, how rare must they be?") && earlyTxt.includes("5. Do surviving insertions avoid critical DNA?") && earlyTxt.includes("6. Full breakdown across all calls"), "all 6 numbered narrative chapters present");
-    assert.ok(earlyTxt.includes("Clonal colonies / organoids") && earlyTxt.includes("1 WGA excl.") && earlyTxt.includes("Major driver ruled out"), "modality credit, WGA excl., and verdict rules shown");
+    assert.ok(early.findAll(n => n.attrs.class === "ag-rsvg").length === 1, "renders 4-node Logic Roadmap SVG");
+    assert.ok(earlyTxt.includes("Do foreign DNA insertions rise with age — and speed up ageing?") && earlyTxt.includes("1. Can we trust a zero?") && earlyTxt.includes("2. Question A: Do foreign insertions rise with age?") && earlyTxt.includes("3. Question B: Could they speed up ageing (vs harmless passengers)?") && earlyTxt.includes("4. Full Audit & Transparency"), "all 4 numbered visual-first sections present (legacy v1 fallback)");
+    assert.ok(earlyTxt.includes("Clonal colonies") && earlyTxt.includes("1 WGA excl.") && earlyTxt.includes("Scoped to LR/clonal (pending)") && earlyTxt.includes("0.10/cell · Cell-autonomous driver"), "modality credit, WGA excl., MEI LR scope, and Q-B thresholds shown");
     assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("#/insertions")).length >= 1, "links to #/insertions");
     assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("part=m-ageing")).length >= 1, "links to #/help?part=m-ageing");
-    assert.doesNotMatch(earlyTxt, /\b(?:Tier\s*[1-4]|T[1-4]|3-regime survivorship|Garwood UB)\b/, "early Ageing tab contains no jargon");
+    assert.doesNotMatch(earlyTxt, /\b(?:3-regime survivorship|Garwood UB)\b/, "early Ageing tab avoids raw stats jargon");
     const ovAge = new FakeNode("div"); ovAge.clientWidth = 900;
     dom.drawOverviewAge(ovAge);
     assert.ok(ovAge.textContent.includes("Open the Ageing Verdict page"), "Overview age preview links to #/ageing");
-    assert.ok(ovAge.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-ov-svg")).length === 1, "Overview age preview renders mini power curve SVG");
+    assert.ok(ovAge.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-ov-svg")).length === 1, "Overview age preview renders mini sufficiency ruler SVG");
 
-    // Populated ruled_out_minor + powered locus_selection + paired_strata state
+    // Populated ruled_out_minor + powered locus_selection + paired_strata state (legacy v1 fallback)
     dom.adopt({
       ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), virus: "fe1", samples: ["H1"], n_samples: 1 }]),
       donor: { name: "screen_v5", length: 16000, genes: [], contigs: baseContigs },
       samples: [{ name: "H1", stage: "done", modality: "hifi", sample_group: "primary_blood", donor_age_years: 70 }],
       ageing: {
         verdict: { status: "ruled_out_minor", headline: "Ruled out — fewer than 0.01 foreign insertions per cell by age 70", summary: "Cell-death-adjusted 95% upper limit is 0.006/cell." },
-        calibration: { passed: true, germline_mei_recall: 0.92, viral_pos_ctrl_ok: true },
+        calibration: { passed: true, germline_mei_recall: 0.92, germline_mei_pass: true, viral_pos_ctrl_ok: true },
         kpis: { n_eff_70: 600, n_eff_70_target: 600, n_eff_70_clonal: 100, n_eff_70_direct_lr: 500, foreign_k: 0, neg_ctrl_k: 0, n_samples_aged: 60, n_studies_paired: 1, slope_per_10y: 0, slope_p: 1, bound_method: "garwood_exact", ub95_70_lethal_adj: 0.006, ub95_70_lethal_50: 0.01 },
         paired_strata: [{ study: "S1", study_label: "S1 · blood (hifi)", modality: "hifi", n_samples: 20, n_donors: 20, n_eff_70: 200, foreign: { slope_per_10y: 0, ci95: [-0.01, 0.01], p: 1, hits_y: 0, hits_o: 0, young_rate: 0, old_rate: 0 }, neg_ctrl: { hits_y: 0, hits_o: 0 }, confounds: [] }],
         upper_bound_only_strata: [],
@@ -3594,7 +3594,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     dom.redrawAll();
     const popTxt = pop.textContent;
     assert.ok(popTxt.includes("Calibration passed ✓") && popTxt.includes("Harmless introns") && popTxt.includes("S1 · blood (hifi)"), "populated Ageing tab renders calibration, powered locus table, and paired strata");
-    assert.doesNotMatch(popTxt, /\b(?:Tier\s*[1-4]|T[1-4]|3-regime survivorship|Garwood UB)\b/, "populated Ageing tab contains no jargon");
+    assert.doesNotMatch(popTxt, /\b(?:3-regime survivorship|Garwood UB)\b/, "populated Ageing tab avoids raw stats jargon");
 
     // Methods includes #m-ageing with valid 1.08x SVG and link back to #/ageing
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
@@ -4486,9 +4486,188 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     assert.ok(sNode.textContent.includes("Tier 5 · Blocked"), "viewSample includes Tier 5 count");
     // CSS /* === tiers-ui === */ block <= 600 B and defines --t5, .blk, .sw.t5
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
-    const blk = css.slice(css.indexOf("/* === tiers-ui === */"));
+    const tStart = css.indexOf("/* === tiers-ui === */");
+    const tEnd = css.indexOf("/* ===", tStart + 1);
+    const blk = tStart < 0 ? "" : (tEnd > 0 ? css.slice(tStart, tEnd) : css.slice(tStart));
     assert.ok(blk.length > 0 && blk.length <= 600, `tiers-ui CSS block size ${blk.length} > 600 B`);
     assert.ok(blk.includes("--t5:") && blk.includes(".strength .blk") && blk.includes(".legend .sw.t5"), "tiers-ui CSS defines --t5, .blk, .sw.t5");
+  });
+}
+
+// === ageing-ui ===
+{
+  class N {
+    constructor(t, tx = "") { this.tag = t; this.text = tx; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 960; this.dataset = {}; this.open = false; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(k, fn) { (this.listeners[k] ??= []).push(fn); }
+    append(...xs) { for (const x of xs) if (x != null && x !== false) this.children.push(x instanceof N ? x : new N("#text", String(x))); }
+    appendChild(x) { this.append(x); return x; }
+    replaceChildren(...xs) { this.children = []; this.append(...xs); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(c => c.textContent).join(""); }
+    set textContent(v) { this.text = String(v); this.children = []; }
+    findAll(fn, out = []) { if (fn(this)) out.push(this); for (const c of this.children) c.findAll(fn, out); return out; }
+    scrollIntoView() { this.scrolled = true; }
+  }
+  const src41 = readFileSync(join(root, "wallaby/site/js/41-ageing.js"), "utf8");
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "41-ageing", "49-help"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const byId = new Map();
+  let lsTouched = false;
+  const ctx = {
+    console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: N,
+    requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: id => byId.get(id) ?? null, createElement: t => new N(t), createElementNS: (_, t) => new N(t), createTextNode: tx => new N("#text", tx), body: new N("body"), documentElement: Object.assign(new N("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1,
+    localStorage: { getItem: () => { lsTouched = true; return null; }, setItem: () => { lsTouched = true; } },
+    location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: id => byId.get(id) ?? null, say() {}, checking: false,
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__ag = { adopt, viewAgeing, drawOverviewAge, viewHelp, ageNorm, ageRulerSvg, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "ageing-ui.js" });
+  const agVm = ctx.__ag;
+  const runAg = (name, fn) => { try { fn(); } catch (e) { failures.push(`ageing-ui · ${name}: ${e.message}`); } };
+  const mount = node => { byId.clear(); for (const n of node.findAll(() => true)) { n.isConnected = true; if (n.attrs.id) byId.set(n.attrs.id, n); } agVm.redrawAll(); return node; };
+
+  const contigs = [
+    { name: "v1", label: "HIV-1", kind: "virus", length: 9181 },
+    { name: "fe1", label: "Mariner", kind: "foreign_euk_te", length: 1200 },
+    { name: "bm1", label: "IS1", kind: "bacterial_mge", length: 800 },
+    { name: "nc1", label: "Archaea", kind: "negative_control", length: 1000 },
+  ];
+  const v2Gathering = {
+    schema_version: 2,
+    verdict: {
+      status: "gathering_power", qa_status: "gathering_power", qb_status: "gathering_power",
+      qa_headline: "Still gathering single-cell power (1.7 of 600 age-70 cells)",
+      qb_headline: "Not yet powered to rule out ageing driver (0.10/cell)",
+      causal_boundary: "DNA sequencing bounds surviving cells; cannot exclude ~100% instant cell lysis prior to sampling.",
+      survivorship_caveat: "Clonal colonies cover dividing cells; HiFi covers non-dividing/senescent cells.",
+    },
+    calibration: { passed: true, viral_pos_ctrl_ok: true, germline_mei_recall: null, germline_mei_pass: false, mei_scope: "longread_pending", neg_ctrl_raw_k: 0, neg_ctrl_floor_ok: true },
+    kpis: {
+      n_eff_70: 1.7, n_eff_70_target: 600, n_eff_70_clonal: 1.7, n_eff_70_hifi: 0, n_eff_70_direct_lr: 0,
+      n_eff_60plus: 0.85, foreign_k: 0, foreign_k_60plus: 0, neg_ctrl_k: 0, neg_ctrl_raw_k: 0,
+      n_samples_aged: 1, n_studies_paired: 0, slope_per_10y: null, score_stat: null, score_p: null, mh_rr: null, mh_p: null,
+      ub95_70: 1.762, ub95_70_lethal_adj: 2.073, ub95_70_lethal_50: 3.524, ub95_70_clonal_adj: 2.073, ub95_70_direct_lr_adj: null,
+      ub95_60plus: 3.525, ub95_60plus_lethal_adj: 4.147, ub95_60plus_lethal_50: 7.05,
+    },
+    funnel: [7755, 47, 11, 1, 0],
+    bulk_lane: { n_samples_aged: 44, n_studies: 5, foreign_k_tier12: 3, vaf_available: false, hits: [{ id: 101, virus: "fe1", tier: 1, chr: "chr7", pos: 123456, genes: "EGFR", samples: ["B1"], ages: [72], vaf: null }] },
+    study_coverage: [
+      { study: "PRJNA1206464", label: "PRJNA1206464 · liver (Clonal)", tissue: "liver", modality: "clonal", role: "trend_eligible", n_donors: 6, n_donors_done: 1, n_done: 1, n_plan: 160, age_min: 19, age_max: 77, done_ages: [66], n_eff_70: 1.7, confounds: ["low_donor_n", "sequencer_by_donor"] },
+      { study: "PRJNA999", label: "PRJNA999 · blood (Bulk)", tissue: "blood", modality: "bulk", role: "bulk_clonal_lane", n_donors: 40, n_donors_done: 20, n_done: 20, n_plan: 40, age_min: 22, age_max: 88, done_ages: [25, 72], n_eff_70: 0, confounds: [] },
+    ],
+    slices: {
+      all: {},
+      "mod:clonal": { verdict: { status: "gathering_power", qa_status: "gathering_power", qb_status: "gathering_power", qa_headline: "Clonal slice: 1.7 cells", qb_headline: "Clonal testing" }, kpis: { n_eff_70: 1.7, n_eff_70_target: 600, n_eff_70_clonal: 1.7, n_eff_70_hifi: 0, n_eff_60plus: 0.85, foreign_k: 0, ub95_70_lethal_adj: 2.073, ub95_70_lethal_50: 3.524, ub95_60plus_lethal_adj: 4.147 } },
+      "mod:ont": { verdict: { status: "gathering_power", qa_status: "gathering_power", qb_status: "gathering_power", qa_headline: "ONT: 0 single-mol credit until duplex", qb_headline: "ONT uncalibrated" }, kpis: { n_eff_70: 0, n_eff_70_target: 600, n_eff_70_clonal: 0, n_eff_70_hifi: 0, n_eff_60plus: 0, foreign_k: 0, ub95_70_lethal_adj: null } },
+    },
+    paired_strata: [],
+    upper_bound_only_strata: [],
+    power_curve: { thresh_driver: 0.1, thresh_minor: 0.01, target: { n_eff_70: 600, ub95_70: 0.00499, ub95_70_lethal_adj: 0.00587, ub95_70_lethal_50: 0.00999 }, points: [{ n_eff_70: 1, ub95_70_lethal_adj: 3.524, ub95_70_lethal_50: 5.991 }, { n_eff_70: 600, ub95_70_lethal_adj: 0.00587, ub95_70_lethal_50: 0.00999 }], by_modality: [{ mod: "clonal", samples: 1, n_eff_70: 1.7 }, { mod: "hifi", samples: 0, n_eff_70: 0 }] },
+    locus_selection: { powered: false, min_hits_required: 30, n_hits: 0, ch_drivers_excluded: { count: 0 }, bins: [] },
+    mechanism_matrix: { rows: ["canonical_te", "break_capture", "chimera_artifact", "human_paralog", "unresolved"], cols: ["foreign_euk_te", "bacterial_mge", "virus", "negative_control"], all: [[0,0,5,0],[1,0,0,0],[0,2,0,0],[0,0,0,0],[0,0,0,0]], young: [[0,0,2,0],[0,0,0,0],[0,1,0,0],[0,0,0,0],[0,0,0,0]], old: [[0,0,3,0],[1,0,0,0],[0,1,0,0],[0,0,0,0],[0,0,0,0]] },
+  };
+  v2Gathering.slices.all = { verdict: v2Gathering.verdict, kpis: v2Gathering.kpis };
+
+  runAg("schema v2 full visual-first 4-section layout, zero localStorage, Roadmap, Funnel, Swimlane, Ruler, Bulk lane, Audit", () => {
+    assert.ok(!/\blocalStorage\b/.test(src41.replace(/\/\/.*$/gm, "")), "41-ageing.js must never touch localStorage");
+    lsTouched = false;
+    agVm.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(101, { tier: 1 }), virus: "fe1", samples: ["B1"], n_samples: 1 }, { ...engineCall(102, { tier: 1 }), virus: "v1", samples: ["V1"], n_samples: 1 }]),
+      donor: { name: "screen_v5", length: 16000, genes: [], contigs },
+      samples: [
+        { name: "C1", stage: "done", modality: "clonal", sample_group: "primary_liver", donor_age_years: 66 },
+        { name: "W1", stage: "queued", modality: "clonal", sample_group: "primary_liver", donor_age_years: 50, wga: true },
+        { name: "H1", stage: "queued", modality: "hifi", sample_group: "primary_blood", donor_age_years: 70 },
+        { name: "O1", stage: "queued", modality: "ont", sample_group: "primary_brain", donor_age_years: 75 },
+        { name: "B1", stage: "done", modality: "bulk", sample_group: "primary_blood", donor_age_years: 72 },
+      ],
+      ageing: v2Gathering,
+    });
+    const node = mount(agVm.viewAgeing({ query: new URLSearchParams() }).node);
+    assert.equal(lsTouched, false, "viewAgeing must not read or write localStorage");
+    const txt = node.textContent;
+
+    // Top strip: single-cell modality selector (excludes Bulk) + Why no Bulk?
+    const modGroup = node.findAll(n => n.attrs["aria-label"] === "Single-cell modality")[0];
+    const modLabels = modGroup.findAll(n => n.tag === "a").map(a => a.textContent);
+    assert.deepEqual(modLabels, ["All single-cell", "Clonal", "HiFi", "ONT"]);
+    assert.ok(modGroup.textContent.includes("? Why no Bulk?"), "inline Why no Bulk? visual present");
+
+    // 4-node clickable Roadmap SVG
+    const rNodes = node.findAll(n => n.attrs.class === "ag-rn");
+    assert.equal(rNodes.length, 4, "4 Roadmap nodes");
+    assert.deepEqual(rNodes.map(g => g.attrs["data-target"]), ["ageing-cal", "ageing-qa", "ageing-qb", "ageing-audit"]);
+    assert.ok(txt.includes("Verify our detectors before trusting a zero → measure if insertions rise with age → test if that load could plausibly speed up ageing"));
+    const auditFold = byId.get("ageing-audit-fold");
+    assert.equal(auditFold.open, false, "Sec 4 audit fold collapsed by default");
+    rNodes[3].listeners.click?.[0]?.() ?? rNodes[3].attrs.onclick?.();
+    assert.equal(auditFold.open, true, "clicking Roadmap node 4 opens Sec 4 fold");
+
+    // Dual-question hero: NO redundant SVG inside hero, shows both Age-70 & Age 60+ and 0.10/0.01 + causal_boundary
+    const hero = node.findAll(n => n.attrs.class === "ag-dual")[0];
+    assert.equal(hero.findAll(n => n.tag === "svg").length, 0, "no redundant SVG gauge inside hero");
+    assert.ok(hero.textContent.includes("Question A") && hero.textContent.includes("Question B") && hero.textContent.includes("Age-70 ceiling (15%)") && hero.textContent.includes("Age 60+ ceiling") && hero.textContent.includes("0.10/cell · Cell-autonomous driver") && hero.textContent.includes("0.01/cell · Paracrine/SASP co-factor") && hero.textContent.includes("instant cell lysis"));
+
+    // Section 1: 3 traffic-light gauges + 5-stage clickable funnel SVG + 4 modality cards
+    assert.ok(txt.includes("Scoped to LR/clonal (pending)") && txt.includes("0 raw Tier 1–2 alarms") && txt.includes("Tier 1 · Complete + Tier 2 · Strong"));
+    const funnelEl = byId.get("ageing-funnel");
+    assert.equal(funnelEl.findAll(n => n.tag === "a").length, 5, "5 clickable funnel bars");
+    assert.ok(funnelEl.textContent.includes("7,755") && funnelEl.textContent.includes("47") && funnelEl.textContent.includes("0 (k)"));
+    assert.ok(txt.includes("~0.85 cells") && txt.includes("1 WGA excl.") && txt.includes("~10.2×span") && txt.includes("0 single-mol*") && txt.includes("0 single-cell"));
+
+    // Section 2: Swimlane SVG with 6 donors + confounds, Age-70 & Age 60+ power curve, 15%/50% toggle, Q-A 7-method scorecard
+    const swim = byId.get("ageing-swimlane");
+    assert.ok(swim.textContent.includes("PRJNA1206464 · liver") && swim.textContent.includes("6 donors") && swim.textContent.includes("low donor n") && swim.textContent.includes("Age 60+"));
+    assert.ok(txt.includes("Parametric sensitivity check: ×1.18 (15% loss) vs ×2.0 (50% strict stress test)"));
+    for (const m of ["A1", "A2", "A3", "A4", "A5", "A6", "A7"]) assert.ok(txt.includes(m), `Q-A scorecard includes ${m}`);
+
+    // Section 3: Sufficiency ruler SVG + Selection Paradox 3-bar key + GENCODE v50 / gnomAD v4.1 + Bulk lane + Q-B 6-method scorecard
+    const ruler = byId.get("ageing-ruler");
+    assert.equal(ruler.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ag-ruler")).length, 1, "sufficiency ruler SVG rendered");
+    assert.ok(ruler.textContent.includes("~2,000 SNVs") && ruler.textContent.includes("~200 Indels") && ruler.textContent.includes("~1.5 SVs") && ruler.textContent.includes("~0.20 Human L1") && ruler.textContent.includes("0.10 · Cell-autonomous driver") && ruler.textContent.includes("0.01 · Paracrine/SASP"));
+    assert.ok(txt.includes("OR < 1 · Toxic / cell-killing") && txt.includes("OR ≈ 1 · Harmless passenger") && txt.includes("CH drivers · Quarantined") && txt.includes("GENCODE v50 + gnomAD v4.1") && txt.includes("3,140 constrained genes"));
+    const bulkEl = byId.get("ageing-bulk");
+    assert.ok(bulkEl.textContent.includes("44 aged bulk") && bulkEl.textContent.includes("3 de novo Tier 1–2 clonal hits") && bulkEl.textContent.includes(".wra.depth.gz") && bulkEl.textContent.includes("EGFR"));
+    for (const m of ["B1", "B2", "B3", "B4", "B5", "B6"]) assert.ok(txt.includes(m), `Q-B scorecard includes ${m}`);
+    assert.ok(txt.includes("Infeasible: ENA FASTQ-only cohort lacks DNAm/clinical clocks"));
+
+    // Section 4: warning banner + real biological donor counts in audit table
+    assert.ok(txt.includes("Descriptive raw counts across all tiers (Tiers 1–5) — never infer age trends from pooled counts."));
+    assert.ok(txt.includes("6 (1 done)") && txt.includes("1/160"));
+
+    // Modality slice switching & invalid mod=bulk fallback + 50% stress toggle
+    const modBulk = mount(agVm.viewAgeing({ query: new URLSearchParams("mod=bulk&plethal=50") }).node);
+    assert.ok(modBulk.textContent.includes("Age-70 ceiling (50%)") && modBulk.textContent.includes("3.52/cell"), "mod=bulk falls back to all and plethal=50 updates ceiling");
+    const modOnt = mount(agVm.viewAgeing({ query: new URLSearchParams("mod=ont") }).node);
+    assert.ok(modOnt.textContent.includes("ONT: 0 single-mol credit until duplex") && modOnt.textContent.includes("Calibration pending"), "ONT slice shows uncalibrated pending");
+
+    // drawOverviewAge v2 preview + empty ageing fallback
+    const ov = new N("div");
+    agVm.drawOverviewAge(ov);
+    assert.ok(ov.textContent.includes("Q-A: Gathering power") && ov.textContent.includes("Q-B: Gathering power") && ov.textContent.includes("Open the Ageing Verdict page") && ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("age-ov-svg")).length === 1);
+  });
+
+  runAg("schema v2 rising + powered B2 (within_exon + young_vs_old_shift) + A4 RR badge + neg_ctrl alarm", () => {
+    const v2Pow = structuredClone(v2Gathering);
+    v2Pow.verdict = { ...v2Pow.verdict, status: "supported", qa_status: "rising", qb_status: "plausible_test_selection", qa_headline: "Foreign insertions rise with age (+0.04/10yr)", qb_headline: "Load exceeds 0.10/cell — test selection" };
+    v2Pow.calibration = { passed: true, viral_pos_ctrl_ok: true, germline_mei_recall: 0.91, germline_mei_pass: true, mei_scope: "longread", neg_ctrl_raw_k: 2, neg_ctrl_floor_ok: false };
+    v2Pow.kpis = { ...v2Pow.kpis, n_eff_70: 320, n_eff_60plus: 140, foreign_k: 34, neg_ctrl_raw_k: 2, n_studies_paired: 2, slope_per_10y: 0.04, score_stat: 4.12, score_p: 0.0002, mh_rr: 3.4, mh_p: 0.004, ub95_70_lethal_adj: 0.14 };
+    v2Pow.slices.all = { verdict: v2Pow.verdict, kpis: v2Pow.kpis };
+    v2Pow.paired_strata = [{ study: "PRJNA1206464", study_label: "PRJNA1206464 · liver (Clonal)", modality: "clonal", n_samples: 80, n_donors: 6, n_eff_70: 120, foreign: { slope_per_10y: 0.04, ci95: [0.01, 0.07], p: 0.002 }, confounds: ["low_donor_n"] }];
+    v2Pow.locus_selection = {
+      powered: true, min_hits_required: 30, n_hits: 34, ch_drivers_excluded: { count: 2 },
+      within_exon: { essential_obs: 1, total_exon_obs: 18, expected_essential_frac: 0.1451, or_essential_vs_nonessential: 0.35, p_value: 0.042 },
+      young_vs_old_shift: { young_essential: 3, young_total: 12, old_essential: 1, old_total: 22, or_old_vs_young: 0.14, p_value: 0.031 },
+      bins: [{ label: "Constrained exons (LOEUF ≤ 0.35)", genome_frac: 0.00855, obs: 1, exp: 0.3, rr_foreign: 0.35, rr_endog_te: 0.88, p_adj: 0.04 }],
+    };
+    agVm.adopt({ ...documentOf(NEW_LEGEND, []), donor: { name: "screen_v5", length: 16000, genes: [], contigs }, samples: [], ageing: v2Pow });
+    const node = mount(agVm.viewAgeing({ query: new URLSearchParams() }).node);
+    const txt = node.textContent;
+    assert.ok(txt.includes("Rising with age") && txt.includes("Plausible — test selection") && txt.includes("2 alarms") && txt.includes("Young vs Old RR = 3.4") && txt.includes("OR=0.35") && txt.includes("OR=0.14") && txt.includes("Powered (34)"), "renders rising verdict, neg_ctrl alarm, A4 RR badge, and powered B2 metrics");
+    assert.equal(node.findAll(n => n.attrs.id === "ageing-strata").length, 1, "renders paired strata forest plot");
   });
 }
 

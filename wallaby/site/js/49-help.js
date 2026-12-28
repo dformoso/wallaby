@@ -336,37 +336,35 @@ function mLongRead() {
 
 function mAgeing() {
   const M = "middle";
-  const flow = mD(860, 148, "Ageing verdict pipeline from Overview calls to 4-state verdict", [
-    ["r", 12, 16, 184, 58, "tint", "line-2", { rx: 8 }], ["t", 104, 41, "Overview calls", "m-sb", M], ["t", 104, 59, "Confirmed + Probable bio", "m-sm", M],
+  const flow = mD(860, 148, "Four-step ageing pipeline: calibration, Q-A accumulation, Q-B impact, full audit", [
+    ["r", 12, 16, 184, 58, "tint", "ok", { rx: 8 }], ["t", 104, 41, "1. Assay & Funnel", "m-sb", M], ["t", 104, 59, "Wave 0 · MEI · Tier 1–2 k", "m-sm", M],
     ["l", 196, 45, 224, 45, "edge", mArr("ma-ag")],
-    ["r", 228, 16, 184, 58, "human-ground", "human", { rx: 8 }], ["t", 320, 41, "Aged primary cells", "m-sb", M], ["t", 320, 59, "Clonal + HiFi + gated ONT", "m-sm", M],
+    ["r", 228, 16, 184, 58, "human-ground", "human", { rx: 8 }], ["t", 320, 41, "2. Q-A: Rise?", "m-sb", M], ["t", 320, 59, "A1 Score · A3 Age-70 & 60+", "m-sm", M],
     ["l", 412, 45, 440, 45, "edge", mArr("ma-ag")],
-    ["r", 444, 16, 184, 58, "donor-ground", "donor", { rx: 8 }], ["t", 536, 41, "2-gate calibration", "m-sb", M], ["t", 536, 59, "Viral + ≥85% MEI recall", "m-sm", M],
+    ["r", 444, 16, 184, 58, "donor-ground", "donor", { rx: 8 }], ["t", 536, 41, "3. Q-B: Impact?", "m-sb", M], ["t", 536, 59, "B1 Ruler · B2 LOEUF · B3 Bulk", "m-sm", M],
     ["l", 628, 45, 656, 45, "edge", mArr("ma-ag")],
-    ["r", 660, 16, 186, 58, "tint-2", "ok", { rx: 8, "stroke-width": 1.8 }], ["t", 753, 41, "4-state verdict", "m-sb", M], ["t", 753, 59, "Rise · <0.10 · <0.01 · gather", "m-sm", M],
-    ["r", 12, 96, 260, 38, "tint", "k-virus", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 142, 119, "Viruses → positive baseline only", "m-ss", M],
-    ["r", 296, 96, 268, 38, "tint", "k-ctrl", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 430, 119, "Negative controls → FP noise floor", "m-ss", M],
-    ["r", 588, 96, 258, 38, "tint", "warn", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 717, 119, "Possible / Weak → excluded", "m-ss", M],
+    ["r", 660, 16, 186, 58, "tint-2", "line-2", { rx: 8 }], ["t", 753, 41, "4. Full Audit", "m-sb", M], ["t", 753, 59, "Tiers 1–5 matrix & strata", "m-sm", M],
+    ["r", 12, 96, 260, 38, "tint", "k-virus", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 142, 119, "Viruses → Wave 0 baseline", "m-ss", M],
+    ["r", 296, 96, 268, 38, "tint", "k-ctrl", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 430, 119, "Neg. controls → label-blind alarm", "m-ss", M],
+    ["r", 588, 96, 258, 38, "tint", "edge", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 717, 119, "Bulk WGS → Sec 3 Clonal-Sweep", "m-ss", M],
   ], "", "ma-ag");
   const rows = [
-    ["Evidence levels", "Only Confirmed and Probable (non-chimera, non-human-paralog) count. Possible (incl. held back) and Weak stay in Overview & the breakdown matrix only."],
-    ["Donor categories", "Foreign eukaryotic TEs, Bacterial MGEs, and Microbes, fungi & diet form the test signal. Viruses & phages serve as Wave 0 positive baselines; Human TE controls check recall & supply the ~0.2/cell LINE-1 yardstick; Negative controls measure the false-positive floor."],
-    ["Single-cell power", "Clonal colonies (~0.85 cells; WGA excluded), PacBio HiFi (~10.2 cells), ONT (~6.0 cells once single-molecule FP < 0.001/sample), Bulk WGS (0 single-cell credit; spots clonal expansions & viral baselines). Each sample is scaled by age / 70."],
-    ["Same-study age slopes", "Computed strictly inside one (study, tissue, modality, prep, sequencer, disease arm) with ≥10 aged samples spanning ≥25 yr (≥3 per young/old third); uses donor-clustered bootstrap 95% CIs and 400 donor-level permutations."],
-    ["Cell-death & survivorship", "Separates dividing clonal colonies from primary long reads (which also capture non-dividing/senescent cells), and inflates upper limits by 1 / (1 − p_lethal) (15% default, 50% strict) for insertions that kill cells before sampling."],
-    ["Harmless vs. essential spots", "Hard-gated at ≥30 Confirmed/Probable foreign calls; excludes 26 clonal-hematopoiesis cancer genes (DNMT3A, TET2, ASXL1, TP53, etc.) that expand clonally in blood."],
+    ["Strict lock & MECE tiers", "Only Tier 1 · Complete and Tier 2 · Strong non-viral biological calls in n_eff > 0 aged primary cells count (excl. positive/negative controls, lab tools, NUMTs & joins shared across ≥2 donors). Tiers 1–5 stay in Sec 4."],
+    ["Assay scope & ONT", "Clonal (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.); PacBio HiFi (~10.2 × span; incl. senescent, canonical TSD+ends ≤5 kb); ONT = 0 single-mol credit until duplex; Bulk → Sec 3."],
+    ["Q-A (7 methods → A1+A3)", "A1 Within-study Exact Stratified Poisson Linear-Trend Score on (k_f − k_neg) with donor permutation (handles k=0) + A3 dual Age-70 & Age 60+ ceilings (no linearity). Secondary A4 at k≥3. Beats A2 GLM, A5 Spearman, A6 L1 ratio, A7 longitudinal."],
+    ["Q-B (6 methods → B1+B2)", "B1 Sufficiency vs 0.10 cell-autonomous & 0.01 paracrine/SASP bars (×1.18/×2.0 cell-loss sensitivity) + B2 k≥30 purifying selection on real GENCODE v50 + gnomAD v4.1 (3,140 LOEUF ≤ 0.35 / pLI ≥ 0.90 genes; 26 CH drivers quarantined). Beats B4, infeasible B5 clocks (ENA FASTQ-only), B6."],
+    ["Honest boundaries", "Clustered by real biological donors (PRJNA1206464 = 6 donors, not 160 BioSamples). No ATAC/mappability model claimed. DNA sequencing cannot exclude ~100% instant cell lysis."],
   ];
   const tbl = h("div", { class: "tablewrap" }, h("table", { class: "m-tbl" },
     h("thead", null, h("tr", null, ["Rule", "How the Ageing tab handles it"].map(t => h("th", { scope: "col" }, t)))),
     h("tbody", null, rows.map(([a, b]) => h("tr", null, h("th", { scope: "row" }, a), h("td", null, b))))));
-  return mSec("m-ageing", "How the Ageing tab tests lateral gene transfer", "Bridges Overview calls and Samples into an exact test of whether non-viral foreign DNA accumulates with human age.", flow, tbl,
-    mFold("Exact ageing equations & statistical cutoffs", h("ul", { class: "plain small" },
-      mLI("Common currency: ", "age-70 cell-genomes = Σ(n_eff × age) / 70 across aged primary samples."),
-      mLI("Zero-background 95% limit: ", "exact one-sided Garwood Poisson upper bound (2.996 / age-70 cells when k = 0)."),
-      mLI("With negative controls (b > 0): ", "conservative background-adjusted Poisson ratio P(X ≤ k | s + b) / P(X ≤ k | b) = 0.05."),
-      mLI("Cell-death allowance: ", "limit_adj = limit / (1 − p_lethal), with p_lethal = 0.15 (default, ×1.18) or 0.50 (strict, ×2.0)."),
-      mLI("Verdict cutoffs: ", "Supported if same-study slope > 0 (p < 0.01), ≥2 studies, ≥4 foreign calls; Major driver ruled out ≤ 0.10 / cell; Minor co-factor ruled out ≤ 0.01 / cell."),
-      mLI("Age-70 human benchmarks: ", "~2,000 SNVs, ~200 indels, ~1.5 SVs, and ~0.20 endogenous LINE-1 insertions per cell."))),
+  return mSec("m-ageing", "How the Ageing tab tests lateral gene transfer", "Separates Q-A (accumulation) from Q-B (sufficiency & selection) with exact donor-level statistics and honest assay boundaries.", flow, tbl,
+    mFold("Exact equations, GENCODE v50 baseline & cutoffs", h("ul", { class: "plain small" },
+      mLI("Dual exposure: ", "Age-70 N_eff,70 = Σ(n_eff · age)/70 AND Age 60+ N_eff,60+ = Σ(n_eff | age ≥ 60)."),
+      mLI("A1 Score: ", "T = Σ_s Σ_d (k_f − k_neg)(age_d − ā_s), exact biological-donor permutation within matched strata; β/10y = 10·T / Σ S_xx."),
+      mLI("A3 Ceiling: ", "Exact Garwood UB (2.996 / N_eff at k=0), or Zech background-adjusted bound if raw neg-ctrl alarms > 0."),
+      mLI("B1 Sensitivity: ", "limit / (1 − p_loss) at 15% (×1.18) & 50% (×2.0) vs 0.10 (driver) & 0.01 (paracrine/SASP)."),
+      mLI("B2 Baseline: ", "GENCODE v50 hg38 (2.93 Gb, excl. 26 CH drivers): 0.86% constrained exons (3,140 gnomAD v4.1 genes), 5.04% other exons, 64.81% introns, 29.30% intergenic (14.51% within-exon)."))),
     h("div", { class: "m-row" }, h("a", { href: address("ageing") }, "Open Ageing verdict tab →")));
 }
 
