@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-28 ~10:18 (UTC+11)` · **Branch:** `rewrite-2026-12` (clean-slate `lgt_ageing` restart; `master` is at `28729d9`)
+> **Snapshot:** `2026-12-29 ~10:21 (UTC+11)` · **Branch:** `rewrite-2026-12` (Wave 2 MECE 5-Tier + Ageing v2 + localhost control landed; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -35,10 +35,12 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current bundle `678,315 B`).
-- Top-level **`Ageing`** tab (`#/ageing`, alias `#/verdict`, `41-ageing.js`): calm 6-chapter narrative (`age-story`), 3-KPI hero card, stacked full-width Overview/modality mapping tables (`#ageing-map`), URL-hash-only filters (zero `localStorage`), paired with `#m-ageing` on Methods (`49-help.js`) and an aligned visual mini-dashboard on Overview's `Age Analysis` tab (`32-overview.js`, `drawOverviewAge`).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current `without_data(empty) = 713,889 B`, `without_data(tiny) = 714,638 B`, live 41-sample `out/index.html` `716,641 B`; compiled JS+CSS `710,845 B`).
+- **MECE 5-Tier system (`meta.tier_schema = 5`, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`):** `Tier 1 · Complete`, `Tier 2 · Strong`, `Tier 3 · Moderate`, `Tier 4 · Low`, `Tier 5 · Blocked` (`⊘` icon, `--t5` WCAG AA color, `numt_paralog` NUMT paralog gate, transposon fingerprinting upgrades). Default `MAIN` opens `[1, 2]` with `[3] → [4]` fallback and **never** auto-opens `Tier 5 · Blocked`. Legacy 4-tier live docs upgrade deterministically client-side (`AUTO_TIER5`) to exact `rank.py` parity.
+- **Ageing v2 (`schema_version = 2`, `#/ageing`, alias `#/verdict`, `wallaby/ageing.py` + `41-ageing.js`):** visual-first 4-section layout (`1. Assay Ready & Funnel` → `2. Q-A: Rise with Age?` → `3. Q-B: Speed Up Ageing?` → `4. Full Audit & Transparency`), 4-node clickable Roadmap SVG, dual-question Q-A/Q-B hero card, 5-stage clickable filtering funnel SVG, biological-donor study age-coverage swimlane SVG, dual Age-70 & Age 60+ ceilings (Clonal vs HiFi, ONT 0 single-mol credit until duplex, 15%/50% cell-loss toggle), log-scale biological sufficiency ruler SVG, GENCODE v50 + gnomAD v4.1 (`LOEUF ≤ 0.35`, 3,140 genes) selection card (`k≥30` gate), Bulk WGS Clonal-Sweep lane, Q-A 7-method & Q-B 6-method scorecards, URL-hash-only filters (zero `localStorage`), synced `drawOverviewAge()` (`32-overview.js`) and `#m-ageing` (`49-help.js`).
+- **Localhost run & bandwidth controls (`tools/wallaby_control.py`, `127.0.0.1:8771`) & 24h cross-restart `#/run` telemetry:** stdlib Python 3.14 loopback control server (`GET /api/control/status`, `POST /api/control/{pause,stop,resume,bandwidth}` with Host/Origin allowlist, PID+cmdline checks, persistent `outputs/.bandwidth_mode` `"scheduled"|"full_24_7"`) wired into `app.js` / `48-run.js`; `cli.py` + `48-run.js` preserve continuous 24h cross-restart telemetry (`run.history`).
 - Donor deduplication & short labels (`tools/dedup_screen_v5.py` → `donor_aliases.json` + `donor_alias_offsets.json`, wired into `wallaby/results.py` `assemble()`/`rerank()` plus client-side `LIVE_DONOR_ALIASES` / `canonicalizeDocDonors()` in `10-model.js`): merges `176` exact/≥98% 25-mer duplicates (`28,487` → `28,311`, incl. `NC_001802.1` → `K03455.1` `HIV-1` with `+454 bp` `detail`/breakpoint offset shift) without touching live `donors.fa` or `scan_key`. `SHORT_DONOR_NAMES` + `dfamShortLabel` + virology abbreviations keep rotated matrix headers `<= 14` chars (full names/accessions on hover and searchable).
-- Wave 2+ OOM & download resilience (auto-active on next container launched by `keep-going.ps1`; container `3f9e333a9577` left running so in-flight Wave 0+1 downloads finish uninterrupted): `wallaby/pipeline.py` shares one `heavy_sem` across `gate_sem` and `archive_sem` when `donor_bases > 40 Mb` and adds `+3.5 GB` `scan_memory_gb` headroom; `wallaby/archive.py` reserves `min(16, budget.memory_gb)`; `wallaby/fetch.py` wraps `aria2c` in a 5× resume-retry loop on transient exit codes (`--max-tries=10 --retry-wait=10`, zero lost bytes via `.aria2`); `tools/keep-going.ps1` sets `memBudget` to `min(dockerCapGB - 3, freeHostGB - 2)`.
+- Wave 2+ OOM & download resilience (active on live container `8f8e2399677b`): `wallaby/pipeline.py` shares one `heavy_sem` across `gate_sem` and `archive_sem` when `donor_bases > 40 Mb` and adds `+3.5 GB` `scan_memory_gb` headroom; `wallaby/archive.py` reserves `min(16, budget.memory_gb)`; `wallaby/fetch.py` wraps `aria2c` in a 5× resume-retry loop on transient exit codes (`--max-tries=10 --retry-wait=10`, zero lost bytes via `.aria2`); `tools/keep-going.ps1` sets `memBudget` to `min(dockerCapGB - 3, freeHostGB - 2)`.
 - **`#/samples`:** Displays ALL planned + processed rows in exact processing order (`#`, `Wave` badge, Status filter bar `All/Processed/Running/Queued/Failed`), with processed (`done`) rows outlined in green (`tr.processed-row`).
 - **`#/run`:** Gantt bars and live **Dataset progress** bars display percentage (`0%–100%`) directly on each bar, with SRR / sample ID shown strictly on hover.
 - Plain English, concise, **no walls of text** — prefer bullets, tables, stat cards, and hover tooltips (viruses, genes, donors, BioSample metadata, metrics).
@@ -56,28 +58,30 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-Verified `2026-12-27 ~21:55 (UTC+11)`.
+Verified `2026-12-29 ~10:21 (UTC+11)`.
 
-### Live web URLs (`wallaby-static`, `127.0.0.1:8770`, mounts `outputs -> /o`)
+### Live web URLs (`wallaby-static`, `127.0.0.1:8770`, mounts `outputs -> /o`) & local control API (`127.0.0.1:8771`)
 - `http://127.0.0.1:8770/` — redirects to `lgt_ageing/out/index.html` (HTTP `200`)
-- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — Live `lgt_ageing` short-read cohort (Wave 0 + Wave 1)
-- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched cohort (short-read + `sentinel_v2` + de novo + `wallaby_nt_v2` MMseqs2 + long-read; polls `../out/status.json` and `../out/addons_status.json`)
+- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — Live `lgt_ageing` short-read cohort (hot-rebuilt with MECE 5-Tier + Ageing v2 + localhost controls, HTTP `200`)
+- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched cohort (short-read + `sentinel_v2` + de novo + `wallaby_nt_v2` MMseqs2 + long-read; `tier_schema=5`, `ageing v2`, HTTP `200`; polls `../out/status.json` and `../out/addons_status.json`)
+- `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`, stdlib Python 3.14; managed as `IsDaemon` task)
 
 ### Running Docker containers
 
 | Container ID | Name | Image | Status / Ports | Purpose |
 | --- | --- | --- | --- | --- |
-| `3f9e333a9577` | `wallaby-engine-run-13516f5e11b8` | `dformoso/wallaby-engine:2026.12-gpu` | Up (started `2026-12-27 21:54:55`) | `lgt_ageing` Wave 0 (12 viral baselines) + Wave 1 (`lgt_001.toml`, 30 interleaved) = `42` samples on `screen_v5` (`k=25`, GPU gate, `in_flight=12`) |
-| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~34 h · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
+| `8f8e2399677b` | `wallaby-engine-run-0e0e70877267` | `dformoso/wallaby-engine:2026.12-gpu` | Up ~5 h (started `2026-12-29 05:22:50`) | `lgt_ageing` active round (`lgt_003.toml`, attempt 2, `memory_gb=17`, `in_flight=12`, `screen_v5` `k=25` GPU gate; `41/667` done) |
+| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~2 d · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
 
-### Running host PowerShell daemons
+### Running host PowerShell daemons & local services
 
 | Script / Role | PID | Task ID | PID File | Log File(s) | Exact Flags / Notes |
 | --- | --- | --- | --- | --- | --- |
 | `tools\keep-going.ps1` | `39536` | `task-8031` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` |
 | `tools\watch_archive.ps1` | `47092` | `task-8032` (`IsDaemon`) | `outputs\lgt_ageing\addons\watch-archive.pid` | `outputs\lgt_ageing\addons\watch-archive.log` | `-Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4` (uses `sentinel_v2`, `wallaby_nt_v2`, `--cohort-plan`, skips redundant `rescan_v4` on `screen_v5`) |
 | `tools\run_longread_cohort.ps1` | `3596` | `task-8189` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22` (`--mmseqs-db wallaby_nt_v2`; HBV `SRR24181842`/`SRR24181843` first; uncapped `22:00–07:00`) |
-| `tools\bandwidth-schedule.ps1` | `46372` | `task-8188` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30` (removes `outputs\.download_limit_kbps` `22:00–07:00`) |
+| `tools\bandwidth-schedule.ps1` | `46372` | `task-8188` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30` (respects `outputs\.bandwidth_mode`; removes `outputs\.download_limit_kbps` `22:00–07:00` or when `full_24_7`) |
+| `tools\wallaby_control.py` | pending launch | `IsDaemon` (coordinator) | `outputs\queue\wallaby-control.pid` | — | `python3.14 tools\wallaby_control.py` — localhost-only `127.0.0.1:8771` pause/stop/resume + bandwidth toggle API (started by coordinator after Wave 2 integration) |
 | Docker Desktop keep-alive | `3476` | — | — | — | Runs independently; keeps Docker Desktop alive |
 
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
@@ -89,11 +93,11 @@ Verified `2026-12-27 ~21:55 (UTC+11)`.
 
 ## 2. Cohort, Archive, Results & Disk State
 
-Verified `2026-12-27 ~21:55 (UTC+11)`.
+Verified `2026-12-29 ~10:21 (UTC+11)`.
 
-### Clean-slate `lgt_ageing` cohort layout
-- **Active Illumina round (Wave 0 + Wave 1):** `42` runs in `datasets/lgt_ageing.toml` (`12` Wave 0 viral positive controls FIRST — HeLa HPV18 ×2, primary HIV-1 ×2, KSHV ×2, HAdV-5/SV40 ×4, primary HPV16 & HBV ×2 — plus `lgt_001.toml` 30 interleaved runs).
-- **Queued Phase 1 batches:** `625` remaining runs across `21` files (`lgt_002.toml..lgt_022.toml`, with `SRR592257` `PRJNA170908` HIV-1 baseline prepended to `lgt_002.toml`) in `datasets/queue_lgt/` (`667` Phase-1 total; `355` with clean BioSample ages, zero FFPE). Note: Wave 0+1's `7` failed samples (incl. `SRR4340311`, `SRR10129613`, `SRR3138107`, `SRR2045977`) retry automatically when the Wave 2 container starts.
+### Clean-slate `lgt_ageing` cohort layout & live counts
+- **Live short-read progress (`outputs/lgt_ageing/out` & `out_enriched`):** **`41 / 667`** Phase 1 samples done (`7,755` calls under MECE 5-Tier: `T1=15, T2=11, T3=19, T4=323, T5=7,387`; `26/26` Wave 0 controls verified, `0` cohort T1–2 FPs; `11` `.wra.cram` archives on `D:\wallaby_archive`). Active container `8f8e2399677b` is running through Wave 3 (`lgt_003.toml`).
+- **Queued Phase 1 batches:** `19` remaining files (`lgt_004.toml..lgt_022.toml`) in `datasets/queue_lgt/` (`667` Phase-1 total; `355` with clean BioSample ages, zero FFPE).
 - **Phase 2 reserve queue:** `646` runs across `22` files in `datasets/queue_lgt_phase2/`.
 - **Phase 1 long-read cohort:** `115` runs (`SRR24181842`/`SRR24181843` HBV positive controls FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
 - **Master ordered plan:** `datasets/lgt_ageing_plan.json` (`667` rows `#1..#667`, `SRR592257` at `#43`).
@@ -104,19 +108,19 @@ Verified `2026-12-27 ~21:55 (UTC+11)`.
 - **Offline add-on screens (`watch_archive.ps1`):** `sentinel-scan` (`data/ref_genomes/sentinel_v2/sentinel_index.json` — **`18` buckets / `769` markers**, `5,792,400 bp`, `90,943` N-masked), `denovo-scan`, `MMseqs2 easy-search` (`data/mmseqs2_db/wallaby_nt_v2` — **`81,108` records, `762.41 Mb`** incl. all 19,640 human-masked RefSeq Viral genomes, `V5|`, uncapped `DFAM_EUK|`, `sentinel_v2`, and `HUMAN_SELF|*` firewall), then `wallaby rerank --cohort-plan` → `outputs/lgt_ageing/out_enriched/`.
 
 ### Disk, memory & Docker volumes
-- **`C:\`:** `741.3 GB` free / `1,999.1 GB`
-- **`D:\`:** `3,726.0 GB` free / `4,000.7 GB`
-- **Host RAM:** `35.9 GB` free / `63.7 GB`
-- **Kernel non-paged pool:** `8.6 GB` (`keep-going.ps1` halts automatically at `30 GB`)
+- **`C:\`:** `329.3 GB` free / `1,861.9 GB`
+- **`D:\`:** `3,716.0 GB` free / `3,726.0 GB`
+- **Host RAM:** `9.4 GB` free / `63.7 GB`
+- **Kernel non-paged pool:** `14.5 GB` (`keep-going.ps1` halts automatically at `30 GB`)
 
 ---
 
 ## 3. Architecture, Codebase Map & Recent Milestones
 
 ### Repository layout
-- `wallaby/` — Python engine (`cli.py`, `pipeline.py`, `stream.py`, `fetch.py`, `gate.py`, `gpu_gate.py`, `evidence.py`, `loci.py`, `rank.py`, `results.py`, `transposon.py`, `clonality.py`, `sentinel.py`, `denovo.py`, `report.py`).
+- `wallaby/` — Python engine (`cli.py`, `pipeline.py`, `stream.py`, `fetch.py`, `gate.py`, `gpu_gate.py`, `evidence.py`, `loci.py`, `rank.py`, `results.py`, `ageing.py`, `transposon.py`, `clonality.py`, `sentinel.py`, `denovo.py`, `report.py`).
 - `wallaby/site/` — Single-page results UI compiled and minified by `wallaby/report.py` (`index.html`, `style.css`, `js/*.js`).
-- `tools/` — Daemons & helpers (`keep-going.ps1`, `handoff_batch2.ps1`, `watch_archive.ps1`, `bandwidth-schedule.ps1`, `run_longread_cohort.ps1`, `build_mmseqs_db.py`, `write_addons_status.py`, `backfill_failed.py`, `host-sampler.ps1`, `disk-watchdog.ps1`, `shrink-docker-disk.ps1`, `backup-docker.ps1`, `page-units.mjs`, `make-index.ps1`, dataset/library builders).
+- `tools/` — Daemons & helpers (`keep-going.ps1`, `handoff_batch2.ps1`, `watch_archive.ps1`, `bandwidth-schedule.ps1`, `run_longread_cohort.ps1`, `wallaby_control.py`, `build_mmseqs_db.py`, `write_addons_status.py`, `backfill_failed.py`, `host-sampler.ps1`, `disk-watchdog.ps1`, `shrink-docker-disk.ps1`, `backup-docker.ps1`, `page-units.mjs`, `make-index.ps1`, dataset/library builders).
 - `tests/` — Engine and website test suites (`test_report.py`, `test_results.py`, `test_denovo.py`, `test_sentinel.py`, etc.).
 - `datasets/` — Dataset TOMLs, BioSample metadata, `queue_te/`, `addons/addon_longread.toml`, `backfill_reserve_metadata.json`.
 - `data/` — Reference genomes, donor libraries (`screen_v2/`, `screen_v3/`, `screen_v4_addon/`, `sentinel/`), GENCODE/RepeatMasker/CpG annotations, `mmseqs2_db/`.
@@ -125,7 +129,16 @@ Verified `2026-12-27 ~21:55 (UTC+11)`.
 - `outputs/` (git-ignored) — Live results (`transposon_hgt_300/out/`, `out_enriched/`), prior runs (`virus_wgs/`, `overnight_screen/`), `longread_addon/`, `queue/`, `.host/`, `rescue_2026-12-23/` (verified snapshot + `verify.ps1`), `docker-backup/`.
 
 ### Recent commits on `rewrite-2026-12` (unpushed)
-- `9e7b209` — Site-wide wording/clutter cleanup (removed `View: Enriched`, `Check` top tab, duplicate `Full breakdown`, Overview `Excluded:` footer, `Jump to` strip, Donors library fold, Methods dev crumbs; plain-English `Stray hits` / `Background` / `Saved archives`; capped no-JS prelude donors at top 10 → `631,060 / 640,000 B`).
+- `2d53d06` — Visual-first Ageing Tab v2 UI (`41-ageing.js`, `drawOverviewAge()`, `#m-ageing`: 4-node Roadmap SVG, dual Q-A/Q-B hero, 5-stage clickable funnel, study swimlane, log sufficiency ruler, GENCODE v50/gnomAD v4.1 selection card, Bulk Clonal-Sweep lane, Q-A/Q-B scorecards; combined `without_data(empty) = 713,889 / 720,000 B`).
+- `b8ed5fb` — MECE 5-Tier UI across website (`Tier 1 · Complete` through `Tier 5 · Blocked`, `⊘` icon, `--t5` WCAG AA, `MAIN` `[1,2]->[3]->[4]` fallback never auto-opening T5, `numt_paralog` caution wiring, and client-side `AUTO_TIER5` legacy 4-tier upgrade with exact `rank.py` parity).
+- `1fd896d` — Aligned `readsStatusTag` with overview-tables `tsdEndTag` labels.
+- `414098c` — MECE 5-tier backend (`rank.py`, `TIER_SCHEMA = 5`), NUMT paralog gate (`numt_paralog`), and transposon fingerprinting upgrades (`transposon.py`).
+- `354453d` — Ageing statistical engine v2 (`wallaby/ageing.py`, `schema_version = 2`: A1 donor-permuted Poisson score, A3 dual Age-70 & Age 60+ ceilings, B1/B2 GENCODE v50 + gnomAD v4.1 baseline, Bulk lane, 5-stage funnel) + longread L+R flanks/TSD/span factor fixes.
+- `cc802ea` — Fixed Reads verdict/TE contradictions, overhauled TSD/termini viz, linked `shared_junction` samples, consolidated weak toggle.
+- `39c2d55` — Added localhost run & bandwidth control server (`tools/wallaby_control.py` on `127.0.0.1:8771`, wired into `app.js` / `48-run.js` + `bandwidth-schedule.ps1`) and fixed `#/run` 24h cross-restart telemetry gaps (`run.history`).
+- `0607024`..`26b343e` — Overview/tables UX (`TSD & ends` multi-select filter defaulting to `All`, donor/control pills, inverted Genes × Donors, Evidence Map fix, plain-English job stage names).
+- `b6018db`..`a9dd9ea` — Wave 2+ OOM/aria2c resilience, short donor labels, donor deduplication + offset remapping (`176` duplicates merged).
+- `9e7b209` — Site-wide wording/clutter cleanup (removed `View: Enriched`, `Check` top tab, duplicate `Full breakdown`, Overview `Excluded:` footer, `Jump to` strip, Donors library fold, Methods dev crumbs; plain-English `Stray hits` / `Background` / `Saved archives`; capped no-JS prelude donors at top 10).
 - `76cc14b` — Human-masked `data/mmseqs2_db/wallaby_nt` (`1,732` RefSeq Viral records masked, `494,852 bp -> N`, `NC_022518.1` HERV → `HUMAN_SELF|`, `3,154` RepeatMasker exemplars, masked `donors.fa`), CSS `;}` stripping (`-756 B`), and `tools/handoff_batch2.ps1`.
 - `f834079`..`806215e` — 14-round `/swarm` bug-hunt & fix loop: `148` verified bugs fixed (`3 P0, 54 P1, 91 P2`) across viz, math/estimation, pipeline, archive pruning, sidecar merge (`a0d9d9b` drops `assembled_unknown`), WCAG contrast, and 5k-sample scaling (`388 passed, 18 skipped`).
 - `0101cab` — Removed combined `"Confirmed and probable"` toggle (multi-select keeps both selected) and synthesized missing add-on/assembled donors into `CONTIGS`.
@@ -180,22 +193,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_longread_cohort.ps
 
 ### Static site server & live page rebuilds
 ```powershell
+# Localhost run/bandwidth control server (run as persistent/IsDaemon task, NOT Start-Process inside a short command)
+python3.14 tools\wallaby_control.py
+
+# Static site server & live page rebuilds
 # Recreate wallaby-static on 127.0.0.1:8770 if stopped
 docker run -d --name wallaby-static --restart unless-stopped -p 127.0.0.1:8770:8770 -v C:/Users/gaming/programming/wallaby/outputs:/o:ro dformoso/wallaby-engine:2026.12 -m http.server 8770 --directory /o --bind 0.0.0.0
 
 # Refresh addons_status.json on demand
 python3.14 tools\write_addons_status.py
 
-# Atomic rebuild of out/index.html and out_enriched/index.html (no Docker needed)
+# Atomic rebuild of out/index.html and out_enriched/index.html (never touch results.json; use PID-suffixed temp HTML)
 @'
-import json, pathlib
+import json, os, pathlib
 from wallaby.report import write_page
-for sub in ("outputs/transposon_hgt_300/out", "outputs/transposon_hgt_300/out_enriched"):
+for sub in ("outputs/lgt_ageing/out", "outputs/lgt_ageing/out_enriched"):
     d = pathlib.Path(sub)
     data = json.loads((d / "results.json").read_text(encoding="utf-8"))
-    tmp = d / "index.html.tmp"
+    tmp = d / f".hot.{os.getpid()}.index.html.tmp"
     write_page(data, tmp)
-    tmp.replace(d / "index.html")
+    os.replace(tmp, d / "index.html")
     print("rebuilt", d / "index.html", (d / "index.html").stat().st_size)
 '@ | python3.14 -
 ```
