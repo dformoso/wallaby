@@ -83,11 +83,13 @@ function verdict(transfer) {
 }
 function verdictWhy(t) {
   const v = t.v, hi = META.calling?.high_fragments ?? 5, lo = META.calling?.confident_split ?? 3;
-  const f = v.point?.fragments ?? v.chimeric, p = v.counted ?? v.hybrid, fp = resolveTeFp(t);
-  if (v.tier === 1) return `${t.both_flanks ? `Both ends read through (${number(f)} split${p ? `, ${number(p)} hybrid` : ""})` : `1 end read through (${number(f)} split + ${plural(p, "pair")})`}${t.meth?.n_span >= 2 ? ` · ${number(t.meth.n_span)} long reads` : /^canonical_/.test(fp?.verdict ?? "") ? ` · TSD + ${fp.terminal === "polyA" ? "5'/3' end" : (fp.terminal || "TIR/LTR")} ✓` : ""}`;
-  if (v.tier === 2) return t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Assembled contig — caps at Probable until long reads confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — needs a split read for Confirmed` : !t.both_flanks && (f < hi || p < 1) ? `1 end only (${number(f)} split, ${number(p)} pairs) — needs ≥${number(hi)} split + ≥1 pair or 2 ends for Confirmed` : `Cleared Probable bar (${number(f)} split, ${number(p)} pairs)`;
-  if (v.tier === 3) return v.held > 0 ? `Lowered from ${tierInfo(v.held).label} — blocked by gate below` : f >= lo && v.flagCodes.includes("short_overhang") ? `Split reach stops short of 35 bp (${number(f)} split, ${number(p)} pairs) — needs ≥35 bp overhang or ≥${number(lo + 2)} pairs for Probable` : `Modest support (${number(f)} split, ${number(p)} pairs) — needs ≥${number(lo)} split or ≥${number(lo + 2)} pairs for Probable`;
-  return t.kitome_demoted === 4 ? "Demoted by background contamination" : !v.significant ? `Within random noise (E ≥ ${ALPHA})` : `Minimal support (${plural(v.fragments, "fragment")})`;
+  const f = v.point?.fragments ?? v.chimeric, sp = v.point?.split ?? v.chimeric, p = v.counted ?? v.hybrid, fp = resolveTeFp(t);
+  if (v.tier === 1) return t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning long reads` : t.both_flanks ? `Both ends (${number(f)} frags, ${plural(p, "pair")}) + TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`} ✓` : `1 end (${number(f)} frags, ${plural(p, "pair")})`;
+  if (v.tier === 2) return t.meth?.n_span === 1 ? "1-mol verified HiFi/duplex long read (6-gate)" : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — needs long reads to confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — no split join` : t.both_flanks ? `Both ends (${number(f)} frags, ${plural(p, "pair")}) — needs TSD + ends or ≥2 long reads for Tier 1` : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")}) — needs both ends + TSD or ≥2 long reads for Tier 1`;
+  if (v.tier === 3) return v.held > 0 ? `Lowered from ${tierInfo(v.held).label} by gate below` : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — caps at Tier 3 until long reads confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — needs a proven split join for Tier 2` : `Incomplete (${number(f)} frags, ${number(sp)} split, ${number(p)} pairs) — needs ≥${number(hi)} frags + ≥2 pairs or both ends for Tier 2`;
+  if (v.tier === 4) return !v.significant ? `Clean call within random noise (E ≥ ${ALPHA})` : `Clean low support (${number(f)} frags, ${number(p)} pairs; needs ≥${number(lo)} frags or ≥${number(lo + 2)} pairs for Tier 3)`;
+  const cs = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([code]) => cautionWord(code));
+  return `${v.held > 0 ? `Lowered from ${tierInfo(v.held).label} — ` : ""}Blocked by gate${cs.length ? ` (${listOf(cs, 3)})` : " below"}`;
 }
 // Open rank-explanation or evidence-breakdown fold and focus its summary
 function showFold(id) {
@@ -237,31 +239,28 @@ function evidenceVisuals(tr, bal) {
   return s("svg", { class: "chart ev-svg", viewBox: `0 0 680 ${y - 6}`, role: "img", "aria-label": `Evidence summary bars: ${bL}` }, els);
 }
 function tierCriteriaList(transfer, bal) {
-  const v = transfer.v, info = tierInfo(v.tier), codes = new Set(v.flagCodes);
-  const items = [];
-  const add = (state, head, body) => items.push(h("li", null, h("span", { class: `ev-mk ${state === "pass" ? "ok" : state === "fail" ? "warn" : "neut"}`, "aria-hidden": "true" }, state === "pass" ? "✓" : state === "fail" ? "✕" : "·"), h("span", null, bold(`${head}: `), body)));
-  if (!PROVEN_BY_ENGINE) {
-    add("neut", info.label, info.rule ? `${upper(info.rule)}.` : "Legacy run rules apply.");
-    return h("ul", { class: "ev-rules" }, items);
-  }
-  const many = META.calling?.high_fragments ?? 5, some = META.calling?.confident_split ?? 3;
-  const p = v.point, r = p?.reach, res = v.checks.resolved, pairs = v.counted ?? v.hybrid, frags = p?.fragments ?? 0;
-  const reachOk = res && !codes.has("short_overhang") && (!r || Math.min(...r) >= REACH_MIN);
-  const donorOk = !codes.has("donor_absent"), cleanIdx = activeChecks().findIndex(c => c.key === "clean"), cleanOk = cleanIdx < 0 || v.checks.states[cleanIdx] !== "fail";
+  const v = transfer.v, info = tierInfo(v.tier), codes = new Set(v.flagCodes), items = [];
+  const add = (st, head, body) => items.push(h("li", null, h("span", { class: `ev-mk ${st === "pass" ? "ok" : st === "fail" ? "warn" : "neut"}`, "aria-hidden": "true" }, st === "pass" ? "✓" : st === "fail" ? "✕" : "·"), h("span", null, bold(`${head}: `), body)));
+  if (!PROVEN_BY_ENGINE) { add("neut", info.label, info.rule ? `${upper(info.rule)}.` : "Legacy run rules."); return h("ul", { class: "ev-rules" }, items); }
+  const hf = META.calling?.high_fragments ?? 5, cs = META.calling?.confident_split ?? 3, p = v.point, r = p?.reach, res = v.checks.resolved, pairs = v.counted ?? v.hybrid, fr = p?.fragments ?? 0, sp = p?.split ?? 0;
+  const rOk = res && !codes.has("short_overhang") && (!r || Math.min(...r) >= REACH_MIN), dOk = !codes.has("donor_absent"), fp = resolveTeFp(transfer), nS = transfer.meth?.n_span ?? 0;
   if (v.tier === 1) {
-    add(reachOk && frags >= many && pairs >= 1 ? "pass" : "neut", "Path A (single-sided)", `≥${number(many)} proven split fragments + ≥1 counted pair (here: ${number(frags)} split, ${number(pairs)} pairs)`);
-    add(reachOk && frags >= some && transfer.both_flanks ? "pass" : "neut", "Path B (dual-sided)", `≥${number(some)} proven split fragments + both ends found (here: ${number(frags)} split, ${transfer.both_flanks ? "2 ends" : "1 end"})`);
-    add(reachOk ? "pass" : "fail", "Join proof", `≥35 bp reach on each side with ≥30 unique bp (here: ${r ? `${number(r[0])}/${number(r[1])} bp` : "not resolved"})`);
-    add(donorOk && cleanOk ? "pass" : "fail", "Donor & artifact gate", donorOk && cleanOk ? "donor reads present and locus passes artifact gate" : "see failing rows in table above");
+    add(nS >= 2 ? "pass" : "neut", "Long reads", `≥2 spanning (${number(nS)})`);
+    add(rOk && transfer.both_flanks && pairs >= 1 && fp?.termini_ok && fp?.tsd_match ? "pass" : "neut", "Canonical scar", `Both ends (≥2 split each, ≥${number(cs)}f, ≥1p) + TSD & outer ends`);
+    add((rOk || nS >= 2) && dOk && !bal.blocking ? "pass" : "fail", "Gates", dOk && !bal.blocking ? `≥35 bp overhang, donor present, clean${r ? ` (${number(r[0])}/${number(r[1])} bp)` : ""}` : "see failing rows above");
   } else if (v.tier === 2) {
-    add(reachOk && frags >= some ? "pass" : "neut", "Path A (split reads)", `≥${number(some)} proven split fragments with ≥35 bp reach (here: ${number(frags)} split${r ? `, ${number(r[0])}/${number(r[1])} bp` : ""})`);
-    add(pairs >= some + 2 && !bal.doubleClipped ? "pass" : "fail", "Path B (pairs only)", `≥${number(some + 2)} counted spanning pairs with ≥30 bp mates (here: ${number(pairs)} pairs${bal.doubleClipped ? ", double-clipped!" : ""})`);
-    add(donorOk && !bal.blocking ? "pass" : "fail", "Donor & artifact gate", donorOk && !bal.blocking ? "donor reads present and no blocking artifact" : "failed — review table above");
+    add(rOk && transfer.both_flanks && fr >= cs && pairs >= 1 ? "pass" : "neut", "Dual-end", `Both ends (≥2 split each, ≥${number(cs)}f, ≥1p; here ${number(fr)}f, ${number(pairs)}p)`);
+    add(rOk && fr >= hf && sp >= 2 && pairs >= 2 ? "pass" : "neut", "Single-end", `≥${number(hf)}f (≥2 split) + ≥2p (here ${number(fr)}f, ${number(sp)}s, ${number(pairs)}p)`);
+    add(nS === 1 ? "pass" : "neut", "1-mol LR", `Verified HiFi/duplex (${number(nS)})`);
+    add(dOk && !bal.blocking ? "pass" : "fail", "Gates", dOk && !bal.blocking ? "Clean (needs TSD+ends or ≥2 LR for Tier 1)" : "failed — see above");
   } else if (v.tier === 3) {
-    add(v.held ? "fail" : "neut", v.held ? "Held-back call" : "Modest support", v.held ? `lowered from ${tierInfo(v.held).label} by the proof or artifact gate` : "2 split fragments, ≥2 spanning pairs, or 1 split + 1 pair");
-    add(v.significant ? "pass" : "fail", "Random-noise check", `E < α (${ALPHA})`);
+    add(rOk && fr >= cs && sp >= 2 ? "pass" : "neut", "Split-only", `≥${number(cs)}f (≥2 split; here ${number(fr)}f, ${number(pairs)}p)`);
+    add(pairs >= cs + 2 && !bal.doubleClipped ? "pass" : "neut", "Pairs-only", `≥${number(cs + 2)} counted pairs (${number(pairs)}p)`);
+    add(transfer.source === "assembled" && !codes.has("contig_unverified") ? "pass" : "neut", "Assembled", "Verified contig (≥5f, 2 ends, ≥0.90 cons., DB hit)");
+  } else if (v.tier === 4) {
+    add(v.significant ? "pass" : "fail", "Clean low", v.significant ? `Below Tier 3 (<${number(cs)}f & <${number(cs + 2)}p)` : `Within chance (E ≥ ${ALPHA})`);
   } else {
-    add("neut", info.label || "Weak", `1 uniquely placed read/pair, or E ≥ α (${ALPHA})`);
+    add("fail", "Blocked", `${v.held ? `Lowered from ${tierInfo(v.held).label} — ` : ""}failed hard gate or proof floor`);
   }
   return h("ul", { class: "ev-rules" }, items);
 }

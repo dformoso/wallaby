@@ -8,7 +8,7 @@ let MAIN_TOTAL = 0, DONOR_MAIN_COUNTS = new Map(), GENE_MAIN_COUNTS = new Map(),
 function resetLists() {
   kept.clear();
   const have = tier => TRANSFERS.some(transfer => transfer.v.tier === tier);
-  MAIN = !GRADED ? null : !have(1) && !have(2) && have(3) ? [3] : [1, 2]; // nothing is confirmed or probable: the possible ones are what there is
+  MAIN = !GRADED ? null : (have(1) || have(2)) ? [1, 2] : have(3) ? [3] : have(4) ? [4] : [1, 2]; // fallback 3 -> 4, never auto-opens Tier 5 (Blocked)
   byDonor = new Map();
   bySample = new Map();
   MAIN_TOTAL = 0;
@@ -59,8 +59,8 @@ function tidy(filter = {}) {
   const f = { ...NO_FILTER, ...filter };
   const asked = String(f.tier ?? "");
   if (asked !== "all") {
-    const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 4)).sort();
-    f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 4 ? "all" : String(tiers);
+    const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 5)).sort();
+    f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 5 ? "all" : String(tiers);
   } else f.tier = GRADED ? "all" : "";
   f.kind = cleanKindFilter(f.kind);
   f.family = String(f.family ?? "").trim();
@@ -177,7 +177,7 @@ const CAUTIONS = { // short names of the engine's cautions, whose full text is o
   could_be_chance: "could be chance", short_overhang: "short match", shared_donor_end: "same donor end elsewhere",
   short_mates: "few pairs count", donor_absent: "a sample lacks the donor", // the engine's checks of its first two tiers (since 2026-12-25); short_overhang is one too: the join is not read through on its own
   lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "bulk donor organism DNA",
-  known_human_te_site: "known human TE site", negative_control: "negative control",
+  known_human_te_site: "known human TE site", negative_control: "negative control", numt_paralog: "human mitochondrial pseudogene (NUMT)",
   mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "masked donor repeat patch",
   clipped_mates: "double-clipped host mates", flora_chimera_risk: "expected flora chimera risk",
   contig_unverified: "unverified ref-free contig", long_homology_cap: "excessive homology (>20 bp)", chimera_dup: "single-start PCR chimera",
@@ -187,6 +187,7 @@ const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceA
 function tierWords(filter) {
   const tiers = tiersOf(filter);
   if (!tiers) return GRADED ? "every evidence level" : "";
+  if (tiers.length === 2 && tiers[0] === 1 && tiers[1] === 2) return "Tier 1–2 (Complete + Strong)";
   const words = tiers.map(tierWord);
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
 }
@@ -223,7 +224,7 @@ function conditions(filter) {
 // The choices of evidence level, as filters: what the page opens with, each level, and everything
 function tierChoices(filter) {
   if (!GRADED) return [];
-  const choices = [...(MAIN.length > 1 ? [String(MAIN)] : []), "1", "2", "3", "4", "all"].map(tier => tidy({ ...filter, tier }));
+  const choices = [...(MAIN.length > 1 ? [String(MAIN)] : []), "1", "2", "3", "4", "5", "all"].map(tier => tidy({ ...filter, tier }));
   const now = tidy(filter);
   if (!choices.some(choice => choice.tier === now.tier)) choices.splice(-1, 0, now); // an address can ask for levels that no chip stands for: then that choice gets a chip
   return choices;
@@ -291,7 +292,7 @@ function donorChoices(filter, list = "insertions") {
 function waysOut(filter, fixed = {}) {
   const f = tidy(filter), ways = [], put = (other, text) => { const found = count(other); if (found && !ways.some(way => sameFilter(way.filter, other))) ways.push({ filter: tidy(other), count: found, text: text(found) }); };
   const tiers = tiersOf(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
-  if (tiers) for (const tier of [1, 2, 3, 4]) if (!tiers.includes(tier)) put({ ...f, tier: String(tier) }, found => `${number(found)} ${tierWord(tier)}`);
+  if (tiers) for (const tier of [1, 2, 3, 4, 5]) if (!tiers.includes(tier)) put({ ...f, tier: String(tier) }, found => `${number(found)} ${tierWord(tier)}`);
   if (ways.length) return ways; // the same question has an answer at another level: that is the nearest
   for (const { field, text } of loose) put(without(f, field), found => `${number(found)} without the condition ${text}`);
   if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), tier: "all" }, found => `${number(found)} of any evidence level without the condition ${text}`);

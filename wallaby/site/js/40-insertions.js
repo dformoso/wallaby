@@ -60,7 +60,7 @@ function insertionColumns(fixed = {}) {
         return [top, metaItems.length ? h("div", { class: "s-meta" }, metaItems) : null].filter(Boolean);
       }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
     { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
-    { key: "chr", label: "Chr", render: ({ chr }) => [hTip(breakable(chr), () => chrHoverLines(chr)), MITOCHONDRIAL.test(chr) ? [" ", tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "chrM"), "Mitochondrial lane (capped at Possible; candidate foreign→mtDNA)")] : null], value: ({ v }) => v.position },
+    { key: "chr", label: "Chr", render: ({ chr }) => [hTip(breakable(chr), () => chrHoverLines(chr)), MITOCHONDRIAL.test(chr) ? [" ", tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "chrM"), "Mitochondrial lane (blocked to Tier 5 · Blocked; candidate foreign→mtDNA)")] : null], value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
     { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
@@ -152,8 +152,8 @@ function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
   const f = tidy(filter), cur = f.tier === "all" ? [] : (tiersOf(f) ?? []).map(String), allC = tidy({ ...f, tier: "all" });
   return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
-    [1, 2, 3, 4].map(n => { const info = tierInfo(n); return mChip(upper(info.label), "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: tierTip(n) }); }),
-    chip("All", { href: at(allC), count: count(allC), current: f.tier === "all", key: "tier-all", val: "all", tip: "Include Possible and Weak calls" }));
+    [1, 2, 3, 4, 5].map(n => { const info = tierInfo(n); return mChip(info.label, "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: tierTip(n) }); }),
+    chip("All", { href: at(allC), count: count(allC), current: f.tier === "all", key: "tier-all", val: "all", tip: "Show all 5 tiers (including Tier 5 · Blocked)" }));
 }
 function kindChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || KINDS.length < 2) return null;
@@ -294,8 +294,9 @@ function filterBar(filter, { at = listHref } = {}) {
 // The answer in one line
 function headline() {
   const rows = select({}), samples = unique(rows.flatMap(transfer => transfer.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(samples)} of ${plural(SAMPLES.length, "sample")}`;
-  if (!rows.length) return TRANSFERS.length ? "No confirmed, probable or possible insertion" : "No putative insertion found";
-  return `${number(rows.length)} ${MAIN && MAIN[0] === 3 ? "possible" : "putative"} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
+  if (!rows.length) return TRANSFERS.length ? "No clean biological insertion found" : "No putative insertion found";
+  const kind = MAIN?.[0] === 3 ? "moderate" : MAIN?.[0] === 4 ? "low-support" : "putative";
+  return `${number(rows.length)} ${kind} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
 const HELD_ALL = { caution: "held", tier: "all" };
 function datasetLine() {
@@ -311,7 +312,8 @@ function datasetLine() {
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
   root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
-    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "None is confirmed or probable, so the table opens with the possible ones: places to look at, not findings.") : null));
+    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "No Tier 1–2 call found; showing Tier 3 · Moderate calls.")
+      : MAIN?.[0] === 4 ? h("p", { class: "sub" }, "No Tier 1–3 call found; showing Tier 4 · Low clean calls (Tier 5 · Blocked stays hidden).") : null));
   const warn = notices({ overview: true });
   if (warn) root.append(warn);
   if (TRANSFERS.length) {

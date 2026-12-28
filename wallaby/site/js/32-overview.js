@@ -177,8 +177,8 @@ function overviewBlock(filter) {
 
 function geneHeatFill(n, bestTier, maxCount) {
   const p = Math.round(clamp(0.24 + 0.76 * Math.log1p(n) / Math.log1p(Math.max(1, maxCount)), 0.24, 1) * 100);
-  const lf = (bestTier === 1 && p >= 60) || (bestTier === 2 && p >= 78) ? "#fff" : "#000";
-  const df = (bestTier === 2 && p >= 83) || (bestTier === 3 && p >= 60) || (bestTier === 4 && p >= 46) ? "#000" : "#fff";
+  const lf = (bestTier === 1 && p >= 60) || (bestTier === 2 && p >= 78) || (bestTier === 5 && p >= 85) ? "#fff" : "#000";
+  const df = (bestTier === 2 && p >= 83) || (bestTier === 3 && p >= 60) || (bestTier === 4 && p >= 46) || (bestTier === 5 && p >= 75) ? "#000" : "#fff";
   return { bg: `color-mix(in srgb, ${tierFill(bestTier)} ${p}%, var(--tint))`, fg: `light-dark(${lf},${df})` };
 }
 

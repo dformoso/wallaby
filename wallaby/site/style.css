@@ -932,3 +932,10 @@ tr.queued-row{opacity:0.72}
 .te-diagram{max-width:780px}.te-h{fill:var(--human)}.te-d,.te-ins,.te-cap{stroke:var(--donor);stroke-width:1.3}.te-d{fill:var(--donor);fill-opacity:.24}.te-d.sc{fill-opacity:.08;stroke-dasharray:4 3}.te-ins{fill:var(--donor);fill-opacity:.45}.te-cap{fill:var(--donor-soft)}.te-cap.pa{stroke-dasharray:2 2}.te-pin{stroke-width:2}.te-pin.u{stroke-dasharray:3 2}
 .te-tsd-cap{cursor:help}.te-cap-num{fill:#fff;font-size:9.5px;font-weight:700}.te-cap-lbl{fill:var(--ink-2);font-size:9.5px;font-weight:650}.te-scale,.te-key{fill:var(--ink-3);font-size:10px}
 .ev-samples{margin-top:4px;font-size:12.5px;color:var(--ink-2)}.ev-samples a{color:var(--link)}
+/* === tiers-ui === */
+:root{--t5:light-dark(#9c4352,#cf7c87)}
+.strength .t5{fill:var(--t5)}.strength .blk{fill:none;stroke:var(--t5);stroke-width:1.7}
+.chip[aria-current="true"] .strength .blk{stroke:var(--bg)}
+.legend .sw.t5{background:var(--t5)}.seqline a.j5{border-bottom-color:var(--t5)}
+.menu.wide select{max-width:min(420px,100%)}
+.verdict.t5 .level b{color:var(--t5)}

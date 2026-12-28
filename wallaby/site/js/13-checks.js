@@ -22,7 +22,7 @@ const BONUS = { key: "ltr", label: "The join is at the end of an LTR of the dono
 // True if the engine proves tiers 1-2 (legend mentions donor reads, or any call has held/counted_pairs).
 const NEW_TIER_RULE = /fragments of the donor here/;
 let PROVEN_BY_ENGINE = false;
-const engineProves = doc => (Array.isArray(doc.meta?.tiers) && doc.meta.tiers.some(each => NEW_TIER_RULE.test(each?.rule ?? ""))) || (Array.isArray(doc.transfers) && doc.transfers.some(transfer => transfer?.held != null || transfer?.counted_pairs != null));
+const engineProves = doc => doc.meta?.tier_schema >= 5 || (Array.isArray(doc.meta?.tiers) && doc.meta.tiers.some(each => NEW_TIER_RULE.test(each?.rule ?? ""))) || (Array.isArray(doc.transfers) && doc.transfers.some(transfer => transfer?.held != null || transfer?.counted_pairs != null));
 // Checks applicable to this document
 const activeChecks = () => (PROVEN_BY_ENGINE ? CHECKS : CHECKS.filter(check => !ENGINE_ONLY.has(check.key)));
 // Causes for engine-held calls, in check order
@@ -32,6 +32,7 @@ const HELD_CAUSES = [
   ["donor_absent", "a sample that shows the place has too few reads of the donor"],
   ["lab_vector", "it matches a lab vector or plasmid-backbone decoy"],
   ["negative_control", "it matches a non-human negative-control element"],
+  ["numt_paralog", "it matches a human nuclear mitochondrial pseudogene (NUMT)"],
   ["mitochondrial", "it lies on the mitochondrial genome"],
   ["unplaced_contig", "it lies on an unplaced, alternate, or decoy scaffold"],
   ["low_uniqueness", "fewer than half of its fragments place uniquely"],
@@ -191,6 +192,7 @@ function checklistOf(transfer, v, words = false) {
   if (v.engineCodes.includes("clipped_mates")) why.push("human-side matches of unresolved pairs are clipped on both ends");
   if (contig?.kind === "vector" || v.engineCodes.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
   if (contig?.kind === "control" || contig?.kind === "negative_control" || v.engineCodes.includes("negative_control")) why.push("matches a negative-control element (expected absent in human DNA)");
+  if (v.engineCodes.includes("numt_paralog") || transfer.numt_paralog) why.push("matches a human nuclear mitochondrial pseudogene (NUMT)");
   if (v.engineCodes.includes("known_human_te_site")) why.push("overlaps or lies near a known human reference transposon");
   if (v.engineCodes.includes("organism_background")) why.push("bulk DNA from the donor organism was detected in the sample");
   if (contig?.kind === "transposon" && String(contig.info?.["Tool in human cells"]).toLowerCase() !== "true") { why.push(`an element of ${contig.info?.Organism ?? "another species"}`); caution("other_species"); }
@@ -200,7 +202,7 @@ function checklistOf(transfer, v, words = false) {
   // 7. engine donor presence check (only judged on tiers 1-2 or held calls; ENGINE_ONLY)
   if (PROVEN_BY_ENGINE) {
     const absent = v.engineCodes.includes("donor_absent"), judged = (v.tier >= 1 && v.tier <= 2) || v.held > 0;
-    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "Donor DNA present in all showing samples (≥3 frags judged)" : "Not judged by engine (only Confirmed, Probable, and held-back calls)"));
+    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "Donor DNA present in all showing samples (≥3 frags judged)" : "Not judged by engine (only Tier 1–2 and held-back calls)"));
   }
   // the bonus: a retrovirus joins at the end of its LTR
   const bonus = resolved && ltrEnds(contig).some(end => Math.abs(point.donor - end) <= 5);
@@ -230,7 +232,7 @@ const EVIDENCE_FACTORS = [
       const a = [], f = [], p = v.point;
       if (!c.res || c.has("unresolved")) a.push(B(`No split read crosses the join (position known only within ${number(Math.max(1, (t.stop ?? 0) - (t.start ?? 0) + 1))} bp)`));
       if (c.has("contig_unverified")) a.push(B("Ref-free assembled contig lacks full support (needs ≥5 frags, 2 flanks, ≥0.90 consensus, MMseqs2/BLAST hit)"));
-      if (c.has("long_homology_cap")) a.push(B("Excessive shared microhomology (>20 bp) caps tier at Possible"));
+      if (c.has("long_homology_cap")) a.push(B("Excessive shared microhomology (>20 bp) blocks call (Tier 5)"));
       if (c.has("single_fragment") || (c.res && (p?.split ?? 0) === 1)) a.push("Only 1 split fragment crosses the best join");
       if (c.has("short_overhang")) a.push(B("Split reach stops short of 35 bp (or <30 unique bp past shared bases) — join not proven"));
       else {
@@ -303,7 +305,7 @@ const EVIDENCE_FACTORS = [
       const a = [], f = [], k = c.contig?.kind;
       if (c.has("donor_absent")) a.push(B("Sample lacks enough donor reads to support this locus"));
       if (c.has("lab_vector") || k === "vector") a.push(B("Matches a lab vector or plasmid-backbone decoy"));
-      if (c.has("lab_tool_risk")) a.push("Lab-tool / vector element (internal break caps at Possible)");
+      if (c.has("lab_tool_risk")) a.push("Lab-tool / vector element (internal break blocks to Tier 5)");
       if (c.has("negative_control") || k === "control" || k === "negative_control") a.push(B("Matches a negative-control element"));
       if (c.has("other_species")) a.push(`Element of ${c.contig?.info?.Organism ?? "another species"} not marked as a human-cell tool`);
       if (c.has("organism_background")) a.push(B("Unexpected bulk kitome/organism DNA detected in sample"));
@@ -319,12 +321,13 @@ const EVIDENCE_FACTORS = [
   },
   {
     id: "host", label: "Host locus & repeats",
-    codes: ["low_uniqueness", "mitochondrial", "unplaced_contig", "known_human_te_site"],
+    codes: ["low_uniqueness", "mitochondrial", "unplaced_contig", "known_human_te_site", "numt_paralog"],
     eval(t, _, c) {
       const a = [], f = [], hr = t.human_repeat;
       if (c.has("low_uniqueness")) a.push(B("Most reads map to multiple genome sites (<50% unique)"));
       if (c.has("mitochondrial") || MITOCHONDRIAL.test(t.chr)) a.push(B("On mitochondrial DNA (chrM/MT), not nuclear genome"));
       if (c.has("unplaced_contig")) a.push(B("On an unplaced, alternate, or decoy scaffold"));
+      if (c.has("numt_paralog") || t.numt_paralog) a.push(B("Mitochondrial donor aligns to a human nuclear mitochondrial pseudogene (NUMT)"));
       if (c.has("known_human_te_site")) {
         const txt = hr ? `Lies ${hr.inside ? "inside" : `within ${number(hr.distance)} bp of`} a known human repeat (${hr.family}: ${hr.name})` : "Overlaps or lies near a known human reference transposon";
         a.push(c.contig?.kind === "shared_te" && hr?.inside ? B(txt) : txt);

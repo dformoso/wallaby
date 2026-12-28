@@ -4,6 +4,10 @@
 
 function strength(tier) {
   const mark = s("svg", { class: "strength", viewBox: "0 0 19 12", "aria-hidden": "true" });
+  if (tier === 5) {
+    mark.append(s("circle", { cx: 9.5, cy: 6, r: 4.8, class: "blk" }), s("line", { x1: 6.2, y1: 9.3, x2: 12.8, y2: 2.7, class: "blk" }));
+    return mark;
+  }
   for (let bar = 0; bar < 4; bar++) mark.append(s("rect", { x: bar * 5, y: 12 - (3 + bar * 3), width: 3.4, height: 3 + bar * 3, rx: 0.8, class: bar < 5 - tier && tier ? `on t${tier}` : "off" }));
   return mark;
 }
@@ -11,11 +15,11 @@ function evidence(tier, more) {
   return tipOn(h("span", { class: "ev" }, strength(tier), h("span", { class: "w" }, tier ? tierInfo(tier).label : "Not graded"), more ? h("small", null, more) : null),
     () => tierTip(tier, more ? `Cautions: ${more}` : ""));
 }
-// The four levels as a key for charts, with whatever else a chart needs to say
+// The five MECE tiers as a key for charts, with whatever else a chart needs to say
 function levelLegend(...extra) {
-  return h("div", { class: "legend" }, [1, 2, 3, 4].map(tier => h("span", null, h("i", { class: `sw t${tier}` }), tierInfo(tier).label)), ...extra);
+  return h("div", { class: "legend" }, [1, 2, 3, 4, 5].map(tier => h("span", null, h("i", { class: `sw t${tier}` }), tierInfo(tier).label)), ...extra);
 }
-const tierFill = tier => `var(--t${tier >= 1 && tier <= 4 ? tier : 0})`;
+const tierFill = tier => `var(--t${tier >= 1 && tier <= 5 ? tier : 0})`;
 const kindDot = kind => h("i", { class: `kdot k-${kind || "donor"}`, "aria-hidden": "true" });
 
 // ---------- Numbers that lead to a list ----------
@@ -86,9 +90,21 @@ function choose(label, options, value, onChange) {
 }
 
 // Which evidence levels a page of totals counts, for the pages that are not the list itself. `at` makes the page's address from a filter.
+const TIER_OPT = {
+  "1,2": "Tier 1–2 · High confidence (Complete + Strong)",
+  1: `${LABELS[1]} — Both ends + TSD & outer ends, or ≥2 spanning long reads`,
+  2: `${LABELS[2]} — Both ends resolved, ≥5 frags (≥2 split) + ≥2 pairs, or 1-mol HiFi/duplex`,
+  3: `${LABELS[3]} — ≥3 frags (≥2 split) only, ≥5 pairs only, or verified assembled`,
+  4: `${LABELS[4]} — Clean biological call (<3 frags & <5 pairs, or within chance)`,
+  5: `${LABELS[5]} — Failed artifact, vector, neg. control, NUMT, repeat, or proof gate`,
+  all: "All tiers (Tiers 1–5)",
+};
 function levelMenu(filter, at) {
   if (!GRADED) return null;
-  return menu("Count", tierChoices(filter).map(choice => ({ text: upper(tierWords(choice)), href: at(choice), current: sameFilter(choice, filter) })), { key: "level" });
+  return menu("Count", tierChoices(filter).map(choice => {
+    const k = choice.tier === "all" ? "all" : (tiersOf(choice) ?? []).join(",");
+    return { text: TIER_OPT[k] ?? upper(tierWords(choice)), href: at(choice), current: sameFilter(choice, filter) };
+  }), { key: "level", wide: true });
 }
 
 // ---------- Blocks of a page ----------

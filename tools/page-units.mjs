@@ -416,8 +416,8 @@ check("a held call says so first, is found by the filter in both of its forms an
   const [two, three] = [found(2).v, found(3).v];
   same(two.flagCodes.slice(0, 3), ["held", "short_overhang", "short_mates"]);
   assert.equal(two.flags[0].code, "held");
-  assert.equal(two.flags[0].text, "Held back: the engine's earlier rule would have called this confirmed, and its checks lowered it to possible, because the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains); too few of its read pairs can be shown to count. Its reads are kept.");
-  assert.match(three.flags[0].text, /^Held back: the engine's earlier rule would have called this probable, and its checks lowered it to possible, because a sample that shows the place has too few reads of the donor\. Its reads are kept\.$/);
+  assert.equal(two.flags[0].text, "Held back: the engine's earlier rule would have called this Tier 1 · Complete, and its checks lowered it to Tier 3 · Moderate, because the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains); too few of its read pairs can be shown to count. Its reads are kept.");
+  assert.match(three.flags[0].text, /^Held back: the engine's earlier rule would have called this Tier 2 · Strong, and its checks lowered it to Tier 3 · Moderate, because a sample that shows the place has too few reads of the donor\. Its reads are kept\.$/);
   same(api.select({ caution: "held", tier: "all" }).map(each => each.id).sort(), [2, 3]);
   same(api.select(api.filterFrom(new URLSearchParams("held=1&tier=all"))).map(each => each.id).sort(), [2, 3], "the old form of the address asks the same");
   same(api.select({}).map(each => each.id), [1], "the default list is the engine's: confirmed and probable");
@@ -552,7 +552,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(insPage.findAll(n => n.attrs["data-held"] != null || (n.attrs.class ?? "").includes("heldlink")).length, 0, "no [data-held] or .heldlink on Overview");
     assert.ok(!/held back by the checks/i.test(insPage.textContent), "Overview omits held-back banner");
     const panel = dom.rankInside(dom.TRANSFERS.find(t => t.id === 2));
-    assert.ok(panel.textContent.includes("Check rank") && panel.textContent.includes("held from Confirmed") && panel.textContent.includes("Full ranking rules (Methods)"), "rankInside shows stat strip and Methods link");
+    assert.ok(panel.textContent.includes("Check rank") && panel.textContent.includes("held from Tier 1 · Complete") && panel.textContent.includes("Full ranking rules (Methods)"), "rankInside shows stat strip and Methods link");
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
     assert.ok(help.textContent.includes("N/A & engine checks") && help.textContent.includes("held-back"), "Methods §11 includes ranking rules");
     assert.match(help.textContent, /Cautions.*Few pairs count.*A sample lacks the donor.*Held back/s);
@@ -1361,7 +1361,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
 
     // Help page documents unplaced_contig, masked_patch, artifact gate, split-vote, and WGS depth
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
-    assert.ok(help.textContent.includes("Unplaced / decoy scaffold") && help.textContent.includes("Masked donor repeat patch") && help.textContent.includes("Confirmed/Probable artifact gate") && help.textContent.includes("Vector-priority split-vote") && help.textContent.includes("12–18×"));
+    assert.ok(help.textContent.includes("Unplaced / decoy scaffold") && help.textContent.includes("Masked donor repeat patch") && help.textContent.includes("Artifact & proof gate — 8 traps blocked to Tier 5") && help.textContent.includes("Vector-priority split-vote") && help.textContent.includes("12–18×"));
   });
   check("MECE sample groups classify all 5 labels, filter cohort/control shortcuts, exclude controls from age plot, and wire clipped_mates", () => {
     same(api.SAMPLE_GROUPS.map(g => g.key), ["control_cell_line", "control_primary", "primary_blood", "primary_solid", "primary_tumor"]);
@@ -1683,7 +1683,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const t13 = dom.levelChips({ tier: "1,3" });
     same(linksOf(t13).filter(n => n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["1", "3"]);
     assert.equal(qOf(byVal(t13, "1")).get("tier"), "3");
-    assert.equal(qOf(byVal(dom.levelChips({ tier: "1,2,3" }), "4")).get("tier"), "all");
+    assert.equal(qOf(byVal(dom.levelChips({ tier: "1,2,3" }), "4")).get("tier"), "1,2,3,4");
 
     // Category multi-select
     const k1 = dom.kindChips({ kind: "virus", tier: "all" });
@@ -1765,11 +1765,11 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const t1Chips = lc.findAll(n => n.attrs["data-val"] === "1");
     assert.ok(t1Chips.every(hasTip), "levelChips attaches hover tips");
     const t1Tip = readTip(t1Chips[0]);
-    assert.ok(t1Tip.includes("• Path A:") && t1Tip.includes("• Path B:") && t1Tip.includes("• Join proof:"), `Tier 1 hover tip should be bulleted, got: ${t1Tip}`);
+    assert.ok(t1Tip.includes("• Both ends (") && t1Tip.includes("• Or ≥2 spanning long reads") && t1Tip.includes("• Passes ≥35 bp"), `Tier 1 hover tip should be bulleted, got: ${t1Tip}`);
     const tSec = dom.viewHelp({ query: new URLSearchParams() }).node.findAll(n => n.attrs.id === "m-tiers")[0];
     const tTbl = tSec.findAll(n => n.tag === "table" && n.attrs.class === "m-tbl")[0];
-    assert.ok(tTbl && tTbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length === 4, "Methods #m-tiers renders 4-row tier table");
-    assert.ok(tTbl.textContent.includes("• Path A:") && tTbl.textContent.includes("• Path B:"), "Methods #m-tiers uses bulleted requirements");
+    assert.ok(tTbl && tTbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length === 5, "Methods #m-tiers renders 5-row tier table");
+    assert.ok(tTbl.textContent.includes("• Both ends (") && tTbl.textContent.includes("• Failed hard gate ("), "Methods #m-tiers uses bulleted requirements");
     const kc = dom.kindChips({ tier: "all" });
     assert.ok(kc.textContent.includes("Shared TEs") && !kc.textContent.includes("Shared TEs (bacteria & human)"), "Shared TEs label is shortened");
     assert.ok(kc.findAll(n => n.attrs["data-val"] === "shared_te").every(hasTip), "kindChips attaches hover tips");
@@ -1999,7 +1999,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.match(b1.rows.find(r => r.id === "scar").forText, /Canonical transposition/);
     const v1 = dom.verdict(t1);
     assert.equal(v1.findAll(n => (n.attrs.class ?? "").includes("ev-brief")).length, 1, "top verdict renders brief strip");
-    assert.ok(v1.textContent.includes("Why Confirmed:") && v1.textContent.includes("✓ No issues found"), "clean Confirmed verdict shows Why + No issues found");
+    assert.ok(v1.textContent.includes("Why Tier 1 · Complete:") && v1.textContent.includes("✓ No issues found"), "clean Tier 1 verdict shows Why + No issues found");
     assert.ok(!v1.textContent.includes("for ·") && v1.findAll(n => (n.attrs.class ?? "") === "ev-meter").length === 0, "verdict omits old for-count and meter");
     assert.equal(v1.findAll(n => n.tag === "table").length, 0, "top verdict omits full MECE table");
     assert.equal(v1.findAll(n => (n.attrs.class ?? "").includes("cautions")).length, 0, "legacy .cautions removed");
@@ -2020,7 +2020,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     // Stale Batch-1 #3941 ISNme4
     const t3 = dom.TRANSFERS.find(t => t.id === 3941), b3 = dom.evidenceBalance(t3);
     assert.equal(b3.blocking, true); assert.equal(b3.doubleClipped, true);
-    assert.match(b3.tension, /Engine tier is Probable, but \d+ of \d+ checks fail and most human mates are double-clipped/);
+    assert.match(b3.tension, /Engine tier is Tier 2 · Strong, but \d+ of \d+ checks fail and most human mates are double-clipped/);
     assert.match(b3.rows.find(r => r.id === "junction").againstText, /No split read crosses the join/);
     assert.equal(b3.rows.find(r => r.id === "junction").forText, "");
     assert.match(b3.rows.find(r => r.id === "pairs").againstText, /36 of 39 human matches are clipped on both ends/);
@@ -2030,7 +2030,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(ins3.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length >= 1, "viewInsertion shows tension alert");
     assert.equal(ins3.findAll(n => (n.attrs.class ?? "").includes("cautions")).length, 0);
     const v3 = dom.verdict(t3), v3Chips = v3.findAll(n => (n.attrs.class ?? "").includes("ev-chip"));
-    assert.ok(v3.textContent.includes("Why Probable:") && v3.textContent.includes("Pairs only"), "broken Probable explains why");
+    assert.ok(v3.textContent.includes("Why Tier 2 · Strong:") && v3.textContent.includes("Pairs only"), "broken Tier 2 explains why");
     assert.ok(!/\+\d+ more/.test(v3.textContent), "verdict never truncates against items with +N more");
     for (const lbl of ["No split read crosses the join", "36 of 39 human matches are clipped on both ends", "None of the 39 stored pairs reach 35 bp on both sides", "LINE/L1: L1M5"]) {
       assert.ok(v3.textContent.includes(lbl), `verdict missing concrete issue "${lbl}": ${v3.textContent}`);
@@ -2047,7 +2047,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.match(b4.rows.find(r => r.id === "donor").againstText, /lab vector/);
     assert.match(b4.rows.find(r => r.id === "scar").againstText, /plasmid\/vector shearing risk/);
     const v4 = dom.verdict(t4);
-    assert.ok(v4.textContent.includes("Why Possible: Lowered from Confirmed"), "held-back verdict explains level drop");
+    assert.ok(v4.textContent.includes("Why Tier 3 · Moderate: Lowered from Tier 1 · Complete"), "held-back verdict explains level drop");
     assert.ok(v4.textContent.includes("Matches a lab vector or plasmid-backbone decoy") && v4.textContent.includes("Internal break inside element body") && v4.textContent.includes("plasmid/vector shearing risk"), "held-back verdict lists blocking causes");
     assert.equal(v4.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length, 0, "held-back verdict omits duplicate alert box");
 
@@ -2089,7 +2089,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       donor: { name: "screen_v3", length: 7857, genes: [], contigs: [{ name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] },
       samples: [{ name: "S1", stage: "done" }],
     });
-    assert.ok(dom.verdict(dom.TRANSFERS.find(t => t.id === 7)).textContent.includes("Assembled contig — caps at Probable until long reads confirm"));
+    assert.ok(dom.verdict(dom.TRANSFERS.find(t => t.id === 7)).textContent.includes("Verified assembled contig — needs long reads to confirm"));
     const b8 = dom.evidenceBalance(dom.TRANSFERS.find(t => t.id === 8));
     assert.ok(b8.againstItems.some(it => it.block && it.text.includes("Single-start PCR chimera")), "chimera_dup surfaces as blocking againstItem");
   });
@@ -2276,7 +2276,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const sub = ins.findAll(n => (n.attrs.class ?? "").includes("sub"))[0];
     assert.match(readTip(sub.findAll(n => n.tag === "a" && n.textContent === "SRR1")[0]), /BC-3.*PRJNA42: KSHV PEL study/s);
     assert.match(readTip(sub.findAll(n => (n.attrs.class ?? "").includes("dtag"))[0]), /Lab cell lines/);
-    assert.match(readTip(ins.findAll(n => (n.attrs.class ?? "") === "level")[0]), /Confirmed/);
+    assert.match(readTip(ins.findAll(n => (n.attrs.class ?? "") === "level")[0]), /Tier 1 · Complete/);
     const vHost = ins.findAll(n => n.tag === "a" && n.attrs["data-key"] === "view-human")[0];
     const vDonor = ins.findAll(n => n.tag === "a" && n.attrs["data-key"] === "view-donor")[0];
     assert.match(readTip(vHost), /Recipient: hg38/);
@@ -2291,7 +2291,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const dl = dom.datasetLine();
     assert.ok(dl.findAll(n => n.textContent === "hg38" && /Recipient: hg38.*1 chromosome/s.test(readTip(n))).length === 1, "datasetLine Recipient carries hover tip");
     const insList = dom.viewInsertions({ query: new URLSearchParams() }).node;
-    assert.ok(insList.findAll(n => (n.attrs.class ?? "") === "ev" && /Confirmed/.test(readTip(n))).length >= 1, "Evidence cell carries tier rule hover tip");
+    assert.ok(insList.findAll(n => (n.attrs.class ?? "") === "ev" && /Tier 1 · Complete/.test(readTip(n))).length >= 1, "Evidence cell carries tier rule hover tip");
     assert.ok(insList.findAll(n => (n.attrs.class ?? "") === "h-tip" && n.textContent === "chr12" && /133,275,309 bp/.test(readTip(n))).length >= 1, "Chr column carries hover tip");
 
     // viewGenes, viewGene, viewDonor, viewSamples, viewQualityOf, viewPlaces
@@ -2793,7 +2793,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       joins: [joinFor(1100, { flank: "L", split: 5, reach: [70, 70] }), joinFor(1104, { flank: "R", split: 1, reach: [70, 70] })],
     }]));
     const d1 = dom.TRANSFERS[0].v.detail;
-    assert.match(d1.cautions[0].text, /lowered it to weak/, "heldText uses actual v.tier");
+    assert.match(d1.cautions[0].text, /lowered it to Tier 4 · Low/, "heldText uses actual v.tier");
     assert.equal(d1.rows.find(r => r.key === "joined").value, "L 5, R 1 split fragments");
     // [V1] readsBlock rs-bar never double-counts weak or expanded PCR copies
     const dupLoc = { key: "S1:1", chr: "chr1", start: 900, stop: 1200, sample: "S1", pairs: 4, fragments: 2, split: 0, discordant: 4, shared: 0, breakpoints: [], detail: [
@@ -3118,14 +3118,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const frNoTsd = { left: { side: "left", at: 1000, donor: 10, state: "read" }, right: { side: "right", at: 1050, donor: 40, state: "read" }, joinDonor: "d", whole: 31 };
     const headNoTsd = dom.genomeHead({ x: { from: 0, left: 100, donorL: 100, middle0: 120, middle1: 140, donorR: 140, right: 140, to: 300 }, k: 1, humanL: 100, humanR: 140, has: { hl: true, hr: true }, width: 300, narrow: false, farL: false, farR: false, zone: 34, tsd: null }, frNoTsd, { chr: "chr1", donor: "d" });
     assert.ok(Number(headNoTsd.attrs.height) >= 72, `twoLine without TSD height=${headNoTsd.attrs.height}`);
-    // [V5] geneHeatFill WCAG AA >= 4.5:1 across all tiers 0..4 and share percents 24..100 in both light & dark modes
+    // [V5] geneHeatFill WCAG AA >= 4.5:1 across all tiers 0..5 and share percents 24..100 in both light & dark modes
     const hexRgb = hx => (hx.length === 4 ? [1, 2, 3].map(i => parseInt(hx[i] + hx[i], 16)) : [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16)));
     const mixRgb = (a, b, s) => a.map((v, i) => v * s + b[i] * (1 - s));
     const lum = rgb => { const f = c => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
     const cr = (a, b) => { const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
-    const lightPal = { tint: hexRgb("#f6f7f9"), 0: hexRgb("#b9bcc2"), 1: hexRgb("#3c028a"), 2: hexRgb("#5f37c0"), 3: hexRgb("#7e68d4"), 4: hexRgb("#9d92e1") };
-    const darkPal = { tint: hexRgb("#1b1c20"), 0: hexRgb("#4a4d55"), 1: hexRgb("#6b4ce6"), 2: hexRgb("#8d77e5"), 3: hexRgb("#b3a6fe"), 4: hexRgb("#ddd9fe") };
-    for (const tier of [0, 1, 2, 3, 4]) {
+    const lightPal = { tint: hexRgb("#f6f7f9"), 0: hexRgb("#b9bcc2"), 1: hexRgb("#3c028a"), 2: hexRgb("#5f37c0"), 3: hexRgb("#7e68d4"), 4: hexRgb("#9d92e1"), 5: hexRgb("#9c4352") };
+    const darkPal = { tint: hexRgb("#1b1c20"), 0: hexRgb("#4a4d55"), 1: hexRgb("#6b4ce6"), 2: hexRgb("#8d77e5"), 3: hexRgb("#b3a6fe"), 4: hexRgb("#ddd9fe"), 5: hexRgb("#cf7c87") };
+    for (const tier of [0, 1, 2, 3, 4, 5]) {
       for (let step = 0; step <= 200; step++) {
         const res = dom.geneHeatFill(step, tier, 200);
         const pct = Number(res.bg.match(/(\d+)%/)[1]);
@@ -3435,12 +3435,12 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
     assert.match(css, /\.m-traps\{[^}]*max-width:1120px[^}]*\}/, "style.css caps .m-traps width at 1120px");
   });
-  check("Methods page uses plain-English evidence levels without Tier 1-4 or internal code jargon", () => {
+  check("Methods page uses MECE Tier 1-5 evidence levels without internal code jargon", () => {
     const txt = dom.viewHelp({ query: new URLSearchParams() }).node.textContent;
-    assert.doesNotMatch(txt, /\b(?:Tier\s*[1-4]|T[1-4]|tier=3|sentinel\.py|q_mode|baseq_mean|vector_risk|1Md_1Mr|bp\.donor_chrom)\b/, "Methods leaks tier/code jargon");
+    assert.doesNotMatch(txt, /\b(?:tier=3|sentinel\.py|q_mode|baseq_mean|vector_risk|1Md_1Mr|bp\.donor_chrom)\b/, "Methods leaks internal code jargon");
     assert.ok(txt.includes("5 false-positive guards"), "Methods false-positive guards card heading updated");
     assert.ok(!txt.includes("Publication-grade Proven") && !txt.includes("Above Confirmed"), "Methods removes Publication-grade Proven / Above Confirmed");
-    assert.ok(txt.includes("Caps at Possible"), "Methods caution pills use plain-English level cap");
+    assert.ok(txt.includes("Blocks (Tier 5)"), "Methods caution pills use Tier 5 block label");
   });
   check("Reads page expands all main sections below the reads graph by default", () => {
     const bpL = { flank: "L", recipient: 1000, donor: 50, donor_chrom: "hiv1", orientation: "+", fragments: 5, split: 5, clipped: 0, reach: [70, 70] };
@@ -4321,6 +4321,174 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
         assert.ok(!rb.textContent.includes("use Show weak below"), "legacy duplicate weak note removed");
       }
     }
+  });
+}
+
+// === tiers-ui ===
+{
+  class TNode {
+    constructor(tag, text = "") { this.tag = tag; this.text = text; this.attrs = {}; this.children = []; this.listeners = {}; this.style = {}; this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(k, fn) { (this.listeners[k] ??= []).push(fn); }
+    append(...kids) { for (const k of kids) if (k != null && k !== false) this.children.push(k instanceof TNode ? k : new TNode("#text", String(k))); }
+    appendChild(k) { this.append(k); return k; }
+    replaceChildren(...kids) { this.children = []; this.append(...kids); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(c => c.textContent).join(""); }
+    set textContent(v) { this.text = String(v); this.children = []; }
+    findAll(p, o = []) { if (p(this)) o.push(this); for (const c of this.children) c.findAll(p, o); return o; }
+  }
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "49-help", "90-check"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const tCtx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: TNode, requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: () => null, createElement: tag => new TNode(tag), createElementNS: (_, tag) => new TNode(tag), createTextNode: tx => new TNode("#text", tx), body: new TNode("body"), documentElement: Object.assign(new TNode("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
+  tCtx.globalThis = tCtx;
+  vm.createContext(tCtx);
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__t5 = { adopt, get TRANSFERS() { return TRANSFERS; }, get AUTO_TIER5() { return AUTO_TIER5; }, get TIERS() { return TIERS; }, get MAIN() { return MAIN; }, LABELS, DEFAULT_TIERS, select, tidy, count, filterFrom, cautionWord, strength, tierFill, levelLegend, levelMenu, levelChips, evidenceBalance, verdictWhy, tierCriteriaList, viewSample, rawRow, belongs };`, tCtx, { filename: "tiers-ui.js" });
+  const t5 = tCtx.__t5;
+  const runT5 = (name, fn) => { try { fn(); } catch (e) { failures.push(`tiers-ui (${name}): ${e.message}`); } };
+
+  runT5("native meta.tier_schema=5 trusts tiers 1..5, keeps T5 with significant=false, and MAIN fallback never opens T5", () => {
+    const mk = (id, tier, extra = {}) => ({ ...engineCall(id, { tier }), samples: ["S1"], n_samples: 1, virus: "hv", ...extra });
+    t5.adopt({
+      ...documentOf(t5.DEFAULT_TIERS, [
+        mk(1, 1, { both_flanks: true, te_fingerprint: { family: "HIV-1", terminal: "LTR", termini_ok: true, tsd_match: true, verdict: "canonical_transposition" } }),
+        mk(2, 2, { both_flanks: true }),
+        mk(3, 3, { source: "assembled" }),
+        mk(4, 4, { significant: false }),
+        mk(5, 5, { significant: false, held: 1, flags: [flag("numt_paralog", "NUMT")] }),
+      ]),
+      meta: { tier_schema: 5, tiers: t5.DEFAULT_TIERS, annotated: true, finished: true },
+      donor: { name: "panel", length: 10000, genes: [], contigs: [{ name: "hv", label: "HIV-1", kind: "virus", length: 9181 }] },
+      samples: [{ name: "S1", stage: "done", sequenced: 1000000, tiers: { 1: 1, 5: 2 } }, { name: "S2", stage: "done", sequenced: 1000000 }],
+    });
+    assert.equal(t5.AUTO_TIER5, false, "native schema=5 skips legacy AUTO_TIER5");
+    assert.equal(t5.TIERS.length, 5);
+    assert.equal(t5.TRANSFERS.find(t => t.id === 5).v.tier, 5, "Tier 5 stays Tier 5 even when significant=false");
+    assert.equal(t5.cautionWord("numt_paralog"), "human mitochondrial pseudogene (NUMT)");
+    same(t5.select({}).map(t => t.id).sort((a, b) => a - b), [1, 2], "default MAIN shows Tiers 1–2");
+
+    // MAIN fallback: T3 if no T1-2; T4 if no T1-3; NEVER T5 when only T5 exists
+    t5.adopt({ ...documentOf(t5.DEFAULT_TIERS, [mk(3, 3), mk(5, 5)]), meta: { tier_schema: 5, tiers: t5.DEFAULT_TIERS }, samples: [{ name: "S1", stage: "done" }] });
+    same(t5.select({}).map(t => t.id), [3], "fallback opens Tier 3");
+    t5.adopt({ ...documentOf(t5.DEFAULT_TIERS, [mk(4, 4), mk(5, 5)]), meta: { tier_schema: 5, tiers: t5.DEFAULT_TIERS }, samples: [{ name: "S1", stage: "done" }] });
+    same(t5.select({}).map(t => t.id), [4], "fallback opens Tier 4");
+    t5.adopt({ ...documentOf(t5.DEFAULT_TIERS, [mk(5, 5)]), meta: { tier_schema: 5, tiers: t5.DEFAULT_TIERS }, samples: [{ name: "S1", stage: "done" }] });
+    same(t5.select({}).map(t => t.id), [], "fallback NEVER auto-opens Tier 5 Blocked");
+    same(t5.select({ tier: "5" }).map(t => t.id), [5], "explicit tier=5 shows Tier 5");
+    same(t5.select({ tier: "all" }).map(t => t.id), [5], "tier=all includes Tier 5");
+  });
+
+  runT5("AUTO_TIER5 legacy 4-tier upgrade matches rank.py MECE priority order", () => {
+    const bp = (flank, rec, don, dc, split, frags = split, reach = [60, 60]) => ({ flank, recipient: rec, donor: don, donor_chrom: dc, orientation: "+", fragments: frags, split, clipped: 0, reach, microhomology: 0 });
+    const contigs = [
+      { name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 },
+      { name: "hadv5", label: "HAdV-5", kind: "virus", length: 35938 },
+      { name: "Sus_scrofa_mt", label: "Pig mtDNA", kind: "euk_microbe_diet", length: 16613 },
+      { name: "sh1", label: "SharedTE", kind: "shared_te", length: 1200 },
+      { name: "vec1", label: "pUC19", kind: "vector", length: 2686 },
+      ...Array.from({ length: 8 }, (_, i) => ({ name: `pad${i}`, label: `Pad${i}`, kind: "virus", length: 5000 })),
+    ];
+    const mk = (id, extra) => ({ ...engineCall(id, { tier: 1 }), samples: ["S1"], n_samples: 1, ...extra });
+    t5.adopt({
+      ...documentOf(NEW_LEGEND, [
+        // 1. Canonical scar both_flanks_2 -> Tier 1
+        mk(1, { virus: "hiv1", discordant: 2, counted_pairs: 2, both_flanks: true, breakpoint: bp("L", 1005, 1, "hiv1", 4), joins: [bp("L", 1005, 1, "hiv1", 4), bp("R", 1001, 9181, "hiv1", 3)], te_fingerprint: { termini_ok: true, tsd_match: true, motif_match: true, terminal: "LTR" } }),
+        // 2. Dual-end non-TSD (HAdV-5) -> Tier 2
+        mk(2, { virus: "hadv5", discordant: 2, counted_pairs: 2, both_flanks: true, breakpoint: bp("L", 2000, 100, "hadv5", 4), joins: [bp("L", 2000, 100, "hadv5", 4), bp("R", 2010, 500, "hadv5", 3)] }),
+        // 3. 1-end >=5 frags (>=2 split) + >=2 pairs -> Tier 2
+        mk(3, { virus: "hadv5", discordant: 3, counted_pairs: 3, breakpoint: bp("L", 3000, 200, "hadv5", 3, 5), joins: [bp("L", 3000, 200, "hadv5", 3, 5)] }),
+        // 4. 1-end >=3 frags (>=2 split) with 0 pairs -> Tier 3
+        mk(4, { virus: "hadv5", discordant: 0, counted_pairs: 0, breakpoint: bp("L", 4000, 200, "hadv5", 3, 5), joins: [bp("L", 4000, 200, "hadv5", 3, 5)] }),
+        // 5. >=2 spanning long reads -> Tier 1
+        mk(5, { virus: "hadv5", discordant: 0, meth: { n_span: 2 }, breakpoint: bp("L", 5000, 200, "hadv5", 1, 1), joins: [bp("L", 5000, 200, "hadv5", 1, 1)] }),
+        // 6. 1-mol verified HiFi (6-gate) -> Tier 2
+        mk(6, { virus: "hiv1", discordant: 0, meth: { n_span: 1, platform: "hifi", min_flank: 600, min_mapq: 40, local_depth: 20 }, breakpoint: bp("L", 6005, 1, "hiv1", 1), joins: [bp("L", 6005, 1, "hiv1", 1), bp("R", 6001, 9181, "hiv1", 1)], te_fingerprint: { termini_ok: true, tsd_match: true, motif_match: true } }),
+        // 7. Clean low support (<3 frags, <5 pairs) -> Tier 4
+        mk(7, { virus: "hadv5", discordant: 2, counted_pairs: 2, breakpoint: bp("L", 7000, 200, "hadv5", 2, 2), joins: [bp("L", 7000, 200, "hadv5", 2, 2)] }),
+        // 8. mtDNA + MTATP6P14 -> Tier 5 + auto numt_paralog
+        mk(8, { virus: "Sus_scrofa_mt", genes: "MTATP6P14", discordant: 5, counted_pairs: 5, breakpoint: bp("L", 8000, 100, "Sus_scrofa_mt", 6), joins: [bp("L", 8000, 100, "Sus_scrofa_mt", 6)] }),
+        // 9. shared_te inside human repeat -> Tier 5
+        mk(9, { virus: "sh1", discordant: 5, counted_pairs: 5, human_repeat: { inside: true, name: "L1", family: "LINE" }, breakpoint: bp("L", 9000, 100, "sh1", 6), joins: [bp("L", 9000, 100, "sh1", 6)] }),
+        // 10. donor_absent via DEPTH_BY_SAMPLE.strong -> Tier 5
+        mk(10, { virus: "hadv5", loci: ["S2:10"], samples: ["S2"], discordant: 5, counted_pairs: 5, breakpoint: bp("L", 10000, 100, "hadv5", 6), joins: [bp("L", 10000, 100, "hadv5", 6)] }),
+        // 11. monotonic proof failure (<35 bp reach, <5 pairs) -> Tier 5
+        mk(11, { virus: "hadv5", discordant: 2, counted_pairs: 2, breakpoint: bp("L", 11000, 100, "hadv5", 4, 4, [20, 60]), joins: [bp("L", 11000, 100, "hadv5", 4, 4, [20, 60])] }),
+      ]),
+      donor: { name: "screen", length: 80000, genes: [], contigs },
+      samples: [
+        { name: "S1", stage: "done", donor_depth: { contigs: [{ name: "hiv1", reads: 500, strong: 400 }, { name: "hadv5", reads: 500, strong: 400 }] } },
+        { name: "S2", stage: "done", donor_depth: { contigs: [{ name: "hadv5", reads: 10, strong: 1 }] } },
+      ],
+      loci: [{ key: "S2:10", id: 10, sample: "S2", chr: "chr1", start: 9900, stop: 10100, pairs: 6, fragments: 6, split: 6, discordant: 5, viruses: { hadv5: 6 } }],
+    });
+    assert.equal(t5.AUTO_TIER5, true);
+    const tierOf = id => t5.TRANSFERS.find(t => t.id === id).v.tier;
+    same([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(tierOf), [1, 2, 2, 3, 1, 2, 4, 5, 5, 5, 5]);
+    const t8 = t5.TRANSFERS.find(t => t.id === 8);
+    assert.ok(t8.v.engineCodes.includes("numt_paralog") && t8.v.flags.some(f => f.code === "numt_paralog"), "auto numt_paralog surfaced");
+    assert.ok(t5.TRANSFERS.find(t => t.id === 10).v.engineCodes.includes("donor_absent"), "auto donor_absent surfaced");
+    // 90-check.js rawRow & belongs parity under AUTO_TIER5
+    assert.equal(t5.rawRow(t8).tier, 5);
+    assert.ok(t5.rawRow(t8).flags.includes("numt_paralog"));
+    assert.equal(t5.belongs(t8, t5.tidy({ tier: "5", caution: "numt_paralog" })), true);
+    assert.equal(t5.belongs(t8, t5.tidy({})), false);
+  });
+
+  runT5("levelMenu, levelChips, strength(5), levelLegend, verdictWhy, viewSample, and CSS budget", () => {
+    const mk = (id, tier, extra = {}) => ({ ...engineCall(id, { tier }), samples: ["S1"], n_samples: 1, virus: "hv", ...extra });
+    t5.adopt({
+      ...documentOf(t5.DEFAULT_TIERS, [
+        mk(1, 1, { both_flanks: true, te_fingerprint: { terminal: "LTR", termini_ok: true, tsd_match: true } }),
+        mk(2, 2, { both_flanks: true }),
+        mk(3, 3, { source: "assembled" }),
+        mk(4, 4, { significant: false }),
+        mk(5, 5, { held: 1, flags: [flag("lab_vector", "vec")] }),
+      ]),
+      meta: { tier_schema: 5, tiers: t5.DEFAULT_TIERS, annotated: true, finished: true },
+      donor: { name: "panel", length: 10000, genes: [], contigs: [{ name: "hv", label: "HIV-1", kind: "virus", length: 9181 }] },
+      samples: [{ name: "S1", stage: "done", sequenced: 1000000, tiers: { 1: 1, 5: 2 } }, { name: "S2", stage: "done", sequenced: 1000000 }],
+    });
+    // levelMenu exact 7 options + wide class
+    const lm = t5.levelMenu({}, c => c.tier ?? "");
+    assert.ok((lm.attrs.class ?? "").includes("wide"), "levelMenu uses wide class");
+    const opts = lm.findAll(n => n.tag === "option").map(o => [o.attrs.value ?? o.value, o.textContent]);
+    same(opts, [
+      ["", "Tier 1–2 · High confidence (Complete + Strong)"],
+      ["1", "Tier 1 · Complete — Both ends + TSD & outer ends, or ≥2 spanning long reads"],
+      ["2", "Tier 2 · Strong — Both ends resolved, ≥5 frags (≥2 split) + ≥2 pairs, or 1-mol HiFi/duplex"],
+      ["3", "Tier 3 · Moderate — ≥3 frags (≥2 split) only, ≥5 pairs only, or verified assembled"],
+      ["4", "Tier 4 · Low — Clean biological call (<3 frags & <5 pairs, or within chance)"],
+      ["5", "Tier 5 · Blocked — Failed artifact, vector, neg. control, NUMT, repeat, or proof gate"],
+      ["all", "All tiers (Tiers 1–5)"],
+    ]);
+    // levelChips single row with 5 tiers + All; toggling 5th on 1,2,3,4 collapses to all; strength(5) blocked SVG icon
+    const lc = t5.levelChips({});
+    same(lc.findAll(n => n.tag === "a").map(a => a.attrs["data-val"]), ["1", "2", "3", "4", "5", "all"]);
+    const lc14 = t5.levelChips({ tier: "1,2,3,4" }), a5 = lc14.findAll(n => n.tag === "a" && n.attrs["data-val"] === "5")[0];
+    assert.equal(new URLSearchParams((a5.attrs.href ?? "").split("?")[1] ?? "").get("tier"), "all", "selecting all 5 tiers collapses to all");
+    const s5 = t5.strength(5);
+    assert.ok(s5.findAll(n => n.tag === "circle" && n.attrs.class === "blk").length === 1 && s5.findAll(n => n.tag === "line" && n.attrs.class === "blk").length === 1, "strength(5) draws ⊘ circle + slash");
+    // levelLegend & tierFill
+    assert.equal(t5.tierFill(5), "var(--t5)");
+    const leg = t5.levelLegend();
+    same(leg.findAll(n => (n.attrs.class ?? "").startsWith("sw ")).map(n => n.attrs.class), ["sw t1", "sw t2", "sw t3", "sw t4", "sw t5"]);
+    // verdictWhy & tierCriteriaList for all 5 tiers
+    for (const id of [1, 2, 3, 4, 5]) {
+      const tr = t5.TRANSFERS.find(x => x.id === id);
+      assert.ok(t5.verdictWhy(tr).length > 10, `verdictWhy(${id}) non-empty`);
+      assert.ok(t5.tierCriteriaList(tr, t5.evidenceBalance(tr)).findAll(n => n.tag === "li").length >= 1, `tierCriteriaList(${id}) non-empty`);
+    }
+    assert.ok(t5.verdictWhy(t5.TRANSFERS.find(x => x.id === 5)).includes("Blocked by gate"));
+    // 43-samples.js renders Tier 5 count on viewSample
+    const sNode = t5.viewSample({ args: ["S1"], query: new URLSearchParams() }).node;
+    assert.ok(sNode.textContent.includes("Tier 5 · Blocked"), "viewSample includes Tier 5 count");
+    // CSS /* === tiers-ui === */ block <= 600 B and defines --t5, .blk, .sw.t5
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    const blk = css.slice(css.indexOf("/* === tiers-ui === */"));
+    assert.ok(blk.length > 0 && blk.length <= 600, `tiers-ui CSS block size ${blk.length} > 600 B`);
+    assert.ok(blk.includes("--t5:") && blk.includes(".strength .blk") && blk.includes(".legend .sw.t5"), "tiers-ui CSS defines --t5, .blk, .sw.t5");
   });
 }
 

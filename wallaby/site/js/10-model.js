@@ -2,12 +2,13 @@
 // Every field of the document may be missing (an older run, a run in progress): what is missing shows as nothing.
 // Nothing here changes a finding: tiers, ranks, joins and counts are the engine's own. Which rows a list holds is in 11-filter.
 
-const LABELS = { 1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak" };
+const LABELS = { 1: "Tier 1 · Complete", 2: "Tier 2 · Strong", 3: "Tier 3 · Moderate", 4: "Tier 4 · Low", 5: "Tier 5 · Blocked" };
 const DEFAULT_TIERS = [
-  { tier: 1, label: "Confirmed", rule: "the genomes meet at one exact base (split reads) in several separate fragments and a read pair spans the join, or in a few fragments with both ends of the insertion found" },
-  { tier: 2, label: "Probable", rule: "the join is resolved to the base in a few fragments, or several read pairs span it" },
-  { tier: 3, label: "Possible", rule: "2 fragments resolve the join, or a join or a cut plus a spanning pair, or 2 spanning pairs" },
-  { tier: 4, label: "Weak", rule: "one uniquely placed read or pair is all there is, or too few fragments to rule out chance" },
+  { tier: 1, label: LABELS[1], rule: "Both ends (≥2 split each, ≥1 pair) + TSD & outer ends, or ≥2 spanning long reads" },
+  { tier: 2, label: LABELS[2], rule: "Both ends base-resolved (≥2 split each, ≥1 pair), ≥5 junction frags (≥2 split) + ≥2 pairs, or 1-mol verified HiFi/duplex" },
+  { tier: 3, label: LABELS[3], rule: "Incomplete: ≥3 junction frags (≥2 split) only, ≥5 pairs only, or verified assembled contig" },
+  { tier: 4, label: LABELS[4], rule: "Clean biological call passing all gates (<3 frags & <5 pairs, or within chance)" },
+  { tier: 5, label: LABELS[5], rule: "Failed hard gate (vector, neg. control, NUMT, repeat, chrM, unplaced, artifact) or proof floor" },
 ];
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
@@ -36,7 +37,7 @@ const KIND_NAMES = {
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
-let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
+let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true, AUTO_TIER5 = false;
 let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = [], DONOR_TOTAL = 0, DONOR_LIB_COUNTS = null; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
 const CONTIG = new Map(); // name: {name, id: as the results call it, label: as the page writes it, kind, length, circular, index, genes, info, sequence}
 let LABEL_COUNTS = new Map(), BY_LABEL = new Map(), BY_ID_KEY = new Map(), BY_LABEL_LOWER = new Map();
@@ -49,27 +50,13 @@ let SAMPLE_MOD = new Map(), SAMPLE_CTX = new Map(), HAS_MODALITIES = false, HAS_
 const CHROM = new Map(); // chromosome: {index, length, offset}, with the chromosomes laid end to end
 
 const tierInfo = tier => TIERS.find(each => each.tier === tier) ?? { tier, label: LABELS[tier] ?? "Not graded", rule: "" };
-const tierWord = tier => tierInfo(tier).label.toLowerCase();
+const tierWord = tier => (tier ? tierInfo(tier).label : "not graded");
 function tierBullets(tier) {
   const hf = META.calling?.high_fragments ?? 5, cs = META.calling?.confident_split ?? 3;
-  if (tier === 1) return [
-    `Path A: ≥${number(hf)} split fragments + ≥1 spanning pair${PROVEN_BY_ENGINE ? " (mates ≥30 bp)" : ""}`,
-    `Path B: ≥${number(cs)} split fragments + both insertion ends found`,
-    ...(PROVEN_BY_ENGINE ? ["Join proof: ≥35 bp reach each side (≥30 unique bp)", "Donor check: sample carries matching donor DNA"] : []),
-  ];
-  if (tier === 2) return [
-    `Split reads: ≥${number(cs)} fragments${PROVEN_BY_ENGINE ? " (≥35 bp reach, ≥30 unique bp)" : ""}`,
-    `Or pairs only: ≥${number(cs + 2)} spanning pairs${PROVEN_BY_ENGINE ? " (mates ≥30 bp)" : ""}`,
-    ...(PROVEN_BY_ENGINE ? ["Donor check: sample carries matching donor DNA"] : []),
-  ];
-  if (tier === 3) return [
-    "Modest support: 2 split fragments, 1 split + 1 pair, or ≥2 pairs",
-    "Or a stronger call lowered (held back) by the proof or artifact gate",
-  ];
-  if (tier === 4) return [
-    "Single uniquely placed read or pair",
-    "Or too few fragments to separate from sample background noise",
-  ];
+  if (tier === 1) return [`Both ends (≥2 split each, ≥${number(cs)} frags, ≥1 pair) + TSD & outer ends`, "Or ≥2 spanning long reads", ...(PROVEN_BY_ENGINE ? ["Passes ≥35 bp overhang (≥30 unique), donor & artifact gates"] : [])];
+  if (tier === 2) return [`Both ends resolved (≥2 split each, ≥${number(cs)} frags, ≥1 pair)`, `Or ≥${number(hf)} junction frags (≥2 split) + ≥2 pairs, or 1-mol HiFi/duplex`];
+  if (tier === 3 && (cs !== 3 || hf !== 5)) return [`Incomplete: ≥${number(cs)} frags (≥2 split) only, ≥${number(cs + 2)} pairs only, or verified assembled contig`];
+  if (tier === 4 && cs !== 3) return [`Clean call passing all gates (<${number(cs)} frags & <${number(cs + 2)} pairs, or E ≥ α)`];
   const rule = tierInfo(tier).rule;
   return rule ? [upper(rule)] : [];
 }
@@ -248,10 +235,21 @@ function adopt(packed) {
   RUN = { jobs: [], telemetry: [], usage: {}, ...doc.run };
   ALPHA = META.calling?.alpha ?? 0.05;
   ANNOTATED = META.annotated !== false;
-  TIERS = (META.tiers?.length ? META.tiers : DEFAULT_TIERS).map(each => ({ ...each, label: each.label ?? LABELS[each.tier] }));
+  const mt = Array.isArray(META.tiers) ? META.tiers : [], has5 = META.tier_schema >= 5 || mt.some(e => e?.tier === 5) || (doc.transfers ?? []).some(t => +t.tier === 5);
+  TIERS = (has5 && mt.length >= 5 ? mt : DEFAULT_TIERS).map(e => ({ ...e, label: e.label ?? LABELS[e.tier] }));
   PROVEN_BY_ENGINE = engineProves(doc); // whether the engine's own checks of the first two tiers are in these results (13-checks.js)
+  AUTO_TIER5 = !has5 && PROVEN_BY_ENGINE && (doc.transfers?.length ?? 0) > 0 && (CONTIGS.length > 10 || doc.transfers.length > 50);
   BY_KEY = new Map(LOCI.map(locus => [locus.key, locus]));
   BY_SAMPLE = new Map(SAMPLES.map(sample => [sample.name, sample]));
+  DEPTH_BY_SAMPLE = new Map();
+  for (const sample of SAMPLES) {
+    const contigs = sample.donor_depth?.contigs;
+    if (contigs?.length) {
+      const dMap = new Map();
+      for (const each of contigs) dMap.set(each.name, each);
+      DEPTH_BY_SAMPLE.set(sample.name, dMap);
+    }
+  }
   CHROM.clear();
   GENOME = 0;
   RECIP.chromosomes.forEach(([name, length], index) => { CHROM.set(name, { index, length, offset: GENOME }); GENOME += length; });
@@ -1075,7 +1073,6 @@ function buildRelations() {
   PAIRS = new Map();
   READS = new Map();
   SAMPLE_READS = new Map();
-  DEPTH_BY_SAMPLE = new Map();
   DONOR_READS_CACHE = new Map();
   for (const transfer of TRANSFERS) {
     const bySample = PAIRS.get(transfer.v.donor) ?? new Map();
@@ -1091,14 +1088,6 @@ function buildRelations() {
     if (!sRow) { sRow = new Map(); SAMPLE_READS.set(sample, sRow); }
     sRow.set(donor, info);
   };
-  for (const sample of SAMPLES) {
-    const contigs = sample.donor_depth?.contigs;
-    if (contigs?.length) {
-      const dMap = new Map();
-      for (const each of contigs) dMap.set(each.name, each);
-      DEPTH_BY_SAMPLE.set(sample.name, dMap);
-    }
-  }
   if (SCREEN?.cells) {
     for (const cell of SCREEN.cells) if (cell.reads || cell.per_million) put(cell.donor, cell.sample, cell.reads ?? 0, cell.per_million ?? 0);
   } else {
@@ -1125,6 +1114,34 @@ const donorReads = name => DONOR_READS_CACHE.get(name) ?? EMPTY_READS;
 const sampleStrongRpm = s => { const sr = SAMPLE_READS.get(s?.name); if (!sr) return null; let reads = 0, rpm = 0; for (const x of sr.values()) { reads += x.reads ?? 0; rpm += x.per_million ?? 0; } return { reads, rpm }; };
 const studyCountOf = transfer => transfer.n_studies ?? unique(transfer.v.samples.map(s => BY_SAMPLE.get(s)?.study || s)).length;
 
+const MT_RE = /(?:^|_)mt(?:$|_)|mitochondri/i, NUMT_RE = /^MT(?:ND[1-6]L?|CO[1-3]|ATP[68]|CYB|RNR[12]|T[A-Z]\d?)P\d+$/i, UNPL_RE = /^(?:(?:chr)?Un(?:_|$)|chrEBV$|EBV$|hs37d5$|HLA-|GL\d|KI\d)|_(?:random|alt|fix|decoy)$/i;
+const jOk = p => { const r = p?.reach, w = r?.length === 2 ? Math.min(r[0], r[1]) : 99; return !!(p?.donor != null && p.split > 0 && (r?.length !== 2 || (w >= 35 && w - Math.max(p.microhomology || 0, 0) >= 30))); };
+function legacyTier5(t, loci, donor, codes) {
+  const bp = t.breakpoint, j = (t.joins ?? (bp ? [bp] : [])).filter(jOk), c = CONTIG.get(donor), ck = c?.kind ?? "", ci = c?.info, has = k => codes.includes(k);
+  const cs = META.calling?.confident_split ?? 3, hf = META.calling?.high_fragments ?? 5, pm = cs + 2, abs = Math.abs, min = Math.min, eq = (a, b) => !a || !b || a === b, fp = t.te_fingerprint;
+  const bf = ms => j.filter(p => p.flank === "L" && p.split >= ms).flatMap(l => j.filter(r => r.flank === "R" && r.split >= ms && eq(l.donor_chrom, r.donor_chrom) && eq(l.orientation, r.orientation) && abs(l.recipient - r.recipient) <= 500 && !(t.start != null && t.stop != null && l.recipient > r.recipient && t.start >= r.recipient - 5 && t.stop <= l.recipient + 5)).map(r => [l, r]));
+  const scar = ps => ps.length > 0 && ((fp?.termini_ok && fp.tsd_match && fp.motif_match !== false) || (/^(?:transposon|bacterial_te|shared_te|bacterial_mge|foreign_euk_te)$/.test(ck) && fp?.termini_ok == null && c?.length > 0 && ps.some(([l, r]) => { const d = l.recipient - r.recipient + 1, e = p => min(abs(p.donor - 1), abs(p.donor - c.length)) <= 15; return d >= 2 && d <= 20 && e(l) && e(r); })));
+  const m = t.meth ?? {}, ns = +(m.n_span || 0), lr2 = ns >= 2;
+  const numt = [t.virus, c?.label, ck, ci?.Organism, ci?.sub_kind, ci?.Description].some(s => s && MT_RE.test(s)) && geneNames(t.genes).some(g => NUMT_RE.test(g));
+  const shIn = !!((ck === "shared_te" || (ck === "bacterial_mge" && /true/i.test(ci?.human_superfamily_overlap ?? ""))) && t.human_repeat?.inside);
+  const bBlk = !!(t.is_vector || t.is_control || /^(?:vector|control|negative_control)$/.test(ck) || has("lab_vector") || has("negative_control") || numt || t.long_homology_cap || t.kitome_demoted || t.index_hop_veto);
+  const lr1 = ns === 1 && !bBlk && (m.platform === "hifi" || +(m.n_duplex || 0) >= 1) && +(m.min_flank || 0) >= 500 && +(m.min_mapq || 0) >= 30 && m.local_depth >= 12 && ns / m.local_depth < 0.2 && scar(bf(1)) && (ck !== "bacterial_mge" || !m.modbase_available || m.ok === true), lr = lr2 || lr1;
+  const hard = bBlk || shIn || MITOCHONDRIAL.test(t.chr ?? "") || UNPL_RE.test(t.chr ?? "") || HELD_CAUSES.some(([k]) => !/^(?:short_|donor_absent|known_human_te_site)/.test(k) && (has(k) || t[k]));
+  let dAbs = has("donor_absent");
+  if (!hard && !lr && !dAbs) {
+    const byS = new Map();
+    for (const l of loci) { const n = l.viruses?.[donor] ?? 0; if (n) byS.set(l.sample, (byS.get(l.sample) ?? 0) + n); }
+    for (const [sn, fr] of byS) { const st = DEPTH_BY_SAMPLE.get(sn)?.get(donor)?.strong; if (st != null && fr >= cs && fr > 2 * st) { dAbs = true; break; } }
+  }
+  dAbs = dAbs && !lr;
+  const disc = t.discordant ?? 0, cp = finite(t.counted_pairs) ? t.counted_pairs : null, ep = cp == null ? disc : min(cp, disc), sure = jOk(bp);
+  const pFail = ep < pm && !sure && (!!(bp?.donor != null && bp.split > 0) || (cp != null && disc >= pm)) && !lr;
+  const af = [], pf = k => !has(k) && af.push(k);
+  if (numt) pf("numt_paralog"); if (dAbs) pf("donor_absent"); if (shIn) pf("known_human_te_site");
+  const bf2 = bf(2), asm = t.source === "assembled", fr = bp?.fragments ?? 0, sp = bp?.split ?? 0, b2 = !asm && sure && bf2.length && fr >= cs && ep >= 1;
+  return { tier: hard || dAbs || pFail ? 5 : t.significant === false && !lr ? 4 : lr2 || (b2 && scar(bf2)) ? 1 : lr1 || b2 || (!asm && sure && fr >= hf && sp >= 2 && ep >= 2) ? 2 : (sure && fr >= cs && sp >= 2) || ep >= pm || (asm && !t.contig_unverified) ? 3 : 4, autoFlags: af };
+}
+
 // What is worked out once for each insertion, and kept in `transfer.v`. What takes longer to make (the joins, each sample's share, the cautions and the reasons in
 // words) is made the first time it is asked for: a run of many samples has tens of thousands of insertions and most are never opened.
 const LAZY_V = {};
@@ -1134,7 +1151,7 @@ lazyV("rows", v => (v.transfer.by_sample ?? deriveBySample(v.loci)).map(row => (
 lazyV("own", v => new Map(v.rows.map(row => [row.sample, row]))); // each sample's share
 lazyV("detail", v => checklistOf(v.transfer, v, true)); // the checks in words, for the page of the insertion (13-checks.js)
 // The engine's cautions, then those that the checks add; but "held back", which says the most about a call that carries it, comes first
-lazyV("flags", v => { const own = v.detail.cautions, held = own.filter(flag => flag.code === "held"); return [...held, ...(v.transfer.flags ?? []), ...own.filter(flag => flag.code !== "held")]; });
+lazyV("flags", v => { const own = v.detail.cautions, held = own.filter(flag => flag.code === "held"), extra = (v.autoFlags ?? NONE).map(code => ({ code, text: (typeof CAUTION_HELP !== "undefined" && CAUTION_HELP.find(([c]) => c === code)?.[1]) || upper(cautionWord(code)) })); return [...held, ...(v.transfer.flags ?? []), ...extra, ...own.filter(flag => flag.code !== "held")]; });
 lazyV("flagCodes", v => (v.checks.codes.length ? (v.held ? ["held", ...v.engineCodes, ...v.checks.codes.filter(code => code !== "held")] : [...v.engineCodes, ...v.checks.codes]) : v.engineCodes)); // what the lists ask of the cautions: only the codes
 lazyV("why", v => v.transfer.why ?? []);
 lazyV("donors", v => Object.entries(v.transfer.viruses ?? { [v.donor]: v.transfer.fragments ?? 0 }).sort((a, b) => b[1] - a[1]));
@@ -1147,17 +1164,21 @@ function prepare(transfer, index) {
   const at = point?.recipient ?? Math.round(((transfer.start ?? 0) + (transfer.stop ?? 0)) / 2);
   const donor = transfer.virus || point?.donor_chrom || transfer.joins?.find(join => join.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "";
   const locusText = point ? place(transfer.chr, point.recipient) : region(transfer.chr, transfer.start, transfer.stop);
+  const rawCodes = transfer.flag_codes ?? (transfer.flags ?? []).map(flag => flag.code);
+  const up = AUTO_TIER5 ? legacyTier5(transfer, loci, donor, rawCodes) : null;
+  const autoFlags = up?.autoFlags?.length ? up.autoFlags : NONE;
+  const effTier = up ? up.tier : (tier === 5 ? 5 : tier && transfer.significant === false ? 4 : tier);
   const v = Object.assign(Object.create(LAZY_V), {
-    transfer, index, loci, lead, point, samples, genes, at, donor, locusText,
-    tier: tier && transfer.significant === false ? 4 : tier, // what chance explains is weak, whatever else is said of it
+    transfer, index, loci, lead, point, samples, genes, at, donor, locusText, autoFlags,
+    tier: effTier,
     significant: transfer.significant !== false,
     rank: transfer.rank ?? index + 1,
-    held: [1, 2].includes(Number(transfer.held)) ? Number(transfer.held) : 0, // the level that the engine's earlier rule gave a call that its checks lowered to possible (0: none)
-    counted: finite(transfer.counted_pairs) ? transfer.counted_pairs : null, // of its pairs, those that can be shown to count, where that is fewer than all of them
+    held: [1, 2].includes(Number(transfer.held)) ? Number(transfer.held) : 0,
+    counted: finite(transfer.counted_pairs) ? transfer.counted_pairs : null,
     nsamples: samples.length || transfer.n_samples || 0,
-    crossing: sum(loci, "pairs") || transfer.reads || 0, // read pairs that touch both genomes here
-    fragments: transfer.fragments ?? sum(loci, "fragments"), // the distinct molecules among them
-    sure: loci.length && loci.every(locus => locus.unique != null) ? sum(loci, "unique") : null, // those that fit only here
+    crossing: sum(loci, "pairs") || transfer.reads || 0,
+    fragments: transfer.fragments ?? sum(loci, "fragments"),
+    sure: loci.length && loci.every(locus => locus.unique != null) ? sum(loci, "unique") : null,
     chimeric: transfer.split ?? sum(loci, "split"), hybrid: transfer.discordant ?? sum(loci, "discordant"), shared: sum(loci, "shared"),
     reads: transfer.reads ?? sum(loci, "reads"),
     orientation: transfer.orientation ?? point?.orientation ?? null,
@@ -1165,11 +1186,11 @@ function prepare(transfer, index) {
     source: transfer.source === "assembled" ? "assembled" : "library",
     comp: transfer.compartment === "mitochondrial" || MITOCHONDRIAL.test(transfer.chr ?? "") ? "mitochondrial" : "nuclear",
     meth: transfer.meth ?? null,
-    name: genes.length ? genes[0] : locusText, // the shortest name: its gene, or its place
+    name: genes.length ? genes[0] : locusText,
     position: (CHROM.get(transfer.chr)?.index ?? 999) * 1e10 + at,
     joinText: donorPlace(point, donor),
   });
-  v.engineCodes = transfer.flag_codes ?? (transfer.flags ?? []).map(flag => flag.code);
+  v.engineCodes = autoFlags.length ? [...rawCodes, ...autoFlags] : rawCodes;
   v.checks = checklistOf(transfer, v);
   v.tsdEnds = transferTsdEnds(transfer, v);
   return v;
@@ -1316,7 +1337,7 @@ function insertionsCsv(list, sample = "") {
 function insertionsBed(list, name = "Wallaby") {
   const cleanName = String(name || "Wallaby").replace(/["\r\n]+/g, " ").trim();
   const header = `track name="${cleanName}" description="Wallaby putative insertions" useScore=1`;
-  const scores = { 1: 1000, 2: 750, 3: 500, 4: 250 };
+  const scores = { 1: 1000, 2: 750, 3: 500, 4: 250, 5: 100 };
   const rows = list.map(transfer => {
     const v = transfer.v;
     const dShort = donorShortLabel(v.donor, 24).replace(/[\s|]+/g, "_");
