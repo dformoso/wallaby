@@ -182,3 +182,48 @@ def test_round3_family_of_avoids_false_te_matches():
     assert family_of("sample_1", "human blood DNA") is None
     assert family_of("HPV16", "HPV16", {"Description": "high risk papillomavirus"}) is None
     assert family_of("RIS1", "RIS1")["family"] == "Rickettsia IS"
+
+
+def test_dfam_line_r1_l2_cr1_and_class_profiles():
+    # R1 (Anopheles) LINE/R1 — previously fell through to terminal="none" / non_terminal
+    r1_contig = {"name": "DF002407927", "label": "DF002407927", "kind": "foreign_euk_te", "length": 8712, "genes": [], "info": {"Class": "LINE/R1."}}
+    r1_tr = {
+        "virus": "DF002407927",
+        "breakpoint": {"recipient": 203619666, "donor": 2939, "flank": "L", "orientation": "-", "donor_chrom": "DF002407927", "split": 81},
+        "joins": [
+            {"recipient": 203619666, "donor": 2939, "flank": "L", "orientation": "-", "donor_chrom": "DF002407927", "split": 81},
+            {"recipient": 203619657, "donor": 2914, "flank": "R", "orientation": "-", "donor_chrom": "DF002407927", "split": 70},
+        ],
+    }
+    fp_r1 = fingerprint_transfer(r1_tr, r1_contig)
+    assert fp_r1["family"] == "LINE (R1)" and fp_r1["terminal"] == "polyA"
+    assert fp_r1["expected_tsd"] == [7, 20] and fp_r1["observed_tsd_bp"] == 10 and fp_r1["tsd_match"] is True
+    assert fp_r1["left_at_end"] is False and fp_r1["right_at_end"] is False and fp_r1["termini_ok"] is False
+    assert fp_r1["verdict"] == "internal_fragment"
+    assert all("TIR/LTR" not in n for n in fp_r1["notes"]) and any("5'/3' end" in n for n in fp_r1["notes"])
+
+    # L2 (tick) LINE/L2 — L at 3' end (4011/4011), R internal (3984): note distinguishes L matched vs R internal, never calls it TIR/LTR
+    l2_contig = {"name": "DF007626884", "label": "DF007626884", "kind": "foreign_euk_te", "length": 4011, "genes": [], "info": {"Class": "LINE/L2."}}
+    l2_tr = {
+        "virus": "DF007626884",
+        "breakpoint": {"recipient": 35867071, "donor": 3984, "flank": "R", "orientation": "-", "donor_chrom": "DF007626884", "split": 11},
+        "joins": [
+            {"recipient": 35867071, "donor": 3984, "flank": "R", "orientation": "-", "donor_chrom": "DF007626884", "split": 11},
+            {"recipient": 35867081, "donor": 4011, "flank": "L", "orientation": "-", "donor_chrom": "DF007626884", "split": 9},
+        ],
+    }
+    fp_l2 = fingerprint_transfer(l2_tr, l2_contig)
+    assert fp_l2["left_at_end"] is True and fp_l2["right_at_end"] is False and fp_l2["termini_ok"] is False
+    assert fp_l2["observed_tsd_bp"] == 11 and fp_l2["tsd_match"] is True
+    assert any("Left join matches 5'/3' end" in n and "right join is an internal break" in n for n in fp_l2["notes"])
+    assert all("TIR/LTR" not in n for n in fp_l2["notes"])
+
+    # Additional Dfam 4.0 classes recognized without matching human DNA
+    assert family_of("DF1", "DF1", {"Class": "Long terminal repeat of retrovirus-like element; None."})["terminal"] == "LTR"
+    assert family_of("DF2", "DF2", {"Class": "DNA/TcMar-Fot1."})["tsd"] == (2, 2)
+    assert family_of("DF3", "DF3", {"Class": "DNA/PIF-Harbinger."})["tsd"] == (3, 3)
+    assert family_of("DF4", "DF4", {"Class": "PLE/Chlamys."})["terminal"] == "polyA"
+    assert family_of("DF5", "DF5", {"Class": "DNA/."})["terminal"] == "TIR"
+    assert family_of("DF6", "DF6", {"Class": "LINE/RTE-X."})["terminal"] == "polyA"
+    assert family_of("DF7", "DF7", {"Class": "Unknown/."}) is None
+    assert family_of("sample_1", "human blood DNA") is None

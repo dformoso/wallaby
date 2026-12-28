@@ -66,6 +66,32 @@ const CHECK_WORDS = { short_donor_overhang: "short overhang on the donor", short
 // Outer end of each LTR of the donor annotation
 const ltrEnds = contig => (contig?.genes ?? []).filter(gene => gene.kind === "LTR").map(gene => (gene.start <= 1 ? gene.end : gene.end >= (contig.length || Infinity) ? gene.start : null)).filter(end => end != null);
 
+const expBp = e => (e?.[1] ? (e[0] === e[1] ? `${e[1]}` : `${e[0]}–${e[1]}`) : "");
+function resolvedEndsOf(j, p) {
+  const { left: l, right: r } = endsOf(j ?? [], p ?? null), ok = x => Boolean(x?.donor != null && (x.split ?? 0) > 0);
+  return { left: ok(l) ? l : null, right: ok(r) ? r : null, count: Number(ok(l)) + Number(ok(r)) };
+}
+const TE_FB = [[/line\/r2\b/, "R2", "LINE", "polyA", 0, 0], [/line\/r1(?:\b|-)/, "LINE (R1)", "LINE", "polyA", 7, 20], [/line\//, "LINE", "LINE", "polyA", 7, 20], [/ple\//, "Penelope (PLE)", "PLE", "polyA", 6, 12], [/sine\//, "SINE", "SINE", "polyA", 7, 20], [/long terminal repeat|ltr\//, "LTR", "LTR", "LTR", 4, 6], [/rc\/helitron/, "Helitron", "Helitron", "rolling-circle", 0, 0], [/dna\/tcmar/, "Tc1/mariner", "DNA", "TIR", 2, 2, "TA"], [/dna\/(piggybac|kolobok)/, "DNA", "DNA", "TIR", 4, 4, "TTAA"], [/dna\/(pif|harb|cmc|academ)/, "DNA", "DNA", "TIR", 3, 3], [/dna\/(hat|p\b|merlin)/, "DNA", "DNA", "TIR", 8, 8], [/dna\/mule/, "Mutator", "DNA", "TIR", 9, 11], [/dna\//, "DNA", "DNA", "TIR", 2, 10]];
+function resolveTeFp(tr) {
+  const raw = tr?.te_fingerprint ?? null, c = CONTIG.get(tr?.v?.donor ?? tr?.virus), s = String(c?.info?.Class ?? "").toLowerCase();
+  const p = (!raw || raw.terminal === "none") && s ? TE_FB.find(r => r[0].test(s)) : null;
+  if (!p) return raw;
+  const [, family, cls, terminal, lo, hi, expected_motif = ""] = p, len = c.length || 0, { left: l, right: r } = resolvedEndsOf(tr?.v?.joins ?? tr?.joins, tr?.v?.point ?? tr?.breakpoint);
+  const near = x => len > 0 && x != null && (x <= 15 || len - x <= 15), lE = l ? near(l.donor) : null, rE = r ? near(r.donor) : null, tOk = l && r ? (lE && rE) : (l ? lE : r ? rE : null);
+  const obs = raw?.observed_tsd_bp ?? (l && r ? l.recipient - r.recipient + 1 : null), mh = (l?.microhomology > 0 ? l.microhomology : 0) + (r?.microhomology > 0 ? r.microhomology : 0);
+  const tM = obs != null && hi > 0 ? (obs - mh <= hi && obs >= lo) : null, vec = Boolean(raw?.vector_risk);
+  return { ...(raw ?? {}), family, class: cls, terminal, expected_tsd: [lo, hi], expected_motif, left_at_end: lE, right_at_end: rE, termini_ok: tOk, observed_tsd_bp: obs, tsd_match: tM,
+    verdict: !(l || r) ? "unresolved" : tOk && tM ? (vec ? "canonical_vector" : "canonical_transposition") : tOk ? (vec ? "vector_terminus" : "terminus_matched") : "internal_fragment" };
+}
+function termLbl(t, p, len) {
+  const i5 = p != null && p <= 15, i3 = p != null && len > 0 && len - p <= 15;
+  return t === "TIR" || t === "LTR" ? (i5 ? `5' ${t}` : i3 ? `3' ${t}` : `${t} end`) : t === "polyA" ? (i5 ? "5' end" : i3 ? "3' polyA" : "5'/3' end") : t === "rolling-circle" ? (i5 ? "5' end" : i3 ? "3' end" : "element end") : t === "none" ? (p == null ? "element end" : "n/a") : "TIR/LTR end";
+}
+const teEndMeta = (fp, j, side, c) => {
+  const atEnd = side === "L" ? fp?.left_at_end : fp?.right_at_end, len = c?.length || 0, pos = j?.donor;
+  return !fp || fp.terminal === "none" || atEnd == null || pos == null ? null : { atEnd, pos, len, dist: len ? Math.min(Math.max(0, pos - 1), Math.max(0, len - pos)) : null, side, terminal: fp.terminal, family: fp.family || "", lbl: atEnd ? termLbl(fp.terminal, pos, len) : "internal" };
+};
+
 // Distinct spanning pairs, host places, and donor bases covered from stored reads
 function pairEvidence(loci) {
   const seen = new Set(), places = new Set(), bases = [];
@@ -113,7 +139,8 @@ function checklistOf(transfer, v, words = false) {
   const said = code => (v.transfer.flags ?? []).find(flag => flag.code === code)?.text ?? ""; // what the engine's own caution says, in its words
   if (v.held) cautions.push(words ? { code: "held", text: heldText(v) } : { code: "held" }); // first, so that it is the first thing said of the call
   // 1. the join read through, by enough fragments
-  const ends = resolved && both ? endsOf(v.joins, point) : { left: point, right: null };
+  const rEnds = resolved ? resolvedEndsOf(v.joins, point) : { left: null, right: null, count: 0 };
+  const ends = rEnds.count === 2 ? rEnds : { left: point, right: null };
   const resolvedEnds = [ends.left, ends.right].filter(end => end && end.donor != null && (end.split ?? 0) > 0);
   put("joined", resolvedEnds.length && resolvedEnds.every(end => end.split >= SPLIT_MIN) ? "pass" : "fail", () => (resolved ? (resolvedEnds.length > 1 ? `L ${number(ends.left.split)}, R ${number(ends.right.split)} split fragments` : plural(point.split, "split fragment")) : "no split read at the best join"));
   // 2. read reach on both genomes (worse of page numbers vs engine short_overhang)
@@ -151,7 +178,7 @@ function checklistOf(transfer, v, words = false) {
   const homology = resolved && point.microhomology != null && point.microhomology >= 0 ? point.microhomology : null;
   put("homology", !resolved || homology == null ? "na" : homology <= HOMOLOGY_MAX ? "pass" : "fail", () => (homology == null ? "" : plural(homology, "base")));
   if (homology != null && homology > HOMOLOGY_MAX) caution("long_homology", { n: homology });
-  const gap = both && ends.left && ends.right ? Math.abs(ends.right.recipient - ends.left.recipient) : null;
+  const gap = (both || rEnds.count === 2) && ends.left && ends.right ? Math.abs(ends.right.recipient - ends.left.recipient) : null;
   put("gap", gap == null ? "na" : gap <= GAP_MAX ? "pass" : "fail", () => (gap == null ? "only one end was found" : plural(gap, "base")));
   if (gap != null && gap > GAP_MAX) caution("wide_gap", { n: gap });
   // 5. chance
@@ -247,7 +274,7 @@ const EVIDENCE_FACTORS = [
       if (c.has("wide_gap") && c.gap != null) a.push(`Two ends lie ${number(c.gap)} bp apart on host (>25 bp)`);
       if (c.has("strand_bias")) a.push("Strong human-strand imbalance across distinct fragments (p < 0.001)");
       if (t.both_flanks && !c.has("masked_patch") && !c.has("wide_gap")) f.push(`Both insertion ends found${c.gap != null ? `, ${plural(c.gap, "base")} apart on host` : ""}`);
-      const note = !f.length && !a.length ? (c.has("one_sided") || (c.res && !t.both_flanks) ? "Only one end found (common in viral deletions or beside repeats; does not fail checks)" : "Ends not base-resolved") : "";
+      const note = !f.length && !a.length ? (c.twoEnds && !c.has("masked_patch") && !c.has("wide_gap") ? `Both ends resolved (${plural(c.gap, "base")} apart on host; reach <35 bp)` : c.has("one_sided") || (c.res && !t.both_flanks) ? "Only one end found (common in viral deletions or beside repeats; does not fail checks)" : "Ends not base-resolved") : "";
       return evOut(f, a, note);
     },
   },
@@ -308,15 +335,22 @@ const EVIDENCE_FACTORS = [
   },
   {
     id: "scar", label: "Mechanistic scar", codes: [],
-    eval(t, v) {
-      const fp = t.te_fingerprint, bonus = Boolean(v.checks.bonus);
-      if (!bonus && !(fp && (fp.termini_ok != null || fp.observed_tsd_bp != null))) return null;
-      const a = [], f = [], obs = fp?.observed_tsd_bp, tsd = obs > 0 ? `${number(obs)} bp TSD${fp.tsd_seq ? ` (${fp.tsd_seq})` : ""}` : "";
-      const note = !bonus && fp?.termini_ok == null ? (obs < 0 ? `${number(Math.abs(obs))} bp host deletion at join` : obs === 0 ? "Blunt join (0 bp gap)" : "") : "";
-      if (fp?.termini_ok === false) { const txt = `Internal break inside element body (not at TIR/LTR end)${fp.vector_risk ? " — plasmid/vector shearing risk" : ""}`; a.push(fp.vector_risk ? B(txt) : txt); }
-      if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion") f.push(`Canonical transposition: outer TIR/LTR ends${tsd ? ` + ${tsd}` : ""}`);
-      else if (fp?.termini_ok === true) f.push(`Join matches outer TIR/LTR terminus${tsd ? `; ${tsd}` : ""}`);
-      else if (bonus && v.point?.donor != null) f.push(`Join at outer LTR end (base ${number(v.point.donor)})`);
+    eval(t, v, c) {
+      const fp = resolveTeFp(t), bon = Boolean(v.checks.bonus);
+      if (!bon && !(fp && (fp.termini_ok != null || fp.observed_tsd_bp != null))) return null;
+      const a = [], f = [], obs = fp?.observed_tsd_bp, tsd = obs > 0 ? `${number(obs)} bp TSD${fp.tsd_seq ? ` (${fp.tsd_seq})` : ""}` : "", len = c.contig?.length || 0, { left: l, right: r } = c.rEnds, tp = termLbl(fp?.terminal);
+      const note = !bon && fp?.termini_ok == null ? (obs < 0 ? `${number(-obs)} bp host deletion at join` : obs === 0 ? "Blunt join (0 bp gap)" : "") : "", ps = j => (j?.donor != null ? `${number(j.donor)}${len ? `/${number(len)}` : ""}` : "");
+      if (fp?.termini_ok === false) {
+        const one = fp.left_at_end != null && fp.right_at_end != null && fp.left_at_end !== fp.right_at_end, oL = fp.left_at_end, oJ = oL ? l : r, bJ = oL ? r : l;
+        const cs = one ? (ps(bJ) ? `${ps(bJ)}, ` : "") : (len && (l || r) ? `${[l && `L ${number(l.donor)}`, r && `R ${number(r.donor)}`].filter(Boolean).join(", ")}/${number(len)} bp; ` : "");
+        const tx = `${one ? `${oL ? "R" : "L"} break` : "Internal break"} inside element body (${cs}not at ${tp})${fp.vector_risk ? " — plasmid/vector shearing risk" : ""}`;
+        a.push(fp.vector_risk ? B(tx) : tx);
+        if (one) f.push(`${oL ? "L" : "R"} at ${termLbl(fp.terminal, oJ?.donor, len)}${ps(oJ) ? ` (${ps(oJ)})` : ""}${tsd ? `; ${tsd}` : ""}`);
+        else if (tsd && fp.tsd_match) f.push(`${tsd} (expected ${expBp(fp.expected_tsd)} bp)`);
+      }
+      if (/^canonical_/.test(fp?.verdict ?? "")) f.push(`Canonical transposition: outer ${tp}s${tsd ? ` + ${tsd}` : ""}`);
+      else if (fp?.termini_ok) { const j = fp.left_at_end && !fp.right_at_end ? l : fp.right_at_end && !fp.left_at_end ? r : null; f.push(`Join matches ${j ? termLbl(fp.terminal, j.donor, len) : tp}${ps(j) ? ` (${ps(j)})` : ""}${tsd ? `; ${tsd}` : ""}`); }
+      else if (bon && v.point?.donor != null) f.push(`Join at outer LTR end (base ${number(v.point.donor)})`);
       else if (tsd && fp?.termini_ok !== false) f.push(tsd);
       return evOut(f, a, note);
     },
@@ -327,10 +361,10 @@ const FACTOR_CODES = new Set(EVIDENCE_FACTORS.flatMap(f => f.codes));
 function evidenceBalance(transfer) {
   const v = transfer.v, detail = v.detail, codes = new Set(v.flagCodes);
   const stateMap = new Map(activeChecks().map((ch, i) => [ch.key, v.checks.states[i]]));
-  const res = v.checks.resolved, ends = res && transfer.both_flanks ? endsOf(v.joins, v.point) : { left: null, right: null };
-  const gap = ends.left && ends.right ? Math.abs(ends.right.recipient - ends.left.recipient) : null;
+  const res = v.checks.resolved, rEnds = res ? resolvedEndsOf(v.joins, v.point) : { left: null, right: null, count: 0 };
+  const twoEnds = rEnds.count === 2, gap = twoEnds ? Math.abs(rEnds.right.recipient - rEnds.left.recipient) : null;
   const seen = detail.pairs, dClip = Boolean(!res && seen && seen.hParts >= 3 && seen.dClip >= 0.5 * seen.hParts);
-  const ctx = { has: code => codes.has(code), state: key => stateMap.get(key) ?? "na", res, gap, seen, dClip, contig: CONTIG.get(v.donor), studies: studyCountOf(transfer) };
+  const ctx = { has: code => codes.has(code), state: key => stateMap.get(key) ?? "na", res, twoEnds, rEnds, gap, seen, dClip, contig: CONTIG.get(v.donor), studies: studyCountOf(transfer) };
   const rows = [];
   for (const fac of EVIDENCE_FACTORS) {
     const out = fac.eval(transfer, v, ctx);

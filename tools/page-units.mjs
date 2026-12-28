@@ -4182,5 +4182,147 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
   });
 }
 
+// === reads-viz-fix ===
+{
+  class N {
+    constructor(t, tx = "") { this.tag = t; this.text = tx; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(k, fn) { (this.listeners[k] ??= []).push(fn); }
+    append(...xs) { for (const x of xs) if (x != null && x !== false) this.children.push(x instanceof N ? x : new N("#text", String(x))); }
+    prepend(...xs) { const a = []; for (const x of xs) if (x != null && x !== false) a.push(x instanceof N ? x : new N("#text", String(x))); this.children.unshift(...a); }
+    appendChild(x) { this.append(x); return x; }
+    insertBefore(x, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, x); else this.children.unshift(x); return x; }
+    get firstChild() { return this.children[0] ?? null; }
+    replaceChildren(...xs) { this.children = []; this.append(...xs); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(c => c.textContent).join(""); }
+    set textContent(v) { this.text = String(v); this.children = []; }
+    findAll(fn, out = []) { if (fn(this)) out.push(this); for (const c of this.children) c.findAll(fn, out); return out; }
+  }
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "41-ageing", "42-insertion"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const ctx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: N, requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: () => null, createElement: t => new N(t), createElementNS: (_, t) => new N(t), createTextNode: tx => new N("#text", tx), body: new N("body"), documentElement: Object.assign(new N("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__rv = { adopt, get TRANSFERS() { return TRANSFERS; }, resolveTeFp, resolvedEndsOf, evidenceBalance, evidenceBalanceTable, verdict, viewInsertion, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawSketch, drawAcross, genomeHead, frameOf, layoutOf };`, ctx, { filename: "reads-viz-fix.js" });
+  const rv = ctx.__rv, fl = (code, text) => ({ code, text });
+  const contigs = [
+    { name: "DF007626884", label: "DF007626884", kind: "foreign_euk_te", length: 4011, circular: false },
+    { name: "DF002407927", label: "DF002407927", kind: "foreign_euk_te", length: 8712, circular: false },
+    { name: "DF003449604", label: "DF003449604", kind: "foreign_euk_te", length: 4069, circular: false },
+  ];
+  const library = [
+    { name: "DF007626884", label: "DF007626884", kind: "foreign_euk_te", length: 4011, info: { Class: "LINE/L2.", Organism: "Ixodes ricinus" } },
+    { name: "DF002407927", label: "DF002407927", kind: "foreign_euk_te", length: 8712, info: { Class: "LINE/R1.", Organism: "Anopheles coluzzii" } },
+    { name: "DF003449604", label: "DF003449604", kind: "foreign_euk_te", length: 4069, info: { Class: "LINE/CR1.", Organism: "Heligmosomoides polygyrus" } },
+  ];
+  const samps = ["SRR1", "SRR2", "SRR3", "SRR4", "SRR5", "SRR6"].map(name => ({ name, stage: "done", alone: 50 }));
+  const jL2L = { recipient: 35867081, flank: "L", orientation: "-", donor_chrom: "DF007626884", donor: 4011, split: 9, clipped: 9, fragments: 9, reach: [119, 29], microhomology: 11 };
+  const jL2R = { recipient: 35867071, flank: "R", orientation: "-", donor_chrom: "DF007626884", donor: 3984, split: 11, clipped: 11, fragments: 11, reach: [131, 28], microhomology: 10 };
+  const jR1L = { recipient: 203619666, flank: "L", orientation: "-", donor_chrom: "DF002407927", donor: 2939, split: 81, clipped: 82, fragments: 82, reach: [132, 28], microhomology: 10 };
+  const jR1R = { recipient: 203619657, flank: "R", orientation: "-", donor_chrom: "DF002407927", donor: 2914, split: 70, clipped: 72, fragments: 72, reach: [135, 27], microhomology: 11 };
+  const jCR1 = { recipient: 128044287, flank: "L", orientation: "+", donor_chrom: "DF003449604", donor: 1, split: 10, clipped: 10, fragments: 10, reach: [100, 25], microhomology: 1 };
+
+  rv.adopt({
+    ...documentOf(NEW_LEGEND, [
+      // 1. L2 (tick) — 2 resolved ends, short overhang (both_flanks=false), polyA L matched + R internal
+      { ...engineCall(403, { tier: 3, flags: [fl("short_overhang", "short"), fl("shared_junction", "same join")] }), virus: "DF007626884", chr: "chr2", start: 35866595, stop: 35867434, samples: ["SRR1", "SRR2", "SRR3", "SRR4", "SRR5", "SRR6"], n_samples: 6, split: 19, discordant: 0, fragments: 19, reads: 42, both_flanks: false, resolved: true, orientation: "-", mechanism_class: "human_paralog", breakpoint: jL2R, joins: [jL2R, jL2L], loci: ["SRR1:403"],
+        te_fingerprint: { family: "LINE", class: "LINE", terminal: "polyA", expected_tsd: [7, 20], expected_motif: "", vector_risk: false, observed_tsd_bp: 11, tsd_seq: "", tsd_match: true, left_at_end: true, right_at_end: false, termini_ok: false, verdict: "internal_fragment", notes: ["Join lies inside the element rather than at its TIR/LTR terminus."] } },
+      // 2. R1 (Anoph) — stale results.json non_terminal + mechanism_class="unresolved" + both_flanks=false
+      { ...engineCall(271, { tier: 3, flags: [fl("short_overhang", "short"), fl("shared_junction", "same join")] }), virus: "DF002407927", chr: "chr1", start: 203619038, stop: 203620352, samples: ["SRR1", "SRR2"], n_samples: 2, split: 149, discordant: 0, fragments: 149, reads: 328, both_flanks: false, resolved: true, orientation: "-", mechanism_class: "unresolved", breakpoint: jR1L, joins: [jR1L, jR1R], loci: ["SRR1:271"],
+        te_fingerprint: { family: "DF002407927", class: "foreign_euk_te", terminal: "none", expected_tsd: [0, 0], expected_motif: "", vector_risk: false, observed_tsd_bp: 10, tsd_seq: "", tsd_match: null, left_at_end: null, right_at_end: null, termini_ok: null, verdict: "non_terminal", notes: [] } },
+      // 3. CR1 (worm) — 1 end at donor base 1 (5' end of LINE/CR1)
+      { ...engineCall(961, { tier: 3, flags: [fl("short_overhang", "short")] }), virus: "DF003449604", chr: "chr4", start: 128043831, stop: 128044287, samples: ["SRR1"], n_samples: 1, split: 13, discordant: 0, fragments: 14, reads: 20, both_flanks: false, resolved: true, orientation: "+", mechanism_class: "human_paralog", breakpoint: jCR1, joins: [jCR1], loci: ["SRR1:961"],
+        te_fingerprint: { family: "LINE", class: "LINE", terminal: "polyA", expected_tsd: [7, 20], expected_motif: "", vector_risk: false, observed_tsd_bp: null, tsd_seq: "", tsd_match: null, left_at_end: true, right_at_end: null, termini_ok: true, verdict: "terminus_matched", notes: [] } },
+      // 4. Clean Confirmed call with ONLY shared_junction against (tests no empty rows above Against(1) + inline sample links)
+      { ...engineCall(10, { tier: 1, flags: [fl("shared_junction", "same join")] }), virus: "DF003449604", chr: "chr4", start: 5000, stop: 5100, samples: ["SRR1", "SRR2", "SRR3", "SRR4", "SRR5", "SRR6"], n_samples: 6, split: 10, discordant: 5, fragments: 15, reads: 16, both_flanks: true, resolved: true, orientation: "+",
+        breakpoint: { ...jCR1, recipient: 5050, reach: [70, 70] }, joins: [{ ...jCR1, recipient: 5050, reach: [70, 70] }], loci: ["SRR1:10"] },
+    ]),
+    donor: { name: "screen_v5", length: 16792, genes: [], contigs },
+    library,
+    recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chr2", 242193529], ["chr4", 190214555]] },
+    samples: samps,
+    loci: [
+      { key: "SRR1:403", id: 403, sample: "SRR1", chr: "chr2", start: 35866595, stop: 35867434, pairs: 5, fragments: 5, split: 5, discordant: 0, shared: 0, breakpoints: [jL2R, jL2L], detail: [] },
+      { key: "SRR1:271", id: 271, sample: "SRR1", chr: "chr1", start: 203619038, stop: 203620352, pairs: 20, fragments: 20, split: 20, discordant: 0, shared: 0, breakpoints: [jR1L, jR1R], detail: [] },
+      { key: "SRR1:961", id: 961, sample: "SRR1", chr: "chr4", start: 128043831, stop: 128044287, pairs: 7, fragments: 7, split: 6, discordant: 0, shared: 0, breakpoints: [jCR1], detail: [] },
+      { key: "SRR1:10", id: 10, sample: "SRR1", chr: "chr4", start: 5000, stop: 5100, pairs: 15, fragments: 15, split: 10, discordant: 5, shared: 0, breakpoints: [{ ...jCR1, recipient: 5050, reach: [70, 70] }],
+        detail: [
+          [0, "s1", [[4980, 5050, 0, 70, "+"]], [[1, 70, 70, 0, "+", "DF003449604"]], 3],
+          [0, "w1", [[4990, 5050, 0, 20, "+"]], [[1, 20, 60, 0, "+", "DF003449604"]], 3],
+          [0, "w2", [[4990, 5050, 0, 20, "+"]], [[1, 20, 60, 0, "+", "DF003449604"]], 1],
+        ] },
+    ],
+  });
+
+  const runRv = (name, fn) => { try { fn(); } catch (e) { failures.push(`${name}: ${e.message}`); } };
+  runRv("L2 tick: 2 ends, accurate LINE polyA terminus vs internal break, non-overlapping graph badges", () => {
+    const t = rv.TRANSFERS.find(x => x.id === 403), vNode = rv.verdict(t), bal = rv.evidenceBalance(t);
+    assert.ok(vNode.textContent.includes("2 ends") && !vNode.textContent.includes("1 end"), `L2 ends: ${vNode.textContent}`);
+    assert.ok(vNode.textContent.includes("Split reach stops short of 35 bp"), `L2 why: ${vNode.textContent}`);
+    const scar = bal.rows.find(r => r.id === "scar");
+    assert.ok(!scar.againstText.includes("TIR/LTR") && scar.againstText.includes("R break inside element body") && scar.againstText.includes("5'/3' end"), `L2 scar against: ${scar.againstText}`);
+    assert.ok(scar.forText.includes("L at 3' polyA") && scar.forText.includes("11 bp TSD"), `L2 scar for: ${scar.forText}`);
+    const ins = rv.viewInsertion({ args: ["403"], query: new URLSearchParams() }).node;
+    ins.findAll(n => n.attrs.id === "reads")[0].isConnected = true;
+    rv.redrawAll();
+    const pills = ins.findAll(n => n.tag === "g" && /^(tsd|term)-pill/.test(n.attrs.class ?? ""));
+    assert.ok(pills.some(p => p.textContent.includes("3' polyA ✓")) && pills.some(p => p.textContent.includes("internal")) && pills.some(p => p.textContent.includes("TSD 11 bp ✓")), `L2 pills: ${pills.map(p => p.textContent)}`);
+    const rects = pills.map(p => p.findAll(c => c.tag === "rect")[0]).map(r => ({ x0: +r.attrs.x, x1: +r.attrs.x + +r.attrs.width, y: +r.attrs.y })).sort((a, b) => a.x0 - b.x0);
+    for (let i = 1; i < rects.length; i++) if (rects[i].y === rects[i - 1].y) assert.ok(rects[i].x0 >= rects[i - 1].x1, `L2 pills overlap: ${JSON.stringify(rects)}`);
+    const fpFold = ins.findAll(n => n.attrs.id === "te-fp")[0];
+    fpFold.make?.();
+    assert.ok(fpFold.textContent.includes("L: 3' polyA (4,011)") && fpFold.textContent.includes("R: internal break (3,984)") && fpFold.textContent.includes("11bp") && !fpFold.textContent.includes("TIR/LTR"), `L2 teFold: ${fpFold.textContent}`);
+  });
+  runRv("R1 Anoph: repairs stale non_terminal to LINE (R1), 2 ends, Short-reach join (never Unresolved join)", () => {
+    const t = rv.TRANSFERS.find(x => x.id === 271), fp = rv.resolveTeFp(t), vNode = rv.verdict(t);
+    assert.equal(fp.family, "LINE (R1)"); assert.equal(fp.terminal, "polyA");
+    assert.equal(fp.left_at_end, false); assert.equal(fp.right_at_end, false); assert.equal(fp.tsd_match, true); assert.equal(fp.verdict, "internal_fragment");
+    assert.ok(vNode.textContent.includes("2 ends") && vNode.textContent.includes("Short-reach join") && !vNode.textContent.includes("Unresolved join"), `R1 verdict: ${vNode.textContent}`);
+    const ins = rv.viewInsertion({ args: ["271"], query: new URLSearchParams() }).node;
+    const fpFold = ins.findAll(n => n.attrs.id === "te-fp")[0];
+    fpFold.make?.();
+    assert.ok(fpFold.textContent.includes("L: internal break (2,939)") && fpFold.textContent.includes("R: internal break (2,914)") && fpFold.textContent.includes("TSD: 10 bp ✓") && !fpFold.textContent.includes("non terminal"), `R1 fpFold: ${fpFold.textContent}`);
+  });
+  runRv("CR1 worm: 5' end terminus marker on reads graph, header badge, and diagram (never TIR/LTR end)", () => {
+    const t = rv.TRANSFERS.find(x => x.id === 961), ins = rv.viewInsertion({ args: ["961"], query: new URLSearchParams() }).node;
+    ins.findAll(n => n.attrs.id === "reads")[0].isConnected = true;
+    rv.redrawAll();
+    const titleSub = ins.findAll(n => n.attrs.class === "sub")[0].textContent;
+    assert.ok(titleSub.includes("5' end") && !titleSub.includes("TIR/LTR"), `CR1 header tag: ${titleSub}`);
+    const termPills = ins.findAll(n => n.tag === "g" && (n.attrs.class ?? "").includes("term-pill"));
+    assert.ok(termPills.length === 1 && termPills[0].textContent.includes("5' end ✓"), `CR1 reads graph terminus badge missing: ${termPills.map(p => p.textContent)}`);
+    const fpFold = ins.findAll(n => n.attrs.id === "te-fp")[0];
+    fpFold.make?.();
+    assert.ok(fpFold.textContent.includes("L: 5' end (1)") && !fpFold.textContent.includes("TIR/LTR"), `CR1 fpFold: ${fpFold.textContent}`);
+  });
+  runRv("shared_junction Against row sorts first (zero empty rows above) and links to actual samples", () => {
+    const t = rv.TRANSFERS.find(x => x.id === 10), tbl = rv.evidenceBalanceTable(t);
+    const bodyRows = tbl.findAll(n => n.tag === "tbody")[0].children;
+    assert.ok(bodyRows[0].textContent.includes("Chance & recurrence") && bodyRows[0].textContent.includes("Exact same join recurs"), "Against row sorts to top of table");
+    const links = bodyRows[0].findAll(n => n.tag === "a" && (n.attrs.href ?? "").startsWith("#/sample/"));
+    assert.equal(links.length, 4, "shows first 4 clickable sample links");
+    assert.ok(bodyRows[0].textContent.includes("(+2 more)"), "shows +N more overflow trigger");
+    const emptyAg = bodyRows.slice(1).map(r => r.children[2]?.textContent ?? "");
+    assert.ok(emptyAg.every(tx => tx === ""), `no filler dash in empty Against cells: ${JSON.stringify(emptyAg)}`);
+  });
+  runRv("Reads page consolidates weak-reads into ONE single toggle across Across, Host, and Donor views", () => {
+    const t = rv.TRANSFERS.find(x => x.id === 10), rObj = rv.readsOf(t, "SRR1");
+    for (const v of ["", "human", "donor"]) {
+      for (const wk of ["", "show"]) {
+        rv.clearDraws();
+        const rb = rv.readsBlock(rObj, { view: v, at: () => "#/", href: () => "#/", key: `wk-${v}-${wk}`, title: "Reads", weak: wk });
+        rb.isConnected = true; rv.redrawAll(); rb.isConnected = false;
+        const toggles = rb.findAll(n => n.tag === "a" && (n.attrs["data-key"] === "weak" || n.attrs["data-key"] === "weak-band"));
+        assert.equal(toggles.length, 1, `expected exactly 1 weak toggle in view="${v}" weak="${wk}", got ${toggles.length}`);
+        assert.equal(rb.findAll(n => (n.attrs.class ?? "").includes("weakband")).length, 0, "legacy duplicate .weakband removed");
+        assert.ok(!rb.textContent.includes("use Show weak below"), "legacy duplicate weak note removed");
+      }
+    }
+  });
+}
+
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
 console.log("the page's rules hold");

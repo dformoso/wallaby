@@ -919,3 +919,16 @@ tr.queued-row{opacity:0.72}
 .ctrl-btn{min-height:26px;padding:0 9px;border:1px solid var(--line-2);border-radius:6px;background:var(--bg);color:var(--ink);font:600 12px/1 inherit;cursor:pointer}
 .ctrl-btn:hover:not(:disabled){background:var(--tint-2)}.ctrl-btn:disabled{opacity:.45;cursor:not-allowed}
 .ctrl-btn.danger{border-color:var(--bad);color:var(--bad)}.ctrl-btn.ok{border-color:var(--ok);color:var(--ok)}.ctrl-btn.bw.on{border-color:var(--human);background:color-mix(in srgb,var(--human) 16%,var(--bg));color:var(--human)}
+/* === reads-viz-fix === */
+.weak-toggle{padding:1px 8px;border:1px solid var(--line-2);border-radius:999px;background:var(--tint);color:var(--ink-2);font-size:12px;font-weight:560;text-decoration:none}
+.weak-toggle:hover,.weak-toggle.on{border-color:var(--edge);color:var(--ink);background:var(--tint-2)}
+.genome.term-ok,.genome.term-warn,.genome.tsd-warn{stroke:var(--bg);cursor:help}
+.genome.term-ok,.legend .k.term-ok{fill:var(--ok);background:var(--ok)}.genome.term-warn,.genome.tsd-warn,.legend .k.term-warn,.legend .k.tsd.warn{fill:var(--warn);background:var(--warn)}
+.tsd-arc{fill:none;stroke:var(--ok);stroke-width:1.4}.tsd-arc.warn{stroke:var(--warn)}
+.tsd-pill.warn rect,.term-pill.warn rect{fill:var(--warn);fill-opacity:.15;stroke:var(--warn)}.tsd-pill.warn text,.term-pill.warn text{fill:var(--warn)}
+.tsd-pill.neut rect{fill:var(--ink-2);fill-opacity:.12;stroke:var(--ink-3)}.tsd-pill.neut text{fill:var(--ink-2)}
+.term-pill{cursor:help}.term-pill text{font-size:10.5px;font-weight:660}.term-pill.ok rect{fill:var(--ok);fill-opacity:.15;stroke:var(--ok)}.term-pill.ok text{fill:var(--ok)}
+.legend .k.term-ok,.legend .k.term-warn{width:10px;height:10px;border-radius:50%}
+.te-diagram{max-width:780px}.te-h{fill:var(--human)}.te-d,.te-ins,.te-cap{stroke:var(--donor);stroke-width:1.3}.te-d{fill:var(--donor);fill-opacity:.24}.te-d.sc{fill-opacity:.08;stroke-dasharray:4 3}.te-ins{fill:var(--donor);fill-opacity:.45}.te-cap{fill:var(--donor-soft)}.te-cap.pa{stroke-dasharray:2 2}.te-pin{stroke-width:2}.te-pin.u{stroke-dasharray:3 2}
+.te-tsd-cap{cursor:help}.te-cap-num{fill:#fff;font-size:9.5px;font-weight:700}.te-cap-lbl{fill:var(--ink-2);font-size:9.5px;font-weight:650}.te-scale,.te-key{fill:var(--ink-3);font-size:10px}
+.ev-samples{margin-top:4px;font-size:12.5px;color:var(--ink-2)}.ev-samples a{color:var(--link)}

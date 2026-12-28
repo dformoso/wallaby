@@ -29,12 +29,32 @@ function withDonorLinks(text, transfer) {
 
 // ---------- The verdict: is there an insertion here, where, and how do the reads show it ----------
 
+function mechBadge(tr) {
+  const mc = tr.mechanism_class, res = mc === "unresolved" && tr.v.checks.resolved, sr = res && tr.v.flagCodes.includes("short_overhang");
+  if (!mc) return null;
+  const l = res ? (sr ? "Short-reach join" : "Mechanism unclear") : ((typeof MECH_LABELS !== "undefined" && MECH_LABELS[mc]) || mc);
+  const t = res ? (sr ? "Split join resolved, overhang <35 bp." : "Resolved join; mechanism unclear.") : ((typeof MECH_TIPS !== "undefined" && MECH_TIPS[mc]) || "");
+  return t ? tipOn(h("small", { class: "dtag info", tabindex: "0" }, l), t) : h("small", { class: "dtag info" }, l);
+}
+function readsStatusTag(tr) {
+  const b = statusTag(tr), fp = resolveTeFp(tr), tx = b?.textContent ?? "";
+  if (!fp || fp.terminal === "none" || fp.vector_risk || (b && tx !== "TIR/LTR end" && tx !== "TSD + TIR ✓")) return b;
+  const mk = (s_, tp) => tipOn(h("small", { class: "dtag ok", tabindex: "0" }, s_), tp);
+  if (/^canonical_/.test(fp.verdict ?? "")) return mk(`TSD + ${fp.terminal === "LTR" || fp.terminal === "TIR" ? fp.terminal : "5'/3' end"} ✓`, `Canonical (${termLbl(fp.terminal)})`);
+  if (fp.verdict === "terminus_matched" || fp.termini_ok) {
+    const { left: l, right: r } = resolvedEndsOf(tr.v.joins, tr.v.point), j = fp.left_at_end && !fp.right_at_end ? l : fp.right_at_end && !fp.left_at_end ? r : null;
+    return mk(j ? termLbl(fp.terminal, j.donor, CONTIG.get(tr.v.donor)?.length || 0) : termLbl(fp.terminal), `Join at ${termLbl(fp.terminal)}`);
+  }
+  return b;
+}
+
 function verdict(transfer) {
   const v = transfer.v, { point } = v, host = HOST(), label = donorLabel(point?.donor_chrom ?? v.donor), spot = spotText(transfer), where = spot ? ` (${spot})` : "", say_ = [];
   const countsText = point?.donor != null
     ? ([v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`)
     : `${number(v.chimeric)} split, ${number(v.hybrid)} hybrid`;
-  const endsText = point?.donor != null ? (transfer.both_flanks ? " · 2 ends" : " · 1 end") : "";
+  const rEnds = resolvedEndsOf(v.joins, point);
+  const endsText = point?.donor != null ? (rEnds.count === 2 || transfer.both_flanks ? " · 2 ends" : " · 1 end") : "";
   const samplesText = SAMPLES.length > 1 && v.nsamples > 1 ? ` · ${number(v.nsamples)} samples` : "";
   if (point?.donor != null) {
     const part = featureText(point.donor, point.donor_chrom ?? v.donor);
@@ -52,7 +72,7 @@ function verdict(transfer) {
       ...agItems.map(it => tipOn(h("button", { class: `ev-chip ${it.block ? "bad" : "warn"}`, type: "button", onclick: showWhy }, it.block ? "✕ " : "⚠ ", brief(it.text)), () => [it.label, it.text]))]
     : [h("span", { class: "ev-chip ok" }, "✓ No issues found"),
       neutRow?.id === "structure" && /Only one end/.test(neutRow.note) ? tipOn(h("span", { class: "ev-chip neut", tabindex: "0" }, "1 end only · neutral"), () => [neutRow.label, neutRow.note]) : null];
-  return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded"), transfer.mechanism_class ? h("small", { class: "dtag info" }, (typeof MECH_LABELS !== "undefined" ? MECH_LABELS[transfer.mechanism_class] : null) ?? transfer.mechanism_class) : null), () => tierTip(v.tier)),
+  return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded"), mechBadge(transfer)), () => tierTip(v.tier)),
     h("div", null, h("p", { class: "sentence" }, say_),
       v.tier ? h("p", { class: "ev-why" }, bold(`Why ${tierInfo(v.tier).label}: `), verdictWhy(transfer)) : null,
       h("div", { class: "ev-brief" },
@@ -63,10 +83,10 @@ function verdict(transfer) {
 }
 function verdictWhy(t) {
   const v = t.v, hi = META.calling?.high_fragments ?? 5, lo = META.calling?.confident_split ?? 3;
-  const f = v.point?.fragments ?? v.chimeric, p = v.counted ?? v.hybrid, fp = t.te_fingerprint;
-  if (v.tier === 1) return `${t.both_flanks ? `Both ends read through (${number(f)} split${p ? `, ${number(p)} hybrid` : ""})` : `1 end read through (${number(f)} split + ${plural(p, "pair")})`}${t.meth?.n_span >= 2 ? ` · ${number(t.meth.n_span)} long reads` : /^canonical_/.test(fp?.verdict ?? "") ? ` · TSD + ${fp.terminal || "TIR/LTR"} ✓` : ""}`;
+  const f = v.point?.fragments ?? v.chimeric, p = v.counted ?? v.hybrid, fp = resolveTeFp(t);
+  if (v.tier === 1) return `${t.both_flanks ? `Both ends read through (${number(f)} split${p ? `, ${number(p)} hybrid` : ""})` : `1 end read through (${number(f)} split + ${plural(p, "pair")})`}${t.meth?.n_span >= 2 ? ` · ${number(t.meth.n_span)} long reads` : /^canonical_/.test(fp?.verdict ?? "") ? ` · TSD + ${fp.terminal === "polyA" ? "5'/3' end" : (fp.terminal || "TIR/LTR")} ✓` : ""}`;
   if (v.tier === 2) return t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Assembled contig — caps at Probable until long reads confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — needs a split read for Confirmed` : !t.both_flanks && (f < hi || p < 1) ? `1 end only (${number(f)} split, ${number(p)} pairs) — needs ≥${number(hi)} split + ≥1 pair or 2 ends for Confirmed` : `Cleared Probable bar (${number(f)} split, ${number(p)} pairs)`;
-  if (v.tier === 3) return v.held > 0 ? `Lowered from ${tierInfo(v.held).label} — blocked by gate below` : `Modest support (${number(f)} split, ${number(p)} pairs) — needs ≥${number(lo)} split or ≥${number(lo + 2)} pairs for Probable`;
+  if (v.tier === 3) return v.held > 0 ? `Lowered from ${tierInfo(v.held).label} — blocked by gate below` : f >= lo && v.flagCodes.includes("short_overhang") ? `Split reach stops short of 35 bp (${number(f)} split, ${number(p)} pairs) — needs ≥35 bp overhang or ≥${number(lo + 2)} pairs for Probable` : `Modest support (${number(f)} split, ${number(p)} pairs) — needs ≥${number(lo)} split or ≥${number(lo + 2)} pairs for Probable`;
   return t.kitome_demoted === 4 ? "Demoted by background contamination" : !v.significant ? `Within random noise (E ≥ ${ALPHA})` : `Minimal support (${plural(v.fragments, "fragment")})`;
 }
 // Open rank-explanation or evidence-breakdown fold and focus its summary
@@ -79,14 +99,25 @@ function showFold(id) {
 }
 const showRank = () => showFold("rank");
 const showWhy = () => showFold("why");
-function evidenceBalanceTable(transfer, bal = evidenceBalance(transfer)) {
-  const v = transfer.v;
-  const cell = (txt, cls, mk, note) => (txt ? h("td", { class: cls }, h("span", { class: `ev-mk ${mk}`, "aria-hidden": "true" }, mk === "ok" ? "✓" : "✕"), txt) : h("td", { class: cls }, note ? h("span", { class: "ev-neut" }, note) : h("span", { class: "ev-dash" }, "–")));
+function sharedSamplesInline(tr) {
+  const ids = unique([...(tr.v.rows ?? []).map(r => r.sample), ...(tr.v.samples ?? [])]);
+  if (ids.length < 2) return null;
+  const sh = ids.slice(0, ids.length <= 5 ? ids.length : 4), rest = ids.slice(sh.length);
+  return h("div", { class: "ev-samples" }, "Seen in: ", ...sh.flatMap((id, i) => [i ? ", " : "", tipOn(h("a", { href: sampleHref(id) }, id), () => sampleHoverLines(id))]),
+    rest.length ? [" ", tipOn(h("button", { class: "link ev-smore", type: "button", onclick: () => showFold("samples") }, `(+${number(rest.length)} more)`),
+      () => [`${number(ids.length)} samples`, ...rest.slice(0, 15).map(id => `${id}${formatDepthX(id) ? ` (${formatDepthX(id)})` : ""}`), ...(rest.length > 15 ? [`…+${number(rest.length - 15)}`] : [])])] : null);
+}
+function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
+  const v = tr.v, ag = bal.againstCount > 0, sh = ["shared_junction", "recurs_like_repeat", "index_hop_veto"].some(c => v.flagCodes.includes(c));
+  const rows = [...bal.rows].sort((a, b) => (Number(b.block) - Number(a.block)) || (Number(Boolean(b.againstText)) - Number(Boolean(a.againstText))));
+  const mk = (c, ch) => h("span", { class: `ev-mk ${c}`, "aria-hidden": "true" }, ch);
   return h("div", { class: "ev-box" },
     bal.tension ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null,
     h("div", { class: "tablewrap ev-wrap" }, h("table", { class: "ev-bal", "aria-label": "Evidence for and against this insertion" },
-      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Factor"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), h("th", { scope: "col" }, `Against (${number(bal.againstCount)})`))),
-      h("tbody", null, bal.rows.map(row => h("tr", null, h("th", { scope: "row" }, row.label), cell(row.forText, "ev-for", "ok", !row.againstText ? row.note : ""), cell(row.againstText, "ev-ag", "warn", "")))))));
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Factor"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(bal.againstCount)})`) : null)),
+      h("tbody", null, rows.map(r => h("tr", null, h("th", { scope: "row" }, r.label),
+        h("td", { class: "ev-for" }, r.forText ? [mk("ok", "✓"), r.forText] : !r.againstText && r.note ? h("span", { class: "ev-neut" }, r.note) : h("span", { class: "ev-dash" }, "–")),
+        ag ? h("td", { class: "ev-ag" }, r.againstText ? [mk("warn", "✕"), r.againstText, r.id === "stats" && sh ? sharedSamplesInline(tr) : null] : null) : null))))));
 }
 
 // ---------- The reads ----------
@@ -109,135 +140,101 @@ function viewStrip(links) {
   return box;
 }
 // Reads graph block (`at(view)` builds URLs; `key` keeps open state)
-function readsBlock(reads, { view = "", at, href, key, title, choice, genes, copies = false, weak = "" }) {
-  const box = h("section", { class: "block reads", id: "reads", "aria-labelledby": "reads-title" }), state = readState.get(key) ?? { more: false, spread: new Set() }, host = h("div", { class: "graphhost" }), foot = h("div", { class: "graphfoot" }), label = donorLabel(reads.donor), human = HOST();
-  readState.set(key, state);
+function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies = false, weak = "" }) {
+  const box = h("section", { class: "block reads", id: "reads", "aria-labelledby": "reads-title" }), st = readState.get(key) ?? { more: false, spread: new Set() }, host = h("div", { class: "graphhost" }), foot = h("div", { class: "graphfoot" }), hu = HOST();
+  readState.set(key, st);
   box.append(h("header", null, h("h2", { id: "reads-title" }, title), choice ?? null,
-    reads.pairs.length ? viewStrip( READ_VIEWS.map(([name, text]) => { const el = h("a", { href: at(name), "aria-current": name === view ? "true" : undefined, "data-key": `view-${name}` }, name === "human" ? `${text}: ${human}` : name === "donor" ? `${text}: ${donorShortLabel(reads.donor, 16)}` : text); return name === "human" ? tipOn(el, recipientHoverLines) : name === "donor" ? tipOn(el, () => donorHoverLines(reads.donor)) : el; })) : null), host, foot);
-  if (!reads.pairs.length) {
-    let drawn = true;
-    registerDraw(() => { drawn = drawSketch(host, reads); if (!drawn) host.replaceChildren(h("p", { class: "note" }, "No join or count to draw.")); }, box);
-    foot.append(h("p", { class: "note" }, `Counts only (${number(LOCI.filter(locus => locus.detail?.length).length)}/${number(LOCI.length)} loci store reads)`), readsLegend(reads, "sketch"));
+    r.pairs.length ? viewStrip(READ_VIEWS.map(([nm, tx]) => { const el = h("a", { href: at(nm), "aria-current": nm === view ? "true" : undefined, "data-key": `view-${nm}` }, nm === "human" ? `${tx}: ${hu}` : nm === "donor" ? `${tx}: ${donorShortLabel(r.donor, 16)}` : tx); return nm === "human" ? tipOn(el, recipientHoverLines) : nm === "donor" ? tipOn(el, () => donorHoverLines(r.donor)) : el; })) : null), host, foot);
+  if (!r.pairs.length) {
+    const sf = frameOf(r);
+    registerDraw(() => { if (!drawSketch(host, r)) host.replaceChildren(h("p", { class: "note" }, "No join or count to draw.")); }, box);
+    foot.append(h("p", { class: "note" }, `Counts only (${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} loci store reads)`), readsLegend(r, "sketch", { tsd: tsdOf(sf, r), terms: frameTerms(sf, r) }));
     return box;
   }
   const draw = () => {
-    // One row per distinct pair; exact copies merged unless every=true; weak band collapsed while strong rows exist.
-    const frame = frameOf(reads), items = mergeCopies(reads.pairs, { spread: state.spread, every: copies });
-    for (const item of items) item.weak = weakness(item, frame);
-    const strong = items.filter(item => !item.weak), faint = items.filter(item => item.weak), faintPairs = sum(faint, "n"), open = weak === "show" ? true : weak === "hide" ? false : !strong.length;
-    // Order strongest first, then cap strong and weak bands separately (planRows, 35-reads.js).
-    const table = view === "table", { ranked, pairs } = planRows(items, { open, more: state.more, table });
-    const drawnWeak = pairs.filter(item => item.weak).length;
-    let layout = null;
-    const band = { count: faintPairs, rows: faint.length, open, href: href({ weak: open ? "hide" : "show" }) };
-    if (view === "table") host.replaceChildren(pairTable(reads, ranked));
-    else if (view) drawPile(host, reads, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(frame.joinDonor ?? reads.donor)?.genes ?? [], whole: ranked });
-    else ({ layout } = drawAcross(host, reads, pairs, ranked, { band, onSpread: name => { state.spread.add(name); readState.set(key, state); draw(); } }));
-    if (view && view !== "table" && !ranked.length && faintPairs) host.append(h("p", { class: "note" }, "All reads are weak and hidden — use Show weak below."));
-    // Count distinct stored pairs (engine fragments are counted across the whole locus).
-    const distinct = new Set(reads.pairs.map(pair => pair.key)).size, merged = reads.pairs.length - distinct, still = reads.pairs.length - items.length; // copies, and those that are still one row with another
-    const copiesNote = !merged ? "" : still === merged ? "merged into ×N rows" : !still ? "expanded one by one" : `${number(still)} merged into ×N rows, ${number(merged - still)} expanded`;
-    const strongKeys = new Set(strong.map(i => i.key)).size, strongChimeric = new Set(strong.filter(i => i.group === "chimeric").map(i => i.key)).size, strongOther = strongKeys - strongChimeric, strongDup = Math.max(0, sum(strong, "n") - strongKeys), compTotal = strongKeys + strongDup + faintPairs;
-    const compSegs = compTotal ? [
-      ["strong chimeric", strongChimeric, "rs-chim"],
-      ["strong hybrid/other", strongOther, "rs-hyb"],
-      ["PCR copies", strongDup, "rs-dup"],
-      ["weak pairs", faintPairs, "rs-weak"],
-    ].filter(([, n]) => n > 0) : [];
-    const rsBar = compSegs.length ? tipOn(h("div", { class: "rs-bar", "aria-hidden": "true" }, compSegs.map(([, n, cls]) => h("i", { class: cls, style: { width: `${(n / compTotal * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...compSegs.map(([lbl, n]) => `${lbl}: ${number(n)} (${percent(n / compTotal)})`)]) : null;
-    const countParts = [
-      tipOn(h("span", { tabindex: "0" }, bold(merged > 0 || reads.pairs.length > 1 ? `${number(distinct)} distinct` : plural(distinct, "read pair"))),
-        [plural(reads.pairs.length, "stored pair"), merged > 0 ? `${plural(merged, "identical PCR copy", "identical PCR copies")} ${copiesNote}` : "All stored pairs are distinct"]),
-      merged > 0 ? tipQ(`${plural(merged, "copy", "copies")}${!still ? " (expanded)" : still < merged ? ` (${number(still)} merged)` : ""}`,
-        `Identical PCR copies ${copiesNote}. ${still ? "Click ×N or Expand copies to show each." : "Click Merge copies to collapse."}`) : null,
-      !strong.length ? "0 strong" : null,
-      faintPairs ? tipQ(`${plural(faintPairs, "weak read")}${!open && !table ? " hidden" : ""}`,
-        table ? "Marked in the table." : !open ? "Hidden (fits other places, <35 bp match, or off-join). Toggle Show to inspect." : `Drawn faint${view ? "" : " below"} (fits other places, <35 bp match, or off-join).`) : null,
+    const fr = frameOf(r), items = mergeCopies(r.pairs, { spread: st.spread, every: copies });
+    for (const i of items) i.weak = weakness(i, fr);
+    const str = items.filter(i => !i.weak), fnt = items.filter(i => i.weak), fP = sum(fnt, "n"), open = weak === "show" ? true : weak === "hide" ? false : !str.length;
+    const tbl = view === "table", { ranked, pairs } = planRows(items, { open, more: st.more, table: tbl }), dW = pairs.filter(i => i.weak).length;
+    let lo = null;
+    const band = { count: fP, rows: fnt.length, open, href: href({ weak: open ? "hide" : "show" }) };
+    if (tbl) host.replaceChildren(pairTable(r, ranked));
+    else if (view) drawPile(host, r, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(fr.joinDonor ?? r.donor)?.genes ?? [], whole: ranked });
+    else ({ layout: lo } = drawAcross(host, r, pairs, ranked, { band, onSpread: nm => { st.spread.add(nm); readState.set(key, st); draw(); } }));
+    const dist = new Set(r.pairs.map(p => p.key)).size, mrg = r.pairs.length - dist, stl = r.pairs.length - items.length;
+    const cN = !mrg ? "" : stl === mrg ? "merged into ×N rows" : !stl ? "expanded one by one" : `${number(stl)} merged into ×N rows, ${number(mrg - stl)} expanded`;
+    const sK = new Set(str.map(i => i.key)).size, sCh = new Set(str.filter(i => i.group === "chimeric").map(i => i.key)).size, sO = sK - sCh, sD = Math.max(0, sum(str, "n") - sK), cT = sK + sD + fP;
+    const segs = cT ? [["strong chimeric", sCh, "rs-chim"], ["strong hybrid/other", sO, "rs-hyb"], ["PCR copies", sD, "rs-dup"], ["weak pairs", fP, "rs-weak"]].filter(([, n]) => n > 0) : [];
+    const rsBar = segs.length ? tipOn(h("div", { class: "rs-bar", "aria-hidden": "true" }, segs.map(([, n, c]) => h("i", { class: c, style: { width: `${(n / cT * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...segs.map(([l, n]) => `${l}: ${number(n)} (${percent(n / cT)})`)]) : null;
+    const cP = [
+      tipOn(h("span", { tabindex: "0" }, bold(mrg > 0 || r.pairs.length > 1 ? `${number(dist)} distinct` : plural(dist, "read pair"))), [plural(r.pairs.length, "stored pair"), mrg > 0 ? `${plural(mrg, "identical PCR copy", "identical PCR copies")} ${cN}` : "All stored pairs are distinct"]),
+      mrg > 0 ? tipQ(`${plural(mrg, "copy", "copies")}${!stl ? " (expanded)" : stl < mrg ? ` (${number(stl)} merged)` : ""}`, `Identical PCR copies ${cN}. ${stl ? "Click ×N or Expand copies to show each." : "Click Merge copies to collapse."}`) : null,
+      !str.length ? "0 strong" : null,
+      fP ? (tbl ? tipQ(plural(fP, "weak read"), "Marked in the Weak reason column below.")
+        : tipOn(h("a", { class: `weak-toggle${open ? " on" : ""}`, href: href({ weak: open ? "hide" : "show" }), "aria-expanded": String(open), "data-key": "weak" },
+          `${plural(fP, "weak read")} ${open ? "shown · Hide" : "hidden · Show"}`), "Fits other places, <35 bp match, or off-join. Click to toggle.")) : null,
     ].filter(Boolean);
-    host.prepend(...[h("p", { class: "rcount" }, countParts.flatMap((part, i) => (i ? ["·", part] : [part]))), rsBar].filter(Boolean));
-    const buttons = [], drawn = new Set(pairs), left = ranked.filter(item => !drawn.has(item));
-    // what the cut leaves out, by kind, so that no kind of row is missing without a word
-    const leftOut = [...Object.keys(GROUPS).map(name => [`${number(left.filter(item => !item.weak && item.group === name).length)} ${GROUPS[name].many}`, left.some(item => !item.weak && item.group === name)]), [`${number(left.filter(item => item.weak).length)} weak`, left.some(item => item.weak)]].filter(([, any]) => any).map(([text]) => text);
-    if (pairs.length < ranked.length) buttons.push(h("button", { class: "btn", type: "button", onclick: () => { state.more = true; draw(); } }, reads.kept < reads.crossing ? `Show ${number(ranked.length)} kept` : `Show all ${number(ranked.length)} rows`));
-    if (merged > 0 || copies) buttons.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
-    if (view && view !== "table" && faintPairs) buttons.push(h("a", { class: "btn", href: href({ weak: open ? "hide" : "show" }), "data-key": "weak" }, open ? "Hide weak" : `Show ${number(faintPairs)} weak`));
-    const hasPartContigs = reads.pairs.some(pair => pair.donor.some(part => part[5]));
-    const metaParts = [
-      leftOut.length ? `Not shown: ${leftOut.join(", ")}` : null,
-      reads.kept < reads.crossing ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(reads.kept)}/${number(reads.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
-      reads.others.length ? `Also matches ${listOf(reads.others.map(donorLabel), 3)}${hasPartContigs ? " (each match names its sequence)" : "; the results do not say which"}` : null,
-    ].filter(Boolean);
-    foot.replaceChildren(...[buttons.length ? h("div", { class: "row" }, buttons) : null, view === "table" ? null : readsLegend(reads, view, { weak: drawnWeak > 0, farOther: Boolean(layout?.farOther), farAway: Boolean(layout?.farAway), farPast: Boolean(layout?.farPast), farGuess: Boolean(layout?.farGuess), farHuman: Boolean(layout && (layout.farL || layout.farR)), copies: merged > 0 && !copies, pale: layout && layout.x.middle1 > layout.x.middle0 && !layout.whole, tsd: layout?.tsd ?? null }),
-      metaParts.length ? h("p", { class: "note" }, metaParts.flatMap((part, i) => (i ? [" · ", part] : [part]))) : null].filter(Boolean));
+    host.prepend(...[h("p", { class: "rcount" }, cP.flatMap((p, i) => (i ? ["·", p] : [p]))), rsBar].filter(Boolean));
+    const btns = [], dr = new Set(pairs), lf = ranked.filter(i => !dr.has(i));
+    const lO = [...Object.keys(GROUPS).map(nm => [`${number(lf.filter(i => !i.weak && i.group === nm).length)} ${GROUPS[nm].many}`, lf.some(i => !i.weak && i.group === nm)]), [`${number(lf.filter(i => i.weak).length)} weak`, lf.some(i => i.weak)]].filter(([, a]) => a).map(([tx]) => tx);
+    if (pairs.length < ranked.length) btns.push(h("button", { class: "btn", type: "button", onclick: () => { st.more = true; draw(); } }, r.kept < r.crossing ? `Show ${number(ranked.length)} kept` : `Show all ${number(ranked.length)} rows`));
+    if (mrg > 0 || copies) btns.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
+    const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(r.kept)}/${number(r.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
+      r.others.length ? `Also matches ${listOf(r.others.map(donorLabel), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; the results do not say which"}` : null].filter(Boolean);
+    foot.replaceChildren(...[btns.length ? h("div", { class: "row" }, btns) : null, tbl ? null : readsLegend(r, view, { weak: dW > 0, farOther: Boolean(lo?.farOther), farAway: Boolean(lo?.farAway), farPast: Boolean(lo?.farPast), farGuess: Boolean(lo?.farGuess), farHuman: Boolean(lo && (lo.farL || lo.farR)), copies: mrg > 0 && !copies, pale: lo && lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo?.tsd ?? null, terms: lo?.terms ?? null }),
+      mP.length ? h("p", { class: "note" }, mP.flatMap((p, i) => (i ? [" · ", p] : [p]))) : null].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
 }
-function readsLegend(reads, view, { weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null } = {}) {
-  const human = HOST(), label = donorLabel(reads.donor), item = (mark, text, tip) => h("li", null, mark, tip ? tipOn(h("span", { class: "tipq", tabindex: "0" }, text), tip) : h("span", null, text)), sample = name => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }), fill = arrows(svg, 12, 11); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: name, fill: fill(true) }); return svg; };
+function readsLegend(r, view, { weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null, terms = null } = {}) {
+  const hu = HOST(), lbl = donorLabel(r.donor), it = (mk, tx, tp) => h("li", null, mk, tp ? tipOn(h("span", { class: "tipq", tabindex: "0" }, tx), tp) : h("span", null, tx)), sm = nm => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
+  const tl = [terms?.left, terms?.right].filter(Boolean);
   return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
-    item(sample("human"), human), item(sample("donor"), donorShortLabel(reads.donor, 18)),
-    item(h("i", { class: "k mates" }), "pair link"),
-    view === "sketch" ? null : item(h("i", { class: "k rest" }), "unmapped"),
-    item(h("i", { class: "k join" }), "join"),
-    tsd ? item(h("i", { class: "k tsd" }), `TSD (${number(tsd.bp)} bp)`, () => tsdTip(tsd, reads.chr)) : null,
-    pale ? item(h("i", { class: "k pale" }), "unseen body") : null,
-    farAway || farPast || farOther ? item(h("i", { class: "k far" }), `${donorShortLabel(reads.donor, 14)} off-scale`, `A match on ${farOther && !farAway && !farPast ? "another donor sequence" : label}: ${[farOther ? "homologous donor contig" : "", farAway ? "away from join" : "", farPast ? `past the ${farGuess ? "estimated " : ""}insertion end` : ""].filter(Boolean).join(", or ")}`) : null,
-    farHuman ? item(h("i", { class: "k far" }), `${reads.chr}: >${number(REACH)} bp`, `A match on ${reads.chr} reaches more than ${number(REACH)} bases from the join`) : null,
-    view === "human" || view === "donor" ? item(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `mate on ${view === "human" ? donorShortLabel(reads.donor, 14) : human}`) : null,
-    copies ? item(h("i", { class: "k copies" }, "×N"), "copies", "Click ×N to expand identical PCR copies") : null,
-    reads.longReads?.length ? item(h("i", { class: "k cpg" }), "5mC CpG", "Single-molecule mammalian 5mC methylation decile ticks (0–9)") : null,
-    weak ? item(h("i", { class: "k unsure" }), "weak", "Faint bars are weak evidence") : null);
+    it(sm("human"), hu), it(sm("donor"), donorShortLabel(r.donor, 18)), it(h("i", { class: "k mates" }), "pair link"),
+    view === "sketch" ? null : it(h("i", { class: "k rest" }), "unmapped"), it(h("i", { class: "k join" }), "join"),
+    tsd ? it(h("i", { class: `k tsd${tsd.match === false ? " warn" : ""}` }), `TSD (${number(tsd.bp)} bp)`, () => tsdTip(tsd, r.chr)) : null,
+    tl.some(t => t.atEnd) ? it(h("i", { class: "k term-ok" }), termLbl(tl[0].terminal), "Join hits within 15 bp of outer terminus") : null,
+    tl.some(t => !t.atEnd) ? it(h("i", { class: "k term-warn" }), "internal break", "Join breaks >15 bp inside element") : null,
+    pale ? it(h("i", { class: "k pale" }), "unseen body") : null,
+    farAway || farPast || farOther ? it(h("i", { class: "k far" }), `${donorShortLabel(r.donor, 14)} off-scale`, `A match on ${farOther && !farAway && !farPast ? "another donor sequence" : lbl}: ${[farOther ? "homologous donor contig" : "", farAway ? "away from join" : "", farPast ? `past the ${farGuess ? "estimated " : ""}insertion end` : ""].filter(Boolean).join(", or ")}`) : null,
+    farHuman ? it(h("i", { class: "k far" }), `${r.chr}: >${number(REACH)} bp`, `A match on ${r.chr} reaches more than ${number(REACH)} bases from the join`) : null,
+    view === "human" || view === "donor" ? it(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `mate on ${view === "human" ? donorShortLabel(r.donor, 14) : hu}`) : null,
+    copies ? it(h("i", { class: "k copies" }, "×N"), "copies", "Click ×N to expand identical PCR copies") : null,
+    r.longReads?.length ? it(h("i", { class: "k cpg" }), "5mC CpG", "Single-molecule mammalian 5mC methylation decile ticks (0–9)") : null,
+    weak ? it(h("i", { class: "k unsure" }), "weak", "Faint bars are weak evidence") : null);
 }
 
 // ---------- What stands behind the folds ----------
 
-function evidenceVisuals(transfer, bal) {
-  const v = transfer.v, seen = v.detail.pairs, res = v.checks.resolved, X = 148, W = 304, H = 16;
-  const tot = Math.max(1, bal.forCount + bal.neutralCount + bal.againstCount), els = [];
-  let y = 14;
-  els.push(s("text", { x: X - 10, y: y + 12, "text-anchor": "end", class: "strong" }, "Evidence summary"));
-  let cx = X;
+function evidenceVisuals(tr, bal) {
+  const v = tr.v, sn = v.detail.pairs, res = v.checks.resolved, X = 148, W = 304, els = [];
+  let y = 14, cx = X;
+  els.push(s("text", { x: 138, y: 26, "text-anchor": "end", class: "strong" }, "Evidence summary"));
+  const tot = Math.max(1, bal.forCount + bal.neutralCount + bal.againstCount);
   for (const [col, n, lbl] of [["var(--ok)", bal.forCount, "For"], ["var(--line-2)", bal.neutralCount, "Neutral"], ["var(--warn)", bal.againstCount, "Against"]]) {
     if (!n) continue;
     const sw = (n / tot) * W;
-    els.push(tipOn(s("rect", { x: cx.toFixed(1), y, width: Math.max(2, sw).toFixed(1), height: H, rx: 3, fill: col }), `${lbl}: ${number(n)}`));
+    els.push(tipOn(s("rect", { x: cx.toFixed(1), y: 14, width: Math.max(2, sw).toFixed(1), height: 16, rx: 3, fill: col }), `${lbl}: ${number(n)}`));
     cx += sw;
   }
-  const bLbl = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neutral` : ""}`;
-  els.push(s("text", { x: X + W + 12, y: y + 12, class: "num" }, bLbl));
+  const bL = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neutral` : ""}`;
+  els.push(s("text", { x: 464, y: 26, class: "num" }, bL));
   y += 38;
-  const barRow = (label, val, max, thr, thrLbl, ok, valLbl) => {
-    const bw = clamp(max > 0 ? (val / max) * W : 0, 0, W), tx = X + clamp(max > 0 ? (thr / max) * W : 0, 0, W);
-    const tAnchor = tx - X < 20 ? "start" : X + W - tx < 20 ? "end" : "middle", tX = tAnchor === "start" ? X : tAnchor === "end" ? X + W : tx;
-    els.push(
-      s("text", { x: X - 10, y: y + 12, "text-anchor": "end" }, label),
-      s("rect", { x: X, y: y + 2, width: W, height: 12, rx: 3, fill: "var(--tint)" }),
+  const bRow = (lb, val, mx, thr, tL, ok, vL) => {
+    const bw = clamp(mx > 0 ? (val / mx) * W : 0, 0, W), tx = X + clamp(mx > 0 ? (thr / mx) * W : 0, 0, W);
+    const tA = tx - X < 20 ? "start" : X + W - tx < 20 ? "end" : "middle", tX = tA === "start" ? X : tA === "end" ? 452 : tx;
+    els.push(s("text", { x: 138, y: y + 12, "text-anchor": "end" }, lb), s("rect", { x: X, y: y + 2, width: W, height: 12, rx: 3, fill: "var(--tint)" }),
       s("rect", { x: X, y: y + 2, width: bw.toFixed(1), height: 12, rx: 3, fill: ok ? "var(--ok)" : "var(--warn)" }),
       s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 1, y2: y + 15, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
-      s("text", { x: tX.toFixed(1), y: y - 5, "text-anchor": tAnchor, class: "ev-thr" }, thrLbl),
-      s("text", { x: X + W + 12, y: y + 12, class: "num" }, valLbl),
-    );
+      s("text", { x: tX.toFixed(1), y: y - 5, "text-anchor": tA, class: "ev-thr" }, tL), s("text", { x: 464, y: y + 12, class: "num" }, vL));
     y += 36;
   };
-  if (res && v.point?.reach) {
-    const [hr, dr] = v.point.reach, mx = Math.max(120, hr, dr);
-    barRow("Host reach", hr, mx, REACH_MIN, "35 bp", hr >= REACH_MIN, `${number(hr)} bp`);
-    barRow("Donor reach", dr, mx, REACH_MIN, "35 bp", dr >= REACH_MIN, `${number(dr)} bp`);
-  } else if (!res && seen?.hParts >= 3) {
-    const pct = seen.dClip / seen.hParts;
-    barRow("Double-clipped mates", pct, 1, 0.5, "50%", pct < 0.5, `${number(seen.dClip)}/${number(seen.hParts)} (${Math.round(pct * 100)}%)`);
-    if (seen.stored > 0) barRow("Pairs ≥35 bp both", seen.longPairs / seen.stored, 1, 0.01, ">0", seen.longPairs > 0, `${number(seen.longPairs)}/${number(seen.stored)}`);
-  }
-  if (v.fragments > 0) {
-    const sh = v.chimeric / v.fragments;
-    barRow("Split-read share", sh, 1, SPLIT_SHARE, "10%", sh >= SPLIT_SHARE, shareText(sh));
-  }
-  if (transfer.log10_e != null) {
-    const sep = Math.max(0, -transfer.log10_e), thr = Math.max(0, -Math.log10(ALPHA)), mx = Math.max(20, thr * 4, Math.min(60, sep));
-    barRow("Noise separation", Math.min(sep, mx), mx, thr, `α=${ALPHA}`, v.significant, transfer.chance ? tidyChance(transfer.chance) : chanceWords(transfer.log10_e));
-  }
-  return s("svg", { class: "chart ev-svg", viewBox: `0 0 680 ${y - 6}`, role: "img", "aria-label": `Evidence summary bars: ${bLbl}` }, els);
+  if (res && v.point?.reach) { const [hr, dr] = v.point.reach, mx = Math.max(120, hr, dr); bRow("Host reach", hr, mx, REACH_MIN, "35 bp", hr >= REACH_MIN, `${number(hr)} bp`); bRow("Donor reach", dr, mx, REACH_MIN, "35 bp", dr >= REACH_MIN, `${number(dr)} bp`); }
+  else if (!res && sn?.hParts >= 3) { bRow("Double-clipped mates", sn.dClip / sn.hParts, 1, 0.5, "50%", sn.dClip < 0.5 * sn.hParts, `${number(sn.dClip)}/${number(sn.hParts)} (${Math.round(sn.dClip / sn.hParts * 100)}%)`); if (sn.stored > 0) bRow("Pairs ≥35 bp both", sn.longPairs / sn.stored, 1, 0.01, ">0", sn.longPairs > 0, `${number(sn.longPairs)}/${number(sn.stored)}`); }
+  if (v.fragments > 0) { const sh = v.chimeric / v.fragments; bRow("Split-read share", sh, 1, SPLIT_SHARE, "10%", sh >= SPLIT_SHARE, shareText(sh)); }
+  if (tr.log10_e != null) { const sep = Math.max(0, -tr.log10_e), thr = Math.max(0, -Math.log10(ALPHA)), mx = Math.max(20, thr * 4, Math.min(60, sep)); bRow("Noise separation", Math.min(sep, mx), mx, thr, `α=${ALPHA}`, v.significant, tr.chance ? tidyChance(tr.chance) : chanceWords(tr.log10_e)); }
+  return s("svg", { class: "chart ev-svg", viewBox: `0 0 680 ${y - 6}`, role: "img", "aria-label": `Evidence summary bars: ${bL}` }, els);
 }
 function tierCriteriaList(transfer, bal) {
   const v = transfer.v, info = tierInfo(v.tier), codes = new Set(v.flagCodes);
@@ -372,34 +369,41 @@ function stepper(transfer) {
     h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(order.length)}`), step(-1, "Prev", "k"), jump, step(1, "Next", "j")));
 }
 
-function teFingerprintDiagram(teFp) {
-  const W = 540, H = 96;
-  const endColor = ok => (ok === true ? "var(--ok)" : ok === false ? "var(--warn)" : "var(--ink-3)");
-  const endWord = (side, ok) => `${side}: ${ok === true ? "TIR/LTR end" : ok === false ? "internal break" : teFp.terminal === "none" ? "n/a" : "unresolved"}`;
-  const svg = s("svg", { class: "chart te-diagram", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `TE termini schematic for ${teFp.family}: ${endWord("Left", teFp.left_at_end)}, ${endWord("Right", teFp.right_at_end)}` });
-  // Host flanks
-  svg.append(
-    s("rect", { x: 14, y: 34, width: 102, height: 18, rx: 3, fill: "var(--human)" }),
-    s("rect", { x: 424, y: 34, width: 102, height: 18, rx: 3, fill: "var(--human)" }),
-    s("text", { x: 65, y: 26, "text-anchor": "middle", class: "te-lbl" }, upper(HOST())),
-    s("text", { x: 475, y: 26, "text-anchor": "middle", class: "te-lbl" }, upper(HOST())));
-  // Donor TE body + TIR/LTR end caps
-  svg.append(
-    s("rect", { x: 120, y: 31, width: 300, height: 24, rx: 4, fill: "var(--donor)", "fill-opacity": 0.28, stroke: "var(--donor)", "stroke-width": 1.5 }),
-    s("rect", { x: 120, y: 31, width: 22, height: 24, rx: 3, fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1.5 }),
-    s("rect", { x: 398, y: 31, width: 22, height: 24, rx: 3, fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1.5 }),
-    s("text", { x: 270, y: 47, "text-anchor": "middle", class: "strong te-body-lbl" }, short(`${teFp.family || "Element"} (${teFp.class || "TE"})`, 36)));
-  // Left & right join pins
-  for (const [px, ok, side] of [[118, teFp.left_at_end, "L"], [422, teFp.right_at_end, "R"]]) {
-    const col = endColor(ok);
-    svg.append(
-      s("line", { x1: px, x2: px, y1: 16, y2: 64, stroke: col, "stroke-width": 2, "stroke-dasharray": ok == null ? "3 2" : "none" }),
-      s("circle", { cx: px, cy: 16, r: 5, fill: ok == null ? "var(--bg)" : col, stroke: col, "stroke-width": 2 }),
-      s("text", { x: px, y: 76, "text-anchor": "middle", class: "te-end-lbl", style: { fill: col } }, endWord(side, ok)));
+function teFingerprintDiagram(fp, ctx) {
+  const { left: l, right: r, length: len = 0, chr = "", orientation: o } = ctx ?? {}, rev = o === "-", t = fp.terminal, obs = fp.observed_tsd_bp, tC = fp.tsd_match === false ? "var(--warn)" : "var(--ok)";
+  const R = (x, y, w, h_, c, rx = 0, f) => s("rect", { x: Math.round(x), y, width: Math.round(w), height: h_, ...(c ? { class: c } : {}), ...(rx ? { rx } : {}), ...(f ? { fill: f } : {}) });
+  const T = (x, y, tx, c, a = "middle", f) => s("text", { x: Math.round(x), y, "text-anchor": a, class: c, ...(f ? { style: { fill: f } } : {}) }, tx);
+  const wOf = (k, ok, j) => `${k}: ${ok === true ? termLbl(t, j?.donor, len) : ok === false ? "internal break" : t === "none" ? "n/a" : "unresolved"}${ok != null && j?.donor != null ? ` (${number(j.donor)})` : ""}`;
+  const svg = s("svg", { class: "chart te-diagram", viewBox: "0 0 740 150", role: "img", "aria-label": `TE: ${wOf("L", fp.left_at_end, l)}, ${wOf("R", fp.right_at_end, r)}` });
+  const mx = p => 156 + ((rev ? len - p : p - 1) / Math.max(1, len - 1)) * 428, sc = len > 0 && (l?.donor != null || r?.donor != null);
+  svg.append(R(14, 49, 134, 18, "te-h", 3), R(592, 49, 134, 18, "te-h", 3), T(64, 38, upper(HOST()), "te-lbl"), T(676, 38, upper(HOST()), "te-lbl"),
+    T(370, 18, short(`${fp.family || "Element"} (${fp.class || "TE"})`, 36), "strong te-body-lbl"), R(156, 46, 428, 24, sc ? "te-d sc" : "te-d", 4));
+  if (obs > 0) for (const cx of [122, 592]) svg.append(tipOn(s("g", { class: "te-tsd-cap" }, T(cx + 13, 44, "TSD", "te-cap-lbl", "middle", tC), R(cx, 49, 26, 18, "", 2, tC), T(cx + 13, 61, fp.tsd_seq && fp.tsd_seq.length <= 6 ? fp.tsd_seq : `${obs}bp`, "te-cap-num")), `${number(obs)} bp duplicated on both flanks`));
+  else if (obs < 0) for (const cx of [144, 592]) svg.append(R(cx, 49, 4, 18, "", 0, "var(--warn)"));
+  if (sc) {
+    const xL = l?.donor != null ? clamp(mx(l.donor), 156, 584) : null, xR = r?.donor != null ? clamp(mx(r.donor), 156, 584) : null;
+    const a = xL != null && xR != null ? Math.min(xL, xR) : (xL ?? 156), sw = Math.max(6, (xL != null && xR != null ? Math.max(xL, xR) : (xR ?? 584)) - a);
+    svg.append(tipOn(R(Math.min(a, 584 - sw), 47, sw, 22, "te-ins", 3), `${l?.donor != null ? `L ${number(l.donor)}` : "L –"} · ${r?.donor != null ? `R ${number(r.donor)}` : "R –"} / ${number(len)} bp`));
   }
-  const tsd = teFp.observed_tsd_bp != null ? `TSD: ${teFp.observed_tsd_bp < 0 ? `${number(-teFp.observed_tsd_bp)} bp del` : `${teFp.observed_tsd_bp} bp`}${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}` : "TSD: needs both ends";
-  const e0 = teFp.expected_tsd?.[0], e1 = teFp.expected_tsd?.[1], exp = e1 ? ` · expected ${e0 === e1 ? e1 : `${e0}–${e1}`} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "";
-  svg.append(s("text", { x: 270, y: 90, "text-anchor": "middle", class: "te-tsd-lbl" }, `${tsd}${exp}`));
+  if (t !== "none") {
+    const c5 = t === "LTR" || t === "TIR" ? `5' ${t}` : t === "polyA" || t === "rolling-circle" ? "5'" : "end", c3 = t === "LTR" || t === "TIR" ? `3' ${t}` : t === "polyA" ? "3' pA" : t === "rolling-circle" ? "3'" : "end";
+    for (const [cx, tx] of [[156, rev ? c3 : c5], [550, rev ? c5 : c3]]) svg.append(R(cx, 46, 34, 24, tx.includes("pA") ? "te-cap pa" : "te-cap", 3), T(cx + 17, 61.5, tx, "te-cap-lbl"));
+  }
+  if (len > 0) svg.append(T(156, 81, rev ? `${number(len)} bp ←` : "1", "te-scale", "start"), T(584, 81, rev ? "1" : `${number(len)} bp`, "te-scale", "end"));
+  const pxL = sc && l?.donor != null ? clamp(mx(l.donor), 156, 584) : 156, pxR = sc && r?.donor != null ? clamp(mx(r.donor), 156, 584) : 584, cl = pxR - pxL < 185;
+  for (const [px, ok, k, j] of [[pxL, fp.left_at_end, "L", l], [pxR, fp.right_at_end, "R", r]]) {
+    const col = ok === true ? "var(--ok)" : ok === false ? "var(--warn)" : "var(--ink-3)", x_ = Math.round(px), lx = Math.round(cl ? (k === "L" ? clamp(px - 10, 155, 545) : clamp(px + 10, 195, 585)) : clamp(px, 78, 662));
+    svg.append(s("line", { x1: x_, x2: x_, y1: 28, y2: 84, stroke: col, class: ok == null ? "te-pin u" : "te-pin" }), s("circle", { cx: x_, cy: 28, r: 5, fill: ok == null ? "var(--bg)" : col, stroke: col, class: "te-pin" }),
+      cl ? s("line", { x1: x_, x2: k === "L" ? lx + 4 : lx - 4, y1: 84, y2: 93, stroke: col }) : null,
+      T(lx, 97, wOf(k, ok, j), "te-end-lbl", cl ? (k === "L" ? "end" : "start") : "middle", col));
+  }
+  const ex = expBp(fp.expected_tsd), sp = obs > 0 && l?.recipient != null && r?.recipient != null ? ` · ${chr ? `${chr}:` : ""}${number(Math.min(l.recipient, r.recipient))}–${number(Math.max(l.recipient, r.recipient))}` : "";
+  svg.append(T(370, 118, `${obs != null ? `TSD: ${obs < 0 ? `${number(-obs)} bp del` : `${obs} bp`}${fp.tsd_seq ? ` (${fp.tsd_seq})` : ""}${fp.tsd_match ? " ✓" : fp.tsd_match === false ? " (outside)" : ""}` : "TSD: needs both ends"}${ex ? ` · expected ${ex} bp${fp.expected_motif ? ` ${fp.expected_motif}` : ""}` : ""}${sp}`, "te-tsd-lbl"));
+  let kx = 82;
+  for (const [sh, col, tx] of [["r", "var(--human)", upper(HOST())], ["r", tC, "TSD (duplicated host)"], ["r", "var(--donor)", "Inserted span"], ["d", "var(--ok)", "Terminus"], ["d", "var(--warn)", "Internal"], ["o", "var(--ink-3)", "Unresolved"]]) {
+    svg.append(sh === "r" ? R(kx, 133, 10, 8, "", 1.5, col) : s("circle", { cx: kx + 4, cy: 137, r: 3.5, fill: sh === "o" ? "var(--bg)" : col, stroke: col, "stroke-width": 1.5 }), T(kx + 14, 140.5, tx, "te-key", "start"));
+    kx += 22 + tx.length * 5.6;
+  }
   return svg;
 }
 
@@ -435,7 +439,7 @@ function viewInsertion(route) {
   const sample = v.samples.includes(route.query.get("sample")) ? route.query.get("sample") : (v.rows.find(keeps) ?? v.rows[0])?.sample ?? v.samples[0] ?? "";
   const view = READ_VIEWS.some(([name]) => name === route.query.get("view")) ? route.query.get("view") : "", at = more => insertionHref(transfer, { sample: route.query.get("sample"), view, copies: route.query.get("copies"), weak: route.query.get("weak"), ...more });
   lastInsertion = transfer.id;
-  const tag = statusTag(transfer), exTags = extraTags(transfer), sampleDepth = sample ? formatDepthX(sample) : "";
+  const tag = readsStatusTag(transfer), exTags = extraTags(transfer), sampleDepth = sample ? formatDepthX(sample) : "";
   root.append(stepper(transfer),
     h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, hTip(shortLabel, () => donorHoverLines(v.donor)), " in ", v.genes.length ? [tipOn(h("a", { class: "h-tip", href: geneHref(v.genes[0], { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, v.genes[0]), () => geneHoverLines(v.genes[0])), ", "] : null, hTip(transfer.chr, () => chrHoverLines(transfer.chr)), watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null),
       h("p", { class: "sub" }, [donorCommonName(v.donor) !== shortLabel ? hTip(donorCommonName(v.donor), () => donorHoverLines(v.donor)) : null, `Putative insertion ${transfer.id}`, sample ? [tipOn(h("a", { class: "h-tip", href: sampleHref(sample) }, sample), () => sampleHoverLines(sample)), sampleDepth ? ` (${sampleDepth})` : ""] : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), HAS_SAMPLE_GROUPS && sample ? [" ", sampleGroupTag(BY_SAMPLE.get(sample))] : null, sample ? [" ", sampleModalityTag(sample), " ", sampleContextTag(sample)] : null, tag || exTags.length ? [" ", tag, ...exTags] : null)),
@@ -471,18 +475,21 @@ function viewInsertion(route) {
 
   // supporting sections below the reads graph, expanded by default
   const near = (BY_CHR.get(transfer.chr) ?? []).filter(other => other !== transfer && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
-  const teFp = transfer.te_fingerprint;
+  const teFp = resolveTeFp(transfer), teLen = CONTIG.get(v.donor)?.length || 0, tePart = teFp?.termini_ok === false && ((teFp.left_at_end && teFp.right_at_end === false) || (teFp.right_at_end && teFp.left_at_end === false));
+  const teHint = teFp ? (tePart ? "1 end matched, 1 internal" : String(teFp.verdict || "").replaceAll("_", " ")) : "";
+  const fSide = (ok, j) => (ok == null ? "–" : `${ok ? termLbl(teFp.terminal, j?.donor, teLen) : "internal"}${j?.donor != null ? ` (${number(j.donor)}${teLen ? `/${number(teLen)}` : ""})` : ""}`);
+  const teNotes = (teFp?.notes ?? []).map(n => (teFp?.terminal === "polyA" ? n.replace(/TIR\/LTR terminus/g, "5'/3' end") : n));
   const oFold = (t, fn, o) => fold(t, fn, { ...o, open: true });
   const teFold = teFp ? oFold("Mechanistic fingerprint (TSD & termini)", () => h("div", { class: "stack-s" },
-    teFingerprintDiagram(teFp),
+    teFingerprintDiagram(teFp, { left, right, length: teLen, chr: transfer.chr, orientation: left?.orientation ?? right?.orientation ?? v.orientation }),
     facts([
       { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
-      { label: "Verdict", value: String(teFp.verdict || "").replaceAll("_", " ") },
-      { label: "Element termini", value: teFp.terminal === "none" ? "not applicable (no TIR/LTR)" : teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? "at TIR/LTR end" : "internal break", note: teFp.terminal === "none" ? "" : `L: ${teFp.left_at_end == null ? "–" : teFp.left_at_end ? "end" : "internal"}, R: ${teFp.right_at_end == null ? "–" : teFp.right_at_end ? "end" : "internal"}` },
-      { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp < 0 ? `${number(-teFp.observed_tsd_bp)} bp del` : `${teFp.observed_tsd_bp} bp`}${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}`, note: teFp.expected_tsd?.[1] ? `expected ${teFp.expected_tsd[0] === teFp.expected_tsd[1] ? teFp.expected_tsd[1] : `${teFp.expected_tsd[0]}–${teFp.expected_tsd[1]}`} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
+      { label: "Verdict", value: teHint },
+      { label: "Element termini", value: teFp.terminal === "none" ? "not applicable (no TE ends)" : teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? `at ${termLbl(teFp.terminal)}` : tePart ? "1 end matched, 1 internal" : "internal break", note: teFp.terminal === "none" ? "" : `L: ${fSide(teFp.left_at_end, left)}, R: ${fSide(teFp.right_at_end, right)}` },
+      { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp < 0 ? `${number(-teFp.observed_tsd_bp)} bp del` : `${teFp.observed_tsd_bp} bp`}${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}${teFp.tsd_match ? " ✓" : ""}`, note: expBp(teFp.expected_tsd) ? `expected ${expBp(teFp.expected_tsd)} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
       { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
-      teFp.notes?.length ? { label: "Notes", value: teFp.notes.join(" ") } : null,
-    ])), { id: "te-fp", hint: String(teFp.verdict || "").replaceAll("_", " ") }) : null;
+      teNotes.length ? { label: "Notes", value: teNotes.join(" ") } : null,
+    ])), { id: "te-fp", hint: teHint }) : null;
   const bal = evidenceBalance(transfer);
   root.append(h("div", { class: "folds" },
     teFold,
