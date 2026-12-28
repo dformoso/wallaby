@@ -368,41 +368,25 @@ function stepper(transfer) {
     h("div", { class: "steps" }, h("span", { class: "muted" }, `${number(at + 1)} of ${number(order.length)}`), step(-1, "Prev", "k"), jump, step(1, "Next", "j")));
 }
 
+const teWhy=(o,s_,t,j,l)=>[o===true?`At ${termLbl(t,j?.donor,l)} ✓`:o===false?"Internal break":t==="none"?"n/a":"Unresolved",o==null?t==="none"?"no TE ends":`no split read (${s_})`:`${j?.donor!=null?`base ${number(j.donor)}${l?`/${number(l)}`:""}, `:""}${o?"≤15 bp of tip":">15 bp inside body"}`];
 function teFingerprintDiagram(fp, ctx) {
-  const { left: l, right: r, length: len = 0, chr = "", orientation: o } = ctx ?? {}, rev = o === "-", t = fp.terminal, obs = fp.observed_tsd_bp, tC = fp.tsd_match === false ? "var(--warn)" : "var(--ok)";
-  const R = (x, y, w, h_, c, rx = 0, f) => s("rect", { x: Math.round(x), y, width: Math.round(w), height: h_, ...(c ? { class: c } : {}), ...(rx ? { rx } : {}), ...(f ? { fill: f } : {}) });
-  const T = (x, y, tx, c, a = "middle", f) => s("text", { x: Math.round(x), y, "text-anchor": a, class: c, ...(f ? { style: { fill: f } } : {}) }, tx);
-  const wOf = (k, ok, j) => `${k}: ${ok === true ? termLbl(t, j?.donor, len) : ok === false ? "internal break" : t === "none" ? "n/a" : "unresolved"}${ok != null && j?.donor != null ? ` (${number(j.donor)})` : ""}`;
-  const svg = s("svg", { class: "chart te-diagram", viewBox: "0 0 740 150", role: "img", "aria-label": `TE: ${wOf("L", fp.left_at_end, l)}, ${wOf("R", fp.right_at_end, r)}` });
-  const mx = p => 156 + ((rev ? len - p : p - 1) / Math.max(1, len - 1)) * 428, sc = len > 0 && (l?.donor != null || r?.donor != null);
-  svg.append(R(14, 49, 134, 18, "te-h", 3), R(592, 49, 134, 18, "te-h", 3), T(64, 38, upper(HOST()), "te-lbl"), T(676, 38, upper(HOST()), "te-lbl"),
-    T(370, 18, short(`${fp.family || "Element"} (${fp.class || "TE"})`, 36), "strong te-body-lbl"), R(156, 46, 428, 24, sc ? "te-d sc" : "te-d", 4));
-  if (obs > 0) for (const cx of [122, 592]) svg.append(tipOn(s("g", { class: "te-tsd-cap" }, T(cx + 13, 44, "TSD", "te-cap-lbl", "middle", tC), R(cx, 49, 26, 18, "", 2, tC), T(cx + 13, 61, fp.tsd_seq && fp.tsd_seq.length <= 6 ? fp.tsd_seq : `${obs}bp`, "te-cap-num")), `${number(obs)} bp duplicated on both flanks`));
-  else if (obs < 0) for (const cx of [144, 592]) svg.append(R(cx, 49, 4, 18, "", 0, "var(--warn)"));
-  if (sc) {
-    const xL = l?.donor != null ? clamp(mx(l.donor), 156, 584) : null, xR = r?.donor != null ? clamp(mx(r.donor), 156, 584) : null;
-    const a = xL != null && xR != null ? Math.min(xL, xR) : (xL ?? 156), sw = Math.max(6, (xL != null && xR != null ? Math.max(xL, xR) : (xR ?? 584)) - a);
-    svg.append(tipOn(R(Math.min(a, 584 - sw), 47, sw, 22, "te-ins", 3), `${l?.donor != null ? `L ${number(l.donor)}` : "L –"} · ${r?.donor != null ? `R ${number(r.donor)}` : "R –"} / ${number(len)} bp`));
-  }
-  if (t !== "none") {
-    const c5 = t === "LTR" || t === "TIR" ? `5' ${t}` : t === "polyA" || t === "rolling-circle" ? "5'" : "end", c3 = t === "LTR" || t === "TIR" ? `3' ${t}` : t === "polyA" ? "3' pA" : t === "rolling-circle" ? "3'" : "end";
-    for (const [cx, tx] of [[156, rev ? c3 : c5], [550, rev ? c5 : c3]]) svg.append(R(cx, 46, 34, 24, tx.includes("pA") ? "te-cap pa" : "te-cap", 3), T(cx + 17, 61.5, tx, "te-cap-lbl"));
-  }
-  if (len > 0) svg.append(T(156, 81, rev ? `${number(len)} bp ←` : "1", "te-scale", "start"), T(584, 81, rev ? "1" : `${number(len)} bp`, "te-scale", "end"));
-  const pxL = sc && l?.donor != null ? clamp(mx(l.donor), 156, 584) : 156, pxR = sc && r?.donor != null ? clamp(mx(r.donor), 156, 584) : 584, cl = pxR - pxL < 185;
-  for (const [px, ok, k, j] of [[pxL, fp.left_at_end, "L", l], [pxR, fp.right_at_end, "R", r]]) {
-    const col = ok === true ? "var(--ok)" : ok === false ? "var(--warn)" : "var(--ink-3)", x_ = Math.round(px), lx = Math.round(cl ? (k === "L" ? clamp(px - 10, 155, 545) : clamp(px + 10, 195, 585)) : clamp(px, 78, 662));
-    svg.append(s("line", { x1: x_, x2: x_, y1: 28, y2: 84, stroke: col, class: ok == null ? "te-pin u" : "te-pin" }), s("circle", { cx: x_, cy: 28, r: 5, fill: ok == null ? "var(--bg)" : col, stroke: col, class: "te-pin" }),
-      cl ? s("line", { x1: x_, x2: k === "L" ? lx + 4 : lx - 4, y1: 84, y2: 93, stroke: col }) : null,
-      T(lx, 97, wOf(k, ok, j), "te-end-lbl", cl ? (k === "L" ? "end" : "start") : "middle", col));
-  }
-  const ex = expBp(fp.expected_tsd), sp = obs > 0 && l?.recipient != null && r?.recipient != null ? ` · ${chr ? `${chr}:` : ""}${number(Math.min(l.recipient, r.recipient))}–${number(Math.max(l.recipient, r.recipient))}` : "";
-  svg.append(T(370, 118, `${obs != null ? `TSD: ${obs < 0 ? `${number(-obs)} bp del` : `${obs} bp`}${fp.tsd_seq ? ` (${fp.tsd_seq})` : ""}${fp.tsd_match ? " ✓" : fp.tsd_match === false ? " (outside)" : ""}` : "TSD: needs both ends"}${ex ? ` · expected ${ex} bp${fp.expected_motif ? ` ${fp.expected_motif}` : ""}` : ""}${sp}`, "te-tsd-lbl"));
-  let kx = 82;
-  for (const [sh, col, tx] of [["r", "var(--human)", upper(HOST())], ["r", tC, "TSD (duplicated host)"], ["r", "var(--donor)", "Inserted span"], ["d", "var(--ok)", "Terminus"], ["d", "var(--warn)", "Internal"], ["o", "var(--ink-3)", "Unresolved"]]) {
-    svg.append(sh === "r" ? R(kx, 133, 10, 8, "", 1.5, col) : s("circle", { cx: kx + 4, cy: 137, r: 3.5, fill: sh === "o" ? "var(--bg)" : col, stroke: col, "stroke-width": 1.5 }), T(kx + 14, 140.5, tx, "te-key", "start"));
-    kx += 22 + tx.length * 5.6;
-  }
+  const {left:l,right:r,length:len=0,chr="",orientation:o}=ctx??{},rev=o==="-",t=fp.terminal,obs=fp.observed_tsd_bp,tC=fp.tsd_match===false?"var(--warn)":"var(--ok)";
+  const R=(x,y,w,h_,c,rx=0,f)=>s("rect",{x:Math.round(x),y,width:Math.round(w),height:h_,...(c?{class:c}:{}),...(rx?{rx}:{}),...(f?{fill:f}:{})});
+  const T=(x,y,tx,c,a="middle",f)=>s("text",{x:Math.round(x),y,"text-anchor":a,class:c,...(f?{style:{fill:f}}:{})},tx);
+  const wOf=(k,ok,j)=>`${k}: ${ok===true?termLbl(t,j?.donor,len):ok===false?"internal break":t==="none"?"n/a":"unresolved"}${ok!=null&&j?.donor!=null?` (${number(j.donor)})`:""}`;
+  const svg=s("svg",{class:"chart te-diagram",viewBox:"0 0 740 150",role:"img","aria-label":`TE: ${wOf("L",fp.left_at_end,l)}, ${wOf("R",fp.right_at_end,r)}`}),mx=p=>156+((rev?len-p:p-1)/Math.max(1,len-1))*428,sc=len>0&&(l?.donor!=null||r?.donor!=null);
+  svg.append(R(14,49,134,18,"te-h",3),R(592,49,134,18,"te-h",3),T(64,38,upper(HOST()),"te-lbl"),T(676,38,upper(HOST()),"te-lbl"),T(370,18,short(`${fp.family||"Element"} (${fp.class||"TE"})`,36),"strong te-body-lbl"),R(156,46,428,24,sc?"te-d sc":"te-d",4));
+  if(obs>0)for(const cx of[122,592])svg.append(tipOn(s("g",{class:"te-tsd-cap"},T(cx+13,44,"TSD","te-cap-lbl","middle",tC),R(cx,49,26,18,"",2,tC),T(cx+13,61,fp.tsd_seq&&fp.tsd_seq.length<=6?fp.tsd_seq:`${obs}bp`,"te-cap-num")),`${number(obs)} bp duplicated on both flanks`));
+  else if(obs<0)for(const cx of[144,592])svg.append(R(cx,49,4,18,"",0,"var(--warn)"));
+  if(sc){const xL=l?.donor!=null?clamp(mx(l.donor),156,584):null,xR=r?.donor!=null?clamp(mx(r.donor),156,584):null,a=xL!=null&&xR!=null?Math.min(xL,xR):(xL??156),sw=Math.max(6,(xL!=null&&xR!=null?Math.max(xL,xR):(xR??584))-a);svg.append(tipOn(R(Math.min(a,584-sw),47,sw,22,"te-ins",3),`${l?.donor!=null?`L ${number(l.donor)}`:"L –"} · ${r?.donor!=null?`R ${number(r.donor)}`:"R –"} / ${number(len)} bp`));}
+  if(t!=="none"){const c5=t==="LTR"||t==="TIR"?`5' ${t}`:t==="polyA"||t==="rolling-circle"?"5'":"end",c3=t==="LTR"||t==="TIR"?`3' ${t}`:t==="polyA"?"3' pA":t==="rolling-circle"?"3'":"end";for(const[cx,tx]of[[156,rev?c3:c5],[550,rev?c5:c3]])svg.append(R(cx,46,34,24,tx.includes("pA")?"te-cap pa":"te-cap",3),T(cx+17,61.5,tx,"te-cap-lbl"));}
+  if(len>0)svg.append(T(156,81,rev?`${number(len)} bp ←`:"1","te-scale","start"),T(584,81,rev?"1":`${number(len)} bp`,"te-scale","end"));
+  const pxL=sc&&l?.donor!=null?clamp(mx(l.donor),156,584):156,pxR=sc&&r?.donor!=null?clamp(mx(r.donor),156,584):584,cl=pxR-pxL<185;
+  for(const[px,ok,k,j]of[[pxL,fp.left_at_end,"L",l],[pxR,fp.right_at_end,"R",r]]){const col=ok===true?"var(--ok)":ok===false?"var(--warn)":"var(--ink-3)",x_=Math.round(px),lx=Math.round(cl?(k==="L"?clamp(px-10,155,545):clamp(px+10,195,585)):clamp(px,78,662));svg.append(tipOn(s("g",{class:"te-pin-g"},s("line",{x1:x_,x2:x_,y1:28,y2:84,stroke:col,class:ok==null?"te-pin u":"te-pin"}),s("circle",{cx:x_,cy:28,r:5,fill:ok==null?"var(--bg)":col,stroke:col,class:"te-pin"}),cl?s("line",{x1:x_,x2:k==="L"?lx+4:lx-4,y1:84,y2:93,stroke:col}):null,T(lx,97,wOf(k,ok,j),"te-end-lbl",cl?(k==="L"?"end":"start"):"middle",col)),()=>teWhy(ok,k==="L"?"left":"right",t,j,len).join(" — ")));}
+  const ex=expBp(fp.expected_tsd),sp=obs>0&&l?.recipient!=null&&r?.recipient!=null?` · ${chr?`${chr}:`:""}${number(Math.min(l.recipient,r.recipient))}–${number(Math.max(l.recipient,r.recipient))}`:"";
+  svg.append(T(370,118,`${obs!=null?`TSD: ${obs<0?`${number(-obs)} bp del`:`${obs} bp`}${fp.tsd_seq?` (${fp.tsd_seq})`:""}${fp.tsd_match?" ✓":fp.tsd_match===false?" (outside)":""}`:"TSD: needs both ends"}${ex?` · expected ${ex} bp${fp.expected_motif?` ${fp.expected_motif}`:""}`:""}${sp}`,"te-tsd-lbl"));
+  let kx=82;
+  for(const[sh,col,tx,tp]of[["r","var(--human)",upper(HOST())],["r",tC,"TSD (duplicated host)"],["r","var(--donor)","Inserted span"],["d","var(--ok)","Terminus","≤15 bp of tip"],["d","var(--warn)","Internal",">15 bp inside"],["o","var(--ink-3)","Unresolved","No split read"]]){const g=s("g",tp?{class:"te-key-g"}:{},sh==="r"?R(kx,133,10,8,"",1.5,col):s("circle",{cx:kx+4,cy:137,r:3.5,fill:sh==="o"?"var(--bg)":col,stroke:col,"stroke-width":1.5}),T(kx+14,140.5,tx,"te-key","start"));svg.append(tp?tipOn(g,tp):g);kx+=22+tx.length*5.6;}
   return svg;
 }
 
@@ -430,6 +414,18 @@ function assemblyCard(transfer) {
     seq ? h("pre", { class: "asm-seq" }, seq) : null);
 }
 
+let xoD,xoR;
+function otherOrganismsFold(tr){
+  if(xoD!==DOC){xoD=DOC;xoR=new Map();for(const t of TRANSFERS)for(const k in t.viruses)if(k!==t.v.donor)(xoR.get(k)??xoR.set(k,[]).get(k)).push(t);}
+  const v=tr.v,f=v.donors.filter(d=>d[0]!==v.donor),my=new Set(v.samples),so=a=>[...a].sort((x,y)=>y.v.samples.some(z=>my.has(z))-x.v.samples.some(z=>my.has(z))||(x.v.tier||9)-(y.v.tier||9)||y.v.fragments-x.v.fragments),rv=so((xoR.get(v.donor)??[]).filter(o=>o!==tr));
+  if(!f.length&&!rv.length)return null;
+  const lk=(o,x)=>tipOn(h("a",{href:insertionHref(o)},`#${o.id}${x?` · ${donorShortLabel(o.v.donor,20)}`:""} (${o.chr}${!x&&o.v.genes[0]?` · ${o.v.genes[0]}`:""}, T${o.v.tier||"?"})`),()=>insertionTip(o));
+  return fold("Also matches other organisms",()=>{
+    const sn=new Set(),rs=f.slice(0,12).map(([nm,fr])=>{const c=CONTIG.get(nm),ins=so((byDonor.get(nm)??[]).filter(o=>o!==tr)),sh=ins.slice(0,3);sh.forEach(o=>sn.add(o.id));return[h("span",null,kindDot(c?.kind),tipOn(h("a",{href:donorHref(nm)},donorCommonName(nm)),()=>donorHoverLines(nm))),kindName(c?.kind??"donor"),fr,ins.length?h("div",{class:"xo-links"},sh.map(o=>lk(o)),ins.length>3?h("a",{href:listHref({donor:[nm],tier:"all"})},`All ${number(ins.length)} →`):null):h("span",{class:"muted"},"None")];}),rx=rv.filter(o=>!sn.has(o.id));
+    return h("div",{class:"stack-s"},f.length?[h("h3",null,"Reads also match"),tableFrom({head:["Organism","Category","Frags","Insertions"],rows:rs,note:f.length>12?`Top 12 of ${number(f.length)}.`:""})]:null,rx.length?[h("h3",null,`Also matched by (${donorShortLabel(v.donor,24)})`),h("div",{class:"xo-links"},rx.slice(0,6).map(o=>lk(o,1)),rx.length>6?h("span",{class:"muted"},`+${rx.length-6} more`):null)]:null);
+  },{id:"donors-here",hint:[f.length&&plural(f.length,"other"),rv.length&&`${rv.length} reverse`].filter(Boolean).join(" · "),open:true});
+}
+
 function viewInsertion(route) {
   const transfer = BY_ID.get(Number(route.args[0]));
   if (!transfer) return notFound("There is no such insertion", `These results have no insertion with the locus ID ${route.args[0] ?? ""}.`, h("a", { href: listHref({}) }, "All putative insertions"), "insertions");
@@ -452,6 +448,7 @@ function viewInsertion(route) {
 
   // the numbers, in the owner's words
   const { left, right } = joinsOf(transfer), joinAt = [left, right].filter(Boolean), sureText = v.sure != null ? `, ${v.sure === v.fragments ? "all" : number(v.sure)} fit only here` : "";
+  const fwd = v.donors.filter(([n]) => n !== v.donor);
   root.append(block("Numbers", { id: "numbers", actions: h("button", { class: "btn quiet", type: "button", title: `Copy ${igvLocus(transfer)} for IGV`, onclick: () => copyText(igvLocus(transfer), "Copied for IGV") }, icon("copy"), "Copy IGV") }, facts([
     { label: "Locus", value: hTip(region(transfer.chr, transfer.start, transfer.stop), () => chrHoverLines(transfer.chr)), note: `${number(transfer.stop - transfer.start + 1)} bp span` },
     { label: "Crossing pairs", term: "crossing", value: number(v.crossing), note: `${plural(v.fragments, "fragment")}${sureText}; ${plural(v.reads, "read")} on ${HOST()}` },
@@ -461,6 +458,7 @@ function viewInsertion(route) {
     { label: "Donor join", value: joinAt.some(join => join.donor != null) ? joinAt.filter(join => join.donor != null).map(join => number(join.donor)).join(" and ") : "not known", note: v.orientation ? [v.orientation === "+" ? "forward (" : "reversed (", hTip(shortLabel, () => donorHoverLines(v.donor)), ")"] : "direction unknown" },
     ANNOTATED ? { label: "Gene", value: v.genes.length ? h("span", null, v.genes.slice(0, 3).flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, g), () => geneHoverLines(g))]), v.genes.length > 3 ? ` +${number(v.genes.length - 3)} more` : null) : "none", note: v.genes.length ? WHERE[v.where] ?? v.where : spotText(transfer) } : null,
     SAMPLES.length > 1 ? { label: "Samples", value: `${number(v.nsamples)} / ${number(SAMPLES.length)}` } : null,
+    fwd.length ? { label: "Also matches", value: h("span", null, fwd.slice(0, 2).map(([d]) => donorShortLabel(d, 18)).join(", "), " ", h("button", { class: "link", type: "button", onclick: () => showFold("donors-here") }, fwd.length > 2 ? `+${fwd.length - 2} ↓` : "↓")) } : null,
     transfer.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
       : transfer.human_repeat ? { label: "Repeat context", value: `${transfer.human_repeat.inside ? "Inside" : `${number(transfer.human_repeat.distance)} bp from`} ${transfer.human_repeat.family}`, note: transfer.human_repeat.name } : null,
     transfer.source === "assembled" ? { label: "Source", value: "Ref-free assembled", note: transfer.assembly?.classification?.top_hit ? `MMseqs2/k-mer: ${transfer.assembly.classification.top_hit}` : "Unclassified contig" } : null,
@@ -474,31 +472,27 @@ function viewInsertion(route) {
 
   // supporting sections below the reads graph, expanded by default
   const near = (BY_CHR.get(transfer.chr) ?? []).filter(other => other !== transfer && Math.abs(other.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
-  const teFp = resolveTeFp(transfer), teLen = CONTIG.get(v.donor)?.length || 0, tePart = teFp?.termini_ok === false && ((teFp.left_at_end && teFp.right_at_end === false) || (teFp.right_at_end && teFp.left_at_end === false));
-  const teHint = teFp ? (tePart ? "1 end matched, 1 internal" : String(teFp.verdict || "").replaceAll("_", " ")) : "";
-  const fSide = (ok, j) => (ok == null ? "–" : `${ok ? termLbl(teFp.terminal, j?.donor, teLen) : "internal"}${j?.donor != null ? ` (${number(j.donor)}${teLen ? `/${number(teLen)}` : ""})` : ""}`);
-  const teNotes = (teFp?.notes ?? []).map(n => (teFp?.terminal === "polyA" ? n.replace(/TIR\/LTR terminus/g, "5'/3' end") : n));
-  const oFold = (t, fn, o) => fold(t, fn, { ...o, open: true });
-  const teFold = teFp ? oFold("Mechanistic fingerprint (TSD & termini)", () => h("div", { class: "stack-s" },
-    teFingerprintDiagram(teFp, { left, right, length: teLen, chr: transfer.chr, orientation: left?.orientation ?? right?.orientation ?? v.orientation }),
-    facts([
-      { label: "Family / class", value: `${teFp.family} (${teFp.class})` },
-      { label: "Verdict", value: teHint },
-      { label: "Element termini", value: teFp.terminal === "none" ? "not applicable (no TE ends)" : teFp.termini_ok == null ? "unresolved" : teFp.termini_ok ? `at ${termLbl(teFp.terminal)}` : tePart ? "1 end matched, 1 internal" : "internal break", note: teFp.terminal === "none" ? "" : `L: ${fSide(teFp.left_at_end, left)}, R: ${fSide(teFp.right_at_end, right)}` },
-      { label: "TSD", value: teFp.observed_tsd_bp == null ? "needs both ends" : `${teFp.observed_tsd_bp < 0 ? `${number(-teFp.observed_tsd_bp)} bp del` : `${teFp.observed_tsd_bp} bp`}${teFp.tsd_seq ? ` (${teFp.tsd_seq})` : ""}${teFp.tsd_match ? " ✓" : ""}`, note: expBp(teFp.expected_tsd) ? `expected ${expBp(teFp.expected_tsd)} bp${teFp.expected_motif ? ` ${teFp.expected_motif}` : ""}` : "" },
-      { label: "Vector / plasmid risk", value: teFp.vector_risk ? "Yes (engineered/backbone)" : "No" },
-      teNotes.length ? { label: "Notes", value: teNotes.join(" ") } : null,
-    ])), { id: "te-fp", hint: teHint }) : null;
+  const teFp=resolveTeFp(transfer),teLen=CONTIG.get(v.donor)?.length||0,tePart=teFp?.termini_ok===false&&teFp.left_at_end!=null&&teFp.right_at_end!=null&&teFp.left_at_end!==teFp.right_at_end;
+  const teHint=teFp?(tePart?"1 end matched, 1 internal":String(teFp.verdict||"").replaceAll("_"," ")):"",extraNotes=(teFp?.notes??[]).map(n=>teFp?.terminal==="polyA"?n.replace(/TIR\/LTR terminus/g,"5'/3' end"):n).filter(n=>!/^Join lies inside/.test(n));
+  const oFold=(t,fn,o)=>fold(t,fn,{...o,open:true});
+  const teFold=teFp?oFold("Mechanistic fingerprint (TSD & termini)",()=>{
+    const lO=teFp.left_at_end,rO=teFp.right_at_end,ob=teFp.observed_tsd_bp,ex=expBp(teFp.expected_tsd),un=lO==null||rO==null,t=teFp.terminal;
+    const [lc,lt,lm]=/^canonical_/.test(teFp.verdict??"")?["ok","Full scar","Both tips + TSD matched."]:teFp.termini_ok?["ok","End matched",`≤15 bp of tip${ob==null?"; need other end for TSD.":"."}`]:tePart?["warn","1 end, 1 internal","One tip; other >15 bp inside."]:lO===false||rO===false?["warn","Internal break",`>15 bp inside body${un?"; unresolved = no split read yet, no TSD.":"."}`]:t==="none"?["muted","No TE ends","No TIR/LTR/polyA."]:["muted","Unresolved","No split read yet; TSD unknown."];
+    const br=(ok,s_,j)=>{const [a,b]=teWhy(ok,s_,t,j,teLen);return[bold(a),` — ${b}`];},rw=(k,x)=>h("tr",null,h("th",{scope:"row"},k),h("td",null,x));
+    return h("div",{class:"stack-s"},h("p",{class:"te-lead"},h("small",{class:`dtag ${lc}`},lt),lm),teFingerprintDiagram(teFp,{left,right,length:teLen,chr:transfer.chr,orientation:left?.orientation??right?.orientation??v.orientation}),
+      h("div",{class:"tablewrap"},h("table",{class:"te-rows"},h("tbody",null,rw("Element",[bold(`${teFp.family} (${teFp.class})`)," ",h("small",{class:`dtag ${teFp.vector_risk?"warn":"muted"}`},teFp.vector_risk?"Vector risk":"No vector risk")]),rw("Left (L)",br(lO,"left",left)),rw("Right (R)",br(rO,"right",right)),
+        rw("TSD",[bold(ob==null?"Needs both ends":`${ob<0?`${number(-ob)} bp del`:`${ob} bp`}${teFp.tsd_seq?` (${teFp.tsd_seq})`:""}${teFp.tsd_match?" ✓":""}`),ex?` · expected ${ex} bp${teFp.expected_motif?` ${teFp.expected_motif}`:""}`:""]),extraNotes.length?rw("Notes",extraNotes.join(" ")):null))));
+  },{id:"te-fp",hint:teHint}):null;
   const bal = evidenceBalance(transfer);
   root.append(h("div", { class: "folds" },
     teFold,
+    otherOrganismsFold(transfer),
     oFold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstCount)} against · charts, table & rules` }),
     oFold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed`, counted: true }),
     oFold("Joins", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
     several || SAMPLES.length > 1 ? oFold("Samples", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}` }) : null,
     ANNOTATED || transfer.gene_models?.length ? oFold("Nearby genes", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,
     CONTIGS.length ? oFold(`Where on ${shortLabel}`, () => donorInside(transfer), { id: "donor", hint: v.joinText ? v.joinText.split(":").at(-1) : "" }) : null,
-    v.donors.length > 1 ? oFold("Other donors", () => h("ul", { class: "plain" }, v.donors.map(([name, fragments]) => h("li", null, tipOn(h("a", { href: donorHref(name) }, donorShortLabel(name, 36)), () => donorHoverLines(name)), `: ${plural(fragments, "fragment")}`))), { id: "donors-here", hint: plural(v.donors.length, "donor") }) : null,
     near.length ? oFold("Nearby insertions", () => nearbyInside(transfer, near), { id: "near", hint: `${number(near.length)} within 50 kb` }) : null));
   return finish(`${shortLabel} in ${v.name}, insertion ${transfer.id}`, root, "reads");
 }

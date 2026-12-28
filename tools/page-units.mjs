@@ -4322,6 +4322,39 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
       }
     }
   });
+  // === te-crosslinks ===
+  check("te-crosslinks: CACTA internal break explains unresolved/internal & bidirectional organism links work", () => {
+    rv.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 2 }), virus: "D1", viruses: { D1: 20, D2: 8, D3: 2 }, chr: "chr5", start: 1000, stop: 1200, samples: ["S1"], n_samples: 1, split: 10, discordant: 2, fragments: 12, reads: 12, both_flanks: false, resolved: true, orientation: "+", genes: "G1",
+          breakpoint: { recipient: 1200, flank: "R", orientation: "+", donor_chrom: "D1", donor: 500, split: 10, clipped: 10, fragments: 10, reach: [90, 60], microhomology: 0 },
+          joins: [{ recipient: 1200, flank: "R", orientation: "+", donor_chrom: "D1", donor: 500, split: 10, clipped: 10, fragments: 10, reach: [90, 60], microhomology: 0 }],
+          te_fingerprint: { family: "CACTA (En/Spm)", class: "DNA transposon", terminal: "TIR", expected_tsd: [3, 3], expected_motif: "", vector_risk: false, observed_tsd_bp: null, tsd_seq: "", tsd_match: null, left_at_end: null, right_at_end: false, termini_ok: false, verdict: "internal_fragment", notes: ["Join lies inside the element rather than at its TIR/LTR terminus."] } },
+        { ...engineCall(2, { tier: 3 }), virus: "D2", viruses: { D2: 10 }, chr: "chr7", start: 3000, stop: 3200, samples: ["S1"], n_samples: 1, split: 5, discordant: 0, fragments: 5, reads: 5, both_flanks: false, resolved: true, orientation: "+", genes: "G2",
+          breakpoint: { recipient: 3000, flank: "L", orientation: "+", donor_chrom: "D2", donor: 1, split: 5, clipped: 5, fragments: 5, reach: [80, 50], microhomology: 0 },
+          joins: [{ recipient: 3000, flank: "L", orientation: "+", donor_chrom: "D2", donor: 1, split: 5, clipped: 5, fragments: 5, reach: [80, 50], microhomology: 0 }] },
+      ]),
+      donor: { name: "multi", length: 5000, genes: [], contigs: [
+        { name: "D1", label: "OrgAlpha", kind: "foreign_euk_te", length: 2000, circular: false },
+        { name: "D2", label: "OrgBeta", kind: "virus", length: 1500, circular: false },
+        { name: "D3", label: "OrgGamma", kind: "virus", length: 1500, circular: false },
+      ] },
+      samples: [{ name: "S1", stage: "done" }],
+    });
+    const insA = rv.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    const teA = insA.findAll(n => n.attrs.id === "te-fp")[0]; teA.make?.();
+    assert.ok(teA.findAll(n => (n.attrs.class ?? "").includes("te-lead")).length === 1, "renders .te-lead banner");
+    assert.ok(teA.findAll(n => (n.attrs.class ?? "").includes("te-rows")).length === 1, "renders .te-rows table");
+    const teTxt = teA.textContent.toLowerCase();
+    assert.ok(teTxt.includes("unresolved") && teTxt.includes("no split read") && teTxt.includes("internal break") && teTxt.includes(">15 bp inside"), `teFold copy: ${teTxt}`);
+    const xoA = insA.findAll(n => n.attrs.id === "donors-here")[0]; xoA.make?.();
+    assert.ok(xoA.textContent.includes("OrgBeta") && xoA.textContent.includes("OrgGamma"), `forward orgs: ${xoA.textContent}`);
+    assert.ok(xoA.findAll(n => n.tag === "a" && (n.attrs.href ?? "").startsWith("#/insertion/2")).length === 1, "forward links to #/insertion/2");
+    assert.ok(insA.findAll(n => n.attrs.id === "numbers")[0].textContent.includes("Also matches"), "Numbers includes Also matches fact");
+    const insB = rv.viewInsertion({ args: ["2"], query: new URLSearchParams() }).node;
+    const xoB = insB.findAll(n => n.attrs.id === "donors-here")[0]; xoB.make?.();
+    assert.ok(xoB.findAll(n => n.tag === "a" && (n.attrs.href ?? "").startsWith("#/insertion/1")).length === 1, `reverse links back to #/insertion/1: ${xoB.textContent}`);
+  });
 }
 
 // === tiers-ui ===

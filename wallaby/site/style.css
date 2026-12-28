@@ -937,3 +937,7 @@ tr.queued-row{opacity:0.72}
 .ag-px.bad i{background:var(--bad)}.ag-px.info i{background:var(--human)}.ag-px.warn i{background:var(--warn)}
 .age-story .ds-prog-track>i,.age-ov .ds-prog-track>i{background:var(--human)}
 .ag-d.d2{color:var(--ok)}.ag-d.d1{color:var(--warn)}.ag-d.d0{color:var(--ink-3)}
+/* === te-crosslinks === */
+.te-lead,.xo-links{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:0}
+.te-rows th{width:140px;white-space:nowrap}
+.te-pin-g,.te-key-g{cursor:help}
