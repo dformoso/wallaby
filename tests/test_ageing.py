@@ -196,3 +196,506 @@ def test_canonicalize_document_donors_merges_aliases():
     assert tr["virus"] == "K03455.1" and tr["viruses"] == {"K03455.1": 5}
     assert tr["joins"][0] == {"donor_chrom": "K03455.1", "donor": 9521}
     assert tr["breakpoint"] == {"donor_chrom": "K03455.1", "donor": 9521}
+
+
+def test_schema_v2_and_strict_json_no_nan_inf():
+    import json
+
+    samples = [
+        {"name": "CTL1", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000},
+        {"name": "C1", "stage": "done", "study": "PRJNA1206464", "tissue": "blood", "modality": "clonal",
+         "donor_age_years": 45.0, "donor_sex": "female", "sample_group": "primary_blood", "sequenced": 400_000_000},
+    ]
+    viral_hit = {"id": 1, "tier": 1, "virus": "v1", "samples": ["CTL1"], "mechanism_class": "break_capture"}
+    ag = compute_ageing(_base_doc(samples, [viral_hit]))
+    assert ag["schema_version"] == 2
+    assert set(("qa_status", "qa_headline", "qb_status", "qb_headline", "causal_boundary")) <= set(ag["verdict"])
+    assert set(("n_eff_60plus", "ub95_60plus", "ub95_60plus_lethal_adj", "ub95_60plus_lethal_50",
+                "score_stat", "score_p", "mh_rr", "mh_p", "neg_ctrl_raw_k")) <= set(ag["kpis"])
+    assert isinstance(ag["funnel"], list) and len(ag["funnel"]) == 5
+    assert isinstance(ag["bulk_lane"], dict)
+    assert isinstance(ag["study_coverage"], list)
+    # Strict JSON check: zero NaN/Infinity anywhere in payload
+    dumped = json.dumps(ag, allow_nan=False)
+    assert '"schema_version": 2' in dumped
+
+
+def test_bug1_numerator_denominator_lock_and_bulk_lane():
+    samples = [
+        {"name": "C1", "stage": "done", "study": "S_CLON", "tissue": "blood", "modality": "clonal",
+         "donor_age_years": 70.0, "sample_group": "primary_blood", "sequenced": 400_000_000},
+        {"name": "B1", "stage": "done", "study": "PRJNA630677", "tissue": "coronary artery", "modality": "bulk",
+         "donor_age_years": 54.0, "sample_group": "primary_solid", "sequenced": 400_000_000},
+        {"name": "B2", "stage": "done", "study": "PRJNA1116808", "tissue": "Periodontium", "modality": "bulk",
+         "donor_age_years": 68.0, "sample_group": "primary_solid", "sequenced": 400_000_000},
+    ]
+    transfers = [
+        {"id": 1, "tier": 1, "virus": "fe1", "samples": ["B1"], "chr": "chr4", "start": 1000, "where": "intron", "genes": "FOO"},
+        {"id": 2, "tier": 2, "virus": "fe1", "samples": ["B2"], "chr": "chr2", "start": 2000, "where": "intergenic", "genes": ""},
+    ]
+    ag = compute_ageing(_base_doc(samples, transfers))
+    # Bulk calls MUST NOT leak into single-cell foreign_k or locus_selection
+    assert ag["kpis"]["foreign_k"] == 0
+    assert ag["kpis"]["n_samples_aged"] == 1
+    assert ag["kpis"]["n_eff_70"] == 0.85
+    assert ag["funnel"] == [2, 2, 2, 0, 0]
+    assert ag["locus_selection"]["n_hits"] == 0
+    # Bulk calls go cleanly to bulk_lane
+    bl = ag["bulk_lane"]
+    assert bl["n_samples_aged"] == 2
+    assert bl["n_studies"] == 2
+    assert bl["foreign_k_tier12"] == 2
+    assert bl["vaf_available"] is False
+    assert [h["id"] for h in bl["hits"]] == [1, 2]
+
+
+def test_bug2_excludes_control_lab_tool_numt_and_cross_donor_preserves_intradonor_clone():
+    contigs = [
+        {"name": "v1", "label": "HPV18", "kind": "virus"},
+        {"name": "pb", "label": "piggyBac", "kind": "foreign_euk_te", "info": {"lab_tool_risk": "true"}},
+        {"name": "pig_mt", "label": "Sus_scrofa_mt", "kind": "euk_microbe_diet"},
+        {"name": "fe1", "label": "DF000006143", "kind": "foreign_euk_te"},
+    ]
+    samples = [
+        {"name": "CTRL", "stage": "done", "study": "P0", "modality": "clonal", "donor_age_years": 50.0, "sample_group": "control_cell_line"},
+        # Two colonies from the SAME biological donor in PRJNA1206464 (45F)
+        {"name": "D1_A", "stage": "done", "study": "PRJNA1206464", "biosample": "SAMN1", "modality": "clonal",
+         "donor_age_years": 45.0, "donor_sex": "female", "sample_group": "primary_blood"},
+        {"name": "D1_B", "stage": "done", "study": "PRJNA1206464", "biosample": "SAMN2", "modality": "clonal",
+         "donor_age_years": 45.0, "donor_sex": "female", "sample_group": "primary_blood"},
+        # A different biological donor (55M)
+        {"name": "D2_A", "stage": "done", "study": "PRJNA1206464", "biosample": "SAMN3", "modality": "clonal",
+         "donor_age_years": 55.0, "donor_sex": "male", "sample_group": "primary_blood"},
+    ]
+    transfers = [
+        # 1. Engineered piggyBac in control_cell_line -> excluded
+        {"id": 1, "tier": 1, "virus": "pb", "samples": ["CTRL"], "lab_tool_risk": True, "where": "exon", "genes": "TP53"},
+        # 2. Lab tool even in primary sample -> excluded
+        {"id": 2, "tier": 1, "virus": "pb", "samples": ["D1_A"], "where": "intron", "genes": "FOO"},
+        # 3. mtDNA hitting human NUMT MTATP6P14 -> excluded (even without explicit numt_paralog flag)
+        {"id": 3, "tier": 2, "virus": "pig_mt", "samples": ["D1_A"], "where": "intron", "genes": "MTATP6P14"},
+        # 4. Explicit numt_paralog flag -> excluded
+        {"id": 4, "tier": 2, "virus": "fe1", "samples": ["D1_A"], "flags": [{"code": "numt_paralog", "text": "NUMT"}], "where": "intron", "genes": "BAR"},
+        # 5. Cross-donor shared polymorphic germline repeat (D1_A + D2_A = 2 unrelated donors) -> excluded
+        {"id": 5, "tier": 2, "virus": "fe1", "samples": ["D1_A", "D2_A"], "where": "intron", "genes": "BAZ"},
+        # 6. Genuine intra-donor somatic lineage clone shared by two colonies of SAME donor (D1_A + D1_B) -> KEPT once!
+        {"id": 6, "tier": 1, "virus": "fe1", "samples": ["D1_A", "D1_B"], "where": "intron", "genes": "REAL1"},
+    ]
+    ag = compute_ageing(_base_doc(samples, transfers, contigs=contigs))
+    assert ag["kpis"]["foreign_k"] == 1
+    assert ag["locus_selection"]["n_hits"] == 1
+    assert ag["funnel"] == [6, 6, 2, 2, 1]
+    # NUMT calls map to human_paralog in mechanism_matrix
+    mm = ag["mechanism_matrix"]
+    paralog_row = mm["rows"].index("human_paralog")
+    diet_col = mm["cols"].index("euk_microbe_diet")
+    assert mm["all"][paralog_row][diet_col] == 1
+
+
+def test_bug3_calibration_mei_scope_and_neg_ctrl_raw_alarm():
+    contigs = [
+        {"name": "v1", "label": "HPV18", "kind": "virus"},
+        {"name": "nc_arc", "label": "Pyrolobus", "kind": "negative_control", "info": {"sub_kind": "extremophile_archaea"}},
+        {"name": "nc_vec", "label": "pFosill-2", "kind": "negative_control", "info": {"sub_kind": "lab_vector"}},
+    ]
+    # Short-read-only cohort: MEI recall is scoped to long-read (longread_pending), so Wave 0 viral pass calibrates short-read
+    sr_samples = [
+        {"name": "CTL", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000},
+        {"name": "C1", "stage": "done", "study": "S1", "modality": "clonal", "donor_age_years": 70.0, "sample_group": "primary_blood"},
+    ]
+    # pFosill lab_vector held at T3/T5 must NOT trigger neg_ctrl_raw_k alarm
+    transfers_clean = [
+        {"id": 1, "tier": 1, "virus": "v1", "samples": ["CTL"]},
+        {"id": 2, "tier": 5, "raw_tier": 1, "held": 1, "is_vector": True, "virus": "nc_vec", "samples": ["C1"]},
+    ]
+    ag = compute_ageing(_base_doc(sr_samples, transfers_clean, contigs=contigs))
+    assert ag["calibration"]["passed"] is True
+    assert ag["calibration"]["germline_mei_required"] is False
+    assert ag["calibration"]["mei_scope"] == "longread_pending"
+    assert ag["kpis"]["neg_ctrl_raw_k"] == 0
+    assert ag["kpis"]["neg_ctrl_k"] == 0
+
+    # Non-vector archaea negative control with raw_tier <= 2 (5-tier blocked) triggers label-blind alarm & widens bound!
+    transfers_alarm = [
+        *transfers_clean,
+        {"id": 3, "tier": 5, "raw_tier": 2, "is_control": True, "virus": "nc_arc", "samples": ["C1"]},
+    ]
+    ag_alarm = compute_ageing(_base_doc(sr_samples, transfers_alarm, contigs=contigs))
+    assert ag_alarm["kpis"]["neg_ctrl_raw_k"] == 1
+    assert ag_alarm["kpis"]["neg_ctrl_k"] == 1
+    assert ag_alarm["calibration"]["neg_ctrl_floor_ok"] is False
+    assert ag_alarm["kpis"]["bound_method"] == "feldman_cousins_bg"
+
+    # Once HiFi samples exist without MEI recall, germline_mei_required flips True and blocks cal.passed
+    lr_samples = [
+        *sr_samples,
+        {"name": "H1", "stage": "done", "study": "S2", "modality": "hifi", "donor_age_years": 70.0, "sample_group": "primary_blood",
+         "longread_summary": {"n_eff_lr": 6.6, "germline_mei_recall": None, "neg_ctrl_k": 0}},
+    ]
+    ag_lr = compute_ageing(_base_doc(lr_samples, transfers_clean, contigs=contigs))
+    assert ag_lr["calibration"]["germline_mei_required"] is True
+    assert ag_lr["calibration"]["mei_scope"] == "longread"
+    assert ag_lr["calibration"]["passed"] is False
+
+
+def test_bug4_real_gencode_v50_and_loeuf_locus_selection():
+    from wallaby.loeuf_genes import GENCODE_V50_FRACS, LOEUF_CONSTRAINED_GENES, WITHIN_EXON_ESSENTIAL_FRAC
+
+    assert len(LOEUF_CONSTRAINED_GENES) >= 3000
+    assert {"DYNC1H1", "KMT2D", "CHD7", "CREBBP", "CTCF"} <= LOEUF_CONSTRAINED_GENES
+    assert abs(sum(GENCODE_V50_FRACS.values()) - 1.0) < 1e-4
+    # Must NOT be the bogus hardcoded 8% + 2% = 10%
+    assert GENCODE_V50_FRACS["essential_coding_ccre"] < 0.015
+    assert 0.10 < WITHIN_EXON_ESSENTIAL_FRAC < 0.20
+
+    # Powered test (30 hits: 6 constrained exons [real HGNC symbols without essential_gene flag], 6 other exons, 18 introns)
+    samples = [
+        {"name": "Y1", "stage": "done", "study": "S1", "modality": "hifi", "donor_age_years": 25.0},
+        {"name": "O1", "stage": "done", "study": "S1", "modality": "hifi", "donor_age_years": 75.0},
+    ]
+    constrained_syms = ["DYNC1H1", "KMT2D", "CHD7", "SCN1A", "CREBBP", "EP300"]
+    transfers = []
+    tid = 1
+    for g in constrained_syms:
+        transfers.append({"id": tid, "tier": 1, "virus": "fe1", "samples": ["Y1"], "where": "exon", "genes": g})
+        tid += 1
+    for i in range(6):
+        transfers.append({"id": tid, "tier": 1, "virus": "fe1", "samples": ["O1"], "where": "exon", "genes": f"OR4F{i + 1}"})
+        tid += 1
+    for i in range(9):
+        transfers.append({"id": tid, "tier": 2, "virus": "fe1", "samples": ["Y1"], "where": "intron", "genes": "INTR1"})
+        tid += 1
+    for i in range(9):
+        transfers.append({"id": tid, "tier": 2, "virus": "fe1", "samples": ["O1"], "where": "intron", "genes": "INTR2"})
+        tid += 1
+
+    ag = compute_ageing(_base_doc(samples, transfers))
+    ls = ag["locus_selection"]
+    assert ls["powered"] is True
+    assert ls["n_hits"] == 30
+    assert "open chromatin" not in ls["adjustment"].lower()
+    assert "mappability covariate model is applied" in ls["adjustment"].lower()
+    by_b = {b["key"]: b for b in ls["bins"]}
+    assert by_b["essential_coding_ccre"]["obs"] == 6
+    assert by_b["nonessential_exon"]["obs"] == 6
+    assert by_b["harmless_intron"]["obs"] == 18
+    assert ls["within_exon"]["essential_obs"] == 6
+    assert ls["within_exon"]["nonessential_obs"] == 6
+    assert ls["within_exon"]["or_essential_vs_nonessential"] > 1.0
+    assert ls["within_exon"]["p_value"] < 0.01
+    # Young has 6/15 constrained, Old has 0/15 constrained -> shift OR = 0.0, Fisher p < 0.05
+    assert ls["young_vs_old_shift"]["young_essential"] == 6
+    assert ls["young_vs_old_shift"]["old_essential"] == 0
+    assert ls["young_vs_old_shift"]["or_old_vs_young"] == 0.0
+    assert ls["young_vs_old_shift"]["p_value"] < 0.05
+
+
+def test_bug5_biological_donor_clustering_prjna1206464_and_prjna948890():
+    from wallaby.ageing import biological_donor_id
+
+    # Reproduce PRJNA1206464's exact 160-colony, 6-donor structure (unique SAMN per colony!)
+    donor_specs = [
+        (19.0, "female", "Illumina NovaSeq X", 24),
+        (45.0, "female", "Illumina NovaSeq X", 33),
+        (48.0, "male", "Illumina NovaSeq X", 39),
+        (55.0, "male", "Illumina NovaSeq X", 30),
+        (64.0, "female", "Illumina NovaSeq 6000", 19),
+        (68.0, "female", "Illumina NovaSeq X", 15),
+    ]
+    samples = []
+    idx = 0
+    for age, sex, inst, cnt in donor_specs:
+        for _ in range(cnt):
+            idx += 1
+            samples.append({
+                "name": f"SRR_{idx}", "stage": "done", "study": "PRJNA1206464",
+                "study_title": "Clonal evolution of hematopoietic stem cells in normal donor samples",
+                "biosample": f"SAMN_{idx}", "tissue": "peripheral blood stem cell apheresis",
+                "modality": "clonal", "donor_age_years": age, "donor_sex": sex,
+                "instrument": inst, "disease_arm": "disease", "sample_group": "primary_blood",
+            })
+    # Plus PRJNA948890's 6 bulk liver runs across 3 biological donors (PHH + HHO pairs)
+    for tag, age, sex in (("PY39a", 39.0, "female"), ("PY53", 53.0, "male"), ("PY61", 61.0, "female")):
+        for kind in ("PHH", "HHO"):
+            idx += 1
+            samples.append({
+                "name": f"LIV_{idx}", "stage": "done", "study": "PRJNA948890",
+                "biosample": f"SAMN_{idx}", "tissue": "Liver", "modality": "bulk",
+                "donor_age_years": age, "donor_sex": sex, "sample_title": f"{kind},{tag},{sex},{int(age)} yr.",
+                "sample_group": "primary_solid",
+            })
+
+    assert len({biological_donor_id(s) for s in samples if s["study"] == "PRJNA1206464"}) == 6
+    assert len({biological_donor_id(s) for s in samples if s["study"] == "PRJNA948890"}) == 3
+
+    ag = compute_ageing(_base_doc(samples, []))
+    cov = {r["study"]: r for r in ag["study_coverage"]}
+    assert cov["PRJNA1206464"]["n_plan"] == 160
+    assert cov["PRJNA1206464"]["n_donors"] == 6
+    assert "disease_arm" not in cov["PRJNA1206464"]["confounds"]
+    assert "low_donor_n" in cov["PRJNA1206464"]["confounds"]
+    assert "sequencer_by_donor" in cov["PRJNA1206464"]["confounds"]
+    assert cov["PRJNA948890"]["n_donors"] == 3
+    assert cov["PRJNA948890"]["role"] == "bulk_clonal_lane"
+
+    # NovaSeq X (141 colonies, 5 donors) -> paired_strata with low_donor_n; NovaSeq 6000 (19 colonies, 1 donor) -> upper_bound_only
+    assert len(ag["paired_strata"]) == 1
+    assert ag["paired_strata"][0]["n_samples"] == 141
+    assert ag["paired_strata"][0]["n_donors"] == 5
+    assert "low_donor_n" in ag["paired_strata"][0]["confounds"]
+    assert len(ag["upper_bound_only_strata"]) == 1
+    assert ag["upper_bound_only_strata"][0]["n_donors"] == 1
+
+
+def test_a1_exact_stratified_poisson_score_test_k0_rising_and_negctrl_cancel():
+    from wallaby.ageing import stratified_poisson_score_test
+
+    # 1. k=0 across multiple strata -> zero score, p=1.0, slope=0.0 (NO IVW divide-by-zero!)
+    z_strata = [
+        [(f"A{i}", 20.0 + 10.0 * i, 10.0, 0, 0) for i in range(6)],
+        [(f"B{i}", 15.0 + 10.0 * i, 5.0, 0, 0) for i in range(6)],
+    ]
+    res0 = stratified_poisson_score_test(z_strata)
+    assert res0["score_stat"] == 0.0
+    assert res0["score_p"] == 1.0
+    assert res0["slope_per_10y"] == 0.0
+    assert res0["ci95"] == [0.0, 0.0]
+
+    # 2. Equal rise in k_foreign and k_negctrl -> cancels jointly!
+    cancel_strata = [[(f"D{i}", 20.0 + 10.0 * i, 10.0, i, i) for i in range(6)]]
+    res_cancel = stratified_poisson_score_test(cancel_strata)
+    assert res_cancel["score_stat"] == 0.0
+    assert res_cancel["slope_per_10y"] == 0.0
+    assert res_cancel["score_p"] == 1.0
+
+    # 3. Genuine linear rise across 2 independent calibrated cohorts -> verdict "supported" / qa "rising" / qb "plausible_test_selection"
+    samples = [{"name": "CTL", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000}]
+    transfers = [{"id": 1, "tier": 1, "virus": "v1", "samples": ["CTL"]}]
+    tid = 2
+    for study, mod, n_eff in (("ST_A", "hifi", 10.0), ("ST_B", "clonal", 0.85)):
+        for i in range(10):
+            age = 15.0 + 7.0 * i  # 15..78 yr
+            sname = f"{study}_{i}"
+            s = {
+                "name": sname, "stage": "done", "study": study, "biosample": f"BIO_{sname}",
+                "tissue": "blood", "modality": mod, "donor_age_years": age, "sample_group": "primary_blood",
+            }
+            if mod == "hifi":
+                s["longread_summary"] = {"n_eff_lr": n_eff, "germline_mei_recall": 0.92, "neg_ctrl_k": 0}
+            samples.append(s)
+            # Monotonically rising hits with age
+            n_hits = max(0, i - 5)  # 0 for young, 1..4 for oldest
+            for _ in range(n_hits):
+                transfers.append({"id": tid, "tier": 1, "virus": "fe1", "samples": [sname], "where": "intron", "genes": "G"})
+                tid += 1
+
+    ag = compute_ageing(_base_doc(samples, transfers))
+    assert ag["kpis"]["n_studies_paired"] == 2
+    assert ag["kpis"]["score_stat"] > 0
+    assert ag["kpis"]["score_p"] < 0.01
+    assert ag["kpis"]["slope_per_10y"] > 0
+    assert ag["verdict"]["status"] == "supported"
+    assert ag["verdict"]["qa_status"] == "rising"
+    assert ag["verdict"]["qb_status"] == "plausible_test_selection"
+
+
+def test_a3_dual_age70_and_age60plus_ceilings_and_ont_zero():
+    # Young-only HiFi cohort (age 25): tight Age-70 linear ceiling, but ZERO Age 60+ coverage!
+    young_samples = [
+        {"name": "CTL", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000},
+        *[
+            {"name": f"Y{i}", "stage": "done", "study": "S_Y", "modality": "hifi", "donor_age_years": 25.0,
+             "sample_group": "primary_blood", "longread_summary": {"n_eff_lr": 10.0, "germline_mei_recall": 0.92, "neg_ctrl_k": 0}}
+            for i in range(10)
+        ],
+    ]
+    ag_y = compute_ageing(_base_doc(young_samples, [{"id": 1, "tier": 1, "virus": "v1", "samples": ["CTL"]}]))
+    assert ag_y["kpis"]["n_eff_70"] > 35.0
+    assert ag_y["kpis"]["ub95_70"] is not None
+    assert ag_y["kpis"]["n_eff_60plus"] == 0.0
+    assert ag_y["kpis"]["ub95_60plus"] is None
+
+    # Elderly ONT brain cohort (no duplex BAMs -> n_eff = 0.0 strictly!)
+    ont_samples = [
+        {"name": f"ONT{i}", "stage": "done", "study": "PRJNA1376494", "tissue": "prefrontal cortex",
+         "modality": "ont", "donor_age_years": 70.0 + i, "sample_group": "primary_solid",
+         "longread_summary": {"n_eff_lr": 0.0, "germline_mei_recall": None, "neg_ctrl_k": 0}}
+        for i in range(12)
+    ]
+    # Also ONT without longread_summary must STILL get 0.0
+    ont_samples.append({
+        "name": "ONT_NOSUM", "stage": "done", "study": "PRJNA1376494", "tissue": "prefrontal cortex",
+        "modality": "ont", "donor_age_years": 85.0, "sample_group": "primary_solid", "sequenced": 100_000_000,
+    })
+    ag_ont = compute_ageing(_base_doc(ont_samples, []))
+    assert ag_ont["kpis"]["n_eff_70"] == 0.0
+    assert ag_ont["kpis"]["n_eff_70_ont"] == 0.0
+    assert ag_ont["kpis"]["n_eff_60plus"] == 0.0
+    assert ag_ont["kpis"]["ub95_60plus"] is None
+    assert ag_ont["study_coverage"][0]["role"] == "ont_uncalibrated"
+
+    # Elderly HiFi cohort (age 75, 10 samples * 8.0 n_eff = 80 elderly cells, 85.71 age-70 cells)
+    old_hifi = [
+        {"name": f"O{i}", "stage": "done", "study": "S_O", "modality": "hifi", "donor_age_years": 75.0,
+         "sample_group": "primary_blood", "longread_summary": {"n_eff_lr": 8.0, "germline_mei_recall": 0.92, "neg_ctrl_k": 0}}
+        for i in range(10)
+    ]
+    ag_o = compute_ageing(_base_doc(old_hifi, []))
+    assert ag_o["kpis"]["n_eff_60plus"] == 80.0
+    assert abs(ag_o["kpis"]["ub95_60plus"] - (garwood_poisson_ub(0) / 80.0)) < 1e-4
+    assert abs(ag_o["kpis"]["ub95_60plus_lethal_50"] - (2.0 * garwood_poisson_ub(0) / 80.0)) < 1e-4
+
+
+def test_a4_stratified_young_vs_old_exact_conditional_binomial():
+    from wallaby.ageing import stratified_young_old_test
+
+    # k < 3 -> None
+    assert stratified_young_old_test([(1, 10.0, 1, 10.0)]) == (None, None)
+    # 1 stratum equal exposure, 5 old vs 0 young -> exact one-sided p = 0.5^5 = 0.03125, finite Haldane RR
+    rr, p = stratified_young_old_test([(0, 10.0, 5, 10.0)])
+    assert rr is not None and rr > 5.0
+    assert abs(p - 0.03125) < 1e-5
+    # 2 strata with positive young & old hits -> exact MH RR
+    rr2, p2 = stratified_young_old_test([(1, 10.0, 5, 10.0), (1, 20.0, 4, 20.0)])
+    assert abs(rr2 - 4.5) < 1e-4
+    assert p2 < 0.05
+
+
+def test_longread_lr_flanks_tsd_spanning_factor_ont_zero_and_lr_1mol_reachable(tmp_path, monkeypatch):
+    import pytest
+    from wallaby import longread
+    from wallaby.loci import Calling, merge_samples
+    from wallaby.rank import rank_transfers
+
+    pysam = pytest.importorskip("pysam")
+
+    # 1. Spanning geometry factor math: max(0, L_read - L_ins - 1000) / L_read
+    assert longread.read_span_factor(15_000, flank_bp=500) == pytest.approx((13 + 12 + 11 + 10 + 9) / (5 * 15))
+    assert longread.read_span_factor(12_000, flank_bp=500) == pytest.approx((10 + 9 + 8 + 7 + 6) / (5 * 12))
+    assert longread.read_span_factor(1_500, flank_bp=500) == 0.0
+    # Genome-scale 30x HiFi (93 Gb) scaled by spanning geometry vs ONT strictly 0.0
+    span_bp_12kb = 93e9 * longread.read_span_factor(12_000, flank_bp=500)
+    assert longread.compute_n_eff_lr(span_bp_12kb, platform="hifi") == pytest.approx(7.65, abs=0.05)
+    assert longread.compute_n_eff_lr(span_bp_12kb, platform="ont") == 0.0
+
+    # 2. Build indexed BAM with 1 SA-split HiFi spanning read carrying a 4 bp piggyBac TSD (host_delta=+4)
+    #    plus 15 background host-only reads so local_depth >= 12 (low-VAF gate passes for single_mol_verified!)
+    bam_p = tmp_path / "hifi_sa.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 50_000}]}
+    ins_len = 2000
+    flank_l = 6500
+    flank_r = 6500
+    # 15,000 bp total read: seg A covers ref [1000, 7504) (6504 bp), seg B covers ref [7500, 14000) (6500 bp) -> host_delta = +4!
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        # 15 background host reads spanning pos 7504 (for local_depth >= 12)
+        for i in range(15):
+            bg = pysam.AlignedSegment(out.header)
+            bg.query_name = f"bg_{i}"
+            bg.reference_id = 0
+            bg.reference_start = 1000
+            bg.flag = 0
+            bg.mapping_quality = 60
+            bg.cigar = [(0, 15_000)]
+            bg.query_sequence = "A" * 15_000
+            bg.query_qualities = pysam.qualitystring_to_array("?" * 15_000)
+            out.write(bg)
+        # 1 spanning SA-split read (primary = left flank 6504M + 8496S, SA = right flank 8504S + 6496M at 1-based 7501)
+        sp = pysam.AlignedSegment(out.header)
+        sp.query_name = "hifi_span_1"
+        sp.reference_id = 0
+        sp.reference_start = 1000
+        sp.flag = 0
+        sp.mapping_quality = 60
+        sp.cigar = [(0, 6504), (4, 8496)]
+        sp.query_sequence = "A" * 6504 + "C" * ins_len + "G" * 6496
+        sp.query_qualities = pysam.qualitystring_to_array("?" * 15_000)
+        sp.set_tag("SA", "chr1,7501,+,8504S6496M,60,0;")
+        out.write(sp)
+    pysam.index(str(bam_p))
+
+    # Fake MMseqs2 classification returning canonical Mariner/piggyBac outer termini (1..2000)
+    def _fake_cls(calls, mmseqs_db, threads=4):
+        for c in calls:
+            c["classification"] = {
+                "target": "MARINER_TEST", "pident": 99.0, "alnlen": 2000, "evalue": 1e-100, "bits": 3500.0,
+                "qstart": 1, "qend": 2000, "qlen": 2000, "tstart": 1, "tend": 2000,
+            }
+        return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+
+    monkeypatch.setattr(longread, "_classify_lr_inserts", _fake_cls)
+
+    # Also test optional MEI truth BED recall
+    mei_bed = tmp_path / "mei_truth.bed"
+    mei_bed.write_text("chr1\t7490\t7520\nchr1\t30000\t30050\n", encoding="utf-8")
+
+    res_hifi = longread.call_insertions_from_bam(
+        bam_p, min_insert_bp=50, min_flank_bp=500, sample="HIFI1",
+        mmseqs_db="dummy", platform="hifi", mei_truth_bed=mei_bed,
+    )
+    assert res_hifi["summary"]["span_geometry_factor"] == pytest.approx(55.0 / 75.0, abs=1e-3)
+    assert res_hifi["summary"]["n_eff_lr"] >= 0.0
+    assert res_hifi["summary"]["germline_mei_recall"] == 0.5
+    assert len(res_hifi["standalone_loci"]) == 1
+    loc = res_hifi["standalone_loci"][0]
+    bps = {bp["flank"]: bp for bp in loc["breakpoints"]}
+    assert set(bps) == {"L", "R"}
+    assert bps["L"]["recipient"] - bps["R"]["recipient"] + 1 == 4
+    assert loc["observed_tsd_bp"] == 4
+
+    # Feed standalone_locus through merge_samples -> rank_transfers and prove single_mol_verified (lr_1mol -> Tier <= 2) IS REACHABLE!
+    transfers = merge_samples([loc], Calling())
+    # Copy meth onto transfer as results.py does via longread_sidecar
+    transfers[0]["meth"] = loc["meth"]
+    contigs = [{"name": "MARINER_TEST", "label": "IS5", "kind": "bacterial_mge", "length": 2000}]
+    rank_transfers(transfers, [loc], Calling(), 1, "MARINER_TEST", contigs=contigs)
+    tr = transfers[0]
+    assert tr["both_flanks"] is True
+    assert tr["te_fingerprint"]["termini_ok"] is True
+    assert tr["te_fingerprint"]["observed_tsd_bp"] == 4
+    assert tr["te_fingerprint"]["tsd_match"] is True
+    assert tr["tier"] <= 2  # single_mol_verified (lr_1mol) reached!
+
+    # 3. ONT on the exact same BAM MUST report n_eff_lr == 0.0 strictly!
+    res_ont = longread.call_insertions_from_bam(
+        bam_p, min_insert_bp=50, min_flank_bp=500, sample="ONT1",
+        mmseqs_db="dummy", platform="ont",
+    )
+    assert res_ont["summary"]["n_eff_lr"] == 0.0
+    assert res_ont["summary"]["germline_mei_recall"] is None
+
+    # 4. CIGAR I read with hidden 4 bp TSD ("TTAA") at 3' edge of insert matching left host flank
+    cigar_bam = tmp_path / "hifi_cigar.bam"
+    with pysam.AlignmentFile(str(cigar_bam), "wb", header=header) as out:
+        r = pysam.AlignedSegment(out.header)
+        r.query_name = "cigar_tsd"
+        r.reference_id = 0
+        r.reference_start = 1000
+        r.flag = 0
+        r.mapping_quality = 60
+        left_seq = "A" * 596 + "TTAA"
+        ins_body = "C" * 100 + "TTAA"
+        right_seq = "G" * 600
+        r.cigar = [(0, 600), (1, 104), (0, 600)]
+        r.query_sequence = left_seq + ins_body + right_seq
+        r.query_qualities = pysam.qualitystring_to_array("?" * len(r.query_sequence))
+        out.write(r)
+
+    def _fake_cls_cigar(calls, mmseqs_db, threads=4):
+        for c in calls:
+            c["classification"] = {
+                "target": "IS5_TEST", "pident": 99.0, "alnlen": 100, "evalue": 1e-40, "bits": 200.0,
+                "qstart": 1, "qend": 100, "qlen": 104, "tstart": 1, "tend": 100,
+            }
+        return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+
+    monkeypatch.setattr(longread, "_classify_lr_inserts", _fake_cls_cigar)
+    res_cig = longread.call_insertions_from_bam(
+        cigar_bam, min_insert_bp=50, min_flank_bp=500, sample="HIFI_CIG",
+        mmseqs_db="dummy", platform="hifi",
+    )
+    loc_c = res_cig["standalone_loci"][0]
+    bps_c = {bp["flank"]: bp for bp in loc_c["breakpoints"]}
+    assert set(bps_c) == {"L", "R"}
+    assert loc_c["observed_tsd_bp"] == 4
+    assert bps_c["L"]["recipient"] - bps_c["R"]["recipient"] + 1 == 4
+

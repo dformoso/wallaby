@@ -17,6 +17,104 @@ from pathlib import Path
 
 _TRANS = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 _MM_HEAD_RE = re.compile(r"^([ACGTUN])([+-])([a-zA-Z]+|\d+)([.?]?)$")
+SPAN_INSERT_SIZES = (1000, 2000, 3000, 4000, 5000)
+
+
+def read_span_factor(read_len, insert_sizes=SPAN_INSERT_SIZES, flank_bp=500):
+    """Fraction of a read of length `read_len` that can span a full-length insertion
+    with at least `flank_bp` mapped host flank on each side (averaged over `insert_sizes`).
+
+    Formula per insert size `L_ins`: `max(0, L_read - L_ins - 2 * flank_bp) / L_read`.
+    """
+    if read_len <= 0 or not insert_sizes:
+        return 0.0
+    need_flanks = 2 * max(0, int(flank_bp))
+    return sum(max(0, read_len - int(ins) - need_flanks) for ins in insert_sizes) / (len(insert_sizes) * read_len)
+
+
+def compute_n_eff_lr(total_span_bp, platform="hifi", genome_bp=3.1e9, mappable_frac=0.85, recall_frac=0.90):
+    """Conservative diploid cell-genomes inspected by single-molecule spanning long reads.
+
+    Applies read-length insert-spanning geometry via `total_span_bp` (`sum(L_read * read_span_factor)`).
+    ONT returns strictly `0.0` until duplex BAMs or calibrated simplex calling exist.
+    """
+    if str(platform or "").strip().lower() != "hifi" or total_span_bp <= 0.0:
+        return 0.0
+    return round(0.5 * (float(total_span_bp) / float(genome_bp)) * mappable_frac * recall_frac, 3)
+
+
+def _load_mei_truth_bed(bed_path):
+    """Loads known polymorphic/reference MEI truth intervals as `{chrom: [(start_1, end_1), ...]}`."""
+    out = defaultdict(list)
+    if not bed_path:
+        return out
+    path = Path(bed_path)
+    if not path.exists():
+        return out
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if not line or line.startswith(("#", "track", "browser")):
+                continue
+            cols = line.split("\t")
+            if len(cols) >= 3:
+                try:
+                    out[cols[0]].append((int(cols[1]) + 1, int(cols[2])))
+                except ValueError:
+                    pass
+    for chrom in out:
+        out[chrom].sort()
+    return out
+
+
+def _compute_mei_recall(calls, truth_sites, tol=500):
+    """Computes fraction of MEI truth-set intervals matched within `±tol` bp by called insertions."""
+    total = sum(len(v) for v in truth_sites.values())
+    if total <= 0:
+        return None
+    by_chr = defaultdict(list)
+    for c in calls:
+        by_chr[c["chr"]].append(int(c["pos"]))
+    matched = 0
+    for chrom, ivs in truth_sites.items():
+        positions = by_chr.get(chrom)
+        if not positions:
+            continue
+        for s1, e1 in ivs:
+            if any((s1 - tol) <= p <= (e1 + tol) for p in positions):
+                matched += 1
+    return round(matched / total, 4)
+
+
+def _approx_seq_match(a, b):
+    """Exact match for short TSDs (<=7 bp), allowing at most 1 mismatch for >=8 bp TSDs."""
+    if not a or len(a) != len(b):
+        return False
+    a_u, b_u = a.upper(), b.upper()
+    if any(ch not in "ACGT" for ch in a_u) or any(ch not in "ACGT" for ch in b_u):
+        return False
+    mm = sum(1 for x, y in zip(a_u, b_u) if x != y)
+    return mm == 0 if len(a_u) < 8 else mm <= 1
+
+
+def _infer_cigar_tsd(ins_seq, left_tail, right_head, hit):
+    """Recovers a duplicated TSD copy sitting at the edge of a CIGAR `I` insert outside the donor hit."""
+    if not ins_seq or not hit:
+        return 0, None
+    qlen = int(hit.get("qlen") or len(ins_seq))
+    qs = hit.get("qstart")
+    qe = hit.get("qend")
+    if qs is None or qe is None or qlen <= 0:
+        return 0, None
+    qlo, qhi = min(int(qs), int(qe)), max(int(qs), int(qe))
+    lead_un = max(0, qlo - 1)
+    trail_un = max(0, qlen - qhi)
+    if 1 <= trail_un <= 25 and lead_un <= 2 and len(left_tail) >= trail_un:
+        if _approx_seq_match(ins_seq[-trail_un:], left_tail[-trail_un:]):
+            return trail_un, "R"
+    if 1 <= lead_un <= 25 and trail_un <= 2 and len(right_head) >= lead_un:
+        if _approx_seq_match(ins_seq[:lead_un], right_head[:lead_un]):
+            return lead_un, "L"
+    return 0, None
 
 
 def _revcomp(seq):
@@ -309,7 +407,9 @@ def _find_sa_insertions(rec, min_insert_bp, min_flank_bp=500, min_mapq=30):
             host_delta = b[4] - a[3]
             ref_1 = b[4] + 1
         if -25 <= host_delta <= 30:
-            events.append((ref_1, ins_q0, ins_q1, ins_len, host_delta, "sa_split", min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6])))
+            # Map insert span to aligned `rec.query_sequence` (genomic +) coordinates
+            aln_q0, aln_q1 = (q_len - ins_q1, q_len - ins_q0) if rec.is_reverse else (ins_q0, ins_q1)
+            events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_split", min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6])))
     return events
 
 
@@ -417,6 +517,7 @@ def call_insertions_from_bam(
     mmseqs_db=None,
     threads=4,
     platform="ont",
+    mei_truth_bed=None,
 ):
     """Scans an aligned HiFi/ONT BAM for uninterrupted `host-insert-host` reads (CIGAR `I` + collinear `SA`) and 5mC CpG tags."""
     import pysam
@@ -424,6 +525,9 @@ def call_insertions_from_bam(
     raw_events = defaultdict(list)
     modbase_seen = False
     total_q20_bp = 0
+    total_span_bp = 0.0
+    n_q20_reads = 0
+    span_flank_bp = max(500, int(min_flank_bp))
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
         for rec in bam.fetch(until_eof=True):
             if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.mapping_quality < min_mapq:
@@ -437,14 +541,16 @@ def call_insertions_from_bam(
                 modbase_seen = True
             if not dx and mean_q is not None and mean_q < min_q:
                 continue
-            if len(seq) >= 3000:
-                total_q20_bp += max(0, len(seq) - 3000)
+            rlen = len(seq)
+            total_q20_bp += rlen
+            n_q20_reads += 1
+            total_span_bp += rlen * read_span_factor(rlen, flank_bp=span_flank_bp)
             events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
             events.extend(_find_sa_insertions(rec, min_insert_bp, max(500, min_flank_bp), max(30, min_mapq)))
             if not events:
                 continue
             cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse, prob_threshold=None) if (mm and ml) else []
-            cpg_bins = encode_cpg_bins(cpg_hits, len(seq), n_bins=32) if cpg_hits else ""
+            cpg_bins = encode_cpg_bins(cpg_hits, rlen, n_bins=32) if cpg_hits else ""
             strand = "-" if rec.is_reverse else "+"
             ins_spans = [(q0, q1) for _, q0, q1, *_ in events]
             for ref_1, ins_q0, ins_q1, ins_len, host_delta, mode, min_fl, min_mq in events:
@@ -455,7 +561,7 @@ def call_insertions_from_bam(
                     "name": rec.query_name,
                     "chr": rec.reference_name,
                     "pos": ref_1,
-                    "read_len": len(seq),
+                    "read_len": rlen,
                     "strand": strand,
                     "dx": dx,
                     "mean_q": round(mean_q, 1) if mean_q is not None else None,
@@ -463,6 +569,8 @@ def call_insertions_from_bam(
                     "ins_q1": ins_q1,
                     "ins_len": ins_len,
                     "ins_seq": seq[ins_q0:ins_q1][:25000],
+                    "left_tail": seq[max(0, ins_q0 - 30):ins_q0].upper(),
+                    "right_head": seq[ins_q1:ins_q1 + 30].upper(),
                     "host_delta": host_delta,
                     "mode": mode,
                     "min_flank": min_fl,
@@ -493,6 +601,7 @@ def call_insertions_from_bam(
     try:
         for idx, (chrom, items) in enumerate(clusters, 1):
             mid_pos = sorted(it["pos"] for it in items)[len(items) // 2]
+            med_delta = sorted(int(it["host_delta"]) for it in items)[len(items) // 2]
             local_depth = _local_bam_depth(bam_depth, chrom, mid_pos) if bam_depth is not None else None
             n_duplex = sum(it["dx"] for it in items)
             n_simplex_q20 = len(items) - n_duplex
@@ -538,7 +647,11 @@ def call_insertions_from_bam(
             entry = {
                 "sample": sample, "chr": chrom, "pos": mid_pos, "local_depth": local_depth,
                 "ins_len": rep_item["ins_len"], "mode": rep_item["mode"],
-                "meth": meth, "long_reads": long_reads, "_ins_seq": rep_item["ins_seq"],
+                "host_delta": med_delta, "observed_tsd_bp": med_delta,
+                "meth": meth, "long_reads": long_reads,
+                "_ins_seq": rep_item["ins_seq"],
+                "_left_tail": rep_item["left_tail"],
+                "_right_head": rep_item["right_head"],
             }
             if hic_map and key in hic_map:
                 entry["hic"] = score_hic_cis_support(**hic_map[key])
@@ -551,19 +664,37 @@ def call_insertions_from_bam(
 
     cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
     for idx, entry in enumerate(calls, 1):
-        entry.pop("_ins_seq", None)
+        ins_seq = entry.pop("_ins_seq", "")
+        left_tail = entry.pop("_left_tail", "")
+        right_head = entry.pop("_right_head", "")
         hit = entry.get("classification")
+        host_delta = int(entry.get("host_delta", 0))
+        left_rec = max(1, int(entry["pos"]) - 1)
+        right_rec = max(1, left_rec - host_delta + 1)
+        if hit and entry.get("mode") == "cigar_i" and host_delta == 0:
+            tsd_bp, tsd_side = _infer_cigar_tsd(ins_seq, left_tail, right_head, hit)
+            if tsd_bp > 0:
+                host_delta = tsd_bp
+                if tsd_side == "R":
+                    right_rec = max(1, left_rec - host_delta + 1)
+                elif tsd_side == "L":
+                    left_rec = right_rec + host_delta - 1
+        observed_tsd_bp = left_rec - right_rec + 1
+        entry["host_delta"] = host_delta
+        entry["observed_tsd_bp"] = observed_tsd_bp
         if hit and not hit["target"].startswith("HUMAN_SELF|"):
             tgt = hit["target"]
-            d_start, d_end = hit.get("tstart", 1), hit.get("tend", entry["ins_len"])
+            d_start, d_end = int(hit.get("tstart", 1)), int(hit.get("tend", entry["ins_len"]))
+            orient = "+" if d_start <= d_end else "-"
             n_sp = entry["meth"]["n_span"]
+            reach = [entry["meth"]["min_flank"], entry["ins_len"]]
             standalone_loci.append({
                 "id": idx,
                 "sample": sample,
                 "key": f"{sample}:lr{idx}",
                 "chr": entry["chr"],
-                "start": max(1, entry["pos"] - 50),
-                "stop": entry["pos"] + 50,
+                "start": max(1, min(left_rec, right_rec) - 50),
+                "stop": max(left_rec, right_rec) + 50,
                 "reads": n_sp,
                 "pairs": n_sp,
                 "fragments": n_sp,
@@ -577,23 +708,39 @@ def call_insertions_from_bam(
                 "donor": [min(d_start, d_end), max(d_start, d_end)],
                 "score": float(5 * n_sp),
                 "confidence": "high" if n_sp >= 2 else "medium",
-                "breakpoints": [{
-                    "recipient": entry["pos"], "flank": "L", "orientation": "+" if d_start <= d_end else "-",
-                    "donor_chrom": tgt, "donor": d_start, "reads": n_sp, "split": n_sp, "clipped": 0,
-                    "fragments": n_sp, "microhomology": 0, "reach": [entry["meth"]["min_flank"], entry["ins_len"]],
-                }],
+                "observed_tsd_bp": observed_tsd_bp,
+                "breakpoints": [
+                    {
+                        "recipient": left_rec, "flank": "L", "orientation": orient,
+                        "donor_chrom": tgt, "donor": d_start, "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "fragments": n_sp, "microhomology": 0, "reach": reach,
+                    },
+                    {
+                        "recipient": right_rec, "flank": "R", "orientation": orient,
+                        "donor_chrom": tgt, "donor": d_end, "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "fragments": n_sp, "microhomology": 0, "reach": reach,
+                    },
+                ],
                 "detail": [],
                 "source": "longread",
                 "meth": entry["meth"],
                 "long_reads": entry["long_reads"],
             })
 
-    n_eff_lr = round(0.5 * (total_q20_bp / 3.1e9) * 0.85 * 0.90, 3) if platform == "hifi" else 0.0
+    span_factor = round(total_span_bp / total_q20_bp, 4) if total_q20_bp > 0 else 0.0
+    mean_q20_read_len = round(total_q20_bp / n_q20_reads, 1) if n_q20_reads > 0 else 0.0
+    # HiFi single-molecule diploid cell-genomes scaled by insert-spanning geometry factor;
+    # ONT stays strictly 0.0 until duplex BAMs or calibrated simplex calling exist.
+    n_eff_lr = compute_n_eff_lr(total_span_bp, platform=platform)
+    truth_sites = _load_mei_truth_bed(mei_truth_bed) if mei_truth_bed else {}
+    mei_recall = _compute_mei_recall(calls, truth_sites) if truth_sites else None
     summary = {
         "platform": platform,
         "modbase_available": modbase_seen,
         "n_eff_lr": n_eff_lr,
-        "germline_mei_recall": None,
+        "span_geometry_factor": span_factor,
+        "mean_q20_read_len": mean_q20_read_len,
+        "germline_mei_recall": mei_recall,
         "human_te_somatic_k": cls_summary["human_te_somatic_k"],
         "germline_mei_hits": cls_summary["germline_mei_hits"],
         "neg_ctrl_k": cls_summary["neg_ctrl_k"],
