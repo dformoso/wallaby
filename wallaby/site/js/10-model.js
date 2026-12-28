@@ -279,8 +279,7 @@ function adopt(packed) {
   list.forEach((transfer, index) => { transfer.v = prepare(transfer, index); });
   HAS_PROOFS = list.some(t => transferProofs(t).length > 0);
   if (window.__boot) window.__boot.prepared = Math.round(performance.now());
-  TRANSFERS = list.sort((a, b) => byChecks(a, b) || a.v.index - b.v.index); // the page's own order: the fewest failed checks first (13-checks.js)
-  TRANSFERS.forEach((transfer, at) => { transfer.v.place = at + 1; }); // where it stands in that order; v.rank is the engine's
+  TRANSFERS = list.sort((a, b) => byChecks(a, b) || a.v.index - b.v.index); // default order: tier, fragments, cautions, ID (13-checks.js)
   BY_ID = new Map(TRANSFERS.map(transfer => [transfer.id, transfer]));
   COUNTED = new Set(TRANSFERS.flatMap(transfer => transfer.loci ?? []));
   GRADED = !TRANSFERS.length || TRANSFERS.some(transfer => transfer.v.tier > 0); // an older document has no tiers
@@ -1322,14 +1321,13 @@ function csvField(value) {
 // The checks of an insertion in a word for a sheet: P passed, F failed, . does not apply, and a * for an LTR end of the donor. Not the marks of the page, which start with a + or a - that a sheet takes for a formula.
 const checksText = checks => checks.states.map(state => ({ pass: "P", fail: "F", na: "." }[state])).join("") + (checks.bonus ? "*" : "");
 // `sample`: when the list is of one sample, what its reads alone would make of each insertion goes into a column of its own.
-// `place_by_checks` is the place of the insertion among all of them in the page's order (not its place in this file, which is in the order that the list was in).
 function insertionsCsv(list, sample = "") {
-  const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "evidence", "tier", "rank", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
-    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "place_by_checks", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...activeChecks().map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
+  const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "evidence", "tier", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
+    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...activeChecks().map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
   const rows = list.map(transfer => {
     const v = transfer.v;
-    return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.rank,
-      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), v.place, v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, checksText(v.checks),
+    return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor), v.tier ? tierInfo(v.tier).label : "", v.tier || "",
+      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, checksText(v.checks),
       ...v.checks.states.map(state => ({ pass: "yes", fail: "no", na: "" }[state])), v.checks.bonus ? "yes" : "", ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
   });
   return `${header.join(",")}\n${rows.join("\n")}\n`;

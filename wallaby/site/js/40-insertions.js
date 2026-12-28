@@ -66,21 +66,9 @@ function insertionColumns(fixed = {}) {
     { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: transfer => { const { v } = transfer, st = statusTag(transfer), ex = extraTags(transfer); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", null, donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span", { class: "d-tags" }, st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
-    { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => v.rank },
-    { key: "checks", label: "Checks", tip: ["Quality checks", `Filled = pass, dashed = fail, bar = n/a${PROVEN_BY_ENGINE ? " (includes engine checks)" : ""}. Open a row for details.`], render: ({ v }) => fingerprint(v.checks), value: ({ v }) => v.place },
+    { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => (v.tier || 9) * 1e7 - v.fragments },
     { key: "reads", label: "", render: transfer => h("span", { class: "row-acts" }, h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "Reads"), h("button", { class: "copy-locus", type: "button", title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
-}
-// Check marks: filled=pass, dashed=fail, bar=n/a (13-checks.js)
-function fingerprint(checks) {
-  const list = [...checks.states.map((state, at) => ({ state, label: CHECKS[at].label })), ...(checks.bonus ? [{ state: "pass", label: BONUS.label }] : [])];
-  const compact = list.length > 8, cell = compact ? 5 : 6, gap = compact ? 1.5 : 2, width = list.length * (cell + gap) - gap;
-  const svg = s("svg", { class: "fp", width, height: 12, viewBox: `0 0 ${width} 12`, role: "img", "aria-label": `${checks.passed} of ${checks.applicable} checks passed` });
-  list.forEach((row, at) => {
-    const na = row.state === "na", box = s("rect", { x: at * (cell + gap), y: na ? 5 : 1, width: cell, height: na ? 2 : 10, rx: compact ? 1.5 : 2, class: `fpc ${row.state}` }, s("title", null, `${row.label}: ${{ pass: "yes", fail: "no", na: "does not apply" }[row.state]}`));
-    svg.append(box);
-  });
-  return h("span", { class: "fingerprint" }, svg, h("small", null, `${checks.passed}/${checks.applicable}`));
 }
 function geneCell(transfer) {
   const { genes, where, nearest } = transfer.v;

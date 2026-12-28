@@ -212,10 +212,8 @@ function checklistOf(transfer, v, words = false) {
   return words ? { ...light, rows, cautions, pairs: seen, bonusRow: bonus ? { ...BONUS, state: "pass", value: `base ${number(point.donor)}` } : null } : light;
 }
 
-// Default order: reads kept, resolved before pairs-only, fewest failed checks, not held, tier, LTR bonus, fragments, engine rank.
-const byChecks = (a, b) => (Number(b.v.checks.reads) - Number(a.v.checks.reads)) || (Number(b.v.checks.resolved) - Number(a.v.checks.resolved)) || (a.v.checks.failed - b.v.checks.failed) || (Number(a.v.held > 0) - Number(b.v.held > 0))
-  || (a.v.tier - b.v.tier) || (Number(b.v.checks.bonus) - Number(a.v.checks.bonus)) || (b.v.fragments - a.v.fragments) || (a.v.rank - b.v.rank);
-const byEngine = (a, b) => a.v.rank - b.v.rank || a.v.index - b.v.index;
+// Default table order: MECE tier (1 -> 5), then most supporting fragments, then fewest cautions, then locus ID.
+const byChecks = (a, b) => (a.v.tier - b.v.tier) || (b.v.fragments - a.v.fragments) || (a.v.flagCodes.length - b.v.flagCodes.length) || (a.id - b.id);
 
 // ---------- MECE 7-factor evidence balance table ----------
 

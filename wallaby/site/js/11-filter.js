@@ -45,7 +45,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", tsd: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "", order: "" }; // order: "" the checks of 13-checks.js, "engine" the engine's own level and rank; it keeps the rows and says in which order
+const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", tsd: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "" };
 const FIELDS = Object.keys(NO_FILTER);
 
 // Canonical filter shape for equality comparison
@@ -75,7 +75,6 @@ function tidy(filter = {}) {
   f.comp = f.comp === "mitochondrial" || f.comp === "nuclear" ? f.comp : "";
   f.shared = Boolean(f.shared);
   f.q = (f.q ?? "").trim();
-  f.order = f.order === "engine" ? "engine" : "";
   return f;
 }
 // Filter parsed from URL query (unknown names preserved so list stays empty)
@@ -83,7 +82,7 @@ function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
     tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
-    sample: get("sample"), group: get("group"), age: get("age"), mod: get("mod"), ctx: get("ctx"), proof: get("proof"), tsd: get("tsd"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"), order: get("order"),
+    sample: get("sample"), group: get("group"), age: get("age"), mod: get("mod"), ctx: get("ctx"), proof: get("proof"), tsd: get("tsd"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"),
   });
 }
 // The filter as the parts of an address, without what is not asked
@@ -121,7 +120,6 @@ const TESTS = {
   caution: f => (!f.caution ? null : f.caution === "any" ? transfer => transfer.v.flagCodes.length > 0 : f.caution === "none" ? transfer => !transfer.v.flagCodes.length : transfer => transfer.v.flagCodes.includes(f.caution)),
   shared: f => (f.shared ? transfer => transfer.v.nsamples >= 2 : null),
   q: f => wordTest(f.q),
-  order: () => null,
 };
 // All words must match gene, donor, sample, locus, or ID
 function wordTest(text) {
@@ -146,7 +144,7 @@ function select(filter) {
     const tests = FIELDS.map(field => TESTS[field](f)).filter(Boolean);
     const pool = f.donor.length === 1 ? byDonor.get(f.donor[0]) ?? [] : f.sample ? bySample.get(f.sample) ?? [] : TRANSFERS; // a smaller pool to start from, tested the same
     const rows = tests.length ? pool.filter(transfer => tests.every(test => test(transfer))) : [...pool];
-    kept.set(key, f.order === "engine" ? rows.sort(byEngine) : rows);
+    kept.set(key, rows);
   }
   return kept.get(key);
 }

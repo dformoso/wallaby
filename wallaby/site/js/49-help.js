@@ -111,7 +111,7 @@ function mHero(m, host) {
     ["Cohort", `${number(m.done.length)} / ${number(m.target)}`, m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
     ["Median depth", m.medDepth || (META.library === "rna" ? "RNA-seq" : "pending"), m.medDepth ? "explicit / R1+R2 / est." : "pending reads"],
   ];
-  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Levels"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-ageing", "Ageing test"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-chk", "Checklist"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
+  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Levels"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-ageing", "Ageing test"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
   return [h("div", { class: "m-ctx", role: "region", "aria-label": "Live run context" }, tiles.map(([k, v, d]) => h("div", { class: "m-tile" }, h("span", { class: "m-tk" }, k), h("b", { class: "m-tv" }, v), h("small", { class: "m-td" }, d)))), h("nav", { class: "m-nav", "aria-label": "Methods sections" }, nav.map(([id, t]) => mJump(id, t)))];
 }
 
@@ -205,7 +205,7 @@ function mFlanks() {
     ["What it means", "L (Human → Donor) and R (Donor → Human) proven joins (≥35 bp reach, ≥30 bp clear) on one donor contig ≤500 bp apart (not a masked-patch sandwich).", "Only one proven join resolved within that 500 bp window."],
     ["Strength of evidence", "Stronger structural proof — pins down span, host gap, and TSD scar.", "Still real when well supported, but easier for chimeric artifacts to mimic when thin."],
     ["Bar to reach Confirmed", `Lower — ≥${number(cs)} proven split frags (even with 0 hybrid pairs).`, ["Stricter — ≥", bold(number(hf)), " proven split frags ", bold("and"), " ≥1 counted spanning pair (else Probable)."]],
-    ["Checklist score & ranking", `Host-gap (≤25 bp) runs (at most ${nc}/${nc} checks); two-sided strand_bias runs (n≥6).`, ["Host-gap ", bold("n/a"), ` (at most ${nc - 1}/${nc - 1} checks — not a fail); `, os(), " badge is transparency only; strand_bias skipped (one flank clusters on one strand)."]],
+    ["Tier impact & strand bias", "Host-gap (≤25 bp) and two-sided strand_bias (n≥6) both apply.", ["Host-gap n/a; ", os(), " badge is transparency only; strand_bias skipped (one flank clusters on one strand)."]],
     ["TE / retrovirus scars", "Can confirm both outer TIR/LTR ends + TSD length (TSD + TIR/LTR ✓).", "Can confirm one outer end (TIR/LTR end); TSD needs both ends."],
     ["Common causes", "Clean integration (HEK293 HAdV-5, HIV-1, canonical cut-and-paste TE).", "Host deletion/rearrangement >500 bp (HeLa HPV18 & KSHV), repeat flank, or low/subclonal coverage."],
   ];
@@ -446,17 +446,6 @@ function mThresholds() {
     mFold("Fixed proof, repeat & stats constants", tbl([["MIN_REACH / MIN_CLEAR", "35 / 30 bp", "Reach & unique bases past homology."], ["MIN_MATE / EXACT_MARGIN", "30 / 50 bp", "Counted mate floor & host margin."], ["PRESENCE_SCORE / MARGIN", "AS≥30 / 2×", "donor_absent: frags >2× virus reads."], ["HOTSPOT_GAP / END_TOL", "50 kb / ±15 bp", "Hotspot radius & TE outer-end window."], ["RepeatMasker flank", "500 bp", "shared_te caps at 0 bp (inside)."], ["strand_bias / duplicates", "p<0.001 / >4×", "both_flanks n≥6; reads/frags."]])));
 }
 
-function mChecks() {
-  const list = activeChecks();
-  return mSec("m-chk", `11. Page ranking order & live ${list.length}-check checklist`, "Engine levels never change; default sorting puts the best-evidenced calls first.",
-    h("div", { class: "m-card" },
-      h("p", { class: "small" }, "Order (", bold("byChecks"), "): ", ["reads stored", "join read through", "fewest failed checks", "not held back", "evidence level", "LTR end bonus", "fragments", "engine rank"].flatMap((t, i) => [i ? " → " : "", bold(t)]), "."),
-      h("ul", { class: "ev-bullets" },
-        h("li", null, bold("N/A & engine checks: "), "inapplicable checks are excluded from passed/total; engine proof and donor checks count alongside page checks."),
-        h("li", null, bold("Ties & bonus: "), PROVEN_BY_ENGINE ? "LTR end bonus (±5 bp) and all 9 checks active; held-back calls sort after non-held ties." : "Legacy run: 9th donor check omitted; held-back calls sort after non-held ties."))),
-    h("ol", { class: "m-cl" }, list.map((c, i) => h("li", null, h("span", { class: "m-cn" }, String(i + 1)), h("code", { class: "mono" }, c.key), h("span", null, c.label)))));
-}
-
 function mCautions() {
   const st = { q: "", grp: "all" }, host = h("div");
   const draw = () => {
@@ -477,7 +466,7 @@ function viewHelp(route) {
   const host = HOST(), part = route.query.get("part"), m = mStats();
   const root = h("div", { class: "stack m-page" },
     pageHead("Methods & how it works", "Plain-English visual guide to how Wallaby screens reads, blocks artifacts, and scores evidence — live from this run."),
-    ...mHero(m, host), mPipe(m, host), mDonors(m), mReads(), mFlanks(), mChance(m), mTiers(), mTraps(), mTe(), mAddons(), mLongRead(), mAgeing(), mGroups(m), mThresholds(), mChecks(), mCautions(),
+    ...mHero(m, host), mPipe(m, host), mDonors(m), mReads(), mFlanks(), mChance(m), mTiers(), mTraps(), mTe(), mAddons(), mLongRead(), mAgeing(), mGroups(m), mThresholds(), mCautions(),
     mSec("m-words", "Glossary", null, h("dl", { class: "words" }, Object.values(GLOSSARY).flatMap(([w, t]) => [h("dt", null, w), h("dd", null, t)]))),
     mSec("keys", "Keyboard shortcuts", null, h("dl", { class: "keylist" }, [["/", "Search gene, place, sample, donor, or ID"], ["j  k", "Next / previous insertion"], ["↑  ↓", "Step read pairs in focused reads graph"], ["←  →", "Step marks in focused chart"], ["Esc", "Close popovers"], ["?", "This list"]].flatMap(([k, t]) => [h("dt", null, k.split("  ").map(x => h("kbd", null, x))), h("dd", null, t)]))),
     h("p", { class: "small muted" }, h("a", { href: address("check") }, "Run page self-check →")));

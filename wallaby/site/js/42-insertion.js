@@ -78,8 +78,7 @@ function verdict(transfer) {
       h("div", { class: "ev-brief" },
         ...chips.filter(Boolean),
         h("button", { class: "link ev-more", type: "button", onclick: showWhy }, "Full breakdown ↓")),
-      bal.tension && !v.held ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null,
-      h("p", { class: "rankline" }, `Rank #${number(v.place)}/${number(TRANSFERS.length)} · ${number(v.checks.passed)}/${number(v.checks.applicable)} checks · `, h("button", { class: "link", type: "button", onclick: showRank }, "How rank works"))));
+      bal.tension && !v.held ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null));
 }
 function verdictWhy(t) {
   const v = t.v, hi = META.calling?.high_fragments ?? 5, lo = META.calling?.confident_split ?? 3;
@@ -99,7 +98,6 @@ function showFold(id) {
   box.scrollIntoView({ block: "start" });
   box.querySelector("summary")?.focus({ preventScroll: true });
 }
-const showRank = () => showFold("rank");
 const showWhy = () => showFold("why");
 function sharedSamplesInline(tr) {
   const ids = unique([...(tr.v.rows ?? []).map(r => r.sample), ...(tr.v.samples ?? [])]);
@@ -281,26 +279,6 @@ function whyInside(transfer) {
       noise.length ? { label: "Sample noise", value: noise.length > 1 ? `${number(least(noise))}–${number(top(noise))}` : number(noise[0]), note: "stray donor fragments" } : null,
     ]) : null,
     h("p", null, h("a", { href: address("help", { part: "m-tiers" }) }, "Full methods & tier rules →")));
-}
-// How this insertion's place in the list is made: each check with what it found, the cautions that failures add, and the order
-function rankInside(transfer) {
-  const v = transfer.v, { rows, bonusRow: bonus, cautions } = v.detail, mark = state => (state === "pass" ? h("span", { class: "check yes" }, icon("check"), h("span", { class: "sr" }, "yes")) : state === "fail" ? h("span", { class: "check no" }, icon("x"), h("span", { class: "sr" }, "no")) : h("span", { class: "check na" }, "–", h("span", { class: "sr" }, "does not apply")));
-  const list = [...rows, ...(bonus ? [bonus] : [])], held = count(HELD_ALL);
-  const links = [
-    h("a", { href: address("help", { part: "m-chk" }) }, "Full ranking rules (Methods) →"),
-    held ? tally(HELD_ALL, n => `Show ${number(n)} held-back ${n === 1 ? "call" : "calls"}`) : null,
-  ].filter(Boolean).flatMap((el, i) => (i ? [" · ", el] : [el]));
-  return h("div", { class: "stack-s" },
-    facts([
-      { label: "Check rank", value: `#${number(v.place)} / ${number(TRANSFERS.length)}`, note: "default list order" },
-      { label: "Engine rank", value: `#${number(v.rank)}`, note: v.tier ? `${tierInfo(v.tier).label}${v.held ? ` (held from ${tierInfo(v.held).label})` : ""}` : "not graded" },
-      { label: "Checks", value: `${number(v.checks.passed)} / ${number(v.checks.applicable)} passed`, note: `${number(v.checks.failed)} failed · n/a excluded` },
-      { label: "Sort factors", value: `${v.checks.reads ? "Reads stored" : "Counts only"} · ${v.checks.resolved ? "Exact join" : "Pairs only"}`, note: `${plural(v.fragments, "fragment")}${v.checks.bonus ? " · LTR end" : ""}${v.held ? " · held back" : ""}` },
-    ]),
-    h("div", { class: "tablewrap" }, h("table", { "aria-label": "The checks of this insertion" }, h("thead", null, h("tr", null, ["", "Check", "What it found"].map(text => h("th", { scope: "col" }, text)))),
-      h("tbody", null, list.map(row => h("tr", null, h("td", null, mark(row.state)), h("td", null, row.label), h("td", null, row.value || "")))))),
-    cautions.length ? h("ul", { class: "plain" }, cautions.map(flag => h("li", null, icon("warn"), " ", flag.text))) : null,
-    h("p", { class: "small" }, links));
 }
 function joinsTable(joins, chr, donor, transfer) {
   if (!joins.length) return h("p", null, "No join was found: no read crosses between the genomes, and too few reads are cut short at one base. The read pairs still point at this place.");
@@ -488,7 +466,6 @@ function viewInsertion(route) {
     teFold,
     otherOrganismsFold(transfer),
     oFold(`Why is it ${v.tier ? tierWord(v.tier) : "listed"}?`, () => whyInside(transfer), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstCount)} against · charts, table & rules` }),
-    oFold("How this rank is made", () => rankInside(transfer), { id: "rank", hint: `${v.checks.passed} of ${v.checks.applicable} checks passed`, counted: true }),
     oFold("Joins", () => h("div", { class: "stack-s" }, joinsTable(v.joins, transfer.chr, v.donor, transfer), several || reads.joins.length > v.joins.length ? h("div", null, h("h3", null, `As seen in ${sample}`), joinsTable(reads.joins.slice(0, 9), transfer.chr, v.donor, transfer), reads.joins.length > 9 ? h("p", { class: "note" }, `The 9 best supported of ${number(reads.joins.length)}.`) : null) : null), { id: "joins", hint: plural(v.joins.length, "join") }),
     several || SAMPLES.length > 1 ? oFold("Samples", () => samplesTable(transfer, name => at({ sample: name })), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}` }) : null,
     ANNOTATED || transfer.gene_models?.length ? oFold("Nearby genes", () => genesInside(transfer), { id: "genes", hint: spotText(transfer) }) : null,

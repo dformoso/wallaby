@@ -222,7 +222,7 @@ function sharedBlock(filter, at) {
     sortableTable([
       { key: "place", label: "Place", render: transfer => tipOn(h("a", { class: "main", href: insertionHref(transfer) }, transfer.v.locusText), () => chrHoverLines(transfer.chr)), value: transfer => transfer.v.position },
       ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: transfer => transfer.v.genes[0] ?? "~" }] : []), ...(MULTI ? [{ key: "donor", label: "Donor", render: transfer => tipOn(h("span", null, donorShortLabel(transfer.v.donor)), () => donorHoverLines(transfer.v.donor)), value: transfer => donorLabel(transfer.v.donor) }] : []),
-      { key: "evidence", label: "Evidence", render: transfer => evidence(transfer.v.tier), value: transfer => transfer.v.rank },
+      { key: "evidence", label: "Evidence", render: transfer => evidence(transfer.v.tier), value: transfer => (transfer.v.tier || 9) * 1e7 - transfer.v.fragments },
       { key: "samples", label: "Samples", numeric: true, render: transfer => number(transfer.v.nsamples), value: transfer => transfer.v.nsamples },
     ], best, { id: "shared", limit: 10, rowHref: insertionHref, label: "Insertions that samples share, most samples first" }));
   return box;

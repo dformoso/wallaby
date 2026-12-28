@@ -334,12 +334,10 @@ check("the x N badges stand in a column right of the picture, which no read or m
 });
 
 // ---------- the order ----------
-const call = (reads_, resolved, failed, tier = 2, bonus = false, fragments = 5, rank = 1) => ({ v: { checks: { reads: reads_, resolved, failed, bonus }, tier, fragments, rank } });
-check("reads kept first, a join read through before pairs alone, then the fewest failed checks", () => {
-  const order = [call(false, true, 0), call(true, false, 0), call(true, true, 4), call(true, true, 1)].sort(api.byChecks);
-  same(order.map(each => [each.v.checks.reads, each.v.checks.resolved, each.v.checks.failed]), [[true, true, 1], [true, true, 4], [true, false, 0], [false, true, 0]]);
-  const tie = [call(true, true, 1, 2, false, 5, 2), call(true, true, 1, 1, false, 3, 3), call(true, true, 1, 1, true, 3, 4), call(true, true, 1, 1, true, 9, 5)].sort(api.byChecks);
-  same(tie.map(each => each.v.rank), [5, 4, 3, 2], "equal failures: the engine's level, then the LTR end, then the fragments");
+const call = (tier, fragments = 5, flagCount = 0, id = 1) => ({ id, v: { tier, fragments, flagCodes: Array(flagCount).fill("f") } });
+check("default table order uses MECE tier, then fragments, then fewer cautions, then ID", () => {
+  const order = [call(4, 99, 0, 1), call(2, 3, 2, 2), call(1, 5, 3, 3), call(1, 10, 4, 4), call(1, 5, 1, 5), call(1, 5, 1, 2)].sort(api.byChecks);
+  same(order.map(each => each.id), [4, 2, 5, 3, 2, 1]);
 });
 
 // ---------- the engine's tier rule: its cautions fail the checks, the check of the donor, held calls ----------
@@ -424,16 +422,16 @@ check("a held call says so first, is found by the filter in both of its forms an
   assert.equal(api.count({ caution: "held" }), 0);
   assert.equal(api.cautionWord("held"), "held back");
   same(api.cautionWord("short_mates") + "|" + api.cautionWord("donor_absent"), "few pairs count|a sample lacks the donor");
-  same(api.TRANSFERS.map(each => each.id), [1, 4, 5, 3, 2], "none failed, the engine's level: #1 then #4; one failed: #5 (not held, Weak) before #3 (held, Possible); two failed: #2");
+  same(api.TRANSFERS.map(each => each.id), [1, 4, 3, 2, 5], "pure tier-first order: #1 (T1), then T3 by fewer cautions (#4, #3, #2), then #5 (T4)");
 });
-check("held is only a tie-break after the failed-check count: a held call with fewer failed checks stands above a non-held call with more", () => {
+check("tier-first order breaks ties by fragments, fewer cautions, then ID regardless of held status", () => {
   api.adopt(documentOf(NEW_LEGEND, [
-    engineCall(1, { tier: 3, held: 2, flags: [flag("short_overhang", "x")], point: { reach: [90, 90], microhomology: 40 } }), // held, fails reach + homology = 2
-    engineCall(2, { tier: 3, held: 1, flags: [flag("donor_absent", "y")] }), // held, fails donor = 1
-    engineCall(3, { tier: 1, point: { reach: [29, 140] } }), // Confirmed, fails reach = 1
-    engineCall(4, { tier: 1, point: { reach: [29, 140], microhomology: 40 } }), // Confirmed, fails reach + homology = 2
+    engineCall(1, { tier: 3, held: 2, flags: [flag("short_overhang", "x")], point: { reach: [90, 90], microhomology: 40 } }),
+    engineCall(2, { tier: 3, held: 1, flags: [flag("donor_absent", "y")] }),
+    engineCall(3, { tier: 1, point: { reach: [29, 140] } }),
+    engineCall(4, { tier: 1, point: { reach: [29, 140], microhomology: 40 } }),
   ]));
-  same(api.TRANSFERS.map(each => each.id), [3, 2, 4, 1]);
+  same(api.TRANSFERS.map(each => each.id), [3, 4, 2, 1]);
 });
 
 check("the table of the CSV has the columns of the checks that the results have: the check of the donor only for results made with the engine's new rule, and the held caution in its cautions", () => {
@@ -527,7 +525,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, rankInside, viewHelp, fingerprint, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, tsdChips, transferTsdEnds, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewAgeing, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, datasetProgressBlock, jobLabel });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, viewHelp, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleAgeChips, sampleGroupChips, sampleGroupBar, modChips, ctxChips, proofChips, tsdChips, transferTsdEnds, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewAgeing, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, datasetProgressBlock, jobLabel });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -542,7 +540,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       domContext.document.getElementById = prevGet; domContext.innerWidth = prevW; domContext.innerHeight = prevH;
     }
   };
-  check("viewInsertions omits held-back dual-assessment banners while rankInside, viewHelp and fingerprint render as expected", () => {
+  check("global ranking UI is removed while held-back cautions and Methods Cautions stay intact", () => {
     dom.adopt(documentOf(NEW_LEGEND, [
       engineCall(1),
       engineCall(2, { tier: 3, held: 1, flags: [flag("donor_absent", "no donor")] }),
@@ -551,17 +549,16 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const insPage = dom.viewInsertions({ query: new URLSearchParams() }).node;
     assert.equal(insPage.findAll(n => n.attrs["data-held"] != null || (n.attrs.class ?? "").includes("heldlink")).length, 0, "no [data-held] or .heldlink on Overview");
     assert.ok(!/held back by the checks/i.test(insPage.textContent), "Overview omits held-back banner");
-    const panel = dom.rankInside(dom.TRANSFERS.find(t => t.id === 2));
-    assert.ok(panel.textContent.includes("Check rank") && panel.textContent.includes("held from Tier 1 · Complete") && panel.textContent.includes("Full ranking rules (Methods)"), "rankInside shows stat strip and Methods link");
+    assert.ok(!dom.insertionColumns().some(c => c.key === "checks"), "insertions table omits Checks mini-bar column");
+    const vText = dom.verdict(dom.TRANSFERS.find(t => t.id === 2)).textContent;
+    assert.ok(!vText.includes("Rank #") && !vText.includes("How rank works"), `verdict omits Rank line: ${vText}`);
+    const insNode = dom.viewInsertion({ args: ["2"], query: new URLSearchParams() }).node;
+    assert.equal(insNode.findAll(n => n.attrs.id === "rank").length, 0, "viewInsertion omits #rank fold");
+    assert.ok(!insNode.textContent.includes("How this rank is made"), "viewInsertion omits How this rank is made");
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
-    assert.ok(help.textContent.includes("N/A & engine checks") && help.textContent.includes("held-back"), "Methods §11 includes ranking rules");
+    assert.equal(help.findAll(n => n.attrs.id === "m-chk").length, 0, "Methods omits #m-chk");
+    assert.ok(!help.textContent.includes("Page ranking order"), "Methods omits Page ranking order");
     assert.match(help.textContent, /Cautions.*Few pairs count.*A sample lacks the donor.*Held back/s);
-    const fp9 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: false }).findAll(n => n.tag === "svg")[0];
-    const fp10 = dom.fingerprint({ states: Array(9).fill("pass"), passed: 9, applicable: 9, bonus: true }).findAll(n => n.tag === "svg")[0];
-    assert.ok(Number(fp9.attrs.width) < 65 && Number(fp10.attrs.width) < 65, `compact widths expected, got ${fp9.attrs.width} and ${fp10.attrs.width}`);
-    dom.adopt(documentOf(OLD_LEGEND, [engineCall(1)]));
-    const fp8 = dom.fingerprint({ states: Array(8).fill("pass"), passed: 8, applicable: 8, bonus: false }).findAll(n => n.tag === "svg")[0];
-    assert.equal(Number(fp8.attrs.width), 62, "8-mark fingerprint keeps its original 62 px width");
   });
   check("overviewBlock renders Genes×Donors, study-grouped Groups×Donors, Chromosomes, Hotspots, collapse toggle, and canvas fallback with exact counts", () => {
     const multiDoc = (nSamples = 2) => {
@@ -1581,7 +1578,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     }
     assert.equal(help.findAll(n => n.attrs.class === "m-trap").length, 8, "8-card artifact trap gallery rendered");
     assert.equal(help.findAll(n => n.attrs.class === "m-dot-h").length, 2, "live finished samples overlaid on significance curve");
-    assert.ok(help.textContent.includes("LTR end bonus") && help.textContent.indexOf("LTR end bonus") < help.textContent.indexOf("→ fragments →"), "ranking order lists LTR end bonus before fragments");
+    assert.ok(!help.textContent.includes("Page ranking order") && !help.textContent.includes("byChecks"), "Methods omits removed ranking section");
     assert.ok(help.textContent.includes("33×") && help.textContent.includes("2 / 50") && help.textContent.includes("12–18×"), "live depth, cohort progress, and heterozygous coverage rendered");
     assert.equal(dom.activeChecks().length, 9);
     // Every data-count + data-list="insertions" link matches count(filterFrom(query)) and shows that integer
@@ -1602,7 +1599,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(flankTbl, "#m-flanks comparison table renders");
     assert.equal(flankTbl.findAll(n => n.tag === "thead")[0].findAll(n => n.tag === "th").length, 3, "#m-flanks table has 3 columns");
     assert.equal(flankTbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length, 6, "#m-flanks table has 6 aspect rows");
-    for (const tok of ["≥3", "≥5", "n/a", "500 bp", "one_sided", "9/9", "8/8", "In this run (Confirmed/Probable): 0 dual-sided · 1 single-sided"]) {
+    for (const tok of ["≥3", "≥5", "n/a", "500 bp", "one_sided", "Tier impact & strand bias", "In this run (Confirmed/Probable): 0 dual-sided · 1 single-sided"]) {
       assert.ok(flankSec.textContent.includes(tok), `#m-flanks missing "${tok}": ${flankSec.textContent}`);
     }
     assert.equal(flankSec.findAll(n => n.attrs["data-count"] != null).length, 0, "#m-flanks live count line has no data-count attribute");
@@ -1783,7 +1780,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const sgBar = dom.sampleGroupBar({}, f => dom.listHref(f));
     assert.ok(sgBar.findAll(n => n.attrs["data-val"] === "cohort").every(hasTip), "sampleGroupBar attaches hover tips");
     const cols = dom.insertionColumns({});
-    assert.ok(cols.find(c => c.key === "pairs")?.tip && cols.find(c => c.key === "checks")?.tip, "insertionColumns defines Pairs and Checks hover tips");
+    assert.ok(cols.find(c => c.key === "pairs")?.tip && !cols.some(c => c.key === "checks"), "insertionColumns defines Pairs hover tip and omits Checks column");
   });
   check("add-on and assembled transfer donors missing from library are synthesized into CONTIGS and charts", () => {
     dom.adopt({
