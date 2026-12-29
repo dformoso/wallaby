@@ -215,6 +215,8 @@ function geneStrip(host, transfer, zoomed = false) {
   if (!transfer.v.point) {
     svg.append(s("rect", { x: x(transfer.start), y: top0 - 12, width: Math.max(4, x(transfer.stop) - x(transfer.start)), height: baseline - top0 + 12, fill: "var(--donor)", "fill-opacity": 0.1, stroke: "var(--donor)", "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));
   }
+  const px = x(at);
+  svg.append(s("line", { x1: px, x2: px, y1: top0 - 14, y2: baseline, stroke: "var(--ink)", "stroke-width": 2 }));
   models.forEach((model, lane) => {
     const y = top0 + lane * laneHeight + 22, startsIn = model.start >= low, endsIn = model.end <= high;
     const x0 = x(inside(model.start)), x1 = x(inside(model.end));
@@ -233,12 +235,10 @@ function geneStrip(host, transfer, zoomed = false) {
     }
     if (!model.exons?.length) link.append(s("rect", { x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
     const label = `${model.name} ${arrow < 0 ? "←" : arrow > 0 ? "→" : ""}${!startsIn || !endsIn ? " …" : ""}`;
-    link.append(s("text", { x: clamp(x0, left, Math.max(left, width - right - label.length * 6.4)), y: y - 14, class: "strong" }, label));
+    link.append(s("text", { x: clamp(x0, left, Math.max(left, width - right - label.length * 6.4)), y: y - 14, class: "strong halo" }, label));
     tipOn(link, () => geneHoverLines(model.name));
     svg.append(link);
   });
-  const px = x(at);
-  svg.append(s("line", { x1: px, x2: px, y1: top0 - 14, y2: baseline, stroke: "var(--ink)", "stroke-width": 2 }));
   dot(svg, px, top0 - 16, transfer.v.tier, 6);
   const words = `${transfer.v.point ? "" : "~"}${transfer.v.locusText}`, anchor = px + words.length * 7.4 + 14 > width ? "end" : "start", dx = anchor === "end" ? -12 : 12;
   svg.append(s("text", { x: px + dx, y: top0 - 14, "text-anchor": anchor, class: "strong halo" }, words));

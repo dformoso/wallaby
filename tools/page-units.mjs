@@ -4849,7 +4849,7 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     getAttribute(k) { return this.attrs[k] ?? null; }
     removeAttribute(k) { delete this.attrs[k]; }
     addEventListener(k, fn) { (this.listeners[k] ??= []).push(fn); }
-    append(...xs) { for (const x of xs) if (x != null && x !== false) { const c = x instanceof N ? x : new N("#text", String(x)); c.parent = this; this.children.push(c); } }
+    append(...xs) { for (const x of xs) { const c = x instanceof N ? x : new N("#text", String(x)); c.parent = this; this.children.push(c); } }
     prepend(...xs) { const a = []; for (const x of xs) if (x != null && x !== false) { const c = x instanceof N ? x : new N("#text", String(x)); c.parent = this; a.push(c); } this.children.unshift(...a); }
     appendChild(x) { this.append(x); return x; }
     insertBefore(x, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, x); else this.children.unshift(x); x.parent = this; return x; }
@@ -4870,7 +4870,7 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: id => byIdMap.get(id) ?? null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__rb = { adopt, viewInsertion, viewPlace, showFold, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "reads-below.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__rb = { adopt, viewInsertion, viewPlace, showFold, redrawAll, clearDraws() { drawers.clear(); }, geneStrip, teFingerprintDiagram };`, ctx, { filename: "reads-below.js" });
   const rb = ctx.__rb, runRb = (name, fn) => { try { fn(); } catch (e) { failures.push(`reads-below ${name}: ${e.message}`); } };
   const readTip = el => {
     const tipEl = new N("div"); tipEl.offsetWidth = 100; tipEl.offsetHeight = 40;
@@ -4883,6 +4883,8 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     { name: "EN1", label: "EnSpm", kind: "foreign_euk_te", length: 4000, circular: false, genes: [] },
     { name: "ADV5", label: "HAdV-5", kind: "virus", length: 35938, circular: false, genes: [{ name: "E1A", start: 560, end: 1545 }] },
     { name: "REV1", label: "RevDonor", kind: "virus", length: 3000, circular: false, genes: [] },
+    { name: "PF1", label: "pFosill-4", kind: "vector", length: 2000, circular: false, genes: [] },
+    { name: "PF2", label: "pFosill-4", kind: "vector", length: 2100, circular: false, genes: [] },
   ];
   const jPbL = { recipient: 10000, flank: "L", orientation: "+", donor_chrom: "PB1", donor: 1, split: 16, clipped: 16, fragments: 16, reach: [120, 110], microhomology: 0 };
   const jPbR = { recipient: 9997, flank: "R", orientation: "+", donor_chrom: "PB1", donor: 2472, split: 12, clipped: 10, fragments: 14, reach: [115, 105], microhomology: -2 };
@@ -4898,9 +4900,9 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
         gene_models: [{ name: "GENE_A", start: 8000, end: 15000, strand: "+", exons: [[8000, 8400], [14000, 15000]] }],
         breakpoint: jPbL, joins: [jPbL, jPbR], loci: ["S1:1"],
         te_fingerprint: { family: "piggyBac", class: "DNA transposon", terminal: "TIR", expected_tsd: [4, 4], expected_motif: "TTAA", vector_risk: false, observed_tsd_bp: 4, tsd_seq: "TTAA", tsd_match: true, left_at_end: true, right_at_end: true, termini_ok: true, verdict: "canonical_transposition", notes: [] } },
-      // #2: Tier 3 single-end internal break + forward cross-match to REV1 + clipped-only join + donor_absent with (for example ...) + extra sample bp
-      { ...engineCall(2, { tier: 3, held: 2, flags: [flag("donor_absent", "1 sample has more than twice as many fragments of the donor here as reads that match it well (for example S1: 12 fragments, 2 reads). A sample cannot hold an insertion.")] }),
-        virus: "EN1", viruses: { EN1: 8, REV1: 4 }, chr: "chr2", start: 19900, stop: 20100, samples: ["S1"], n_samples: 1, split: 0, discordant: 4, fragments: 8, reads: 12, both_flanks: false, resolved: true, orientation: "-",
+      // #2: Tier 3 single-end internal break + forward cross-match to REV1 + duplicate-label pFosill-4 (x2) + clipped-only join + donor_absent with (for example ...) + extra sample bp + multi-caution Donor validity
+      { ...engineCall(2, { tier: 3, held: 2, flags: [flag("donor_absent", "1 sample has more than twice as many fragments of the donor here as reads that match it well (for example S1: 12 fragments, 2 reads). A sample cannot hold an insertion."), flag("lab_tool_risk", "Lab tool")] }),
+        virus: "EN1", viruses: { EN1: 8, PF1: 6, PF2: 5, REV1: 4 }, chr: "chr2", start: 19900, stop: 20100, samples: ["S1"], n_samples: 1, split: 0, discordant: 4, fragments: 8, reads: 12, both_flanks: false, resolved: true, orientation: "-", mechanism_class: "break_capture",
         breakpoint: jEnClip, joins: [jEnClip], loci: ["S1:2"],
         te_fingerprint: { family: "CACTA (En/Spm)", class: "DNA transposon", terminal: "TIR", expected_tsd: [3, 3], vector_risk: true, observed_tsd_bp: null, left_at_end: null, right_at_end: false, termini_ok: false, verdict: "internal_fragment", notes: [] } },
       // #3: Viral deletion (terminal="none", observed_tsd_bp=-19), multi-sample (S1 + S2), annotated donor (ADV5), nearby #4 + hotspot
@@ -4959,14 +4961,33 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     assert.ok(why.textContent.includes("Why Tier 1 · Complete") && why.textContent.includes("Unlikely by random noise alone (E < α)"), "why uses E < α");
     assert.equal(why.findAll(n => n.tag === "h3").length, 0, "why omits 4 noisy h3 headings");
     assert.equal(why.findAll(n => (n.attrs.class ?? "").includes("ev-bullets")).length, 0, "why omits raw v.why prose");
+    assert.equal(ins.findAll(n => n.tag === "#text" && (n.text === "null" || n.text === "undefined")).length, 0, "zero literal null/undefined text nodes in DOM");
+    // teFingerprintDiagram places scale labels inset with halo after pins and gives legend items >= 15px gap
+    const teSvg = te.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("te-diagram"))[0];
+    const scales = teSvg.findAll(n => n.tag === "text" && (n.attrs.class ?? "").includes("te-scale"));
+    assert.ok(scales.length === 2 && Number(scales[0].attrs.x) >= 162 && Number(scales[1].attrs.x) <= 578 && scales.every(sc => sc.attrs.class.includes("halo")), "te-scale inset clear of vertical pins with halo");
+    const keys = teSvg.findAll(n => n.tag === "text" && n.attrs.class === "te-key");
+    assert.ok(keys.length === 6 && Number(keys[1].attrs.x) - Number(keys[0].attrs.x) >= 60 && Number(keys[5].attrs.x) < 620, `te-key legend spacing: ${keys.map(k => k.attrs.x)}`);
+    // geneStrip draws vertical insertion line before gene-link labels and adds halo to gene labels
+    const gsHost = new N("div"); gsHost.clientWidth = 700;
+    rb.geneStrip(gsHost, { chr: "chr1", start: 9800, stop: 10200, v: { at: 10000, tier: 1, point: jPbL, locusText: "chr1:10,000" }, gene_models: [{ name: "ARID5B", start: 8000, end: 15000, strand: "+", exons: [[8000, 8400]] }] });
+    const gsKids = gsHost.findAll(n => n.tag === "svg")[0].children;
+    const lineIdx = gsKids.findIndex(c => c.tag === "line" && c.attrs.stroke === "var(--ink)");
+    const geneIdx = gsKids.findIndex(c => c.tag === "a" && c.attrs.class === "gene-link");
+    assert.ok(lineIdx >= 0 && geneIdx > lineIdx, `geneStrip insertion line (${lineIdx}) must render behind gene-link (${geneIdx})`);
+    assert.ok(gsKids[geneIdx].findAll(n => n.tag === "text")[0].attrs.class.includes("halo"), "geneStrip gene label carries halo");
   });
 
-  runRb("Tier 3 single-end with cross-matches: clipped-only support, short donor_absent chip + full table detail, collapsed extra bps, Vector risk badge", () => {
+  runRb("Tier 3 single-end with cross-matches: clipped-only support, short donor_absent chip + full table detail, grouped Also matches, plain-English mechBadge, unified Against count", () => {
     const ins = rb.viewInsertion({ args: ["2"], query: new URLSearchParams() }).node;
-    const chips = ins.findAll(n => (n.attrs.class ?? "").includes("ev-chip bad"));
+    assert.equal(ins.findAll(n => n.tag === "#text" && (n.text === "null" || n.text === "undefined")).length, 0, "zero literal null text nodes");
+    assert.ok(ins.textContent.includes("DNA break capture") && !ins.textContent.includes("break_capture"), "mechBadge resolves break_capture via MECH");
+    assert.ok(ins.findAll(n => n.attrs.id === "numbers")[0].textContent.includes("pFosill-4 (×2), RevDonor") && !ins.findAll(n => n.attrs.id === "numbers")[0].textContent.includes("pFosill-4, pFosill-4"), "groups duplicate donorShortLabel in Also matches");
+    const chips = ins.findAll(n => (n.attrs.class ?? "").includes("ev-chip"));
     const chip = chips.find(n => n.textContent.includes("Sample lacks enough donor reads"));
     assert.ok(chip && !chip.textContent.includes("for example"), `short donor_absent chip: ${chips.map(c => c.textContent).join(" | ")}`);
     const why = ins.findAll(n => n.attrs.id === "why")[0];
+    assert.ok(ins.textContent.includes(`Against (${chips.length}):`) && why.findAll(n => n.tag === "summary")[0].textContent.includes(`${chips.length} against`) && why.textContent.includes(`Against (${chips.length})`), `unified Against (${chips.length}) across Verdict, #why hint, and table header`);
     assert.ok(why.textContent.includes("for example S1: 12 fragments, 2 reads"), "why table preserves exact donor_absent sample detail");
     assert.equal(why.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length, 1, "held call keeps single .ev-alert in #why");
     const jEl = ins.findAll(n => n.attrs.id === "joins")[0];

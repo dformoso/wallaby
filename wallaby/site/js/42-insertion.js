@@ -32,8 +32,9 @@ function withDonorLinks(text, transfer) {
 function mechBadge(tr) {
   const mc = tr.mechanism_class, res = mc === "unresolved" && tr.v.checks.resolved, sr = res && tr.v.flagCodes.includes("short_overhang");
   if (!mc) return null;
-  const l = res ? (sr ? "Short-reach join" : "Mechanism unclear") : ((typeof MECH_LABELS !== "undefined" && MECH_LABELS[mc]) || mc);
-  const t = res ? (sr ? "Split join resolved, overhang <35 bp." : "Resolved join; mechanism unclear.") : ((typeof MECH_TIPS !== "undefined" && MECH_TIPS[mc]) || "");
+  const m = typeof MECH !== "undefined" ? MECH[mc] : null;
+  const l = res ? (sr ? "Short-reach join" : "Mechanism unclear") : (m?.[0] || (typeof MECH_LABELS !== "undefined" && MECH_LABELS[mc]) || mc.replaceAll("_", " "));
+  const t = res ? (sr ? "Split join resolved, overhang <35 bp." : "Resolved join; mechanism unclear.") : (m?.[1] || (typeof MECH_TIPS !== "undefined" && MECH_TIPS[mc]) || "");
   return t ? tipOn(h("small", { class: "dtag info", tabindex: "0" }, l), t) : h("small", { class: "dtag info" }, l);
 }
 function readsStatusTag(tr) {
@@ -109,16 +110,16 @@ function sharedSamplesInline(tr) {
       () => [`${number(ids.length)} samples`, ...rest.slice(0, 15).map(id => `${id}${formatDepthX(id) ? ` (${formatDepthX(id)})` : ""}`), ...(rest.length > 15 ? [`…+${number(rest.length - 15)}`] : [])])] : null);
 }
 function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
-  const v = tr.v, ag = bal.againstCount > 0, sh = ["shared_junction", "recurs_like_repeat", "index_hop_veto"].some(c => v.flagCodes.includes(c));
+  const v = tr.v, agN = bal.againstItems.length, ag = agN > 0, sh = ["shared_junction", "recurs_like_repeat", "index_hop_veto"].some(c => v.flagCodes.includes(c));
   const rows = [...bal.rows].sort((a, b) => (Number(b.block) - Number(a.block)) || (Number(Boolean(b.againstText)) - Number(Boolean(a.againstText))));
   const mk = (c, ch) => h("span", { class: `ev-mk ${c}`, "aria-hidden": "true" }, ch);
   return h("div", { class: "ev-box" },
     v.held && bal.tension ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null,
     h("div", { class: "tablewrap ev-wrap" }, h("table", { class: "ev-bal", "aria-label": "Evidence for and against this insertion" },
-      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Factor"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(bal.againstCount)})`) : null)),
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Factor"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(agN)})`) : null)),
       h("tbody", null, rows.map(r => h("tr", null, h("th", { scope: "row" }, r.label),
         h("td", { class: "ev-for" }, r.forText ? [mk("ok", "✓"), r.forText] : !r.againstText && r.note ? h("span", { class: "ev-neut" }, r.note) : h("span", { class: "ev-dash" }, "–")),
-        ag ? h("td", { class: "ev-ag" }, r.againstText ? [mk("warn", "✕"), r.againstText, r.id === "stats" && sh ? sharedSamplesInline(tr) : null] : null) : null))))));
+        ag ? h("td", { class: "ev-ag" }, r.against.length ? [...r.against.flatMap((it, i) => [i ? h("br") : null, mk("warn", "✕"), it.text]), r.id === "stats" && sh ? sharedSamplesInline(tr) : null] : null) : null))))));
 }
 
 // ---------- The reads ----------
@@ -220,14 +221,14 @@ function evidenceVisuals(tr, bal) {
   const v = tr.v, sn = v.detail.pairs, res = v.checks.resolved, X = 148, W = 304, els = [];
   let y = 14, cx = X;
   els.push(s("text", { x: 138, y: 26, "text-anchor": "end", class: "strong" }, "Evidence summary"));
-  const tot = Math.max(1, bal.forCount + bal.neutralCount + bal.againstCount);
-  for (const [col, n, lbl] of [["var(--ok)", bal.forCount, "For"], ["var(--line-2)", bal.neutralCount, "Neutral"], ["var(--warn)", bal.againstCount, "Against"]]) {
+  const agN = bal.againstItems.length, tot = Math.max(1, bal.forCount + bal.neutralCount + agN);
+  for (const [col, n, lbl] of [["var(--ok)", bal.forCount, "For"], ["var(--line-2)", bal.neutralCount, "Neutral"], ["var(--warn)", agN, "Against"]]) {
     if (!n) continue;
     const sw = (n / tot) * W;
     els.push(tipOn(s("rect", { x: cx.toFixed(1), y: 14, width: Math.max(2, sw).toFixed(1), height: 16, rx: 3, fill: col }), `${lbl}: ${number(n)}`));
     cx += sw;
   }
-  const bL = `${bal.forCount} for · ${bal.againstCount} against${bal.neutralCount ? ` · ${bal.neutralCount} neutral` : ""}`;
+  const bL = `${bal.forCount} for · ${agN} against${bal.neutralCount ? ` · ${bal.neutralCount} neutral` : ""}`;
   els.push(s("text", { x: 464, y: 26, class: "num" }, bL));
   y += 38;
   const bRow = (lb, val, mx, thr, tL, ok, vL) => {
@@ -367,13 +368,13 @@ function teFingerprintDiagram(fp, ctx) {
   else if(obs<0)for(const cx of[144,592])svg.append(R(cx,49,4,18,"",0,"var(--warn)"));
   if(sc){const xL=l?.donor!=null?clamp(mx(l.donor),156,584):null,xR=r?.donor!=null?clamp(mx(r.donor),156,584):null,a=xL!=null&&xR!=null?Math.min(xL,xR):(xL??156),sw=Math.max(6,(xL!=null&&xR!=null?Math.max(xL,xR):(xR??584))-a);svg.append(tipOn(R(Math.min(a,584-sw),47,sw,22,"te-ins",3),`${l?.donor!=null?`L ${number(l.donor)}`:"L –"} · ${r?.donor!=null?`R ${number(r.donor)}`:"R –"} / ${number(len)} bp`));}
   if(t!=="none"){const c5=t==="LTR"||t==="TIR"?`5' ${t}`:t==="polyA"||t==="rolling-circle"?"5'":"end",c3=t==="LTR"||t==="TIR"?`3' ${t}`:t==="polyA"?"3' pA":t==="rolling-circle"?"3'":"end";for(const[cx,tx]of[[156,rev?c3:c5],[550,rev?c5:c3]])svg.append(R(cx,46,34,24,tx.includes("pA")?"te-cap pa":"te-cap",3),T(cx+17,61.5,tx,"te-cap-lbl"));}
-  if(len>0)svg.append(T(156,81,rev?`${number(len)} bp ←`:"1","te-scale","start"),T(584,81,rev?"1":`${number(len)} bp`,"te-scale","end"));
   const pxL=sc&&l?.donor!=null?clamp(mx(l.donor),156,584):156,pxR=sc&&r?.donor!=null?clamp(mx(r.donor),156,584):584,cl=pxR-pxL<185;
   for(const[px,ok,k,j]of[[pxL,fp.left_at_end,"L",l],[pxR,fp.right_at_end,"R",r]]){const col=ok===true?"var(--ok)":ok===false?"var(--warn)":"var(--ink-3)",x_=Math.round(px),lx=Math.round(cl?(k==="L"?clamp(px-10,155,545):clamp(px+10,195,585)):clamp(px,78,662));svg.append(tipOn(s("g",{class:"te-pin-g"},s("line",{x1:x_,x2:x_,y1:28,y2:84,stroke:col,class:ok==null?"te-pin u":"te-pin"}),s("circle",{cx:x_,cy:28,r:5,fill:ok==null?"var(--bg)":col,stroke:col,class:"te-pin"}),cl?s("line",{x1:x_,x2:k==="L"?lx+4:lx-4,y1:84,y2:93,stroke:col}):null,T(lx,97,wOf(k,ok,j),"te-end-lbl",cl?(k==="L"?"end":"start"):"middle",col)),()=>teWhy(ok,k==="L"?"left":"right",t,j,len).join(" — ")));}
+  if(len>0)svg.append(T(163,81,rev?`${number(len)} bp ←`:"1","te-scale halo","start"),T(577,81,rev?"1":`${number(len)} bp`,"te-scale halo","end"));
   const ex=expBp(fp.expected_tsd),sp=obs>0&&l?.recipient!=null&&r?.recipient!=null?` · ${chr?`${chr}:`:""}${number(Math.min(l.recipient,r.recipient))}–${number(Math.max(l.recipient,r.recipient))}`:"";
   svg.append(T(370,118,`${obs!=null?`TSD: ${obs<0?`${number(-obs)} bp del`:`${obs} bp`}${fp.tsd_seq?` (${fp.tsd_seq})`:""}${fp.tsd_match?" ✓":fp.tsd_match===false?" (outside)":""}`:"TSD: needs both ends"}${ex?` · expected ${ex} bp${fp.expected_motif?` ${fp.expected_motif}`:""}`:""}${sp}`,"te-tsd-lbl"));
-  let kx=82;
-  for(const[sh,col,tx,tp]of[["r","var(--human)",upper(HOST())],["r",tC,"TSD (duplicated host)"],["r","var(--donor)","Inserted span"],["d","var(--ok)","Terminus","≤15 bp of tip"],["d","var(--warn)","Internal",">15 bp inside"],["o","var(--ink-3)","Unresolved","No split read"]]){const g=s("g",tp?{class:"te-key-g"}:{},sh==="r"?R(kx,133,10,8,"",1.5,col):s("circle",{cx:kx+4,cy:137,r:3.5,fill:sh==="o"?"var(--bg)":col,stroke:col,"stroke-width":1.5}),T(kx+14,140.5,tx,"te-key","start"));svg.append(tp?tipOn(g,tp):g);kx+=22+tx.length*5.6;}
+  let kx=68;
+  for(const[sh,col,tx,tp]of[["r","var(--human)",upper(HOST())],["r",tC,"TSD (duplicated host)"],["r","var(--donor)","Inserted span"],["d","var(--ok)","Terminus","≤15 bp of tip"],["d","var(--warn)","Internal",">15 bp inside"],["o","var(--ink-3)","Unresolved","No split read"]]){const g=s("g",tp?{class:"te-key-g"}:{},sh==="r"?R(kx,133,10,8,"",1.5,col):s("circle",{cx:kx+4,cy:137,r:3.5,fill:sh==="o"?"var(--bg)":col,stroke:col,"stroke-width":1.5}),T(kx+14,140.5,tx,"te-key","start"));svg.append(tp?tipOn(g,tp):g);kx+=34+tx.length*5.8;}
   return svg;
 }
 
@@ -438,13 +439,16 @@ function viewInsertion(route) {
   const nv = v.rows.map(rw => BY_SAMPLE.get(rw.sample)?.alone).filter(x => x != null);
   const nr = nv.length ? (nv.length > 1 && least(nv) !== top(nv) ? `${number(least(nv))}–${number(top(nv))}` : number(nv[0])) : "";
   const sup = [`${number(v.chimeric)} split`, `${number(v.hybrid)} hybrid${v.counted != null && v.counted < v.hybrid ? ` (${number(v.counted)} counted)` : ""}`, v.sure != null ? (v.sure === v.fragments ? "all unique" : `${number(v.sure)} unique`) : "", v.crossing !== v.fragments ? plural(v.crossing, "crossing pair") : "", v.reads ? plural(v.reads, "read") : ""].filter(Boolean).join(" · ");
+  const fMap = new Map();
+  for (const [d] of fwd) { const k = donorShortLabel(d, 18); fMap.set(k, (fMap.get(k) ?? 0) + 1); }
+  const fL = [...fMap], fMore = fL.slice(2).reduce((a, [, n]) => a + n, 0);
   const nf = facts([
     { label: "Locus", value: hTip(region(tr.chr, tr.start, tr.stop), () => chrHoverLines(tr.chr)), note: `${number(tr.stop - tr.start + 1)} bp span` },
     { label: "Support", value: plural(v.fragments, "distinct fragment"), note: sup },
     tr.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
       : tr.human_repeat ? { label: "Repeat context", value: `${tr.human_repeat.inside ? "Inside" : `${number(tr.human_repeat.distance)} bp from`} ${tr.human_repeat.family}`, note: tr.human_repeat.name } : null,
     (ch || nr) ? { label: "Chance & noise", value: ch || `${nr} stray`, note: ch ? [v.significant ? `below α = ${ALPHA}` : `within chance (α = ${ALPHA})`, nr ? `sample noise: ${nr} stray` : ""].filter(Boolean).join(" · ") : "sample noise (stray donor fragments)" } : null,
-    fwd.length ? { label: "Also matches", value: h("span", null, fwd.slice(0, 2).map(([d]) => donorShortLabel(d, 18)).join(", "), " ", h("button", { class: "link", type: "button", onclick: () => showFold("donors-here") }, fwd.length > 2 ? `+${fwd.length - 2} ↓` : "↓")) } : null,
+    fL.length ? { label: "Also matches", value: h("span", null, fL.slice(0, 2).map(([k, n]) => (n > 1 ? `${k} (×${number(n)})` : k)).join(", "), " ", h("button", { class: "link", type: "button", onclick: () => showFold("donors-here") }, fMore ? `+${number(fMore)} ↓` : "↓")) } : null,
     tr.hic?.cis_confirmed ? { label: "Orthogonal proof", value: "cis Hi-C confirmed", note: `cis ${number(tr.hic.cis_contacts)} vs trans ${number(tr.hic.trans_contacts)} (${tr.hic.ratio}×)` } : null,
   ]);
   nf.setAttribute("id", "numbers");
@@ -453,7 +457,7 @@ function viewInsertion(route) {
   const jk = j => `${j.flank ?? ""}|${j.recipient ?? ""}|${j.donor ?? ""}|${j.donor_chrom ?? v.donor ?? ""}`, mk = new Set(v.joins.map(jk));
   const exJ = reads.joins.filter(j => !mk.has(jk(j)));
   const exF = exJ.length ? fold(`More breakpoints in ${sm} (+${number(exJ.length)})`, () => h("div", { class: "stack-s" }, joinsTable(exJ.slice(0, 9), tr.chr, v.donor, tr), exJ.length > 9 ? h("p", { class: "note" }, `Showing 9 best supported of ${number(exJ.length)} extra breakpoints.`) : null), { id: "joins-extra", open: false }) : null;
-  root.append(block(v.joins.length ? "Summary & joins" : "Summary", { id: "details", actions: h("button", { class: "btn quiet", type: "button", title: `Copy ${igvLocus(tr)} for IGV`, onclick: () => copyText(igvLocus(tr), "Copied for IGV") }, icon("copy"), "Copy IGV") }, nf, h("div", { id: "joins" }, joinsTable(v.joins, tr.chr, v.donor, tr), sN, exF)), methCard(tr.meth), assemblyCard(tr));
+  for (const el of [block(v.joins.length ? "Summary & joins" : "Summary", { id: "details", actions: h("button", { class: "btn quiet", type: "button", title: `Copy ${igvLocus(tr)} for IGV`, onclick: () => copyText(igvLocus(tr), "Copied for IGV") }, icon("copy"), "Copy IGV") }, nf, h("div", { id: "joins" }, joinsTable(v.joins, tr.chr, v.donor, tr), sN, exF)), methCard(tr.meth), assemblyCard(tr)]) if (el) root.append(el);
 
   const near = (BY_CHR.get(tr.chr) ?? []).filter(o => o !== tr && Math.abs(o.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   const tL = cg?.length || 0, sD = CONTIGS.length > 0 && !(sT && !(cg?.genes?.length) && !cg?.circular), sG = Boolean(ANNOTATED || tr.gene_models?.length);
@@ -477,7 +481,7 @@ function viewInsertion(route) {
     near.length ? nearbyStrip(tr, near, lT !== "Nearby insertions") : null), { id: "location", hint: lH, counted: Boolean(near.length) }) : null;
   const bal = evidenceBalance(tr);
   root.append(h("div", { class: "folds" },
-    oF(v.tier ? `Why ${tierInfo(v.tier).label}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstCount)} against` }),
+    oF(v.tier ? `Why ${tierInfo(v.tier).label}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstItems.length)} against` }),
     teFold, locFold,
     sev ? oF("Samples", () => samplesTable(tr, n => at({ sample: n }), sm), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}` }) : null,
     otherOrganismsFold(tr)));
