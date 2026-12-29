@@ -105,9 +105,9 @@ function ageSec1(ag, cal, k, fn) {
   const scH = listHref({ tier: "1,2", kind: BIO_K, group: "cohort" }), fd = [
     ["All calls (Tiers 1–5)", fn[0], "ink-3", listHref({ tier: "all" })],
     ["Tier 1 · Complete + Tier 2 · Strong", fn[1], "t2", listHref({ tier: "1,2" })],
-    ["Non-viral somatic insertions", fn[2], "human", listHref({ tier: "1,2", kind: BIO_K })],
+    ["Non-viral foreign biological", fn[2], "human", listHref({ tier: "1,2", kind: BIO_K })],
     ["Single-cell aged (n_eff > 0)", fn[3], "t1", scH],
-    ["De novo somatic k", fn[4], fn[4] > 0 ? "donor" : "ok", scH],
+    ["Non-viral somatic insertions", fn[4], fn[4] > 0 ? "donor" : "ok", scH],
   ];
   const fCh = aChrt("ageing-funnel", "Live filtering funnel (Overview → de novo somatic k)", "Log-scaled; click any bar for Overview (drops viruses, lab tools, NUMTs & shared joins).", ho => {
     const w = widthOf(ho), rH = 28, l = aCl(Math.round(w * 0.3), 172, 236), pW = Math.max(120, w - l - 80), mL = Math.log1p(Math.max(1, fn[0])), mid = l + pW / 2, bW = v => (v > 0 ? Math.max(14, (Math.log1p(v) / mL) * pW) : 6);

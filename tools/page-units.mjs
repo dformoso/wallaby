@@ -5287,6 +5287,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(css.includes(".read:not(.hollow)"), "missing .read:not(.hollow) border rule");
     assert.ok(css.includes(".segmark"), "missing .segmark hover outline rule");
     assert.ok(css.includes(".filters.filters-2col"), "missing L1-19 2-column overview filter rule");
+    assert.ok(css.includes(".te-cap-num{fill:light-dark(#fff,#111)"), "L1-11 .te-cap-num uses light-dark(#fff,#111) for WCAG AA on --ok/--warn");
     assert.ok(!css.includes(".rgroup.weakband"), "L1-4 removed dead .rgroup.weakband CSS");
   });
 }
@@ -5384,6 +5385,12 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(l1.t5Chips({}), null, "Block reason hidden on default Tier 1-2");
     const bc = l1.t5Chips({ tier: "5" });
     assert.ok(bc && bc.textContent.includes("Decoy / Vector") && bc.textContent.includes("Compartment / Paralog") && bc.textContent.includes("Repeat / Artifact") && bc.textContent.includes("Unproven junction"));
+    // Under tier=all, All blocked and Held (T1-2) link to tier=5 so clicked rows match displayed counts 1:1
+    const bcAll = l1.t5Chips({ tier: "all" });
+    const allBlkA = bcAll.findAll(n => n.tag === "a" && n.attrs["data-key"] === "t5-")[0];
+    const heldA = bcAll.findAll(n => n.tag === "a" && n.attrs["data-key"] === "t5-held")[0];
+    assert.match(allBlkA?.attrs?.href ?? "", /tier=5(?=&|$)/, "All blocked links to tier=5 under tier=all");
+    assert.match(heldA?.attrs?.href ?? "", /tier=5.*caution=held|caution=held.*tier=5/, "Held (T1-2) links to tier=5&caution=held under tier=all");
     same(l1.select({ tier: "5", t5: "artifact" }).map(t => t.id), [4]);
     // mechBadge on #4992 does NOT falsely claim Human repeat / paralog
     const mb = l1.mechBadge(byId(4992));
