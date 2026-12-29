@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** Live process/sample counts verified `2026-12-29 ~10:21 (UTC+11)` · **Branch:** `rewrite-2026-12` (Wave 2 cleanup `1a06eb6..94fbdbb` + Bucket C cleanup; `master` is at `28729d9`)
+> **Snapshot:** Live process/sample counts verified `2026-12-29 ~14:22 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits `21e9ca5`, `092276d`; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -70,7 +70,7 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 
 | Container ID | Name | Image | Status / Ports | Purpose |
 | --- | --- | --- | --- | --- |
-| `8f8e2399677b` | `wallaby-engine-run-0e0e70877267` | `dformoso/wallaby-engine:2026.12-gpu` | Up ~5 h (started `2026-12-29 05:22:50`) | `lgt_ageing` active round (`lgt_003.toml`, attempt 2, `memory_gb=17`, `in_flight=12`, `screen_v5` `k=25` GPU gate; `41/667` done) |
+| `8f8e2399677b` | `wallaby-engine-run-0e0e70877267` | `dformoso/wallaby-engine:2026.12-gpu` | Up ~9 h (started `2026-12-29 05:22:50`) | `lgt_ageing` active round (`lgt_003.toml`, attempt 2, `memory_gb=17`, `in_flight=12`, `screen_v5` `k=25` GPU gate; `47/103` batch done, `6` failed, `6` downloading, `44` waiting) |
 | `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~2 d · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
 
 ### Running host PowerShell daemons & local services
@@ -87,7 +87,9 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
 
 > [!NOTE]
-> All 4 live Wallaby daemons (`keep-going.ps1`, `watch_archive.ps1`, `run_longread_cohort.ps1`, `bandwidth-schedule.ps1`) are running current code from the clean-slate `lgt_ageing` restart. Legacy `transposon_hgt_300` outputs/archives were cleared and its manifests archived under `datasets/archive_5000_legacy/`. `/work/indexes/hg38-977b85a30d` and `/work/longread_tmp/SRR24181842/` (112 GB partial HBV long-read) were preserved.
+> **Standing owner instruction (`2026-12-29 14:22`):** Let Wave 3 (`8f8e2399677b`) finish **naturally** (do **NOT** stop it). `tools\keep-going.ps1` (PID `39536`, started `2026-12-27 21:54:53`) still holds its pre-`21e9ca5` script in memory, so as soon as `8f8e2399677b` exits, cleanly reload `tools\keep-going.ps1` (stopping PID `39536` and any freshly started round if it raced ahead) and run `tools/replace_failed_lgt.py` so the next round picks up the `27 GB` container RAM limit (`memory_gb=25`), `outputs/.paused`/`.stopped`, `tools/replace_failed_lgt.py`, and the `wallaby/fetch.py` + `wallaby/pipeline.py` retry logic. A `*/15 * * * *` watcher is scheduled to perform this handoff automatically.
+>
+> Legacy `transposon_hgt_300` outputs/archives were cleared and its manifests archived under `datasets/archive_5000_legacy/`. `/work/indexes/hg38-977b85a30d` and `/work/longread_tmp/SRR24181842/` (112 GB partial HBV long-read) were preserved.
 
 ---
 
