@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** Live process/sample counts verified `2026-12-30 ~03:34 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits `21e9ca5..3cb218f`; `master` is at `28729d9`)
+> **Snapshot:** System **cleanly paused/stopped for Windows reboot** at `2026-12-30 ~07:47 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits through `b3e5c79`; `master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -35,7 +35,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; at `dacfb26`: `without_data = 713,977 / 720,000 B`, `+6,023 B` free; `10:21` snapshot live 41-sample `out/index.html` was `716,641 B`).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; at `b3e5c79`: live `without_data = 713,215 / 720,000 B`, **`+6,785 B` free**).
 - **MECE 5-Tier system (`meta.tier_schema = 5`, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`):** `Tier 1 · Complete`, `Tier 2 · Strong`, `Tier 3 · Moderate`, `Tier 4 · Low`, `Tier 5 · Blocked` (`⊘` icon, `--t5` WCAG AA color, `numt_paralog` NUMT paralog gate, transposon fingerprinting upgrades). Default `MAIN` opens `[1, 2]` with `[3] → [4]` fallback and **never** auto-opens `Tier 5 · Blocked`. Legacy 4-tier live docs upgrade deterministically client-side (`AUTO_TIER5`) to exact `rank.py` parity.
 - **Ageing v2 (`schema_version = 2`, `#/ageing`, alias `#/verdict`, `wallaby/ageing.py` + `41-ageing.js`):** visual-first 4-section layout (`1. Assay Ready & Funnel` → `2. Q-A: Rise with Age?` → `3. Q-B: Speed Up Ageing?` → `4. Full Audit & Transparency`), 4-node clickable Roadmap SVG, dual-question Q-A/Q-B hero card, 5-stage clickable filtering funnel SVG, biological-donor study age-coverage swimlane SVG, dual Age-70 & Age 60+ ceilings (Clonal vs HiFi, ONT 0 single-mol credit until duplex, 15%/50% cell-loss toggle), log-scale biological sufficiency ruler SVG, GENCODE v50 + gnomAD v4.1 (`LOEUF ≤ 0.35`, 3,140 genes) selection card (`k≥30` gate), Bulk WGS Clonal-Sweep lane, Q-A 7-method & Q-B 6-method scorecards, URL-hash-only filters (zero `localStorage`), synced `drawOverviewAge()` (`32-overview.js`) and `#m-ageing` (`49-help.js`).
 - **Localhost run & bandwidth controls (`tools/wallaby_control.py`, `127.0.0.1:8771`) & 24h cross-restart `#/run` telemetry:** stdlib Python 3.14 loopback control server (`GET /api/control/status`, `POST /api/control/{pause,stop,resume,bandwidth}` with Host/Origin allowlist, PID+cmdline checks, persistent `outputs/.bandwidth_mode` `"scheduled"|"full_24_7"`) wired into `app.js` / `48-run.js`; `cli.py` + `48-run.js` preserve continuous 24h cross-restart telemetry (`run.history`).
@@ -58,47 +58,44 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-Verified `2026-12-29 ~10:21 (UTC+11)`.
+**PAUSED / STOPPED FOR WINDOWS REBOOT** (`2026-12-30 ~07:47 UTC+11`).
+- **Docker containers:** **0 running** (`wallaby-longread-dl` and `wallaby-static` stopped cleanly with `docker stop -t 15`; `wallaby-engine-run*` had already stopped after the `06:25:04` low-RAM halt).
+- **Host daemons:** **0 running** (`run_longread_cohort.ps1`, `watch_archive.ps1`, `bandwidth-schedule.ps1`, `wallaby_control.py`, and `keep-going.ps1` all stopped cleanly; stale PID files cleared).
+- **State flags preserved:** `outputs\.paused` written (`paused for Windows reboot`), `outputs\.bandwidth_mode` preserved as `full_24_7`, `outputs\queue\HALTED.txt` from `06:25:00` retained until resume.
+- **`.wslconfig` ready for reboot (`L2-2`):** `C:\Users\gaming\.wslconfig` written (`[wsl2] memory=26GB`, `[experimental] autoMemoryReclaim=gradual`) — activates automatically on reboot / next WSL2 start.
 
-### Live web URLs (`wallaby-static`, `127.0.0.1:8770`, mounts `outputs -> /o`) & local control API (`127.0.0.1:8771`)
-- `http://127.0.0.1:8770/` — redirects to `lgt_ageing/out/index.html` (HTTP `200`)
-- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — Live `lgt_ageing` short-read cohort (hot-rebuilt with MECE 5-Tier + Ageing v2 + localhost controls, HTTP `200`)
-- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched cohort (short-read + `sentinel_v2` + de novo + `wallaby_nt_v2` MMseqs2 + long-read; `tier_schema=5`, `ageing v2`, HTTP `200`; polls `../out/status.json` and `../out/addons_status.json`)
-- `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`, stdlib Python 3.14; managed as `IsDaemon` task)
+### Saved web URLs (once `wallaby-static` & `wallaby_control.py` resume)
+- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (`7.16 MB`, `without_data = 713,215 / 720,000 B`, reranked with `pFosill` quarantine)
+- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (`7.16 MB`, reranked with `pFosill` quarantine)
+- `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`)
 
-### Running Docker containers
-
-| Container ID | Name | Image | Status / Ports | Purpose |
-| --- | --- | --- | --- | --- |
-| `76ef49770f6c` | `wallaby-engine-run-d7ddd5d0c8a6` | `dformoso/wallaby-engine:2026.12-gpu` | Up <1 min (started `2026-12-30 03:34:01`) | `lgt_ageing` active round (`lgt_003.toml`, `memory_gb=25`, `27g` container limit, `in_flight=12`; `57/103` done, `0` failed) |
-| `28848aa144f4` | `wallaby-longread-dl` | `dformoso/wallaby-engine:2026.12` | Up ~28 min (started `2026-12-30 03:06:07`) | Long-read `aria2c` downloading `SRR24181842.sra` (`112.1 GB`) under fixed `run_longread_cohort.ps1` |
-| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~3 d · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
-
-### Running host PowerShell daemons & local services
-
-| Script / Role | PID | Task ID | PID File | Log File(s) | Exact Flags / Notes |
-| --- | --- | --- | --- | --- | --- |
-| `tools\keep-going.ps1` | `78412` | `task-9948` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` (runs `Clean-StaleReads` before each round; guard drops `/work` page cache before counting low-RAM strikes) |
-| `tools\watch_archive.ps1` | `62720` | `task-9839` (`IsDaemon`) | `outputs\lgt_ageing\addons\watch-archive.pid` | `outputs\lgt_ageing\addons\watch-archive.log` | `-Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4` (uses `sentinel_v2`, `wallaby_nt_v2`, `--cohort-plan`, skips redundant `rescan_v4` on `screen_v5`) |
-| `tools\run_longread_cohort.ps1` | `45952` | `task-9913` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22` (respects `full_24_7`; fixed PS5.1 `Start-Process` `$null` ExitCode bug, added `150 GB`/`100 GB` `C:` guard, cleans done `/work/longread_tmp/<acc>`) |
-| `tools\bandwidth-schedule.ps1` | `26784` | `task-9837` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30` (respects `outputs\.bandwidth_mode`; removes `outputs\.download_limit_kbps` `22:00–07:00` or when `full_24_7`) |
-| `tools\wallaby_control.py` | `65224` | `task-8993` (`IsDaemon`) | `outputs\queue\wallaby-control.pid` | — | `python3.14 tools\wallaby_control.py` — localhost-only `127.0.0.1:8771` pause/stop/resume + bandwidth toggle API |
-| Docker Desktop keep-alive | `3476` | — | — | — | Runs independently; keeps Docker Desktop alive |
-
-**Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
+### Post-reboot resume commands (clear `outputs\.paused` and `outputs\queue\HALTED.txt` first)
+```powershell
+Remove-Item outputs\.paused, outputs\queue\HALTED.txt -Force -ErrorAction SilentlyContinue
+docker start wallaby-static
+python3.14 tools\wallaby_control.py   # background daemon (127.0.0.1:8771)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\bandwidth-schedule.ps1 -Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\watch_archive.ps1 -Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_longread_cohort.ps1 -NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\keep-going.ps1 -Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty
+```
 
 > [!NOTE]
-> Recovered from the `2026-12-29 21:42` low-disk halt at `2026-12-30 03:06`: deleted legacy `outputs\.reads\transposon_hgt_300` (`+543.3 GB` on `C:` → `636.1 GB` free) and `8` orphaned `stage=done` dirs inside `/work/reads/lgt_ageing/` (`+183.2 GB` → `454 GB` free on `/work`). Commit `e2c6862` makes cleanup automatic (`wallaby/pipeline.py` deletes leftover reads on reused/completed samples; `tools/keep-going.ps1` runs `Clean-StaleReads` before each round) and fixes the PS5.1 `Start-Process` `$null` ExitCode bug in `tools/run_longread_cohort.ps1` with a `C:` disk guard (`150 GB` start / `100 GB` pause). All 5 services and both containers now run current code in `full_24_7` mode (`27 GB` container RAM limit).
+> **Loop 1 (`602e2a7`, `50b1a24`, `4fb0f18`) + Loop 2 (`525047b`, `b3e5c79`) landed locally before pause:**
+> - **Tier 5 Option 1:** MECE 5-Tier kept (`tier_schema=5`), 4-bucket Tier 5 sub-classification (`Decoy / Vector`, `Compartment / Paralog / Donor-absent`, `Repeat / Artifact`, `Unproven junction`), Tier-5-only `Block reason` chip bar, severity-sorted `HELD_CAUSES`/`flagCodes`.
+> - **`pFosill` TruSeq adapter quarantine (`L2-3`):** 5 UniVec `pFosill-2/3/4` contigs tagged `sub_kind: "sequencing_adapter"` in `data/ref_genomes/screen_v5/donors.json` (0 `scan_key` invalidation, 0 biological 25-mer overlap). Both `out/` and `out_enriched/` reranked cleanly: `results.json` **`129.0 MB → 69.7 MB` (-46%)**, transfers **`9,623 → 3,368`** (`6,255` pure-adapter suppressed, `152` mixed biological rescued), loci **`67,208 → 34,008`**, **`neg_ctrl_raw_k = 0`**, all 5 contigs retained in `donor.contigs`/`screen.cells`.
+> - **Low-RAM halt root cause fixed (`L2-1` + `L2-2`):** `keep-going.ps1` now polls `\Memory\Available MBytes`, deducts live `Pool Nonpaged Bytes` + sibling-container reserve, tracks/stops `dropcache_loop.sh`, fixes `Downloads=6` & JSON stderr traps; `outputs/overnight/dropcache.sh` widened; `C:\Users\gaming\.wslconfig` caps WSL2 at `26GB` with `autoMemoryReclaim=gradual` on next reboot.
+> - **UI/Viz/WCAG/Self-check:** `wallabyCheck({ most: 450 })` = `ok: true` (`0` problems, down from `46`); `.bar-num` collision-free; `390px` mobile `.seg` wrap & matrix spacing clean; WCAG AA ≥ `5.39:1` dark / `6.80:1` light; `PRJNA1129131` deprioritized to `lgt_023_prjna1129131.toml`.
 
 ---
 
 ## 2. Cohort, Archive, Results & Disk State
 
-Verified `2026-12-29 ~10:21 (UTC+11)`.
+Verified `2026-12-30 ~07:47 (UTC+11)`.
 
 ### Clean-slate `lgt_ageing` cohort layout & live counts
-- **Live short-read progress (`outputs/lgt_ageing/out` & `out_enriched`):** **`41 / 667`** Phase 1 samples done (`7,755` calls under MECE 5-Tier: `T1=15, T2=11, T3=19, T4=323, T5=7,387`; `26/26` Wave 0 controls verified, `0` cohort T1–2 FPs; `11` `.wra.cram` archives on `D:\wallaby_archive`). Active container `8f8e2399677b` is running through Wave 3 (`lgt_003.toml`).
-- **Queued Phase 1 batches:** `19` remaining files (`lgt_004.toml..lgt_022.toml`) in `datasets/queue_lgt/` (`667` Phase-1 total; `355` with clean BioSample ages, zero FFPE).
+- **Short-read progress (`outputs/lgt_ageing/out` & `out_enriched`, reranked post-Loop 2):** **`62 / 667`** Phase 1 samples done (`3,368` transfers after `pFosill` quarantine: **`T1=15, T2=10, T3=15, T4=408, T5=2,920`**; `34,008` loci; `results.json = 69.7 MB`; `neg_ctrl_raw_k = 0`).
+- **Queued Phase 1 batches:** `19` remaining files (`lgt_004..022`, with `PRJNA1129131` deprioritized to `lgt_023_prjna1129131.toml`) in `datasets/queue_lgt/`.
 - **Phase 2 reserve queue:** `646` runs across `22` files in `datasets/queue_lgt_phase2/`.
 - **Phase 1 long-read cohort:** `115` runs (`SRR24181842`/`SRR24181843` HBV positive controls FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
 - **Master ordered plan:** `datasets/lgt_ageing_plan.json` (`667` rows `#1..#667`, `SRR592257` at `#43`).
@@ -109,10 +106,9 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 - **Offline add-on screens (`watch_archive.ps1`):** `sentinel-scan` (`data/ref_genomes/sentinel_v2/sentinel_index.json` — **`18` buckets / `769` markers**, `5,792,400 bp`, `90,943` N-masked), `denovo-scan`, `MMseqs2 easy-search` (`data/mmseqs2_db/wallaby_nt_v2` — **`81,108` records, `762.41 Mb`** incl. all 19,640 human-masked RefSeq Viral genomes, `V5|`, uncapped `DFAM_EUK|`, `sentinel_v2`, and `HUMAN_SELF|*` firewall), then `wallaby rerank --cohort-plan` → `outputs/lgt_ageing/out_enriched/`.
 
 ### Disk, memory & Docker volumes
-- **`C:\`:** `636.1 GB` free / `1,861.9 GB` (`/work` has `454 GB` free / `1,007 GB`)
-- **`D:\`:** `3,712.6 GB` free / `3,726.0 GB`
-- **Host RAM:** `15.7 GB` free / `63.7 GB` (`vmmemWSL` `18.9 GB`)
-- **Kernel non-paged pool:** `16.2 GB` (`keep-going.ps1` halts automatically at `30 GB`)
+- **`C:\`:** `667.0 GB` free / `1,861.9 GB`
+- **`D:\`:** `3,711.0 GB` free / `3,726.0 GB`
+- **Host RAM / Non-paged pool:** `15.7–16.3 GB` non-paged pool pre-reboot — reboot clears it and activates `C:\Users\gaming\.wslconfig` (`memory=26GB`, `autoMemoryReclaim=gradual`)
 
 ---
 
