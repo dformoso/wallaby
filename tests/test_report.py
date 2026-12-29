@@ -830,3 +830,21 @@ def test_five_tier_prelude_level_and_never_auto_opens_tier_5():
     assert plain_numbers(text5) == {"tier=1": 0, "tier=2": 0, "tier=3": 0, "tier=4": 0, "tier=5": 1}
     assert report.main_levels([{"tier": 5}], five_tier=True) == (1, 2)
 
+
+def test_l1_12a_prelude_processed_sample_denominator():
+    doc = tiny()
+    doc["samples"] = [
+        {"name": "S1", "stage": "done"},
+        {"name": "S2", "stage": "done"},
+        {"name": "S3", "stage": "queued"},
+        {"name": "S4", "stage": "reading"},
+    ]
+    partial = report.prelude(doc)
+    assert "in 1 of 2 processed samples" in partial and "of 4 samples" not in partial
+    # When all samples are done, keep the standard denominator
+    for s in doc["samples"]:
+        s["stage"] = "done"
+    full = report.prelude(doc)
+    assert "in 1 of 4 samples" in full and "processed" not in full
+
+

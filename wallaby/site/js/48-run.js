@@ -160,7 +160,7 @@ function datasetProgressBlock() {
       h("span", { class: "ds-prog-pct" }, `${Math.round(p)}%`));
     return tipOn(h("div", { class: "ds-prog-row" }, track), [e.name, `${stageWord(e.stage)} · ${Math.round(p)}%`, e.note].filter(Boolean));
   });
-  return block("Dataset progress", { id: "dataset-progress", hint: "Hover any bar for dataset ID & stage" }, h("div", { class: "ds-prog-grid" }, items));
+  return block("Active sample progress", { id: "dataset-progress", hint: "Hover any bar for sample ID & stage" }, h("div", { class: "ds-prog-grid" }, items));
 }
 function updateRunLive() {
   if (!runLive || runLive.root.isConnected === false) return false;
@@ -190,12 +190,12 @@ function addonsBlock(data) {
   const disk = ar.disk_total_gb ? `${fixed(ar.cram_gb ?? 0, 1)} / ${number(ar.disk_total_gb)} GB` : `${fixed(ar.cram_gb ?? 0, 1)} GB`;
   const isHttp = location.protocol === "http:" || location.protocol === "https:";
   const enHref = isHttp && /\/out(\/|$)/.test(String(location.pathname ?? "")) ? "../out_enriched/" : "";
-  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open full report →") : null },
+  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched report →") : null },
     facts([
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
-      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} ROI BAMs` : "" } : null,
+      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} region BAMs` : "" } : null,
       { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: disk },
-      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} done`), `Background ${number(ar.sentinel ?? 0)} · De novo ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · Rescan ${number(ar.rescan_v4)}` : ""}`) },
+      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} done`), `Background ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · Rescan ${number(ar.rescan_v4)}` : ""}`) },
     ]));
 }
 function updateRunAddons() {
@@ -281,7 +281,9 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   }
   const walls = doneSamples.map(s => (sp => (sp ? sp[1] - sp[0] : null))(spans.get(s.name))).filter(finite);
   const meanWall = walls.length ? sum(walls, x => x) / walls.length : null;
-  const elapsedSec = used.seconds || (readings.at(-1)?.t ?? 0);
+  const elapsedSec = finite(readings?._jobOffset) && readings._jobOffset > 0 && readings.length
+    ? Math.max(RUN.usage?.seconds ?? 0, readings.at(-1).t - readings._jobOffset)
+    : (used.seconds || (readings.at(-1)?.t ?? 0));
   const freshDone = doneSamples.filter(s => !s.reused);
   const ratePerHour = elapsedSec > 60 && freshDone.length ? freshDone.length / (elapsedSec / 3600) : null;
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
@@ -422,7 +424,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
           return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}${pctTxt ? ` · ${pctTxt}` : ""}`, JOBS[jobKind(job)]?.[2] || "", `${spanTxt}, ${wait ? "network" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean);
         });
         gantt.append(bar);
-        if (pctTxt && to - from >= 30) gantt.append(s("text", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: wait ? "var(--ink)" : "#191919" }, class: "strong num" }, pctTxt));
+        if (pctTxt && to - from >= 30) gantt.append(s("text", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: wait ? "var(--ink)" : jobKind(job) === "evidence" ? "var(--bg)" : "#191919" }, class: "strong num" }, pctTxt));
       }
     });
     legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => { const item = h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind); return h("li", null, JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item); }));

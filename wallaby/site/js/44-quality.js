@@ -19,7 +19,7 @@ function qcReport() {
 const isOdd = (sample, key) => qcReport()[key].odd.has(sample.name);
 
 const QC_COLUMNS = () => [
-  { key: "sequenced", label: "Pairs", tip: "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
+  { key: "sequenced", label: "Total pairs", tip: "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
   { key: "gc", label: "GC", tip: "GC base fraction (~41% in human DNA)", format: percent }, { key: "insert_peak", label: "Insert", term: "insert", tip: GLOSSARY.insert, format: value => (value == null ? "–" : `${number(value)} bp`) },
   { key: "viral_fraction", label: rpmLabel(), term: "viral", tip: GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray hits", term: "alone", tip: GLOSSARY.alone, format: number },
 ];

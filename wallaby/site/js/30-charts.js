@@ -271,9 +271,10 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   host.replaceChildren();
   const longest = labels => top(labels.map(text => Math.min(text.length, 22)));
   const left = clamp(longest(rows.map(rowLabel)) * 6.4 + 16, 80, 190), headRoom = hideColLabels ? 8 : clamp(longest(cols.map(colLabel)) * 5.9 + 20, 40, 150);
-  if (fit) size = clamp(Math.floor((widthOf(host) - left - 12) / Math.max(1, cols.length)) - 3, 10, 24);
+  const rightPad = hideColLabels ? 8 : Math.max(16, Math.round(headRoom * 0.45));
+  if (fit) size = clamp(Math.floor((widthOf(host) - left - rightPad - 4) / Math.max(1, cols.length)) - 3, 10, 24);
   const step = size + 3, maxR = Math.max(1, Math.floor((32000 - headRoom - 8) / step)), shownRows = rows.slice(0, maxR);
-  const width = left + cols.length * step + 8, height = headRoom + shownRows.length * step + 8;
+  const width = left + cols.length * step + rightPad, height = headRoom + shownRows.length * step + 8;
   const holder = h("div", { class: "matrixwrap" });
   const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "group", tabindex: "0", style: { width: `${width}px`, maxWidth: "none" }, "aria-label": ariaLabel });
   const defs = svg.appendChild(s("defs"));

@@ -155,17 +155,19 @@ function sequenceBlock(contig, o, ready) {
   const from = h("input", { class: "small", type: "number", min: 1, max: length, placeholder: "From", "aria-label": "Region from base", style: { width: "96px" }, onchange: () => { if (from.value && to.value) setRegion(Number(from.value), Number(to.value)); } });
   const to = h("input", { class: "small", type: "number", min: 1, max: length, placeholder: "To", "aria-label": "Region to base", style: { width: "96px" }, onchange: () => { if (from.value && to.value) setRegion(Number(from.value), Number(to.value)); } });
   const pick = (label, options, onChange) => { const control = h("select", { "aria-label": label, onchange: event => onChange(event.target.value) }, options.map(([value, words]) => h("option", { value }, words))); return control; };
-  const geneSelect = contig.genes.length ? pick("Go to a gene and select it", [["", "A gene…"], ...[...contig.genes].sort((a, b) => a.start - b.start || b.end - a.end).map((gene, at) => [String(at), `${gene.name} (${number(gene.start)}–${number(gene.end)})`])], value => {
+  const sortedGenes = contig.genes.length ? [...contig.genes].sort((a, b) => a.start - b.start || b.end - a.end) : [];
+  const geneSelect = sortedGenes.length ? pick("Go to a gene and select it", [["", "A gene…"], ...sortedGenes.map((gene, at) => [String(at), `${gene.name} (${number(gene.start)}–${number(gene.end)})`])], value => {
     if (value === "") return;
-    const gene = [...contig.genes].sort((a, b) => a.start - b.start || b.end - a.end)[Number(value)];
+    const gene = sortedGenes[Number(value)];
     state.mark = gene.start;
     setRegion(gene.start, gene.end);
     jump(gene.start);
     geneSelect.value = "";
   }) : null;
-  const joinSelect = o.junctions.length ? pick("Go to a join found on this sequence", [["", "A join…"], ...[...o.junctions].sort((a, b) => a.tier - b.tier || a.pos - b.pos).slice(0, 300).map((join, at) => [String(at), `base ${number(join.pos)}: insertion ${join.transfer}, ${tierWord(join.tier)}`])], value => {
+  const sortedJoins = o.junctions.length ? [...o.junctions].sort((a, b) => a.tier - b.tier || a.pos - b.pos).slice(0, 300) : [];
+  const joinSelect = sortedJoins.length ? pick("Go to a join found on this sequence", [["", "A join…"], ...sortedJoins.map((join, at) => [String(at), `base ${number(join.pos)}: insertion ${join.transfer}, ${tierWord(join.tier)}`])], value => {
     if (value === "") return;
-    jump([...o.junctions].sort((a, b) => a.tier - b.tier || a.pos - b.pos)[Number(value)].pos);
+    jump(sortedJoins[Number(value)].pos);
     joinSelect.value = "";
   }) : null;
   const copy = (text, what) => copyText(text, `Copied ${what}`);

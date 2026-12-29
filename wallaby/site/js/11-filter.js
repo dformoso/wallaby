@@ -45,7 +45,7 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", tsd: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "" };
+const NO_FILTER = { tier: "", t5: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", tsd: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "" };
 const FIELDS = Object.keys(NO_FILTER);
 
 // Canonical filter shape for equality comparison
@@ -62,6 +62,8 @@ function tidy(filter = {}) {
     const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 5)).sort();
     f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 5 ? "all" : String(tiers);
   } else f.tier = GRADED ? "all" : "";
+  f.t5 = cleanCsv(f.t5, T5_BUCKETS.map(b => b[0]), T5_BUCKETS.map(b => b[0]));
+  if (GRADED && f.t5) { const ts = tiersOf(f); if (ts && !ts.includes(5)) f.t5 = ""; }
   f.kind = cleanKindFilter(f.kind);
   f.family = String(f.family ?? "").trim();
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
@@ -81,7 +83,7 @@ function tidy(filter = {}) {
 function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
-    tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
+    tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), t5: get("t5"), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
     sample: get("sample"), group: get("group"), age: get("age"), mod: get("mod"), ctx: get("ctx"), proof: get("proof"), tsd: get("tsd"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"),
   });
 }
@@ -101,6 +103,7 @@ const tiersOf = filter => (filter.tier === "all" ? null : filter.tier ? filter.t
 // One test for each field; null where the field asks nothing
 const TESTS = {
   tier: f => { const tiers = tiersOf(f); return tiers && (transfer => tiers.includes(transfer.v.tier)); },
+  t5: f => (!f.t5 ? null : transfer => csvMatches(transfer.v.t5Bucket, f.t5)),
   kind: f => (!f.kind ? null : transfer => kindMatches(CONTIG.get(transfer.v.donor)?.kind, f.kind)),
   family: f => (!f.family ? null : transfer => donorFamily(transfer.v.donor).toLowerCase() === f.family.toLowerCase()),
   donor: f => (f.donor.length ? transfer => f.donor.includes(transfer.v.donor) : null),
@@ -153,7 +156,7 @@ const count = filter => select(filter).length;
 // Loci that do not form an insertion (no tier; other filters still apply)
 const donorOfLocus = locus => Object.entries(locus.viruses ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? CONTIGS[0]?.name ?? "";
 function selectPlaces(filter) {
-  const f = tidy({ ...filter, tier: "", proof: "", caution: "", shared: false }), key = `places ${address("", askOf(f))}`;
+  const f = tidy({ ...filter, tier: "", t5: "", proof: "", caution: "", shared: false }), key = `places ${address("", askOf(f))}`;
   if (!kept.has(key)) {
     const area = f.region ? parseRegion(f.region) : null, word = wordTest(f.q), wanted = f.where.split(",").filter(Boolean), gene = f.gene.toUpperCase();
     kept.set(key, LOCI.filter(locus => {
@@ -171,13 +174,13 @@ function selectPlaces(filter) {
 // ---------- The filter in words ----------
 
 const CAUTIONS = { // short names of the engine's cautions, whose full text is on the page of an insertion
-  unresolved: "exact base not known", single_fragment: "one fragment only", one_sided: "one end found", duplicates: "many copies", low_uniqueness: "reads fit other places too", shared_junction: "same join in several samples",
-  could_be_chance: "could be chance", short_overhang: "short match", shared_donor_end: "same donor end elsewhere",
-  short_mates: "few pairs count", donor_absent: "a sample lacks the donor", // the engine's checks of its first two tiers (since 2026-12-25); short_overhang is one too: the join is not read through on its own
-  lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "bulk donor organism DNA",
+  unresolved: "exact base not known", single_fragment: "one fragment only", one_sided: "one end found", duplicates: "PCR duplicates (>4×)", low_uniqueness: "reads fit other places too", shared_junction: "same join in several samples",
+  could_be_chance: "could be chance", short_overhang: "short overhang (<35 bp)", shared_donor_end: "same donor end elsewhere",
+  short_mates: "mates <30 bp (unverified)", donor_absent: "low donor reads in sample", // the engine's checks of its first two tiers (since 2026-12-25); short_overhang is one too: the join is not read through on its own
+  lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "kitome / reagent DNA",
   known_human_te_site: "known human TE site", negative_control: "negative control", numt_paralog: "human mitochondrial pseudogene (NUMT)",
-  mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "masked donor repeat patch",
-  clipped_mates: "double-clipped host mates", flora_chimera_risk: "expected flora chimera risk",
+  mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "donor–host–donor patch",
+  clipped_mates: "double-clipped short mates", short_n_donor: "short N-heavy donor", flora_chimera_risk: "expected flora chimera risk",
   contig_unverified: "unverified ref-free contig", long_homology_cap: "excessive homology (>20 bp)", chimera_dup: "single-start PCR chimera",
   index_hop_veto: "index-hopping veto", lab_tool_risk: "lab-tool / plasmid risk", ch_cancer_driver: "clonal hematopoiesis driver",
 };
@@ -197,6 +200,7 @@ function levelled(filter, found = 2) {
 // What a filter asks beyond the evidence level, one entry for each field: {field, text}
 function conditions(filter) {
   const f = tidy(filter), out = [], put = (field, text) => out.push({ field, text });
+  if (f.t5) put("t5", listOf(f.t5.split(",").map(k => T5_BUCKETS.find(b => b[0] === k)?.[1] ?? k), 4));
   if (f.kind) put("kind", f.kind === "bio" ? "biological only" : listOf(f.kind.split(",").map(k => kindName(k).toLowerCase()), 4));
   if (f.family) put("family", `family ${f.family}`);
   if (f.donor.length) put("donor", listOf(f.donor.map(name => donorShortLabel(name, 24)), 3));

@@ -430,7 +430,10 @@ def answer(results):
         kind = "low-support"
     else:
         kind = "putative"
-    in_who = "1 sample" if len(samples) == 1 else f'{len(where):,} of {plural(len(samples), "sample")}' if samples else plural(len(where), "sample")
+    done = [each for each in samples if isinstance(each, dict) and each.get("stage") == "done"]
+    partial = 0 < len(done) < len(samples)
+    denom, word = (len(done), "processed sample") if partial else (len(samples), "sample")
+    in_who = f"1 {word}" if denom == 1 else f"{len(where):,} of {plural(denom, word)}" if denom else plural(len(where), "sample")
     title = f"<h1><b data-plain=\"\">{len(shown):,}</b> {kind} insertion{'' if len(shown) == 1 else 's'} in {in_who}</h1>"
     return title + (levels_line(transfers, lmap) if main else "") + donors_line(results, shown) + table(results, shown, lmap)
 

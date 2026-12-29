@@ -209,7 +209,7 @@ function geneStrip(host, transfer, zoomed = false) {
   low = Math.max(1, Math.floor(low - pad));
   high = Math.ceil(high + pad);
   const x = base => left + (base - low) / (high - low) * plot, inside = base => clamp(base, low, high);
-  const lanes = Math.max(1, models.length), top0 = 40, laneHeight = 38, baseline = top0 + lanes * laneHeight + 6, height = baseline + 34;
+  const lanes = Math.max(1, models.length), top0 = 40, laneHeight = 38, baseline = top0 + lanes * laneHeight + 6, height = baseline + 44;
   const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
     "aria-label": models.length ? `Genes at ${transfer.v.locusText}: ${models.map(each => each.name).join(", ")}.` : `No gene drawn at ${transfer.v.locusText}.` });
   if (!transfer.v.point) {
@@ -244,9 +244,10 @@ function geneStrip(host, transfer, zoomed = false) {
   svg.append(s("text", { x: px + dx, y: top0 - 14, "text-anchor": anchor, class: "strong halo" }, words));
   svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: baseline, y2: baseline }));
   for (const tick of ticks(low, high, plot, 120)) {
-    svg.append(s("line", { class: "axis", x1: x(tick), x2: x(tick), y1: baseline, y2: baseline + 4 }), s("text", { x: x(tick), y: baseline + 18, "text-anchor": "middle", class: "num" }, number(tick)));
+    const tx = x(tick);
+    svg.append(s("line", { class: "axis", x1: tx, x2: tx, y1: baseline, y2: baseline + 4 }), s("text", { x: clamp(tx, left + 22, width - right - 22), y: baseline + 18, "text-anchor": "middle", class: "num" }, number(tick)));
   }
-  svg.append(s("text", { x: left, y: baseline + 32 }, `${transfer.chr} · ${distance(high - low)}`));
+  svg.append(s("text", { x: left, y: baseline + 38 }, `${transfer.chr} · ${distance(high - low)}`));
   host.append(svg);
 }
 
@@ -276,7 +277,7 @@ function geneLollipop(host, sym, transfers) {
   high = high + pad;
 
   const width = widthOf(host), left = 16, right = 16, plot = Math.max(80, width - left - right);
-  const height = 148, baseY = 104;
+  const height = 158, baseY = 104;
   const x = pos => left + (pos - low) / Math.max(1, high - low) * plot;
   const svg = s("svg", { class: "chart gene-lollipop", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": `${plural(transfers.length, "insertion")} along ${sym} on ${chr}. Arrow keys step between marks, Enter opens one.` });
 
@@ -323,8 +324,9 @@ function geneLollipop(host, sym, transfers) {
   // Ruler & caption
   svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: baseY + 14, y2: baseY + 14 }));
   for (const tick of ticks(low, high, plot, 120)) {
-    svg.append(s("line", { class: "axis", x1: x(tick), x2: x(tick), y1: baseY + 14, y2: baseY + 18 }),
-      s("text", { x: x(tick), y: baseY + 31, "text-anchor": "middle", class: "num" }, number(tick)));
+    const tx = x(tick);
+    svg.append(s("line", { class: "axis", x1: tx, x2: tx, y1: baseY + 14, y2: baseY + 18 }),
+      s("text", { x: clamp(tx, left + 22, width - right - 22), y: baseY + 31, "text-anchor": "middle", class: "num" }, number(tick)));
   }
   svg.append(s("text", { x: left, y: height - 2 }, `${chr} · ${distance(high - low)}${model?.strand && model.strand !== "." ? ` · ${model.strand === "-" ? "−" : "+"} strand` : ""}`));
   host.append(svg);

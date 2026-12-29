@@ -1,37 +1,17 @@
 // 42-insertion: single putative insertion view, reads, checks, and links.
 
-// Turn donor base mentions into links
-function withDonorLinks(text, transfer) {
-  const relevant = new Map(), relNames = new Set();
-  const addContig = name => {
-    const contig = name ? CONTIG.get(name) : null;
-    if (!contig) return;
-    for (const tok of [contig.label, contig.id]) if (tok) { relevant.set(tok, contig); relNames.add(tok); }
-  };
-  if (transfer?.v) {
-    addContig(transfer.v.donor);
-    for (const [name] of transfer.v.donors ?? []) addContig(name);
-    for (const join of transfer.v.joins ?? []) addContig(join.donor_chrom);
-  }
-  const relAlt = [...relNames].sort((a, b) => b.length - a.length).map(label => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  const pattern = new RegExp(`(^|[^\\w])(${relAlt ? `${relAlt}|` : ""}[A-Za-z0-9_.|-]+):(\\d[\\d,]*)`, "g"), parts = [];
-  let last = 0;
-  for (const found of text.matchAll(pattern)) {
-    const at = found.index + found[1].length, base = Number(found[3].replaceAll(",", ""));
-    const contig = relevant.get(found[2]) ?? CONTIG.get(donorFromKey(found[2]));
-    if (!contig || !base) continue;
-    parts.push(text.slice(last, at), h("a", { href: donorHref(contig.name, { at: base, site: transfer?.id }) }, `${contig.label}:${found[3]}`));
-    last = at + found[2].length + 1 + found[3].length;
-  }
-  parts.push(text.slice(last));
-  return parts;
-}
-
 // ---------- The verdict: is there an insertion here, where, and how do the reads show it ----------
 
 function mechBadge(tr) {
   const mc = tr.mechanism_class, res = mc === "unresolved" && tr.v.checks.resolved, sr = res && tr.v.flagCodes.includes("short_overhang");
   if (!mc) return null;
+  if (mc === "human_paralog") {
+    const hasParalog = Boolean(tr.numt_paralog || tr.human_repeat?.inside || tr.v.flagCodes.some(c => c === "numt_paralog" || c === "known_human_te_site" || c === "masked_patch" || c === "short_n_donor" || c === "long_homology_cap"));
+    if (!hasParalog) {
+      if (tr.v.flagCodes.includes("donor_absent")) return tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "Donor absent"), "Sample lacks sufficient donor reads to support this insertion.");
+      return null;
+    }
+  }
   const m = typeof MECH !== "undefined" ? MECH[mc] : null;
   const l = res ? (sr ? "Short-reach join" : "Mechanism unclear") : (m?.[0] || mc.replaceAll("_", " "));
   const t = res ? (sr ? "Split join resolved, overhang <35 bp." : "Resolved join; mechanism unclear.") : (m?.[1] || "");
@@ -89,7 +69,8 @@ function verdictWhy(t) {
   if (v.tier === 3) return v.held > 0 ? `Lowered from ${tierInfo(v.held).label} by gate below` : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — caps at Tier 3 until long reads confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — needs a proven split join for Tier 2` : `Incomplete (${number(f)} frags, ${number(sp)} split, ${number(p)} pairs) — needs ≥${number(hi)} frags + ≥2 pairs or both ends for Tier 2`;
   if (v.tier === 4) return !v.significant ? `Clean call within random noise (E ≥ ${ALPHA})` : `Clean low support (${number(f)} frags, ${number(p)} pairs; needs ≥${number(lo)} frags or ≥${number(lo + 2)} pairs for Tier 3)`;
   const cs = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([code]) => cautionWord(code));
-  return `${v.held > 0 ? `Lowered from ${tierInfo(v.held).label} — ` : ""}Blocked by gate${cs.length ? ` (${listOf(cs, 3)})` : " below"}`;
+  const bkt = T5_BUCKETS.find(b => b[0] === v.t5Bucket)?.[1] ?? "Blocked";
+  return `${bkt}${v.held > 0 ? ` (lowered from ${tierInfo(v.held).label})` : ""}${cs.length ? ` — ${listOf(cs, 3)}` : ""}`;
 }
 // Open rank-explanation or evidence-breakdown fold and focus its summary
 function showFold(id) {
@@ -119,7 +100,6 @@ function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
     : cautN > 0 ? [" · ", h("span", { class: "ev-blk-note" }, plural(blkN, "hard block")), `, ${plural(cautN, "caution")}`]
       : [" · ", h("span", { class: "ev-blk-note" }, plural(blkN, "hard block"))];
   return h("div", { class: "ev-box" },
-    v.held && bal.tension ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null,
     h("div", { class: "tablewrap ev-wrap" }, h("table", { class: "ev-bal", "aria-label": "Evidence for and against this insertion" },
       h("thead", null, h("tr", null, h("th", { scope: "col" }, "Check"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(agN)})`) : null)),
       h("tbody", null, rows.map(r => h("tr", null, h("th", { scope: "row" }, r.label),
@@ -364,7 +344,7 @@ function otherOrganismsFold(tr){
   return fold(f.length?"Also matches other organisms":`Other insertions also hitting ${dLbl}`,()=>{
     const sn=new Set(),rs=f.slice(0,12).map(([nm,fr])=>{const c=CONTIG.get(nm),ins=so((byDonor.get(nm)??[]).filter(o=>o!==tr)),sh=ins.slice(0,3);sh.forEach(o=>sn.add(o.id));return[h("span",null,kindDot(c?.kind),tipOn(h("a",{href:donorHref(nm)},donorCommonName(nm)),()=>donorHoverLines(nm))),kindName(c?.kind??"donor"),fr,ins.length?h("div",{class:"xo-links"},sh.map(o=>lk(o)),ins.length>3?h("a",{href:listHref({donor:[nm],tier:"all"})},`All ${number(ins.length)} →`):null):h("span",{class:"muted"},"None")];}),rx=rv.filter(o=>!sn.has(o.id));
     return h("div",{class:"stack-s"},f.length?[h("h3",null,"Reads also match"),tableFrom({head:["Organism","Category","Frags","Insertions"],rows:rs,note:f.length>12?`Top 12 of ${number(f.length)}.`:""})]:null,rx.length?[f.length?h("h3",null,`Other insertions whose reads also hit ${dLbl}`):null,h("div",{class:"xo-links"},rx.slice(0,6).map(o=>lk(o,1)),rx.length>6?h("span",{class:"muted"},`+${rx.length-6} more`):null)]:null);
-  },{id:"donors-here",hint:f.length?[plural(f.length,"other"),rv.length&&`${rv.length} reverse`].filter(Boolean).join(" · "):plural(rv.length,"locus","loci"),open:f.length>0});
+  },{id:"donors-here",hint:f.length?[plural(f.length,"other"),rv.length&&`${rv.length} reverse`].filter(Boolean).join(" · "):plural(rv.length,"locus","loci"),open:false});
 }
 
 function viewInsertion(route) {
@@ -437,7 +417,7 @@ function viewInsertion(route) {
   root.append(h("div", { class: "folds" },
     oF(v.tier ? `Why ${tierInfo(v.tier).label}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: whyHint }),
     teFold, locFold,
-    sev ? oF("Samples", () => samplesTable(tr, n => at({ sample: n }), sm), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}` }) : null,
+    sev ? fold("Samples", () => samplesTable(tr, n => at({ sample: n }), sm), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: v.rows.length <= 8 }) : null,
     otherOrganismsFold(tr)));
   return finish(`${sL} in ${v.name}, insertion ${tr.id}`, root, "reads");
 }

@@ -87,7 +87,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
       h("div", { class: "legend small cs-foot" },
         h("span", null, h("i", { class: "sw src-total" }), "All samples"),
         h("span", null, h("i", { class: "sw t2" }), "With ≥1 matching insertion"),
-        HAS_AGES && (TRANSFERS.length || DOC?.ageing) ? h("a", { class: "age-jump", href: address("ageing") }, "Open Ageing Verdict page →") : null)),
+        HAS_AGES && (TRANSFERS.length || DOC?.ageing) ? h("a", { class: "age-jump", href: address("ageing") }, "Open Ageing tab →") : null)),
     h("div", { class: "cs-card" },
       h("h3", null, "Sample groups & studies"),
       h("div", { class: "src-bar", role: "img", "aria-label": sources.map(s => `${s.lbl}: ${s.n}`).join(", ") },
@@ -163,7 +163,7 @@ function viewSamples(route) {
     ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
     { key: "reach", label: rpmLabel(), numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => rpmPair(s)[0], value: s => rpmPair(s)[1] },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
-    { key: "pairs", label: "Pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => (sample.sequenced === undefined ? "–" : number(sample.sequenced)), value: sample => sample.sequenced ?? -1 },
+    { key: "pairs", label: "Total pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => (sample.sequenced === undefined ? "–" : number(sample.sequenced)), value: sample => sample.sequenced ?? -1 },
     { key: "state", label: "State", render: sample => { const st = stageOf(sample); return [st === "done" ? h("small", { class: "dtag ok" }, "Processed") : stageMark(st), noteOf(sample) ? h("small", null, noteOf(sample)) : null]; }, value: sample => STAGES.indexOf(stageOf(sample)) },
     { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a", { class: "see", href: qualityHref(sample.name) }, "Quality")) },
   ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? SAMPLES.length : 100, rowHref: sample => sampleHref(sample.name), rowClass: sample => { const st = stageOf(sample); return st === "done" ? "processed-row" : st === "failed" ? "failed" : st === "queued" || st === "waiting" ? "queued-row" : "active-row"; }, label: "All samples" }));
@@ -196,7 +196,7 @@ function sharedBlock(filter) {
 }
 
 // Sample × top-insertions matrix
-const matrixState = { top: 40, columns: "rank", rows: "dataset" };
+const matrixState = { top: 40, columns: "rank", rows: "hits" };
 function matrixBlock(filter) {
   const shown = select(filter);
   if (!shown.length) return null;
@@ -205,7 +205,11 @@ function matrixBlock(filter) {
     return matrixState.columns === "shared" ? list.sort((a, b) => b.v.nsamples - a.v.nsamples || (a.v.tier || 9) - (b.v.tier || 9) || b.v.fragments - a.v.fragments || a.id - b.id) : matrixState.columns === "position" ? list.sort((a, b) => a.v.position - b.v.position) : list;
   };
   const lines = () => {
-    const list = SAMPLES.filter(sample => stageOf(sample) === "done"), has = new Map(list.map(sample => [sample.name, sites().filter(transfer => transfer.v.own.has(sample.name)).length]));
+    const curSites = sites(), list = SAMPLES.filter(sample => stageOf(sample) === "done"), has = new Map(list.map(sample => [sample.name, curSites.filter(transfer => transfer.v.own.has(sample.name)).length]));
+    if (matrixState.rows === "hits") {
+      const withHits = list.filter(sample => (has.get(sample.name) ?? 0) > 0).sort((a, b) => has.get(b.name) - has.get(a.name));
+      return withHits.length ? withHits : list;
+    }
     return matrixState.rows === "found" ? list.sort((a, b) => has.get(b.name) - has.get(a.name)) : matrixState.rows === "name" ? list.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })) : list;
   };
   const again = (key, value) => { matrixState[key] = value; box.redraw(); };
@@ -219,7 +223,7 @@ function matrixBlock(filter) {
       ariaLabel: `Which of ${plural(SAMPLES.length, "sample")} has each of ${plural(sites().length, "insertion")}. Arrow keys move over the squares and Enter opens the insertion. The table view lists the same.` }),
     table: () => ({ head: ["Insertion", "Place", "Evidence", "Samples that have it, each with its own level"], rows: sites().map(transfer => [h("a", { href: insertionHref(transfer) }, siteName(transfer)), transfer.v.locusText, tierInfo(transfer.v.tier).label, h("span", { class: "wrapok" }, transfer.v.rows.map(row => `${row.sample} (${tierWord(row.tier)})`).join(", "))]) }),
     actions: h("div", { class: "menus" }, sizes.length ? choose("Show", [...sizes.map(size_ => [String(size_), `The best ${size_}`]), [String(shown.length), `All ${number(shown.length)}`]], String(effTop), value => again("top", Number(value))) : null,
-      choose("Columns by", [["rank", "Evidence"], ["shared", "Samples that have it"], ["position", "Position"]], matrixState.columns, value => again("columns", value)), choose("Rows by", [["dataset", "Order of the run"], ["found", "Most of these"], ["name", "Name"]], matrixState.rows, value => again("rows", value))) });
+      choose("Columns by", [["rank", "Evidence"], ["shared", "Samples that have it"], ["position", "Position"]], matrixState.columns, value => again("columns", value)), choose("Rows by", [["hits", "With hits only"], ["dataset", "Order of the run"], ["found", "Most of these"], ["name", "Name"]], matrixState.rows, value => again("rows", value))) });
   return box;
 }
 

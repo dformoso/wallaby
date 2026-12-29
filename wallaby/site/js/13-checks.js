@@ -24,30 +24,44 @@ let PROVEN_BY_ENGINE = false;
 const engineProves = doc => doc.meta?.tier_schema >= 5 || (Array.isArray(doc.meta?.tiers) && doc.meta.tiers.some(each => NEW_TIER_RULE.test(each?.rule ?? ""))) || (Array.isArray(doc.transfers) && doc.transfers.some(transfer => transfer?.held != null || transfer?.counted_pairs != null));
 // Checks applicable to this document
 const activeChecks = () => (PROVEN_BY_ENGINE ? CHECKS : CHECKS.filter(check => !ENGINE_ONLY.has(check.key)));
-// Causes for engine-held calls, in check order
+// Causes for engine-held calls, sorted severity-first (Decoy/Vector -> Compartment/Paralog -> Repeat/Artifact -> Proof floor)
 const HELD_CAUSES = [
-  ["short_overhang", "the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains)"],
-  ["short_mates", "too few of its read pairs can be shown to count"],
-  ["donor_absent", "a sample that shows the place has too few reads of the donor"],
   ["lab_vector", "it matches a lab vector or plasmid-backbone decoy"],
   ["negative_control", "it matches a non-human negative-control element"],
   ["numt_paralog", "it matches a human nuclear mitochondrial pseudogene (NUMT)"],
   ["mitochondrial", "it lies on the mitochondrial genome"],
   ["unplaced_contig", "it lies on an unplaced, alternate, or decoy scaffold"],
-  ["low_uniqueness", "fewer than half of its fragments place uniquely"],
   ["known_human_te_site", "it lies inside a known human reference transposon"],
-  ["masked_patch", "reads span only a short host segment enclosed by donor matches with no flanking host pairs"],
-  ["clipped_mates", "most human-side matches of its unresolved pairs are clipped on both ends (embedded short match, not a full human mate)"],
-  ["contig_unverified", "its reference-free assembled contig lacks full support (≥5 fragments, both flanks, consensus ≥0.90, MMseqs2/BLAST hit)"],
-  ["long_homology_cap", "shared microhomology at the join exceeds 20 bp"],
-  ["chimera_dup", "heavy PCR duplication (>4×) collapsed at one host start site"],
+  ["donor_absent", "a sample that shows the place has too few reads of the donor"],
   ["organism_background", "unexpected bulk kitome/organism DNA was detected in the sample"],
   ["index_hop_veto", "a higher-depth sample in the same study shares the exact join (≥10×, index-hopping risk)"],
+  ["short_n_donor", "the donor contig is a short N-heavy fragment (<500 bp with ≥25% N or <150 non-N bp)"],
+  ["low_uniqueness", "fewer than half of its fragments place uniquely"],
+  ["masked_patch", "reads span only a short host segment enclosed by donor matches with no flanking host pairs"],
+  ["clipped_mates", "most human-side matches of its unresolved pairs are clipped on both ends (embedded short match, not a full human mate)"],
+  ["long_homology_cap", "shared microhomology at the join exceeds 20 bp"],
+  ["chimera_dup", "heavy PCR duplication (>4×) collapsed at one host start site"],
+  ["contig_unverified", "its reference-free assembled contig lacks full support (≥5 fragments, both flanks, consensus ≥0.90, MMseqs2/BLAST hit)"],
+  ["short_overhang", "the join is not read through on its own (no read runs 35 or more bases into each genome, with 30 or more of them bases that only that genome explains)"],
+  ["short_mates", "too few of its read pairs can be shown to count"],
 ];
-const heldText = v => {
-  const causes = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([, text]) => text);
-  return `Held back: the engine's earlier rule would have called this ${tierWord(v.held)}, and its checks lowered it to ${tierWord(v.tier)}${causes.length ? `, because ${causes.join("; ")}` : ""}. Its reads are kept.`;
-};
+const HELD_RANK = new Map(HELD_CAUSES.map(([code], idx) => [code, idx]));
+// MECE 4-bucket sub-classification of Tier 5 · Blocked calls (priority order)
+const T5_BUCKETS = [
+  ["decoy", "Decoy / Vector", "Lab vector, plasmid backbone, or negative-control decoy", new Set(["lab_vector", "negative_control"])],
+  ["compartment", "Compartment / Paralog", "NUMT, chrM, unplaced scaffold, known human TE site, or donor absent in sample", new Set(["numt_paralog", "mitochondrial", "unplaced_contig", "known_human_te_site", "donor_absent"])],
+  ["artifact", "Repeat / Artifact", "Low uniqueness (<50%), short N-heavy donor, masked patch, clipped mates, >20 bp homology, chimera, kitome, or index-hop", new Set(["short_n_donor", "low_uniqueness", "masked_patch", "clipped_mates", "long_homology_cap", "chimera_dup", "contig_unverified", "organism_background", "index_hop_veto"])],
+  ["proof", "Unproven junction", "Split overhang <35 bp or spanning mates <30 bp (reads kept when held)", new Set(["short_overhang", "short_mates"])],
+];
+function t5Bucket(v) {
+  if (v?.tier !== 5) return "";
+  const cs = v.engineCodes ?? v.flagCodes ?? [], kind = CONTIG.get(v.donor)?.kind;
+  if (cs.some(c => T5_BUCKETS[0][3].has(c)) || v.transfer?.is_vector || v.transfer?.is_control || kind === "vector" || kind === "control" || kind === "negative_control") return "decoy";
+  if (cs.some(c => T5_BUCKETS[1][3].has(c)) || v.transfer?.numt_paralog || MITOCHONDRIAL.test(v.transfer?.chr ?? "")) return "compartment";
+  if (cs.some(c => T5_BUCKETS[2][3].has(c))) return "artifact";
+  return "proof";
+}
+const heldText = v => `Raw counts matched ${tierWord(v.held)}, lowered to ${tierWord(v.tier)} by gates below (reads kept).`;
 // The cautions that the checks add, beside the engine's own
 const CHECK_CAUTIONS = {
   short_donor_overhang: "No read runs further than {n} bases into the donor at the best join (35 are needed): the same few bases match by chance or by resemblance.",
@@ -60,7 +74,7 @@ const CHECK_CAUTIONS = {
   long_homology: "The two genomes share {n} bases at the join (10 or fewer are usual for a join made by the cell).",
   wide_gap: "The two ends lie {n} bases apart on the host (25 or fewer are usual).",
 };
-const CHECK_WORDS = { short_donor_overhang: "short overhang on the donor", short_host_overhang: "short overhang on the host", few_split_reads: "few split reads", pairs_one_stretch: "pairs on one short stretch", recurs_like_repeat: "recurs like a repeat", mitochondrial: "mitochondrial DNA", other_species: "another species' element", long_homology: "long shared bases at the join", wide_gap: "ends far apart",
+const CHECK_WORDS = { short_donor_overhang: "short overhang on the donor", short_host_overhang: "short overhang on the host", few_split_reads: "few split reads", pairs_one_stretch: "pairs on one short stretch", recurs_like_repeat: "recurs like a repeat", mitochondrial: "mitochondrial DNA", other_species: "non-human TE (not a lab tool)", long_homology: "long shared bases at the join", wide_gap: "ends far apart",
   held: "held back" }; // held: the engine's checks lowered a call that its earlier rule made confirmed or probable (heldText)
 
 // Outer end of each LTR of the donor annotation
@@ -76,8 +90,8 @@ function resolveTeFp(tr) {
   const raw = tr?.te_fingerprint ?? null, c = CONTIG.get(tr?.v?.donor ?? tr?.virus), s = String(c?.info?.Class ?? "").toLowerCase();
   const p = (!raw || raw.terminal === "none") && s ? TE_FB.find(r => r[0].test(s)) : null;
   if (!p) return raw;
-  const [, family, cls, terminal, lo, hi, expected_motif = ""] = p, len = c.length || 0, { left: l, right: r } = resolvedEndsOf(tr?.v?.joins ?? tr?.joins, tr?.v?.point ?? tr?.breakpoint);
-  const near = x => len > 0 && x != null && (x <= 15 || len - x <= 15), lE = l ? near(l.donor) : null, rE = r ? near(r.donor) : null, tOk = l && r ? (lE && rE) : (l ? lE : r ? rE : null);
+  const [, family, cls, terminal, lo, hi, expected_motif = ""] = p, len = c.length || 0, ltrs = ltrEnds(c), { left: l, right: r } = resolvedEndsOf(tr?.v?.joins ?? tr?.joins, tr?.v?.point ?? tr?.breakpoint);
+  const near = x => len > 0 && x != null && (x <= 15 || len - x <= 15 || ltrs.some(e => Math.abs(x - e) <= 15)), lE = l ? near(l.donor) : null, rE = r ? near(r.donor) : null, tOk = l && r ? (lE && rE) : (l ? lE : r ? rE : null);
   const obs = raw?.observed_tsd_bp ?? (l && r ? l.recipient - r.recipient + 1 : null), mh = (l?.microhomology > 0 ? l.microhomology : 0) + (r?.microhomology > 0 ? r.microhomology : 0);
   const tM = obs != null && hi > 0 ? (obs - mh <= hi && obs >= lo) : null, vec = Boolean(raw?.vector_risk);
   return { ...(raw ?? {}), family, class: cls, terminal, expected_tsd: [lo, hi], expected_motif, left_at_end: lE, right_at_end: rE, termini_ok: tOk, observed_tsd_bp: obs, tsd_match: tM,
@@ -189,6 +203,7 @@ function checklistOf(transfer, v, words = false) {
   if (v.engineCodes.includes("unplaced_contig")) why.push("on an unplaced, alternate, or decoy scaffold");
   if (v.engineCodes.includes("masked_patch")) why.push("reads span only a short host segment enclosed by donor matches (masked donor patch)");
   if (v.engineCodes.includes("clipped_mates")) why.push("human-side matches of unresolved pairs are clipped on both ends");
+  if (v.engineCodes.includes("short_n_donor")) why.push("donor contig is a short N-heavy fragment");
   if (contig?.kind === "vector" || v.engineCodes.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
   if (contig?.kind === "control" || contig?.kind === "negative_control" || v.engineCodes.includes("negative_control")) why.push("matches a negative-control element (expected absent in human DNA)");
   if (v.engineCodes.includes("numt_paralog") || transfer.numt_paralog) why.push("matches a human nuclear mitochondrial pseudogene (NUMT)");
@@ -299,7 +314,7 @@ const EVIDENCE_FACTORS = [
   },
   {
     id: "donor", label: "Donor validity",
-    codes: ["donor_absent", "lab_vector", "lab_tool_risk", "negative_control", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
+    codes: ["donor_absent", "lab_vector", "lab_tool_risk", "negative_control", "short_n_donor", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
     eval(t, _, c) {
       const a = [], f = [], k = c.contig?.kind;
       if (c.has("donor_absent")) {
@@ -310,6 +325,7 @@ const EVIDENCE_FACTORS = [
       if (c.has("lab_vector") || k === "vector") a.push(B("Matches a lab vector or plasmid-backbone decoy"));
       if (c.has("lab_tool_risk")) a.push("Lab-tool / vector element (internal break blocks to Tier 5)");
       if (c.has("negative_control") || k === "control" || k === "negative_control") a.push(B("Matches a negative-control element"));
+      if (c.has("short_n_donor")) a.push(B("Donor contig is a short N-heavy fragment (<500 bp with ≥25% N or <150 non-N bp)"));
       if (c.has("other_species")) a.push(`Element of ${c.contig?.info?.Organism ?? "another species"} not marked as a human-cell tool`);
       if (c.has("organism_background")) a.push(B("Unexpected bulk kitome/organism DNA detected in sample"));
       if (c.has("flora_chimera_risk")) a.push("Expected sample flora present (elevated chimera risk; verify with single-molecule read)");

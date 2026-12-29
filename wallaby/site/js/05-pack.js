@@ -10,7 +10,17 @@ const groupDigits = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
 const filled = (template, numbers) => { if (template.startsWith("\u0003")) return template.slice(1); let at = 0; return template.replace(/[\u0001\u0002]/g, mark => (mark === "\u0001" ? String(numbers[at++]) : groupDigits(numbers[at++]))); };
 const stretches = numbers => { const out = []; let at = 0; for (let place = 0; place < numbers.length; place += 2) { const first = at + numbers[place]; at = first + numbers[place + 1]; out.push([first, at]); } return out; };
 const RANKED = { low: 0, medium: 1, high: 2 };
-const TIER_LABELS = { 1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak" };
+const TIER_LABELS_V4 = { 1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak" };
+const TIER_LABELS = { 1: "Tier 1 · Complete", 2: "Tier 2 · Strong", 3: "Tier 3 · Moderate", 4: "Tier 4 · Low", 5: "Tier 5 · Blocked" };
+function tierLabelsOf(doc) {
+  const mt = doc?.meta?.tiers;
+  if (Array.isArray(mt) && mt.length) {
+    const out = {};
+    for (const e of mt) if (e && typeof e.tier === "number" && e.label) out[e.tier] = e.label;
+    if (Object.keys(out).length) return out;
+  }
+  return doc?.meta?.tier_schema >= 5 ? TIER_LABELS : TIER_LABELS_V4;
+}
 
 // The columns of one table of the packed document. A column is dense (a value for each row, the rows that lack it listed in `m`) or sparse (`s`: the rows that have it).
 class PackedTable {
@@ -59,7 +69,7 @@ class PackedTable {
 // What an insertion is when it only adds up its places (`members`), as wallaby/pack.py's `derived` says it
 const DERIVED_FROM_PLACES = {
   rank: (members, at) => at + 1,
-  tier_label: (members, at, row) => TIER_LABELS[row.tier] ?? null,
+  tier_label: (members, at, row, labels = TIER_LABELS) => labels[row.tier] ?? null,
   chr: members => members[0].chr ?? null,
   start: members => Math.min(...members.map(each => each.start)),
   stop: members => Math.max(...members.map(each => each.stop)),
@@ -83,7 +93,7 @@ function inflate(doc) {
   const box = doc?.pack;
   if (!box) return doc;
   if (box.v !== PACK_FORMAT) throw new Error(`these results are packed in form ${box.v}, which this page does not read (it reads form ${PACK_FORMAT}): the page and wallaby/pack.py are of different versions`);
-  const words = box.texts, out = { ...doc };
+  const words = box.texts, tierLabels = tierLabelsOf(doc), out = { ...doc };
   delete out.pack;
   out.samples = (doc.samples ?? []).map(sample => {
     if (!sample.mean_of_contigs) return sample;
@@ -185,7 +195,7 @@ function inflate(doc) {
     transfer._m = members;
     for (const { name, others, missing } of follows) {
       if (DERIVED_LATE.has(name)) continue;
-      if (others.has(index)) transfer[name] = others.get(index); else if (!missing.has(index)) transfer[name] = DERIVED_FROM_PLACES[name](members, index, transfer);
+      if (others.has(index)) transfer[name] = others.get(index); else if (!missing.has(index)) transfer[name] = DERIVED_FROM_PLACES[name](members, index, transfer, tierLabels);
     }
     return transfer;
   });

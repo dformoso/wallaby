@@ -33,7 +33,7 @@ function crossOf(human, donor) {
 const GROUPS = {
   chimeric: { title: "Chimeric reads", one: "One read crosses straight from host into donor", many: "chimeric" },
   hybrid: { title: "Hybrid pairs", one: "One mate on host, one on donor", many: "hybrid" },
-  human2: { title: "Both on human", one: "Both mates on host; one also matches donor", many: "both on human" },
+  human2: { title: "Both on host", one: "Both mates on host; one also matches donor", many: "both on host" },
   donor2: { title: "Both on donor", one: "Both mates on donor; one also matches host", many: "both on the donor" },
   other: { title: "Other pairs", one: "Crosses between genomes elsewhere", many: "other" },
 };
@@ -308,29 +308,6 @@ const byOverhang = (a, b) => overhangOf(b.pair) - overhangOf(a.pair) || Number(B
 // ---------- Words ----------
 
 const HOST = () => (/human|hg\d|grch|chm13|t2t/i.test(RECIP.name) ? "human" : RECIP.name);
-function matchWords([start, end, , , strand], genome) { return `${genome}: ${number(start)}–${number(end)}, ${plural(end - start + 1, "base")}${strand === "-" ? ", reverse" : ""}`; }
-// What a row says when it is pointed at. The results keep the matches of a pair without saying which of its two reads each belongs to, so only the one read that runs
-// from one genome into the other (the stored matches that follow each other along a read) is named; the rest are matches of the pair, the same ones counted once.
-function pairLines(pair, reads) {
-  const human = `${upper(HOST())}, ${reads.chr}`, label = donorLabel(reads.donor), donorOf = part => (part?.[5] ? (CONTIG.get(part[5])?.label ?? part[5]) : label), { cross } = pair, named = Boolean(cross) && !cross.unclear, used = new Set(named ? cross.parts : []), lines = [];
-  lines.push(pair.n > 1 ? `${pair.name} and ${plural(pair.n - 1, "identical copy", "identical copies")}, probably PCR duplicates` : pair.name, `${GROUPS[pair.group].title}: ${GROUPS[pair.group].one}`);
-  if (named) { const cl = donorOf(cross.donorChrom ? [0, 0, 0, 0, "+", cross.donorChrom] : cross.parts[1]); lines.push(`One read runs from ${HOST()} into ${cl} across the join: ${plural(cross.reach[0], "base")} on ${HOST()}, then ${plural(cross.reach[1], "base")} on ${cl}`); }
-  else if (cross) lines.push(`One read runs from ${HOST()} into ${label} across the join, but the stored matches fit together in more than one way: which two make that read is not known`);
-  const counted = new Map();
-  for (const part of pair.human) if (!used.has(part)) { const text = matchWords(part, human); counted.set(text, (counted.get(text) ?? 0) + 1); }
-  for (const part of pair.donor) if (!used.has(part)) { const text = matchWords(part, donorOf(part)); counted.set(text, (counted.get(text) ?? 0) + 1); }
-  if (pair.group === "hybrid" && !cross && pair.human.length === 1 && pair.donor.length === 1) { // one match on each genome: one for each read of the pair
-    lines.push(`One read matches ${matchWords(pair.human[0], `${HOST()}, ${reads.chr}`)}`, `Its partner matches ${matchWords(pair.donor[0], donorOf(pair.donor[0]))}`);
-  } else {
-    if (counted.size) lines.push(named ? "The pair's other matches, which the results do not tie to a read:" : "Matches of the pair (the results do not say which read each is of):");
-    for (const [text, times] of counted) lines.push(times > 1 ? `${text}, matched ${times} times` : text);
-    if ([...counted.values()].some(times => times > 1)) lines.push("The same stretch matches more than once: a repeat, which says little about where the DNA joined.");
-  }
-  if (lines.some(text => text.endsWith(", reverse"))) lines.push("Reverse: that match is on the opposite strand.");
-  if (!pair.sure) lines.push(`Could also belong to another place in the ${HOST()} genome`);
-  else if (pair.weak) lines.push(`Weak evidence: ${pair.weak}`);
-  return lines;
-}
 function pairBrief(pair, reads) {
   const { cross } = pair, named = Boolean(cross) && !cross.unclear;
   const line2 = named ? `Split read: ${number(cross.reach[0])} bp ${HOST()} ↔ ${number(cross.reach[1])} bp ${donorShortLabel(cross.donorChrom ?? reads.donor, 20)}` : `${GROUPS[pair.group].title} — ${GROUPS[pair.group].one}`;

@@ -31,6 +31,7 @@ const CAUTION_SPEC = [
   ["unplaced_contig", "a", "5", "Unplaced, alternate, or decoy scaffold (chrUn_*, *_random/*_alt/*_fix/*_decoy, HLA-*, GL*, KI*)."],
   ["masked_patch", "a", "5", "Donor|host|donor sandwich (L>R, start≥R−5, stop≤L+5, 0 discordant)."],
   ["clipped_mates", "a", "5", "Unresolved; ≥50% of ≥3 unique hybrid-pair host parts clipped ≥5 bp both ends."],
+  ["short_n_donor", "a", "5", "Short (<500 bp) donor contig with ≥25% N or <150 non-N bp."],
   ["contig_unverified", "a", "5", "Assembled contig lacks full support (≥5 frags, both flanks, ≥0.90 consensus, DB hit)."],
   ["long_homology_cap", "a", "5", "Shared microhomology >20 bp at join (beyond MMEJ)."],
   ["chimera_dup", "a", "5", "Single-sample PCR dup (>4× reads/frags, ≥2 frags) at 1 host start."],
@@ -106,7 +107,7 @@ function mHero(m, host) {
   const kindOrder = [...K_META.map(([k]) => k).filter(k => (m.byKind.get(k) ?? 0) > 0), ...[...m.byKind.keys()].filter(k => (m.byKind.get(k) ?? 0) > 0 && !K_META.some(([km]) => km === k))];
   const tiles = [
     ["Host & library", GENOME ? `${host} · ${fixed(GENOME / 1e9, 2)} Gb` : host, `${META.library === "rna" ? "RNA-seq" : "WGS (DNA)"} · ${RECIP.chromosomes.length ? plural(RECIP.chromosomes.length, "contig") : "ref"}`],
-    ["Donor panel", plural(m.donorTotal, "sequence"), MULTI || m.donorTotal > 1 ? kindOrder.map(k => `${number(m.byKind.get(k) ?? 0)} ${k.replaceAll("_", " ")}`).join(", ") : `${DONOR.name} (${distance(DONOR.length)})`],
+    ["Donor panel", plural(m.donorTotal, "sequence"), MULTI || m.donorTotal > 1 ? kindOrder.map(k => `${number(m.byKind.get(k) ?? 0)} ${kindName(k).toLowerCase()}`).join(", ") : `${DONOR.name} (${distance(DONOR.length)})`],
     ["Cohort", `${number(m.done.length)} / ${number(m.target)}`, m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
     ["Median depth", m.medDepth || (META.library === "rna" ? "RNA-seq" : "pending"), m.medDepth ? "explicit / R1+R2 / est." : "pending reads"],
   ];
@@ -115,7 +116,7 @@ function mHero(m, host) {
 }
 
 function mPipe(m, host) {
-  const st = [["1. Fetch/stream", "SRA or FASTQ", "aria2c · 250 MB slices", "tint", "line-2"], ["2. K-mer gate", "CPU / CUDA GPU", "Drops ~99% non-donor", "tint", "line-2"], ["3. Trim (fastp)", "LEAD/TRAIL:3", "SLIDE 4:20 · min 10", "tint", "line-2"], ["4. Donor align", "bwa -T 20", "bwa-mem2 ungated", "donor-ground", "donor"], ["5. Host align", `→ ${short(host, 8)}`, "bwa (>1 GB) · no EBV", "human-ground", "human"], ["6. Call & rank", "E-value + proof", "Gate · 5 tiers", "tint-2", "edge"]];
+  const st = [["1. Fetch/stream", "SRA or FASTQ", "aria2c · 250 MB slices", "tint", "line-2"], ["2. K-mer gate", "CPU / CUDA GPU", "Drops ~99% non-donor", "tint", "line-2"], ["3. Quality trim (fastp)", "Adapters, poly-G, Q20", "min length 10 bp", "tint", "line-2"], ["4. Donor align", "bwa -T 20", "bwa-mem2 ungated", "donor-ground", "donor"], ["5. Host align", `→ ${short(host, 8)}`, "bwa (>1 GB) · no EBV", "human-ground", "human"], ["6. Call & tier", "E-value + proof", "Gate · 5 tiers", "tint-2", "edge"]];
   const flow = mD(920, 108, "6-stage pipeline flowchart", st.flatMap(([a, b, c, bg, bd], i) => { const x = 8 + i * 152; return [["r", x, 12, 136, 82, bg, bd, { rx: 8 }], ["t", x + 68, 38, a, "m-sb", "middle"], ["t", x + 68, 58, b, "m-ss", "middle"], ["t", x + 68, 76, c, "m-sm", "middle"], i < 5 ? ["l", x + 138, 53, x + 150, 53, "edge", mArr("ma-p")] : null]; }), "", "ma-p");
   const rows = [["Sequenced pairs", m.seq, "ink-3"], ["Donor-touching pairs", m.touch, "donor"], ["Crossing pairs (in loci)", m.cross, "human"], ["Candidate loci", LOCI.length, "t4"], ["Merged transfers", TRANSFERS.length, "t3"], ["Held back (gate/proof)", m.held, "warn"], ["Tier 1–2 (Complete + Strong)", m.t12, "t1"]];
   const lmax = Math.log10(Math.max(1, ...rows.map(r => r[1])) + 1);
@@ -142,21 +143,21 @@ function mDonors(m) {
   const cat = mD(760, 72, "Donor library counts by category", [["t", 20, 19, `${plural(m.donorTotal, "donor sequence")} in this run`, "m-sb"], ...(segs.length ? segs.flatMap(g => [["r", g.x, 28, Math.max(1, g.w - 1.5), 22, g.v], g.w >= g.pw + 6 ? ["r", g.x + g.w / 2 - g.pw / 2, 32, g.pw, 14, "rgb(0 0 0 / 0.56)"] : null, g.w >= g.pw + 6 ? ["t", g.x + g.w / 2, 42.5, g.txt, "m-pt", "middle"] : null]) : [["bt", 20, 28, 720, 22, "line-2", "", { tx: "No donor contigs", tc: "m-ss" }]]), ["t", 20, 65, "Exact counts and shares shown in the legend below.", "m-sm"]]);
   const ds = { "stroke-dasharray": "3 2", tx: "NNNNNN", tc: "m-sb m-mono-svg" };
   const mask = mD(760, 162, "Shared 25-mer masking schematic", [
-    ["t", 20, 20, "Strict kinds (virus, bacterial_te, vector, control) — 0 shared 25-mers remain", "m-sb"],
+    ["t", 20, 20, "Strict kinds (virus, bacterial MGE, foreign TE, negative control) — 0 shared 25-mers", "m-sb"],
     ["r", 20, 30, 290, 26, "donor-ground", "donor", { rx: 4 }], ["bt", 128, 30, 74, 26, "human-ground", "human", { tx: "25-mer" }], ["t", 74, 47, "unique", "m-ss", "middle"], ["t", 256, 47, "unique", "m-ss", "middle"],
     ["l", 322, 43, 368, 43, "edge", mArr("ma-m")],
     ["r", 380, 30, 356, 26, "donor-ground", "donor", { rx: 4 }], ["bt", 508, 30, 86, 26, "tint-2", "edge", ds], ["t", 444, 47, "unique", "m-ss", "middle"], ["t", 666, 47, "unique", "m-ss", "middle"],
-    ["t", 20, 92, "shared_te — keeps unique/low-copy shared bases for RepeatMasker scoring", "m-sb"],
+    ["t", 20, 92, "Human TE control / shared TEs — keeps unique/low-copy bases for RepeatMasker scoring", "m-sb"],
     ["r", 20, 102, 290, 26, MX("k-shared", 16), "k-shared", { rx: 4 }], ["bt", 72, 102, 82, 26, "human-ground", "human", { tx: "dust / ≥50×", tc: "m-ss" }], ["bt", 190, 102, 76, 26, MX("k-shared", 28), "k-shared", { tx: "low-copy", tc: "m-ss" }],
     ["l", 322, 115, 368, 115, "edge", mArr("ma-m")],
     ["r", 380, 102, 356, 26, MX("k-shared", 16), "k-shared", { rx: 4 }], ["bt", 436, 102, 86, 26, "tint-2", "edge", ds], ["bt", 584, 102, 104, 26, MX("ok", 20), "ok", { tx: "kept & scored" }],
     ["t", 20, 152, "Ref: hg38.analysisSet.noEBV + hs1 (T2T-CHM13v2), k = 25, dust = 2.0, high-copy = 50.", "m-sm"],
   ], "", "ma-m");
-  return mSec("m-donors", "2. Donor panel & shared 25-mer masking", "Human-like stretches inside viruses, vectors, and bacterial-only TEs are masked to N so human DNA cannot mimic donor DNA.", cat,
+  return mSec("m-donors", "2. Donor panel & shared 25-mer masking", "Human-like stretches inside viruses, vectors, and bacterial MGEs are masked to N so human DNA cannot mimic donor DNA.", cat,
     h("div", { class: "m-row" }, present.map(([k, lbl, v]) => { const n = m.byKind.get(k) ?? 0; return h("span", { class: "m-leg" }, h("i", { class: "m-dot", style: { background: V(v) } }), `${lbl}: `, bold(number(n)), ` (${percent(n / tot)})`); })),
     mask, mFold("Masking drop thresholds & iterative bwa note", h("ul", { class: "plain small" },
-      mLI("Strict kinds: ", "0 shared 25-mers left. Drops bacterial_te >50% masked; virus/vector/control share >2% or >50% masked."),
-      mLI("shared_te: ", "masks only dust≥2.0 or ≥50 copies; drops share >50% or >70% masked."),
+      mLI("Strict kinds: ", "0 shared 25-mers left. Drops bacterial MGE >50% masked; virus/vector/negative control share >2% or >50% masked."),
+      mLI("Human TE control / shared TEs: ", "masks only dust≥2.0 or ≥50 copies; drops share >50% or >70% masked."),
       mLI("Builders: ", "exact 25-mer masking by default; optional iterative short-read masking (150 bp, step 100, ≥35 bp, ≤10% mismatch)."))));
 }
 
@@ -264,7 +265,7 @@ function mTiers() {
     ["l", 136, 105, 162, 105, "edge", mArr("ma-t")],
     ["r", 166, 56, 174, 98, "donor-ground", "t5", { rx: 8 }], ["t", 253, 78, "Hard gate or proof fail?", "m-sb", M], ["t", 253, 96, "vector · neg. ctrl · NUMT", "m-sm", M], ["t", 253, 112, "chrM · repeat · unplaced", "m-sm", M], ["t", 253, 128, "<35 bp reach · donor absent", "m-sm", M],
     ["l", 253, 154, 253, 176, "t5", mArr("ma-t")], ["t", 261, 169, "FAIL", "m-sm"],
-    ["r", 166, 180, 174, 48, "tint", "t5", { rx: 8, "stroke-width": 2 }], ["t", 253, 200, LABELS[5], "m-sb", M], ["t", 253, 217, "quarantined · reads kept if held", "m-sm", M],
+    ["r", 166, 180, 174, 48, "tint", "t5", { rx: 8, "stroke-width": 2 }], ["t", 253, 200, LABELS[5], "m-sb", M], ["t", 253, 217, "4 buckets · reads kept if held", "m-sm", M],
     ["l", 340, 105, 368, 105, "ok", mArr("ma-t")], ["t", 354, 97, "PASS", "m-sm", M],
     ["r", 372, 74, 120, 62, "tint-2", "edge", { rx: 8 }], ["t", 432, 100, `E < α (${a})?`, "m-sb", M], ["t", 432, 118, "Above chance", "m-sm", M],
     ["l", 432, 136, 432, 176, "edge", mArr("ma-t")], ["t", 440, 161, "NO", "m-sm"],
@@ -289,11 +290,11 @@ function mAddons() {
   const M = "middle", px = 54, py = 20, pw = 660, ph = 132, xOf = i => px + i * (pw / 4), yOf = p => py + ph - (p / 100) * ph;
   const pts = [[0, "5% VAF", 0.4, 8.2], [1, "10% VAF", 5.4, 32.7], [2, "20% VAF", 37.7, 76.6], [3, "30% VAF", 72.1, 94.0], [4, "50% clonal", 97.2, 99.6]];
   const poly = idx => pts.map(([i, , a, b]) => `${xOf(i).toFixed(0)},${yOf(idx ? b : a).toFixed(1)}`).join(" ");
-  const svg = mD(760, 184, "Bulk 37.3x WGS sensitivity vs clonal founding heterozygous insertion", [
+  const svg = mD(760, 190, "Bulk 37.3x WGS sensitivity vs clonal founding heterozygous insertion", [
     ...[0, 25, 50, 75, 100].flatMap(p => [["l", px, yOf(p), px + pw, yOf(p), "line"], ["t", px - 8, yOf(p) + 4, `${p}%`, "m-sm m-num", "end"]]),
     s("polyline", { points: poly(1), fill: "none", stroke: "var(--t2)", "stroke-width": 2, "stroke-dasharray": "4 2" }),
     s("polyline", { points: poly(0), fill: "none", stroke: "var(--t1)", "stroke-width": 2.4 }),
-    ...pts.flatMap(([i, lbl, t1, t2]) => [["c", xOf(i), yOf(t1), 4, "t1"], ["t", xOf(i), yOf(t1) - 8, `${t1}%`, "m-ss m-num", M], ["c", xOf(i), yOf(t2), 3.2, "t2"], ["t", xOf(i), py + ph + 16, lbl, "m-ss", M]]),
+    ...pts.flatMap(([i, lbl, t1, t2]) => [["c", xOf(i), yOf(t1), 4, "t1"], ["t", xOf(i), yOf(t1) - 8, `${t1}%`, "m-ss m-num", M], ["c", xOf(i), yOf(t2), 3.2, "t2"], ["t", xOf(i), py + ph + 20, lbl, "m-ss", M]]),
     ["t", px + 8, py + 14, "Solid: ≥5 split (high support) · Dashed: ≥3 split (moderate support)", "m-sm"],
   ]);
   const rows = [
@@ -363,7 +364,7 @@ function mAgeing() {
       mLI("A3 Ceiling: ", "Exact Garwood UB (2.996 / N_eff at k=0), or Zech background-adjusted bound if raw neg-ctrl alarms > 0."),
       mLI("B1 Sensitivity: ", "limit / (1 − p_loss) at 15% (×1.18) & 50% (×2.0) vs 0.10 (driver) & 0.01 (paracrine/SASP)."),
       mLI("B2 Baseline: ", "GENCODE v50 hg38 (2.93 Gb, excl. 26 CH drivers): 0.86% constrained exons (3,140 gnomAD v4.1 genes), 5.04% other exons, 64.81% introns, 29.30% intergenic (14.51% within-exon)."))),
-    h("div", { class: "m-row" }, h("a", { href: address("ageing") }, "Open Ageing verdict tab →")));
+    h("div", { class: "m-row" }, h("a", { href: address("ageing") }, "Open Ageing tab →")));
 }
 
 function mTrapSvg(k) {
@@ -386,7 +387,7 @@ function mTraps() {
     ["2. Few pairs count", 1, ["short_mates"], "Human mate <30 bp or >50 bp outside locus, or donor mate <30 bp."],
     ["3. Donor absent", 2, ["donor_absent"], "Per sample: ≥3 frags yet >2× strong donor reads (AS≥30)."],
     ["4. Double-clipped mates", 3, ["clipped_mates"], "Unresolved; ≥50% of ≥3 unique host parts clipped ≥5 bp both ends."],
-    ["5. Masked donor repeat patch", 4, ["masked_patch"], "Donor|host|donor sandwich (L>R, start≥R−5, stop≤L+5, 0 discordant)."],
+    ["5. Masked patch & N-heavy donor", 4, ["masked_patch", "short_n_donor"], "Donor|host|donor sandwich (0 discordant), or <500 bp donor with ≥25% N / <150 non-N bp."],
     ["6. Vector-priority split-vote", 5, ["lab_vector"], "≥40% vector votes & >non-vector top, vector split≥2, or plasmid internal break."],
     ["7. Repeat / chrM / unplaced", 6, ["low_uniqueness", "mitochondrial", "unplaced_contig"], "<50% unique, chrM/MT, or unplaced/alt/decoy scaffolds."],
     ["8. Human TE, NUMT & control", 7, ["known_human_te_site", "numt_paralog", "negative_control"], "Shared TE inside repeat, mtDNA→NUMT (MT*P*), or negative control."],

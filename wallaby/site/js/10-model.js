@@ -8,7 +8,7 @@ const DEFAULT_TIERS = [
   { tier: 2, label: LABELS[2], rule: "Both ends base-resolved (≥2 split each, ≥1 pair), ≥5 junction frags (≥2 split) + ≥2 pairs, or 1-mol verified HiFi/duplex" },
   { tier: 3, label: LABELS[3], rule: "Incomplete: ≥3 junction frags (≥2 split) only, ≥5 pairs only, or verified assembled contig" },
   { tier: 4, label: LABELS[4], rule: "Clean biological call passing all gates (<3 frags & <5 pairs, or within chance)" },
-  { tier: 5, label: LABELS[5], rule: "Failed hard gate (vector, neg. control, NUMT, repeat, chrM, unplaced, artifact) or proof floor" },
+  { tier: 5, label: LABELS[5], rule: "Blocked into 4 buckets: Decoy / Vector, Compartment / Paralog, Repeat / Artifact, or Unproven junction" },
 ];
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
@@ -57,6 +57,12 @@ function tierBullets(tier) {
   if (tier === 2) return [`Both ends resolved (≥2 split each, ≥${number(cs)} frags, ≥1 pair)`, `Or ≥${number(hf)} junction frags (≥2 split) + ≥2 pairs, or 1-mol HiFi/duplex`];
   if (tier === 3 && (cs !== 3 || hf !== 5)) return [`Incomplete: ≥${number(cs)} frags (≥2 split) only, ≥${number(cs + 2)} pairs only, or verified assembled contig`];
   if (tier === 4 && cs !== 3) return [`Clean call passing all gates (<${number(cs)} frags & <${number(cs + 2)} pairs, or E ≥ α)`];
+  if (tier === 5) return [
+    "Decoy / Vector (lab vector, plasmid backbone, negative control)",
+    "Compartment / Paralog (NUMT, chrM, unplaced scaffold, known human TE, donor absent)",
+    "Repeat / Artifact (<50% unique, short N-heavy donor, masked patch, clipped mates, >20 bp homology, chimera, kitome, index-hop)",
+    "Unproven junction (overhang <35 bp or mates <30 bp)",
+  ];
   const rule = tierInfo(tier).rule;
   return rule ? [upper(rule)] : [];
 }
@@ -64,165 +70,8 @@ const tierTip = (tier, extra = "") => [tierInfo(tier).label, ...tierBullets(tier
 
 // ---------- Taking a document in ----------
 
-const LIVE_DONOR_ALIASES = {
-  "NC_001802.1": ["K03455.1", 454],
-  "gnl|uv|J02400.1:1-5243-49": ["NC_001669.1", 0],
-  "gnl|uv|J02459.1:1-48502-49": ["NC_001416.1", 0],
-  "NC_075191.1": ["J04353.1", 0],
-  "NC_075233.1": ["M12732.1", 0],
-  "NC_075269.1": ["X74479.1", 0],
-  "NC_075270.1": ["X74481.1", 0],
-  "NC_001405.1": ["AC_000007.1", 0],
-};
-
-function canonicalizeDocDonors(doc) {
-  if (!doc || typeof doc !== "object") return doc;
-  const hit = n => Boolean(n && Object.prototype.hasOwnProperty.call(LIVE_DONOR_ALIASES, n));
-  const hasAlias = (doc.donor?.contigs ?? []).some(c => hit(c?.name))
-    || (doc.transfers ?? []).some(t => hit(t?.virus) || Object.keys(t?.viruses ?? {}).some(hit))
-    || (doc.loci ?? []).some(l => hit(l?.virus) || Object.keys(l?.viruses ?? {}).some(hit))
-    || (doc.screen?.cells ?? []).some(c => hit(c?.donor));
-  if (!hasAlias) return doc;
-  const canon = n => (hit(n) ? LIVE_DONOR_ALIASES[n][0] : n);
-  const offOf = n => (hit(n) ? LIVE_DONOR_ALIASES[n][1] : 0);
-  const remapBp = bp => {
-    if (!bp || !hit(bp.donor_chrom)) return bp;
-    const [target, off] = LIVE_DONOR_ALIASES[bp.donor_chrom];
-    return { ...bp, donor_chrom: target, ...(typeof bp.donor === "number" ? { donor: bp.donor + off } : {}) };
-  };
-  const remapVotes = map => {
-    const out = {};
-    for (const [k, v] of Object.entries(map)) {
-      const ck = canon(k);
-      out[ck] = (out[ck] ?? 0) + (Number(v) || 0);
-    }
-    return out;
-  };
-  const dedupNamed = arr => {
-    if (!Array.isArray(arr) || !arr.length) return { list: arr, dropped: [] };
-    const present = new Set(arr.map(x => x?.name).filter(Boolean));
-    const seen = new Set(), list = [], dropped = [];
-    for (const item of arr) {
-      const name = item?.name;
-      if (!name) { list.push(item); continue; }
-      if (hit(name)) {
-        const target = canon(name);
-        if (present.has(target) || seen.has(target)) { dropped.push(item); continue; }
-        seen.add(target);
-        list.push({ ...item, name: target });
-      } else if (!seen.has(name)) {
-        seen.add(name);
-        list.push(item);
-      } else {
-        dropped.push(item);
-      }
-    }
-    return { list, dropped };
-  };
-  if (doc.donor?.contigs?.length) {
-    const { list, dropped } = dedupNamed(doc.donor.contigs);
-    if (dropped.length) {
-      doc.donor.contigs = list;
-      if (typeof doc.donor.total_contigs === "number") doc.donor.total_contigs = Math.max(list.length, doc.donor.total_contigs - dropped.length);
-      if (doc.donor.library_counts) {
-        for (const c of dropped) if (c?.kind && typeof doc.donor.library_counts[c.kind] === "number") doc.donor.library_counts[c.kind] = Math.max(0, doc.donor.library_counts[c.kind] - 1);
-      }
-    }
-  }
-  if (doc.library?.length) doc.library = dedupNamed(doc.library).list;
-  if (doc.screen) {
-    if (doc.screen.donors?.length) doc.screen.donors = dedupNamed(doc.screen.donors).list;
-    const sampleSets = new Map();
-    if (doc.screen.cells?.length) {
-      const merged = new Map();
-      for (const cell of doc.screen.cells) {
-        const donor = canon(cell.donor), key = `${donor}\0${cell.sample}`;
-        const prev = merged.get(key);
-        if (prev) {
-          prev.reads = (prev.reads ?? 0) + (cell.reads ?? 0);
-          prev.weak = (prev.weak ?? 0) + (cell.weak ?? 0);
-          prev.per_million = (prev.per_million ?? 0) + (cell.per_million ?? 0);
-          prev.insertions = (prev.insertions ?? 0) + (cell.insertions ?? 0);
-        } else {
-          merged.set(key, { ...cell, donor });
-        }
-        let ss = sampleSets.get(donor);
-        if (!ss) { ss = new Set(); sampleSets.set(donor, ss); }
-        ss.add(cell.sample);
-      }
-      doc.screen.cells = [...merged.values()];
-    }
-    if (doc.screen.by_donor?.length) {
-      const merged = new Map();
-      for (const row of doc.screen.by_donor) {
-        const donor = canon(row.donor);
-        const prev = merged.get(donor);
-        if (prev) {
-          prev.reads = (prev.reads ?? 0) + (row.reads ?? 0);
-          prev.insertions = (prev.insertions ?? 0) + (row.insertions ?? 0);
-          prev.samples = sampleSets.has(donor) ? sampleSets.get(donor).size : Math.max(prev.samples ?? 0, row.samples ?? 0);
-        } else {
-          merged.set(donor, { ...row, donor, ...(sampleSets.has(donor) ? { samples: sampleSets.get(donor).size } : {}) });
-        }
-      }
-      doc.screen.by_donor = [...merged.values()];
-    }
-  }
-  for (const sample of doc.samples ?? []) {
-    const contigs = sample.donor_depth?.contigs;
-    if (!contigs?.length) continue;
-    const merged = new Map();
-    for (const c of contigs) {
-      const name = canon(c.name), isCanon = name === c.name;
-      const prev = merged.get(name);
-      if (prev) {
-        const reads = (prev.reads ?? 0) + (c.reads ?? 0);
-        const strong = (prev.strong ?? 0) + (c.strong ?? 0);
-        merged.set(name, isCanon ? { ...c, name, reads, strong } : { ...prev, name, reads, strong });
-      } else {
-        merged.set(name, isCanon ? c : { ...c, name });
-      }
-    }
-    sample.donor_depth.contigs = [...merged.values()];
-  }
-  for (const loc of doc.loci ?? []) {
-    if (loc.viruses) loc.viruses = remapVotes(loc.viruses);
-    if (loc.virus) loc.virus = canon(loc.virus);
-    if (loc.breakpoints) loc.breakpoints = loc.breakpoints.map(remapBp);
-    if (loc.breakpoint) loc.breakpoint = remapBp(loc.breakpoint);
-    if (loc.detail?.length) {
-      loc.detail = loc.detail.map(row => {
-        if (!Array.isArray(row) || row.length < 5 || !Array.isArray(row[3])) return row;
-        let changed = false;
-        const dparts = row[3].map(part => {
-          if (Array.isArray(part) && part.length >= 6 && hit(part[5])) {
-            changed = true;
-            const off = offOf(part[5]);
-            return [part[0] + off, part[1] + off, part[2], part[3], part[4], canon(part[5])];
-          }
-          return part;
-        });
-        return changed ? [row[0], row[1], row[2], dparts, ...row.slice(4)] : row;
-      });
-    }
-  }
-  for (const tr of doc.transfers ?? []) {
-    if (tr.viruses) {
-      tr.viruses = remapVotes(tr.viruses);
-      const top = Object.entries(tr.viruses).sort((a, b) => b[1] - a[1])[0]?.[0];
-      if (top) tr.virus = top;
-    } else if (tr.virus) {
-      tr.virus = canon(tr.virus);
-    }
-    if (tr.joins) tr.joins = tr.joins.map(remapBp);
-    if (tr.breakpoint) tr.breakpoint = remapBp(tr.breakpoint);
-  }
-  return doc;
-}
-
 function adopt(packed) {
   const doc = inflate(packed); // a packed document (05-pack.js) becomes the rows that the rest of the page reads; any other is as it is
-  canonicalizeDocDonors(doc);
   if (window.__boot) window.__boot.inflated = Math.round(performance.now()); // for whoever measures how long the page takes to open
   DOC = doc;
   META = doc.meta ?? {};
@@ -314,17 +163,6 @@ const AGE_GROUPS = [
   { key: "20-39", label: "20–39", min: 20, max: 40 },
   { key: "40-59", label: "40–59", min: 40, max: 60 },
   { key: "60-79", label: "60–79", min: 60, max: 80 },
-  { key: "80+", label: "80+", min: 80, max: Infinity },
-];
-const AGE_DECADES = [
-  { key: "0-9", label: "0–9", min: 0, max: 10 },
-  { key: "10-19", label: "10–19", min: 10, max: 20 },
-  { key: "20-29", label: "20–29", min: 20, max: 30 },
-  { key: "30-39", label: "30–39", min: 30, max: 40 },
-  { key: "40-49", label: "40–49", min: 40, max: 50 },
-  { key: "50-59", label: "50–59", min: 50, max: 60 },
-  { key: "60-69", label: "60–69", min: 60, max: 70 },
-  { key: "70-79", label: "70–79", min: 70, max: 80 },
   { key: "80+", label: "80+", min: 80, max: Infinity },
 ];
 const AGE_REJECT_RE = /\b(?:bp|bc|bce|ago|century|passage|div|unclear|unknown|gestat\w*|pcw|embryo\w*|fetal|foetal|na|none|null)\b|in vitro/i;
@@ -478,7 +316,7 @@ const MOD_ORDER = ["bulk", "clonal", "hifi", "ont", "wga"], MOD_LABEL = { bulk: 
 const CTX_ORDER = ["mucosal", "oral", "inflamed", "intracellular", "other"], CTX_LABEL = { mucosal: "Mucosal", oral: "Oral", inflamed: "Inflamed", intracellular: "Intracellular", other: "Other" };
 const activeModKeys = () => { const have = new Set(SAMPLE_MOD.values()); return HAS_MODALITIES ? MOD_ORDER.filter(k => CORE_MODS.includes(k) || have.has(k)) : [...have]; };
 const activeCtxKeys = () => (HAS_CONTEXTS ? CTX_ORDER : [...new Set(SAMPLE_CTX.values())]);
-const PROOF_ORDER = ["longread", "meth_ok", "assembled"], PROOF_LABEL = { longread: "Long-read", meth_ok: "5mC ✓", assembled: "Assembled" }, PROOF_TIPS = { longread: "Spanned by ≥1 uninterrupted single-molecule long read", meth_ok: "Host-concordant mammalian 5mC CpG methylation", assembled: "Ref-free assembled overhang contig from .wra.cram" };
+const PROOF_ORDER = ["longread", "meth_ok", "assembled"], PROOF_LABEL = { longread: "Long-read", meth_ok: "5mC ✓", assembled: "Assembled" }, PROOF_TIPS = { longread: "Spanned by ≥1 uninterrupted single-molecule long read", meth_ok: "Host-concordant mammalian 5mC CpG methylation", assembled: "Reference-free contig assembled from saved archives" };
 const cleanCsv = (r, order, present) => {
   const t = csvOf(r).filter(k => order.includes(k));
   return !t.length || (present?.length && present.every(k => t.includes(k))) ? "" : t.sort((a, b) => order.indexOf(a) - order.indexOf(b)).join(",");
@@ -500,7 +338,7 @@ function transferProofs(t) {
 }
 const proofMatches = (t, w) => { if (!w) return true; const p = transferProofs(t); return String(w).split(",").some(k => p.includes(k)); };
 const TSD_ORDER = ["tsd", "one_end", "none"],
-  TSD_LABEL = { tsd: "TSD (both ends)", one_end: "1 end (LTR/TIR)", none: "None" },
+  TSD_LABEL = { tsd: "TSD (both ends)", one_end: "Element end (no TSD)", none: "No TSD / end" },
   TSD_TIPS = {
     tsd: "Target site duplication observed (1–30 bp host duplication across both resolved insertion ends)",
     one_end: "One outer LTR or TIR element terminus resolved (TSD requires both ends)",
@@ -547,101 +385,6 @@ function sampleDepthX(s) {
 function formatDepthX(s) {
   const d = s && typeof s === "object" && "x" in s ? s : typeof s === "string" ? SAMPLE_DEPTH.get(s) ?? sampleDepthX(BY_SAMPLE.get(s)) : SAMPLE_DEPTH.get(s?.name) ?? sampleDepthX(s);
   return d ? `${d.exact ? "" : "~"}${d.x >= 10 ? Math.round(d.x) : fixed(d.x, 1)}×` : "";
-}
-
-function logGamma(z) {
-  const c = [676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
-  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
-  let x = 0.99999999999980993;
-  const zm = z - 1;
-  for (let i = 0; i < c.length; i++) x += c[i] / (zm + i + 1);
-  const t = zm + c.length - 0.5;
-  return 0.5 * Math.log(2 * Math.PI) + (zm + 0.5) * Math.log(t) - t + Math.log(x);
-}
-
-function betacf(a, b, x) {
-  const maxIt = 200, eps = 3e-7, fpMin = 1e-30;
-  const qab = a + b, qap = a + 1, qam = a - 1;
-  let c = 1, d = 1 - qab * x / qap;
-  if (Math.abs(d) < fpMin) d = fpMin;
-  d = 1 / d;
-  let h = d;
-  for (let m = 1; m <= maxIt; m++) {
-    const m2 = 2 * m;
-    let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
-    d = 1 + aa * d; if (Math.abs(d) < fpMin) d = fpMin;
-    c = 1 + aa / c; if (Math.abs(c) < fpMin) c = fpMin;
-    d = 1 / d; h *= d * c;
-    aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
-    d = 1 + aa * d; if (Math.abs(d) < fpMin) d = fpMin;
-    c = 1 + aa / c; if (Math.abs(c) < fpMin) c = fpMin;
-    d = 1 / d;
-    const del = d * c;
-    h *= del;
-    if (Math.abs(del - 1) < eps) break;
-  }
-  return h;
-}
-
-function betai(a, b, x) {
-  if (x <= 0) return 0;
-  if (x >= 1) return 1;
-  const bt = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
-  return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b;
-}
-
-function corrPValue(r, n) {
-  if (n < 3 || !Number.isFinite(r)) return null;
-  if (Math.abs(r) >= 1 - 1e-12) return 0;
-  const df = n - 2, t2 = (r * r * df) / (1 - r * r);
-  return clamp(betai(df / 2, 0.5, df / (df + t2)), 0, 1);
-}
-
-function averageRanks(vals) {
-  const order = vals.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
-  const ranks = new Array(vals.length);
-  for (let i = 0; i < order.length;) {
-    let j = i;
-    while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j++;
-    const avg = (i + j) / 2 + 1;
-    for (let k = i; k <= j; k++) ranks[order[k][1]] = avg;
-    i = j + 1;
-  }
-  return ranks;
-}
-
-function pearsonOf(xs, ys) {
-  const n = xs.length;
-  if (n < 2) return { r: 0, zeroVar: true, meanX: 0, meanY: 0, slope: 0, intercept: 0 };
-  let sx = 0, sy = 0;
-  for (let i = 0; i < n; i++) { sx += xs[i]; sy += ys[i]; }
-  const meanX = sx / n, meanY = sy / n;
-  let sxx = 0, syy = 0, sxy = 0;
-  for (let i = 0; i < n; i++) { const dx = xs[i] - meanX, dy = ys[i] - meanY; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
-  if (sxx <= 1e-15 || syy <= 1e-15) return { r: 0, zeroVar: true, meanX, meanY, slope: 0, intercept: meanY };
-  const slope = sxy / sxx;
-  return { r: clamp(sxy / Math.sqrt(sxx * syy), -1, 1), zeroVar: false, meanX, meanY, slope, intercept: meanY - slope * meanX };
-}
-
-function ageCorrelationStats(points) {
-  const n = points.length;
-  const group = pred => {
-    const sub = points.filter(pred);
-    const mean = sub.length ? sub.reduce((a, p) => a + p.y, 0) / sub.length : null;
-    const nonzero = sub.filter(p => p.y > 0).length;
-    return { n: sub.length, mean, nonzero };
-  };
-  const young = group(p => p.x < 40), older = group(p => p.x >= 60);
-  if (!n) return { n: 0, minX: 0, maxX: 0, meanX: 0, meanY: 0, slope: 0, slopeDecade: 0, intercept: 0, r: null, pPearson: null, rho: null, pSpearman: null, young, older, zeroVar: true };
-  const xs = points.map(p => p.x), ys = points.map(p => p.y);
-  const lin = pearsonOf(xs, ys), sp = pearsonOf(averageRanks(xs), averageRanks(ys));
-  return {
-    n, minX: Math.min(...xs), maxX: Math.max(...xs), meanX: lin.meanX, meanY: lin.meanY,
-    slope: lin.slope, slopeDecade: lin.slope * 10, intercept: lin.intercept,
-    r: lin.zeroVar ? null : lin.r, pPearson: lin.zeroVar || n < 3 ? null : corrPValue(lin.r, n),
-    rho: sp.zeroVar ? null : sp.r, pSpearman: sp.zeroVar || n < 3 ? null : corrPValue(sp.r, n),
-    young, older, zeroVar: lin.zeroVar,
-  };
 }
 
 // The library calls some viruses by the name of their file. The page writes them as people do; the other name stays in the results and the CSV, and addresses and searches understand both.
@@ -1151,7 +894,12 @@ lazyV("own", v => new Map(v.rows.map(row => [row.sample, row]))); // each sample
 lazyV("detail", v => checklistOf(v.transfer, v, true)); // the checks in words, for the page of the insertion (13-checks.js)
 // The engine's cautions, then those that the checks add; but "held back", which says the most about a call that carries it, comes first
 lazyV("flags", v => { const own = v.detail.cautions, held = own.filter(flag => flag.code === "held"), extra = (v.autoFlags ?? NONE).map(code => ({ code, text: (typeof CAUTION_HELP !== "undefined" && CAUTION_HELP.find(([c]) => c === code)?.[1]) || upper(cautionWord(code)) })); return [...held, ...(v.transfer.flags ?? []), ...extra, ...own.filter(flag => flag.code !== "held")]; });
-lazyV("flagCodes", v => (v.checks.codes.length ? (v.held ? ["held", ...v.engineCodes, ...v.checks.codes.filter(code => code !== "held")] : [...v.engineCodes, ...v.checks.codes]) : v.engineCodes)); // what the lists ask of the cautions: only the codes
+lazyV("flagCodes", v => {
+  const raw = v.checks.codes.length ? (v.held ? ["held", ...v.engineCodes, ...v.checks.codes.filter(code => code !== "held")] : [...v.engineCodes, ...v.checks.codes]) : v.engineCodes;
+  if (raw.length < 2) return raw;
+  const ord = c => (c === "held" ? -1 : HELD_RANK.has(c) ? HELD_RANK.get(c) : 999);
+  return unique(raw).sort((a, b) => ord(a) - ord(b));
+}); // what the lists ask of the cautions: only the codes, severity-sorted so hard blockers lead
 lazyV("why", v => v.transfer.why ?? []);
 lazyV("donors", v => Object.entries(v.transfer.viruses ?? { [v.donor]: v.transfer.fragments ?? 0 }).sort((a, b) => b[1] - a[1]));
 function prepare(transfer, index) {
@@ -1192,6 +940,7 @@ function prepare(transfer, index) {
   v.engineCodes = autoFlags.length ? [...rawCodes, ...autoFlags] : rawCodes;
   v.checks = checklistOf(transfer, v);
   v.tsdEnds = transferTsdEnds(transfer, v);
+  v.t5Bucket = t5Bucket(v);
   return v;
 }
 

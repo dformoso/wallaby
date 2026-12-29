@@ -298,37 +298,47 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
   host.append(controls, h("div", { class: "tablewrap heatmap-wrap" }, table));
 }
 
+function drawHBarSvg(items, { width, cls, ariaLabel, lblCap, leftMin, leftMax, leftK, rightMin, rightK, rowH = 21, barH = 14, topPad = 4 }) {
+  const maxLbl = top(items.map(it => short(it.label, lblCap).length));
+  const left = clamp(Math.round(maxLbl * leftK + 16), leftMin, leftMax);
+  const right = Math.max(rightMin, Math.ceil(top(items.map(it => it.valText.length)) * rightK + 18));
+  const plotW = Math.max(60, width - left - right), vw = Math.max(width, left + plotW + right);
+  const height = topPad + items.length * rowH + topPad;
+  const maxV = Math.max(1, top(items.map(it => it.maxBase ?? it.val)));
+  const svg = s("svg", { class: `chart ${cls}`, width: vw, height, viewBox: `0 0 ${vw} ${height}`, role: "group", "aria-label": ariaLabel });
+  items.forEach((it, i) => {
+    const y = topPad + i * rowH, barW = Math.max(3, it.val / maxV * plotW), ty = y + (barH === 13 ? 10.5 : 11);
+    const link = s("a", { href: it.href },
+      s("rect", { x: 0, y: y - 2, width: vw, height: rowH - 2, rx: 4, fill: "transparent" }),
+      s("text", { x: left - 10, y: ty, "text-anchor": "end", class: "fb-label" }, short(it.label, lblCap)),
+      s("rect", { x: left, y: y + 1, width: plotW, height: barH, rx: 4, fill: "var(--tint)" }),
+      s("rect", { x: left, y: y + 1, width: barW, height: barH, rx: 4, fill: it.fill, ...(it.opacity != null ? { "fill-opacity": it.opacity } : {}) }),
+      s("text", { x: left + plotW + 10, y: ty, class: "num fb-val" }, it.valText));
+    if (it.tip) tipOn(link, it.tip);
+    svg.append(link);
+  });
+  return svg;
+}
+
 function drawFamilyBars(barHost, filter, items, libCounts, explicitW = 0) {
   barHost.replaceChildren();
   if (!items.length) return;
   const width = explicitW > 0 ? Math.max(300, Math.floor(explicitW)) : widthOf(barHost), narrow = width < 520;
-  const maxLbl = top(items.map(each => short(each.family, narrow ? 16 : 24).length));
-  const left = clamp(Math.round(maxLbl * 7.2 + 16), 84, narrow ? 136 : 186);
-  const fmtVal = r => `${number(r.n)} (${r.samples.size} ${r.samples.size === 1 ? "sample" : "samples"})`;
-  const right = Math.max(narrow ? 88 : 118, Math.ceil(top(items.map(r => fmtVal(r).length)) * 6.8 + 18)), barH = 14, rowH = 21, topPad = 4;
-  const plotW = Math.max(60, width - left - right), vw = Math.max(width, left + plotW + right);
-  const height = topPad + items.length * rowH + 4;
-  const maxN = Math.max(1, top(items.map(each => each.n)));
-  const svg = s("svg", { class: "chart family-bars", width: vw, height, viewBox: `0 0 ${vw} ${height}`, role: "group", "aria-label": `Top ${plural(items.length, "donor family", "donor families")} by putative insertions` });
-  items.forEach((row, at) => {
-    const y = topPad + at * rowH;
+  const bars = items.map(row => {
     const famFilter = { ...filter, kind: row.kind, family: row.family };
     const totalInLib = libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size;
     const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
-    const barW = Math.max(3, row.n / maxN * plotW);
-    const link = s("a", { href: listHref(famFilter) },
-      s("rect", { x: 0, y: y - 2, width: vw, height: rowH - 2, rx: 4, fill: "transparent" }),
-      s("text", { x: left - 10, y: y + 11, "text-anchor": "end", class: "fb-label" }, short(row.family, narrow ? 16 : 24)),
-      s("rect", { x: left, y: y + 1, width: plotW, height: barH, rx: 4, fill: "var(--tint)" }),
-      s("rect", { x: left, y: y + 1, width: barW, height: barH, rx: 4, fill: KIND_FILL[row.kind] ?? "var(--edge)" }),
-      s("text", { x: left + plotW + 10, y: y + 11, class: "num fb-val" }, `${number(row.n)} (${row.samples.size} ${row.samples.size === 1 ? "sample" : "samples"})`));
-    tipOn(link, () => familyHoverLines(row.family, row.kind, [...row.donors], [
-      `${plural(row.n, "insertion")} across ${plural(row.samples.size, "sample")} (${plural(row.studies.size, "study", "studies")})`,
-      `${number(row.donors.size)} of ${number(totalInLib)} library donors hit · best ${tierWord(row.best % 9)}`,
-      topGenes.length ? `Top genes: ${topGenes.join(", ")}` : "",
-    ]));
-    svg.append(link);
+    return {
+      label: row.family, val: row.n, href: listHref(famFilter), fill: KIND_FILL[row.kind] ?? "var(--edge)",
+      valText: `${number(row.n)} (${row.samples.size} ${row.samples.size === 1 ? "sample" : "samples"})`,
+      tip: () => familyHoverLines(row.family, row.kind, [...row.donors], [
+        `${plural(row.n, "insertion")} across ${plural(row.samples.size, "sample")} (${plural(row.studies.size, "study", "studies")})`,
+        `${number(row.donors.size)} of ${number(totalInLib)} library donors hit · best ${tierWord(row.best % 9)}`,
+        topGenes.length ? `Top genes: ${topGenes.join(", ")}` : "",
+      ]),
+    };
   });
+  const svg = drawHBarSvg(bars, { width, cls: "family-bars", ariaLabel: `Top ${plural(items.length, "donor family", "donor families")} by putative insertions`, lblCap: narrow ? 16 : 24, leftMin: 84, leftMax: narrow ? 136 : 186, leftK: 7.2, rightMin: narrow ? 88 : 118, rightK: 6.8, barH: 14 });
   const kindsShown = unique(items.map(each => each.kind));
   barHost.append(svg, h("div", { class: "legend fb-legend" }, kindsShown.map(kind => h("span", null, kindDot(kind), kindName(kind)))));
 }
@@ -373,7 +383,7 @@ function drawOverviewFamilies(host, filter, rows) {
       head: ["Family", "Kind", "Donors hit", "Samples", "Studies", "Insertions", "Best", ANNOTATED ? "Top genes" : ""].filter(Boolean),
       rows: shown.map(row => {
         const famFilter = { ...filter, kind: row.kind, family: row.family };
-        const n = count(famFilter);
+        const n = KINDS.includes(row.kind) ? row.n : count(famFilter);
         const totalInLib = libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size;
         const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
         return [
@@ -411,9 +421,9 @@ function drawOverviewSignal(host, filter, rows) {
   const hasBio = KINDS.some(isBioKind), negKind = KINDS.includes("negative_control") ? "negative_control" : KINDS.includes("control") ? "control" : "";
   const bioOtherTarget = bioOtherVirus && !bioOtherNonVirus && KINDS.includes("virus") ? { ...filter, kind: "virus" } : hasBio ? { ...filter, kind: "bio" } : null;
   const ctxItems = [
-    ["Bio — outside human TE", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
-    ["Bio — inside/near human TE", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
-    ["Bio — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? `click to filter to ${kindName("virus").toLowerCase()}` : "click to filter to all biological donors"],
+    ["Biological — outside human TEs", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
+    ["Biological — inside/near human TEs", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
+    ["Biological — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? `click to filter to ${kindName("virus").toLowerCase()}` : "click to filter to all biological donors"],
     ["Other / unclassified", ctx.other, "ctx-other", KINDS.includes("donor") ? { ...filter, kind: "donor" } : null, "filter to other sequences"],
     ["Lab vectors", ctx.vec, "ctx-vec", KINDS.includes("vector") ? { ...filter, kind: "vector" } : null, "filter to lab vectors"],
     ["Negative controls", ctx.ctrl, "ctx-ctrl", negKind ? { ...filter, kind: negKind } : null, "filter to negative controls"],
@@ -442,25 +452,16 @@ function drawOverviewSignal(host, filter, rows) {
   if (!topFlags.length) {
     rightBody = h("p", { class: "muted small" }, "No cautions.");
   } else {
-    const lblCap = width < 380 ? 22 : 34;
-    const maxLbl = top(topFlags.map(([code]) => short(upper(cautionWord(code)), lblCap).length));
-    const cFmt = cnt => `${number(cnt)} (${percent(cnt / total)})`;
-    const cLeft = clamp(Math.round(maxLbl * 6.8 + 16), 92, width < 380 ? 152 : 220), cRight = Math.max(98, Math.ceil(top(topFlags.map(([, cnt]) => cFmt(cnt).length)) * 7.2 + 18)), cRowH = 21, cBarH = 13, cPlotW = Math.max(60, width - cLeft - cRight), cW = Math.max(width, cLeft + cPlotW + cRight);
-    const cSvg = s("svg", { class: "chart signal-cautions", width: cW, height: 8 + topFlags.length * cRowH, viewBox: `0 0 ${cW} ${8 + topFlags.length * cRowH}`, role: "group", "aria-label": "Top cautions across matching insertions" });
-    topFlags.forEach(([code, cnt], i) => {
-      const y = 4 + i * cRowH;
-      const barW = Math.max(3, cnt / total * cPlotW);
-      const label = upper(cautionWord(code));
-      const link = s("a", { href: listHref({ ...filter, caution: code }) },
-        s("rect", { x: 0, y: y - 2, width: cW, height: cRowH - 2, rx: 4, fill: "transparent" }),
-        s("text", { x: cLeft - 10, y: y + 10.5, "text-anchor": "end", class: "fb-label" }, short(label, lblCap)),
-        s("rect", { x: cLeft, y: y + 1, width: cPlotW, height: cBarH, rx: 4, fill: "var(--tint)" }),
-        s("rect", { x: cLeft, y: y + 1, width: barW, height: cBarH, rx: 4, fill: "var(--warn)", "fill-opacity": 0.78 }),
-        s("text", { x: cLeft + cPlotW + 10, y: y + 10.5, class: "num fb-val" }, `${number(cnt)} (${percent(cnt / total)})`));
-      tipOn(link, () => [label, `${plural(cnt, "insertion")} (${percent(cnt / total)}) — click to filter`, helpMap.get(code) ? short(helpMap.get(code), 110) : ""].filter(Boolean));
-      cSvg.append(link);
+    const bars = topFlags.map(([code, cnt]) => {
+      const label = upper(cautionWord(code)), blk = HELD_RANK.has(code);
+      return {
+        label, val: cnt, maxBase: total, href: listHref({ ...filter, caution: code }),
+        fill: blk ? "var(--t5)" : "var(--warn)", opacity: blk ? 0.88 : 0.78,
+        valText: `${number(cnt)} (${percent(cnt / total)})`,
+        tip: () => [`${label}${blk ? " (blocks)" : ""}`, `${plural(cnt, "insertion")} (${percent(cnt / total)}) — click to filter`, helpMap.get(code) ? short(helpMap.get(code), 110) : ""].filter(Boolean),
+      };
     });
-    rightBody = cSvg;
+    rightBody = drawHBarSvg(bars, { width, cls: "signal-cautions", ariaLabel: "Top cautions across matching insertions", lblCap: width < 380 ? 22 : 34, leftMin: 92, leftMax: width < 380 ? 152 : 220, leftK: 6.8, rightMin: 98, rightK: 7.2, barH: 13 });
   }
   const rightPanel = h("div", { class: "stack-s signal-panel" },
     h("h3", null, "Top cautions"),
@@ -487,16 +488,22 @@ function drawOverviewScatter(host, filter, rows) {
 
   const svg = s("svg", { class: "chart evidence-scatter", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": `Evidence map of ${plural(plotted.length, "putative insertion")}: distinct fragments versus statistical significance. Arrow keys step through points, Enter opens one.` });
 
-  // Grid & ticks
+  // Grid & ticks (drop colliding labels when narrow)
   const xTicks = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000].filter(v => Math.log10(v) <= xMaxL);
+  let lastX = -1e9;
   for (const tv of xTicks) {
     const px = xPos(tv);
+    if (px - lastX < 20) continue;
+    lastX = px;
     svg.append(s("line", { class: "grid", x1: px, x2: px, y1: topPad, y2: topPad + plotH }),
       s("text", { x: px, y: topPad + plotH + 16, "text-anchor": "middle", class: "num" }, tv >= 1000 ? `${tv / 1000}k` : String(tv)));
   }
   const yTicks = [0, 1, 2, 5, 10, 25, 50, 100, 200, 300].filter(v => Math.log1p(v) <= yMaxL);
+  let lastY = 1e9;
   for (const tv of yTicks) {
     const py = yPos(tv);
+    if (lastY - py < 14) continue;
+    lastY = py;
     svg.append(s("line", { class: "grid", x1: left, x2: left + plotW, y1: py, y2: py }),
       s("text", { x: left - 8, y: py + 4, "text-anchor": "end", class: "num" }, String(tv)));
   }
@@ -505,12 +512,12 @@ function drawOverviewScatter(host, filter, rows) {
     s("text", { x: left + plotW / 2, y: height - 8, "text-anchor": "middle", class: "sc-axis-lbl" }, "Independent supporting fragments (log scale)"),
     s("text", { x: 14, y: topPad + plotH / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${topPad + plotH / 2})`, class: "sc-axis-lbl" }, "Significance (−log₁₀ E)"));
 
-  // Alpha threshold line
+  // E-value threshold line
   const alphaY = -Math.log10(Math.max(1e-12, ALPHA));
   if (Math.log1p(alphaY) <= yMaxL) {
     const py = yPos(alphaY);
     svg.append(s("line", { class: "alpha-line", x1: left, x2: left + plotW, y1: py, y2: py }),
-      s("text", { x: left + plotW - 4, y: py - 5, "text-anchor": "end", class: "halo alpha-lbl" }, `α = ${ALPHA} significance cutoff`));
+      s("text", { x: left + plotW - 4, y: py - 5, "text-anchor": "end", class: "halo alpha-lbl" }, `E = ${ALPHA} cutoff`));
   }
 
   // Draw weak/vector first so high-tier biological points sit on top
@@ -549,7 +556,7 @@ function drawOverviewScatter(host, filter, rows) {
   attachMarks(svg, marks, { tipFor, pullOf: m => m.r * 0.4, ringOf: m => m.r + 4.5, clickChr: false });
 
   const kindsShown = unique(plotted.map(t => CONTIG.get(t.v.donor)?.kind ?? "donor"));
-  const intro = h("p", { class: "small muted sc-intro" }, `Each dot is one putative insertion — right = more independent supporting read pairs/fragments, up = stronger statistical significance (−log₁₀ E), dashed line = α = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
+  const intro = h("p", { class: "small muted sc-intro" }, `Each dot is one putative insertion — right = more independent supporting read pairs/fragments, up = stronger statistical significance (−log₁₀ E), dashed line = E = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
   const legend = h("div", { class: "legend fb-legend" },
     kindsShown.map(kind => h("span", null, kindDot(kind), kindName(kind))),
     h("span", null, "Dot size = samples"),
@@ -718,20 +725,19 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
 
   const cohortTable = h("table", { class: "cohort-matrix", "aria-label": "Cohort groups by donors matrix" }, h("thead", null, head), h("tbody", null, bodyRows));
   wireCrosshair(cohortTable);
-  host.append(
-    h("div", { class: "tablewrap heatmap-wrap" }, cohortTable),
-    h("div", { class: "legend" }, h("span", null, tipQ("Donor DNA in sample (reads / M):", RPM_TIP)), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = inserted in human DNA")));
+  host.append(h("div", { class: "tablewrap heatmap-wrap" }, cohortTable), rpmLegend());
 }
+
+const rpmLegend = (tail = "outlined = putative insertion") => h("div", { class: "legend" },
+  h("span", null, tipQ("Donor DNA in sample (reads / M):", RPM_TIP)),
+  [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))),
+  h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), tail));
 
 function drawCohortCanvas(host, filter, donors) {
   const wrap = h("div", { class: "matrixwrap" });
   const canvas = h("canvas", { class: "cohort-canvas", role: "img", "aria-label": `${plural(SAMPLES.length, "sample")} by ${plural(donors.length, "donor")} cohort canvas.` });
   wrap.append(canvas);
-  host.append(wrap,
-    h("div", { class: "legend" },
-      h("span", null, tipQ("Donor DNA in sample (reads / M):", RPM_TIP)),
-      [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))),
-      h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), tipQ("dot = inserted in human DNA", "Outlined dot marks a putative insertion into human DNA. Click any tile to open."))));
+  host.append(wrap, rpmLegend(tipQ("dot = putative insertion", "Outlined dot marks a putative insertion into human DNA. Click any tile to open.")));
 
   const left = 132, top = 74, cellW = 28, cellH = 12, gap = 2, dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
   const maxR0 = Math.max(1, Math.floor((32767 / dpr - top - 12) / (cellH + gap))), maxC = Math.max(1, Math.floor((32767 / dpr - left - 12) / (cellW + gap)));
@@ -928,8 +934,8 @@ function drawOverviewHotspots(host, filter, rows) {
 // ---------- Tab: Age Analysis ----------
 
 function drawOverviewAge(host) {
-  const ag = DOC?.ageing, cta = h("a", { class: "btn", href: address("ageing") }, "Open the Ageing Verdict page →");
-  if (!ag) { host.append(h("div", { class: "age-ov" }, h("div", { class: "age-ov-head" }, h("p", { class: "small muted" }, "Within-study age trends and single-cell ceilings live on the Ageing Verdict page."), cta))); return; }
+  const ag = DOC?.ageing, cta = h("a", { class: "btn", href: address("ageing") }, "Open Ageing tab →");
+  if (!ag) { host.append(h("div", { class: "age-ov" }, h("div", { class: "age-ov-head" }, h("p", { class: "small muted" }, "Within-study age trends and single-cell ceilings live on the Ageing tab."), cta))); return; }
   const { verdict: v, cal, kpis: k, bulkLane: bulk } = typeof ageNorm === "function" ? ageNorm(ag, "all") : { verdict: ag.verdict ?? {}, cal: ag.calibration ?? {}, kpis: ag.kpis ?? {}, bulkLane: ag.bulk_lane ?? {} };
   const [qaL, qaC] = (typeof QA_B !== "undefined" && QA_B[v.qa_status]) || ["Gathering power", "info"];
   const [qbL, qbC] = (typeof QB_B !== "undefined" && QB_B[v.qb_status]) || ["Gathering power", "info"];
@@ -945,6 +951,6 @@ function drawOverviewAge(host) {
       h("div", { class: "stack-s" }, h("h3", null, "Biological sufficiency preview (age-70 load)"), ruler, h("small", { class: "muted" }, "15% cell-loss sensitivity · Bulk WGS tracked separately in Section 3.")),
       h("div", { class: "age-ov-stats" },
         row("Single-cell progress", h("span", { class: "num small" }, `${fixed(ne, 1)} / ${number(tgt)} age-70`), h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(Math.round(ne)), "aria-valuemax": String(tgt) }, h("i", { style: { width: `${clamp(ne / tgt * 100, 0, 100).toFixed(1)}%` } })), h("small", { class: "muted" }, `Clonal ${fixed(k.n_eff_70_clonal ?? 0, 1)} · HiFi ${fixed(k.n_eff_70_hifi ?? k.n_eff_70_direct_lr ?? 0, 1)} · Age 60+: ${fixed(k.n_eff_60plus ?? 0, 1)}`)),
-        row("Assay calibration", h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending"), h("small", { class: "muted" }, `Viral ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · MEI ${cal.germline_mei_recall != null ? `${fixed(cal.germline_mei_recall * 100, 1)}%` : "scoped to LR"} · ${number(cal.neg_ctrl_raw_k ?? 0)} raw negative-control hits`)),
+        row("Assay calibration", h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending"), h("small", { class: "muted" }, `Viral ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · ${cal.germline_mei_recall != null ? `Human TE recall ${fixed(cal.germline_mei_recall * 100, 1)}%` : "Human TE recall scoped to long reads"} · ${number(cal.neg_ctrl_raw_k ?? 0)} raw negative-control hits`)),
         row("De novo signal & bulk lane", h("span", { class: "num small" }, `${number(k.foreign_k ?? 0)} single-cell · ${number(bulk.foreign_k_tier12 ?? 0)} bulk`), h("small", { class: "muted" }, `${number(k.n_samples_aged ?? 0)} aged single-cell · ${number(bulk.n_samples_aged ?? 0)} aged bulk · ${plural(k.n_studies_paired ?? 0, "paired cohort")}`))))));
 }

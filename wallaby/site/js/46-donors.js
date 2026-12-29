@@ -89,7 +89,6 @@ function donorSearch(ask, at) {
 
 // ---------- Every donor in every sample ----------
 
-const shadeOf = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1); // on a log scale: each step darker is about ten times more
 // What to say of a donor that has reads and no insertion
 function unjoinedNote(contig) {
   const words = Object.entries(contig.info ?? {}).map(([key, value]) => `${key} ${value}`).join(" ").toLowerCase();
@@ -129,7 +128,7 @@ function viewMatrix(route) {
     const reads = READS.get(contig.name)?.get(sample.name), found = pairCounts.get(`${contig.name}\0${sample.name}`) ?? 0;
     if (!reads && !found) return null;
     const words = `${contig.label} in ${sample.name}: ${reads ? `${plural(reads.reads, "read")}, ${perMillion(reads.per_million, reads.reads)} per million read pairs` : "only short matches"}, ${found ? `${number(found)} ${insertionWord(found)}` : "no insertion"}`;
-    const node = h("a", { class: `cell${found ? " joined" : ""}`, href: found ? listHref({ tier: ask.tier, donor: [contig.name], sample: sample.name }) : donorHref(contig.name, { sample: sample.name }), "aria-label": words, style: { "--level": reads ? shadeOf(reads.per_million) : 0 }, ...(found ? { "data-count": found, "data-list": "insertions" } : {}) }, found ? h("b", null, number(found)) : "");
+    const node = h("a", { class: `cell${found ? " joined" : ""}`, href: found ? listHref({ tier: ask.tier, donor: [contig.name], sample: sample.name }) : donorHref(contig.name, { sample: sample.name }), "aria-label": words, style: { "--level": reads ? rpmShade(reads.per_million) : 0 }, ...(found ? { "data-count": found, "data-list": "insertions" } : {}) }, found ? h("b", null, number(found)) : "");
     return tipOn(node, () => [
       `${donorCommonName(contig.name)} in ${sample.name}`,
       reads ? `${plural(reads.reads, "read")}, ${perMillion(reads.per_million, reads.reads)} per million read pairs` : "only short matches",
@@ -143,7 +142,7 @@ function viewMatrix(route) {
       cols.map(sample => h("td", { class: "sq" }, square(row.contig, sample))), h("td", { class: "r" }, row.samples ? number(row.samples) : "–"), h("td", { class: "r" }, tally({ tier: ask.tier, donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p", { class: "ways" }, h("a", { class: "btn", href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
   if (SAMPLES.length > 80) root.append(h("p", { class: "note" }, `Showing 80 of ${number(SAMPLES.length)} samples.`));
   if (rows.length > limit) root.append(h("div", { class: "pager" }, h("span", null, `${number(limit)} of ${number(rows.length)} shown`), h("button", { class: "btn", type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
-  root.append(h("div", { class: "legend" }, h("span", null, tipQ("Donor DNA in sample (reads / M):", RPM_TIP)), [0.2, 10, 1000, 100000].map(rate => h("span", null, h("i", { class: "cell", style: { "--level": shadeOf(rate) } }), rate < 1 ? "<1" : number(rate))), h("span", null, h("i", { class: "cell joined", style: { "--level": 0.4 } }), "outlined = inserted in human DNA")));
+  root.append(rpmLegend());
   return finish("Every donor in every sample", root, "donors");
 }
 let matrixAll = false;
@@ -196,8 +195,9 @@ function viewDonor(route) {
   if (MULTI) root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("donors") }, icon("left"), "All donors"), site ? h("a", { class: "back", href: insertionHref(site) }, `Back to insertion ${site.id}`) : null));
   const cassetteCnt = contig.genes.filter(g => g.kind === "IS" || g.kind === "phage").length;
   root.append(h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Donor ", hTip(shortLabel, () => donorHoverLines(name))), h("p", { class: "sub" }, [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), contig.length ? plural(contig.length, "base") : "", contig.circular ? "circular" : "linear", cassetteCnt ? `${cassetteCnt} IS/phage feature${cassetteCnt === 1 ? "" : "s"}` : "", name !== label ? name : ""].filter(Boolean).join(" · "))));
-  const all = count({ ...fixed_, tier: "all" }), mainOnes = count(fixed_);
-  root.append(h("p", { class: "sentence" }, reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(SAMPLES.length, "sample")}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? `, but no insertion: ${unjoinedNote(contig)}.` : "."));
+  const all = count({ ...fixed_, tier: "all" }), mainOnes = count(fixed_), doneN = SAMPLES.filter(s => stageOf(s) === "done").length;
+  const partial = doneN > 0 && doneN < SAMPLES.length, denom = partial ? doneN : SAMPLES.length, sWord = partial ? "processed sample" : "sample";
+  root.append(h("p", { class: "sentence" }, reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(denom, sWord)}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? `, but no insertion: ${unjoinedNote(contig)}.` : "."));
 
   // where along it the joins lie, and how deep the reads
   let viewer = null;

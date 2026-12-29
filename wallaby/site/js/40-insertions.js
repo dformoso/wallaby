@@ -102,7 +102,7 @@ function insertionColumns(fixed = {}) {
     { key: "chr", label: "Chr", render: ({ chr }) => [hTip(breakable(chr), () => chrHoverLines(chr)), MITOCHONDRIAL.test(chr) ? [" ", tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "chrM"), "Mitochondrial lane (blocked to Tier 5 · Blocked; candidate foreign→mtDNA)")] : null], value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
-    { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
+    { key: "pairs", label: "Crossing pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: transfer => { const { v } = transfer, st = statusTag(transfer), ex = extraTags(transfer); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", null, donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span", { class: "d-tags" }, st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => (v.tier || 9) * 1e7 - v.fragments },
@@ -184,9 +184,24 @@ const mChip = (label, fld, k, cur, base, at, n, o = {}, all) => {
 function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
   const f = tidy(filter), cur = f.tier === "all" ? [] : (tiersOf(f) ?? []).map(String), allC = tidy({ ...f, tier: "all" });
-  return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
+  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
     chip("All", { href: at(allC), count: count(allC), current: f.tier === "all", key: "tier-all", val: "all", tip: "Show all 5 tiers (including Tier 5 · Blocked)" }),
     [1, 2, 3, 4, 5].map(n => { const info = tierInfo(n); return mChip(info.label, "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: tierTip(n) }); }));
+}
+function t5Chips(filter, at = listHref) {
+  if (!GRADED) return null;
+  const f = tidy(filter), ts = tiersOf(f);
+  if (ts && !ts.includes(5) && !f.t5) return null;
+  const rest = without(f, "t5"), base = select(rest).filter(t => t.v.tier === 5);
+  if (!base.length && !f.t5) return null;
+  const cur = curOf(f.t5), allKeys = T5_BUCKETS.map(b => b[0]), counts = new Map(allKeys.map(k => [k, 0]));
+  for (const t of base) counts.set(t.v.t5Bucket, (counts.get(t.v.t5Bucket) ?? 0) + 1);
+  const heldCnt = base.filter(t => t.v.held > 0).length;
+  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Block reason" },
+    h("span", { class: "label" }, "Block reason"),
+    chip("All blocked", { href: at(rest), count: base.length, current: !f.t5 && f.caution !== "held", key: "t5-", val: "", exactCount: ts?.length === 1 && ts[0] === 5 }),
+    T5_BUCKETS.map(([k, lbl, tip]) => mChip(lbl, "t5", k, cur, rest, at, counts.get(k) ?? 0, { tip }, allKeys)),
+    heldCnt ? chip("Held (T1–2)", { href: at({ ...rest, caution: f.caution === "held" ? "" : "held" }), count: heldCnt, current: f.caution === "held", key: "t5-held", val: "held", tip: "Pre-gate Tier 1–2 calls lowered to Tier 5 (reads kept)", exactCount: false }) : null);
 }
 function kindChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || KINDS.length < 2) return null;
@@ -215,14 +230,14 @@ function kindChips(filter, at = listHref, list = "insertions") {
   const chips = [chip("All", { href: at(b), count: sizeOf(list, b), current: !f.kind, key: "kind-", val: "", list })];
   if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list, tip: KIND_TIPS.bio })); }
   for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list, tip: kindTip(k) })); }
-  return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
+  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), chips);
 }
 function donorChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || byDonor.size < 2) return null;
   const f = tidy(filter), rest = without(f, "donor"), all = donorChoices(f, list), rows = all.filter(r => r.count || r.usual), shown = rows.slice(0, DONOR_CHIPS);
   for (const name of f.donor) if (!shown.some(r => r.name === name)) shown.push(rows.find(r => r.name === name) ?? { name, count: sizeOf(list, { ...rest, donor: [name] }) });
   const more = all.filter(r => r.count && !shown.some(e => e.name === r.name)), multi = f.donor.length > 0;
-  return h("div", { class: "choice", role: "group", "aria-label": "Donor" }, h("span", { class: "label" }, "Donor"),
+  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Donor" }, h("span", { class: "label" }, "Donor"),
     chip("All", { href: at(rest), count: sizeOf(list, rest), current: !multi, key: "donor-", val: "", list }),
     shown.map(r => { const node = mChip(donorShortLabel(r.name), "donor", r.name, f.donor, f, at, r.count, { title: "", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => [...donorHoverLines(r.name), ...(!r.count ? ["None under these conditions"] : [])]) : node; }),
     more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(r => ({ text: donorShortLabel(r.name, 28) + (multi ? ` (${number(r.count)})` : ""), title: donorCommonName(r.name), group: kindName(CONTIG.get(r.name)?.kind ?? "donor"), href: at({ ...f, donor: toggleIn(f.donor, r.name) }), count: multi ? null : r.count }))], { key: "donor-more", list }) : null);
@@ -286,7 +301,8 @@ function searchField(filter, at = listHref) {
 }
 function moreFilters(filter, at = listHref) {
   const f = tidy(filter), on = conditions(f).filter(({ field }) => ["sample", "chr", "where", "source", "comp", "caution", "shared"].includes(field)).length;
-  const codes = unique(TRANSFERS.flatMap(t => t.v.flagCodes));
+  const fc = facetCounts(f, "caution").counts, cOrd = c => (c === "held" ? 0 : HELD_RANK.has(c) ? 1 : 2);
+  const codes = unique(TRANSFERS.flatMap(t => t.v.flagCodes)).sort((a, b) => cOrd(a) - cOrd(b) || (fc.get(b) ?? 0) - (fc.get(a) ?? 0) || (HELD_RANK.get(a) ?? 999) - (HELD_RANK.get(b) ?? 999) || a.localeCompare(b));
   const srcs = unique(TRANSFERS.map(t => t.v.source)), comps = unique(TRANSFERS.map(t => t.v.comp));
   return fold("More filters", () => h("div", { class: "menus" },
     SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(s => ({ value: s.name, text: s.name })), f, at) : null,
@@ -322,7 +338,7 @@ const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PRO
 const tsdChips = (f, at = listHref, list = "insertions") => facetChips(TRANSFERS.length > 0, "TSD & ends", "tsd", TSD_ORDER, TSD_LABEL, TSD_TIPS, f, at, list, (t, k) => t.v.tsdEnds === k, () => true);
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters" }, levelChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
+  return h("div", { class: "filters filters-2col" }, levelChips(f, at), t5Chips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 
@@ -330,7 +346,9 @@ function filterBar(filter, { at = listHref } = {}) {
 
 // The answer in one line
 function headline() {
-  const rows = select({}), nS = unique(rows.flatMap(t => t.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(nS)} of ${plural(SAMPLES.length, "sample")}`;
+  const rows = select({}), nS = unique(rows.flatMap(t => t.v.samples)).length, done = SAMPLES.filter(s => stageOf(s) === "done").length;
+  const partial = done > 0 && done < SAMPLES.length, denom = partial ? done : SAMPLES.length, word = partial ? "processed sample" : "sample";
+  const where = denom === 1 ? `in 1 ${word}` : `in ${number(nS)} of ${plural(denom, word)}`;
   if (!rows.length) return TRANSFERS.length ? "No clean biological insertion found" : "No putative insertion found";
   const k = MAIN?.[0] === 3 ? "moderate" : MAIN?.[0] === 4 ? "low-support" : "putative";
   return `${number(rows.length)} ${k} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;

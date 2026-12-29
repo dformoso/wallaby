@@ -96,7 +96,7 @@ const TIER_OPT = {
   2: `${LABELS[2]} — Both ends resolved, ≥5 frags (≥2 split) + ≥2 pairs, or 1-mol HiFi/duplex`,
   3: `${LABELS[3]} — ≥3 frags (≥2 split) only, ≥5 pairs only, or verified assembled`,
   4: `${LABELS[4]} — Clean biological call (<3 frags & <5 pairs, or within chance)`,
-  5: `${LABELS[5]} — Failed artifact, vector, neg. control, NUMT, repeat, or proof gate`,
+  5: `${LABELS[5]} — Blocked (decoy/vector, compartment/paralog, repeat/artifact, or unproven)`,
   all: "All tiers (Tiers 1–5)",
 };
 function levelMenu(filter, at) {
