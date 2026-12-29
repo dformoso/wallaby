@@ -632,6 +632,8 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .s-more { cursor: help; border-bottom: 1px dotted var(--line-2); }
 .s-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }
 .s-meta .dtag, .s-meta .stag { margin-top: 0; }
+.sheet td.c-sample.has-sc { background: color-mix(in srgb, var(--sc) 13%, transparent); box-shadow: inset 4px 0 0 var(--sc); padding-left: 12px; }
+.sheet tr.go:hover td.c-sample.has-sc { background: color-mix(in srgb, var(--sc) 20%, var(--tint)); }
 
 /* ---------- Before the script has run ---------- */
 .prelude { display: grid; gap: var(--s-4); }
@@ -745,6 +747,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .sheet.cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .sheet.cards tr { display: grid; grid-auto-flow: row dense; gap: 1px var(--s-5); padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
   .sheet.cards tr > td { width: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; }
+  .sheet.cards tr > td.c-sample.has-sc { padding: 2px 6px 2px 9px; border-radius: 4px; background: color-mix(in srgb, var(--sc) 13%, transparent); box-shadow: inset 3px 0 0 var(--sc); }
   .sheet.cards tr > .c-reads, .sheet.cards tr > .c-pairs, .sheet.cards tr > .c-id { text-align: right; }
   .sheet.cards .c-start, .sheet.cards .c-end, .sheet.cards .c-pairs { color: var(--ink-2); }
   .sheet.cards .c-id, .sheet.cards .c-sample { color: var(--ink-3); }

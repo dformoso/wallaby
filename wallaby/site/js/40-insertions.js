@@ -49,10 +49,29 @@ function extraTags(t) {
   }
   return out;
 }
+let scDoc = null, scMap = new Map();
+function sampleColor(name) {
+  if (scDoc !== DOC) {
+    scDoc = DOC;
+    scMap = new Map();
+    const counts = new Map();
+    for (const t of TRANSFERS) { const s = t.v.samples[0]; if (s) counts.set(s, (counts.get(s) ?? 0) + 1); }
+    const ordered = [...unique([...[...counts.keys()].sort((a, b) => (counts.get(b) - counts.get(a)) || a.localeCompare(b)), ...SAMPLES.map(s => s.name)])];
+    ordered.forEach((s, i) => {
+      const hue = Math.round((i * 137.508 + 205) % 360);
+      scMap.set(s, `light-dark(hsl(${hue} 70% 44%), hsl(${hue} 74% 58%))`);
+    });
+  }
+  if (scMap.has(name)) return scMap.get(name);
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  const hue = hash % 360;
+  return `light-dark(hsl(${hue} 70% 44%), hsl(${hue} 74% 58%))`;
+}
 function insertionColumns(fixed = {}) {
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", render: transfer => {
+      : { key: "sample", label: "Sample", cellStyle: ({ v }) => (SAMPLES.length > 1 && v.samples[0] ? { "--sc": sampleColor(v.samples[0]) } : null), render: transfer => {
         const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : "";
         const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–";
         const top = h("div", { class: "s-top" }, tag, dx ? h("span", { class: "s-dx" }, dx) : null);

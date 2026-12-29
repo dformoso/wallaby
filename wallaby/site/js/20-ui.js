@@ -215,7 +215,11 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
     }));
     const body = h("tbody", null, ordered.slice(0, state.limit).map(row => {
       const href = rowHref?.(row), line = h("tr", { class: `${href ? "go " : ""}${rowClass?.(row) ?? ""}`.trim(), "data-id": row.id },
-        columns.map(each => h("td", { class: `c-${each.key}${each.numeric ? " r" : ""}${each.wrap ? " wrapok" : ""}`, "data-label": each.label }, each.render(row))));
+        columns.map(each => {
+          const st = each.cellStyle?.(row);
+          const cls = `c-${each.key}${each.numeric ? " r" : ""}${each.wrap ? " wrapok" : ""}${st?.["--sc"] ? " has-sc" : ""}`;
+          return h("td", { class: cls, style: st, "data-label": each.label }, each.render(row));
+        }));
       if (href) line.addEventListener("click", event => { if (!event.target.closest("a, button") && !String(getSelection())) goTo(href); });
       return line;
     }));
