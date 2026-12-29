@@ -144,7 +144,7 @@ function viewGene(route) {
       h("p", { class: "sub" }, [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p", { class: "sub small" }, gInfo.group) : null,
       idParts.length ? h("p", { class: "sub small" }, idParts.join(" · ")) : null),
-    h("div", { class: "filters" }, outcomeChips(filter, at), gradeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),
+    h("div", { class: "filters" }, gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),
     shown.length ? chart("gene-map", `Insertions along ${sym}`, { draw: host => geneLollipop(host, sym, shown), legend: levelLegend(h("span", null, `height = samples (1–${number(maxS)})`)) }) : null,
     listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_ }));
   return finish(`Gene ${name}`, root, "genes");

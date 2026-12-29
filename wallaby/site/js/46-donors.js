@@ -223,7 +223,7 @@ function viewDonor(route) {
     note: noteParts.length ? noteParts.flatMap((part, i) => (i ? [" · ", part] : [part])) : "" });
   root.append(map);
 
-  if (all) root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, `Putative insertions of ${shortLabel}`), h("div", { class: "filters" }, outcomeChips(listed, at), gradeChips(listed, at), reasonChips(listed, at), tsdChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
+  if (all) root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, `Putative insertions of ${shortLabel}`), h("div", { class: "filters" }, gradeChips(listed, at), outcomeChips(listed, at), reasonChips(listed, at), tsdChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
     genesHit ? h("p", { class: "note" }, "Genes hit: ", tally(ofMap(listed), found => plural(found, `${HOST()} gene`), { list: "genes" })) : null));
 
   const foundBySample = new Map();

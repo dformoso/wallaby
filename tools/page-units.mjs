@@ -4505,7 +4505,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   tCtx.globalThis = tCtx;
   vm.createContext(tCtx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__t5 = { adopt, get TRANSFERS() { return TRANSFERS; }, get V4_SCHEMA() { return V4_SCHEMA; }, get TIERS() { return TIERS; }, get MAIN() { return MAIN; }, LABELS, DEFAULT_TIERS, tierInfo, select, tidy, count, filterFrom, listHref, cautionWord, strength, tierFill, levelLegend, levelMenu, levelChips, outcomeChips, evidenceBalance, verdictWhy, whyInside, viewSample, viewGene, viewDonor, rawRow, belongs };`, tCtx, { filename: "tiers-ui.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__t5 = { adopt, get TRANSFERS() { return TRANSFERS; }, get V4_SCHEMA() { return V4_SCHEMA; }, get TIERS() { return TIERS; }, get MAIN() { return MAIN; }, LABELS, DEFAULT_TIERS, tierInfo, select, tidy, count, filterFrom, listHref, cautionWord, strength, tierFill, levelLegend, levelMenu, levelChips, outcomeChips, gradeChips, filterBar, evidenceBalance, verdictWhy, whyInside, viewSample, viewGene, viewDonor, rawRow, belongs };`, tCtx, { filename: "tiers-ui.js" });
   const t5 = tCtx.__t5;
   const runT5 = (name, fn) => { try { fn(); } catch (e) { failures.push(`tiers-ui (${name}): ${e.message}`); } };
 
@@ -4569,7 +4569,17 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     // P0-3 regression: outcomeChips marks Pass on default Confirmatory and all 4 non-pass on tier=5
     const ocDef = t5.outcomeChips({});
     const oGroupDef = ocDef.findAll(n => n.attrs["aria-label"] === "Outcome")[0];
+    assert.equal(oGroupDef.children[0].textContent, "Outcome", "Outcome row starts cleanly with its Outcome label");
     same(oGroupDef.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["pass"], "default outcomeChips marks Pass");
+    const gcDef = t5.gradeChips({});
+    assert.equal(gcDef.children[0].attrs["aria-label"], "Grade", "Grade group comes first inside gradeChips wrapper");
+    assert.equal(gcDef.children[0].children[0].textContent, "Grade", "Grade row starts cleanly with its Grade label");
+    same(gcDef.children[0].findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["P1", "P2"], "default gradeChips marks P1 and P2");
+    assert.equal(gcDef.children[2].attrs["data-val"], "conf", "Confirmatory P1-2 preset chip follows Grade group");
+    const fbDef = t5.filterBar({});
+    assert.equal(fbDef.attrs.class, "filters", "filterBar uses single-column stacked .filters class");
+    const fbGroups = fbDef.findAll(n => n.attrs.role === "group").map(n => n.attrs["aria-label"]);
+    assert.ok(fbGroups.indexOf("Grade") === 0 && fbGroups.indexOf("Outcome") === 1, `Grade precedes Outcome in filterBar: ${fbGroups}`);
     const ocT5 = t5.outcomeChips(t5.filterFrom(new URLSearchParams("tier=5")));
     const oGroupT5 = ocT5.findAll(n => n.attrs["aria-label"] === "Outcome")[0];
     same(oGroupT5.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["ambiguous", "compartment", "control", "artifact"], "tier=5 outcomeChips marks all 4 non-pass outcomes");
@@ -5286,7 +5296,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
     assert.ok(css.includes(".read:not(.hollow)"), "missing .read:not(.hollow) border rule");
     assert.ok(css.includes(".segmark"), "missing .segmark hover outline rule");
-    assert.ok(css.includes(".filters.filters-2col"), "missing L1-19 2-column overview filter rule");
+    assert.ok(!css.includes(".filters.filters-2col"), "single-column stacked filter rows (.filters-2col removed)");
+    assert.ok(css.includes(".preset-sep"), "missing .preset-sep divider for Confirmatory preset");
     assert.ok(css.includes(".te-cap-num{fill:light-dark(#fff,#111)"), "L1-11 .te-cap-num uses light-dark(#fff,#111) for WCAG AA on --ok/--warn");
     assert.ok(!css.includes(".rgroup.weakband"), "L1-4 removed dead .rgroup.weakband CSS");
   });

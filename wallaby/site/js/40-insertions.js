@@ -183,30 +183,31 @@ const mChip = (label, fld, k, cur, base, at, n, o = {}, all) => {
 };
 function outcomeChips(filter, at = listHref) {
   if (!V4_SCHEMA || !GRADED) return levelChips(filter, at);
-  const f = tidy(filter), curD = dispOf(f), curE = evOf(f);
+  const f = tidy(filter), curD = dispOf(f);
   const baseD = { ...f, disp: "all", ev: "all", reason: "" };
-  const confF = tidy({ ...f, disp: "pass", ev: "P1,P2", reason: "" });
-  const isConf = curD?.length === 1 && curD[0] === "pass" && curE?.length === 2 && curE[0] === "P1" && curE[1] === "P2";
   const allD = tidy({ ...f, disp: "all", ev: "all", reason: "" });
   const dCounts = new Map(DISP_ORDER.map(d => [d, 0]));
   for (const t of select(baseD)) dCounts.set(t.v.disp, (dCounts.get(t.v.disp) ?? 0) + 1);
-  return h("div", { class: "choice-wrap" },
-    chip("● Confirmatory P1–2", { href: at(confF), count: count(confF), current: isConf, key: "preset-conf", val: "conf", class: "preset", tip: "Default Ageing v2 view: Pass · P1–P2 only (0 primary FPs)" }),
-    h("div", { class: "choice wide-choice", role: "group", "aria-label": "Outcome" }, h("span", { class: "label" }, "Outcome"),
-      chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: "All 6 automated outcomes" }),
-      DISP_ORDER.map(d => {
-        const tgt = tidy({ ...f, disp: d, ev: "all", reason: "" });
-        return chip(DISP_DEF[d][0], { href: at(tgt), count: dCounts.get(d) ?? 0, current: !!curD && curD.includes(d), key: `disp-${d}`, val: d, mark: dispMark(d), tip: [DISP_DEF[d][1], DISP_DEF[d][2]] });
-      })));
+  return h("div", { class: "choice", role: "group", "aria-label": "Outcome" }, h("span", { class: "label" }, "Outcome"),
+    chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: "All 6 automated outcomes" }),
+    DISP_ORDER.map(d => {
+      const tgt = tidy({ ...f, disp: d, ev: "all", reason: "" });
+      return chip(DISP_DEF[d][0], { href: at(tgt), count: dCounts.get(d) ?? 0, current: !!curD && curD.includes(d), key: `disp-${d}`, val: d, mark: dispMark(d), tip: [DISP_DEF[d][1], DISP_DEF[d][2]] });
+    }));
 }
 function gradeChips(filter, at = listHref) {
   if (!V4_SCHEMA || !GRADED) return null;
-  const f = tidy(filter), curE = evOf(f) ?? [], baseE = { ...f, ev: "all" };
+  const f = tidy(filter), curD = dispOf(f), curE = evOf(f) ?? [], baseE = { ...f, ev: "all" };
+  const confF = tidy({ ...f, disp: "pass", ev: "P1,P2", reason: "" });
+  const isConf = curD?.length === 1 && curD[0] === "pass" && curE.length === 2 && curE[0] === "P1" && curE[1] === "P2";
   const gCounts = new Map(EV_ORDER.map(g => [g, 0]));
   for (const t of select(baseE)) gCounts.set(t.v.evGrade, (gCounts.get(t.v.evGrade) ?? 0) + 1);
-  return h("div", { class: "choice", role: "group", "aria-label": "Grade" }, h("span", { class: "label" }, "Grade"),
-    chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: "All physical evidence grades (P1–P4)" }),
-    EV_ORDER.map(g => mChip(g, "ev", g, curE, f, at, gCounts.get(g) ?? 0, { tip: EV_DEF[g] }, EV_ORDER)));
+  return h("div", { class: "choice-wrap" },
+    h("div", { class: "choice", role: "group", "aria-label": "Grade" }, h("span", { class: "label" }, "Grade"),
+      chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: "All physical evidence grades (P1–P4)" }),
+      EV_ORDER.map(g => mChip(g, "ev", g, curE, f, at, gCounts.get(g) ?? 0, { tip: EV_DEF[g] }, EV_ORDER))),
+    h("span", { class: "preset-sep", "aria-hidden": "true" }),
+    chip("● Confirmatory P1–2", { href: at(confF), count: count(confF), current: isConf, key: "preset-conf", val: "conf", class: "preset", tip: "Default Ageing v2 view: Pass · P1–P2 only (0 primary FPs)" }));
 }
 function reasonChips(filter, at = listHref) {
   if (!V4_SCHEMA || !GRADED) return t5Chips(filter, at);
@@ -381,7 +382,7 @@ const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PRO
 const tsdChips = (f, at = listHref, list = "insertions") => facetChips(TRANSFERS.length > 0, "TSD & ends", "tsd", TSD_ORDER, TSD_LABEL, TSD_TIPS, f, at, list, (t, k) => t.v.tsdEnds === k, () => true);
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters filters-2col" }, outcomeChips(f, at), gradeChips(f, at), reasonChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
+  return h("div", { class: "filters" }, gradeChips(f, at), outcomeChips(f, at), reasonChips(f, at), kindChips(f, at), donorChips(f, at), sampleGroupChips(f, at), ageChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 
@@ -409,7 +410,7 @@ function datasetLine() {
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
   const subTxt = V4_SCHEMA
-    ? (MAIN_DISP === "pass" && MAIN_EV === "P1,P2" ? "Default: Confirmatory (Pass · P1–P2). Switch Outcome above to browse P3, Sub-threshold, Ambiguous, Compartment, Control, or Artifact."
+    ? (MAIN_DISP === "pass" && MAIN_EV === "P1,P2" ? "Default: Confirmatory (Pass · P1–P2). Switch Grade or Outcome below to browse P3, Sub-threshold, Ambiguous, Compartment, Control, or Artifact."
       : MAIN_DISP === "sub_threshold" ? "No passing call found; showing Sub-threshold calls (Artifact & Control stay hidden)." : null)
     : (MAIN?.[0] === 3 ? "No Tier 1–2 call found; showing Tier 3 · Moderate calls."
       : MAIN?.[0] === 4 ? "No Tier 1–3 call found; showing Tier 4 · Low clean calls (Tier 5 · Blocked stays hidden)." : null);
