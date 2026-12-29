@@ -76,7 +76,7 @@ _FAMILY_PROFILES = [
     (r"\bhiv-?1\b|\bk03455\b|\baf033819\b", {"family": "HIV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (5, 5), "tsd_motif": "", "vector_risk": False}),
     (r"\bhtlv-?1\b|\bnc_001436\b", {"family": "HTLV-1", "class": "retrovirus", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
     (r"\biap\b|\bmusd\b|\betn\b", {"family": "ERVK-like (IAP/MusD/ETn)", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (6, 6), "tsd_motif": "", "vector_risk": False}),
-    (r"\bpuc\d|\bpegfp|\bplko|\blenticrispr|\bpbluescript|\bpcdna|\bunivec|\bvector\b|\bplasmid\b",
+    (r"\bpuc\d|\bpegfp|\bplko|\blenticrispr|\bpbluescript|\bpcdna|\bunivec|\bvector\b",
      {"family": "lab vector", "class": "vector", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": True}),
     (r"\bty1\b|\bty3\b|\bty4\b|\bty5\b|\btf1\b|\btf2\b|\bbare-?1\b|\btnt1\b|\btto1\b|\bcopia\b|\bgypsy\b|\bmdg1\b|\be?412\b|\b17\.6\b|\be?297\b|\broo\b|\bzam\b|\bcer1\b|\bsushi\b|\bathila\b|\bidefix\b",
      {"family": "LTR retrotransposon", "class": "LTR retrotransposon", "terminal": "LTR", "tsd": (4, 6), "tsd_motif": "", "vector_risk": False}),
@@ -125,7 +125,13 @@ def _mge_tokens(text):
     return " ".join(found)
 
 
-def family_of(name, label="", info=None):
+_NATURAL_PLASMID_PROFILE = {"family": "natural bacterial plasmid", "class": "bacterial plasmid", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": False}
+_LAB_PLASMID_PROFILE = {"family": "lab vector", "class": "vector", "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": True}
+_PLASMID_WORD_RE = re.compile(r"\bplasmid\b", re.IGNORECASE)
+_MGE_ELEMENT_NAME_RE = re.compile(r"\b(?:is[a-z]*\d+|tn\d+|transposon)\b", re.IGNORECASE)
+
+
+def family_of(name, label="", info=None, kind=""):
     """Returns the mechanistic profile dict for a donor sequence, or None when not a recognized TE/retrovirus/vector."""
     info = info or {}
     clean_name = re.sub(r":\d+-\d+$", "", str(name or ""))
@@ -139,6 +145,15 @@ def family_of(name, label="", info=None):
         info.get("Virus", ""), info.get("Superfamily", ""), info.get("Family", ""), info.get("Group", ""),
         info.get("Description", ""),
     ) if x)
+    # Curated natural pathogenic bacterial plasmids (e.g. Chlam_pCHL1, Fuso_pFN1, Rick_pRF, Cox_pQpH1)
+    # without engineered vector/ori/resistance markers stay non-vector.
+    if (
+        kind in ("bacterial_mge", "bacterial_te")
+        and _PLASMID_WORD_RE.search(hay)
+        and not _PLASMID_BACKBONE_RE.search(hay)
+        and not _MGE_ELEMENT_NAME_RE.search(f"{clean_name} {clean_label}")
+    ):
+        return dict(_NATURAL_PLASMID_PROFILE)
     for pattern, profile in _COMPILED:
         if pattern.search(hay):
             return dict(profile)
@@ -152,6 +167,8 @@ def family_of(name, label="", info=None):
         for pattern, profile in _COMPILED:
             if pattern.search(cls_str):
                 return dict(profile)
+    if _PLASMID_WORD_RE.search(hay):
+        return dict(_NATURAL_PLASMID_PROFILE if kind in ("bacterial_mge", "bacterial_te") else _LAB_PLASMID_PROFILE)
     return None
 
 
@@ -164,20 +181,21 @@ _KNOWN_LTR_EDGES = {
 
 
 _PLASMID_BACKBONE_RE = re.compile(
-    r"\b(?:puc\d*|pbr322|pbluescript|pcdna|pegfp|plko|lenticrispr|univec|ampr|kanr|tetr|cmr|cole1|oric|ori[_ -]?pbr|plasmid|backbone)\b",
+    r"\b(?:puc\d*|pbr322|pbluescript|pcdna|pegfp|plko|lenticrispr|univec|ampr|kanr|tetr|cmr|cole1|oric|ori[_ -]?pbr|cloning vector|expression vector|backbone)\b",
     re.IGNORECASE,
 )
 
 
 def has_plasmid_backbone_markers(contig):
-    """Returns True if a donor contig carries plasmid-backbone, ori, or antibiotic-resistance markers."""
+    """Returns True if a donor contig carries engineered plasmid-backbone, ori, or antibiotic-resistance markers."""
     if not contig:
         return False
     info = contig.get("info") or {}
     sub = info.get("sub_kind") or ""
-    if contig.get("kind") == "control" or (contig.get("kind") == "negative_control" and sub != "lab_vector"):
+    is_vec_sub = sub in ("lab_vector", "sequencing_adapter")
+    if contig.get("kind") == "control" or (contig.get("kind") == "negative_control" and not is_vec_sub):
         return False
-    if contig.get("kind") == "vector" or sub == "lab_vector":
+    if contig.get("kind") == "vector" or is_vec_sub:
         return True
     hay = " ".join(str(x) for x in (contig.get("name", ""), contig.get("label", ""), info.get("Description", ""), info.get("Notes", ""), info.get("Family", ""), info.get("Markers", "")) if x)
     return bool(_PLASMID_BACKBONE_RE.search(hay))
@@ -266,9 +284,9 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
     kind = (contig or {}).get("kind") or "donor"
     info = (contig or {}).get("info") or {}
     sub_kind = info.get("sub_kind") or ""
-    is_lab_vec = kind == "vector" or sub_kind == "lab_vector"
+    is_lab_vec = kind == "vector" or sub_kind in ("lab_vector", "sequencing_adapter")
     is_neg_ctrl = kind == "control" or (kind == "negative_control" and not is_lab_vec)
-    matched_profile = family_of(donor_name, label, info)
+    matched_profile = family_of(donor_name, label, info, kind=kind)
     profile = matched_profile or {
         "family": label, "class": kind, "terminal": "none", "tsd": (0, 0), "tsd_motif": "", "vector_risk": is_lab_vec,
     }

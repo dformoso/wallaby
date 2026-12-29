@@ -687,7 +687,8 @@ _SHORT_N_CACHE = None
 
 def _is_vector_contig(contig, kind):
     return kind == "vector" or (
-        kind == "negative_control" and ((contig or {}).get("info") or {}).get("sub_kind") == "lab_vector"
+        kind == "negative_control"
+        and ((contig or {}).get("info") or {}).get("sub_kind") in ("lab_vector", "sequencing_adapter")
     )
 
 

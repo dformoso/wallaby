@@ -774,3 +774,31 @@ def test_l1_13_unrounded_or_log_and_clonal_donor_clustering_and_dedup_guards():
     assert "VEC_SAME" not in aliases
     assert aliases.get("VIR_B") == "VIR_A"
 
+
+def test_l2_3_sequencing_adapter_excluded_from_nonvector_neg_ctrl():
+    from wallaby.ageing import _is_nonvector_neg_ctrl
+    adapter_contig = {
+        "name": "gnl|uv|JX069762.1:1-134",
+        "label": "Cloning vector pFosill-2",
+        "kind": "negative_control",
+        "length": 134,
+        "info": {"sub_kind": "sequencing_adapter"},
+    }
+    archaea_contig = {
+        "name": "NC_005213.1",
+        "label": "Nanoarchaeum equitans",
+        "kind": "negative_control",
+        "length": 490885,
+        "info": {"sub_kind": "archaeon"},
+    }
+    tr_ad = {"id": 1, "virus": adapter_contig["name"], "tier": 5, "raw_tier": 1, "samples": ["S1"]}
+    tr_ar = {"id": 2, "virus": archaea_contig["name"], "tier": 5, "raw_tier": 1, "samples": ["S1"]}
+    assert _is_nonvector_neg_ctrl(tr_ad, adapter_contig) is False
+    assert _is_nonvector_neg_ctrl(tr_ar, archaea_contig) is True
+    samples = [{"name": "S1", "stage": "done", "study": "P1", "modality": "bulk", "donor_age_years": 55.0}]
+    doc = _base_doc(samples, [tr_ad])
+    doc["donor"]["contigs"].append(adapter_contig)
+    ag = compute_ageing(doc)
+    assert ag["calibration"]["neg_ctrl_raw_k"] == 0
+
+

@@ -91,3 +91,6 @@ def test_round3_sentinel_specific_elements_before_catchall():
     for name in ("Tn551", "Tn554", "IS1595"):
         assert species_of_donor(name, {}) == "gram_pos", name
     assert species_of_donor("Tn10", {}) == "enterobacterales"
+    # L2-18: generic unannotated IS/Tn elements (e.g. Vibrio Tn6677_VchCAST) must not be blindly routed to enterobacterales
+    assert species_of_donor("Tn6677_VchCAST", {"Organism": "Vibrio cholerae"}) is None
+    assert species_of_donor("IS1234", {}) is None

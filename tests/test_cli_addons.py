@@ -88,3 +88,64 @@ def test_memory_after_shm_uses_estimated_bases_and_guards_missing(tmp_path, monk
     monkeypatch.setattr(pip_mod, "estimated_bases", lambda p: 3_300_000_000.0)
     got = cli.memory_after_shm("/dev/shm/w", 64.0, rec_gz, 2)
     assert got == round(64.0 - (6.0 + 2.7 * 3.3), 1)
+
+
+def test_l2_16_make_pool_capped_and_broken_pool_shutdown(monkeypatch):
+    import asyncio
+    from concurrent.futures.process import BrokenProcessPool
+    from types import SimpleNamespace
+    from wallaby import pipeline
+
+    pool = pipeline.make_pool(32, in_flight=4)
+    try:
+        assert pool._max_workers == 6
+    finally:
+        pool.shutdown(wait=False)
+
+    shutdown_calls = []
+
+    class FakePool:
+        def __init__(self, fail_once=False):
+            self.fail_once = fail_once
+
+        def shutdown(self, wait=True, cancel_futures=False):
+            shutdown_calls.append((wait, cancel_futures))
+
+    class FakeBudget:
+        memory_gb = 16.0
+
+        def reserve(self, *args, **kwargs):
+            class _Ctx:
+                async def __aenter__(self_inner):
+                    return None
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+            return _Ctx()
+
+    old_pool = FakePool(fail_once=True)
+    new_pool = FakePool(fail_once=False)
+    monkeypatch.setattr(pipeline, "make_pool", lambda t, in_flight=0: new_pool)
+    run = object.__new__(pipeline.Run)
+    run.budget = FakeBudget()
+    run.pool = old_pool
+    run.settings = SimpleNamespace(threads=16, samples_in_flight=4, rules=None, calling=None)
+
+    async def _run():
+        loop = asyncio.get_running_loop()
+
+        def fake_run_in_executor(executor, fn, *args):
+            fut = loop.create_future()
+            if executor is old_pool:
+                fut.set_exception(BrokenProcessPool("worker died"))
+            else:
+                fut.set_result(([], {}, None))
+            return fut
+
+        monkeypatch.setattr(loop, "run_in_executor", fake_run_in_executor)
+        return await run.evidence("S1", "hits.bam", "found.bam", 10)
+
+    res = asyncio.run(_run())
+    assert res == ([], {}, None)
+    assert run.pool is new_pool
+    assert shutdown_calls == [(False, True)]

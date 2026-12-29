@@ -188,6 +188,10 @@ def _extend_with_mates(left_contig, right_contig, mate_seqs, min_overlap=15, max
     return left, right
 
 
+_STUB_SPACER = "N" * 20
+_STUB_SPACER_LEN = len(_STUB_SPACER)
+
+
 def assemble_flanks(
     left_seqs,
     right_seqs,
@@ -223,12 +227,6 @@ def assemble_flanks(
         if overlap:
             merged = left_cons + right_cons[overlap:]
             mode = "merged"
-        else:
-            ov2 = _best_overlap(right_cons, left_cons, min_overlap=min_overlap)
-            if ov2:
-                merged = right_cons + left_cons[ov2:]
-                overlap = ov2
-                mode = "merged"
     if not merged and mate_seqs and (left_cons or right_cons):
         ext_l, ext_r = _extend_with_mates(left_cons, right_cons, mate_seqs, min_overlap=max(12, min_overlap))
         if ext_l and ext_r:
@@ -237,12 +235,6 @@ def assemble_flanks(
                 merged = ext_l + ext_r[ov:]
                 overlap = ov
                 mode = "mate_bridged"
-            else:
-                ov2 = _best_overlap(ext_r, ext_l, min_overlap=min_overlap)
-                if ov2:
-                    merged = ext_r + ext_l[ov2:]
-                    overlap = ov2
-                    mode = "mate_bridged"
         if not merged and (len(ext_l) > len(left_cons) or len(ext_r) > len(right_cons)):
             left_cons, right_cons = ext_l, ext_r
 
@@ -250,7 +242,7 @@ def assemble_flanks(
     mean_agree = round(sum(agree_parts) / len(agree_parts), 4) if agree_parts else 0.0
     mm_parts = [m for m, c in ((l_mm, left_cons), (r_mm, right_cons)) if c]
     mm_rate = round(sum(mm_parts) / len(mm_parts), 4) if mm_parts else 0.0
-    probe = merged or (left_cons + "N" + right_cons if left_cons and right_cons else left_cons or right_cons)
+    probe = merged or (left_cons + _STUB_SPACER + right_cons if left_cons and right_cons else left_cons or right_cons)
     acgt_src = merged or (left_cons + right_cons)
     non_n = (sum(1 for ch in acgt_src if ch in "ACGT") / len(acgt_src)) if acgt_src else 0.0
     low_comp = _is_low_complexity(probe) if probe else True
@@ -271,13 +263,15 @@ def assemble_flanks(
 
 
 def _dedup_cluster_clips(items):
-    """Deduplicates identical (read_start, seq) clips when 4-tuples are supplied; keeps 3-tuples intact."""
+    """Deduplicates identical (read_start, seq) clips when 4/5-tuples are supplied; keeps 3-tuples intact."""
     has_starts = any(len(it) >= 4 and it[3] is not None for it in items)
     if not has_starts:
-        return [it[2] for it in items], len(items)
+        host_lens = [it[4] for it in items if len(it) >= 5 and isinstance(it[4], int) and it[4] > 0]
+        return [it[2] for it in items], len(items), (max(host_lens) if host_lens else None)
     seen_pairs = set()
     distinct_starts = set()
     kept_seqs = []
+    host_lens = []
     for it in items:
         seq = it[2]
         start = it[3] if len(it) >= 4 else None
@@ -287,7 +281,9 @@ def _dedup_cluster_clips(items):
         seen_pairs.add(key)
         distinct_starts.add(start)
         kept_seqs.append(seq)
-    return kept_seqs, len(distinct_starts)
+        if len(it) >= 5 and isinstance(it[4], int) and it[4] > 0:
+            host_lens.append(it[4])
+    return kept_seqs, len(distinct_starts), (max(host_lens) if host_lens else None)
 
 
 def pair_break_clusters(
@@ -322,8 +318,8 @@ def pair_break_clusters(
                     run.append(item)
                     continue
                 pos = Counter(it[1] for it in run).most_common(1)[0][0]
-                seqs, n_starts = _dedup_cluster_clips(run)
-                clusters[chrom].append({"pos": pos, "count": len(seqs), "distinct_starts": n_starts, "seqs": seqs})
+                seqs, n_starts, host_len = _dedup_cluster_clips(run)
+                clusters[chrom].append({"pos": pos, "count": len(seqs), "distinct_starts": n_starts, "seqs": seqs, "host_len": host_len})
                 run = [item] if item is not None else []
         return clusters
 
@@ -375,7 +371,7 @@ def pair_break_clusters(
                     and l_cl["distinct_starts"] >= min_reads
                     and r_cl["distinct_starts"] >= min_reads
                 )
-                candidates.append({
+                cand = {
                     "chr": chrom,
                     "left_pos": l_cl["pos"],
                     "right_pos": r_cl["pos"],
@@ -387,7 +383,12 @@ def pair_break_clusters(
                     "source": "assembled",
                     "supported_contig": supported,
                     **asm,
-                })
+                }
+                if l_cl.get("host_len") is not None:
+                    cand["left_host_len"] = l_cl["host_len"]
+                if r_cl.get("host_len") is not None:
+                    cand["right_host_len"] = r_cl["host_len"]
+                candidates.append(cand)
     candidates.sort(key=lambda c: (-int(c["merged"]), -c["total_clips"], c["chr"], c["left_pos"]))
     return candidates
 
@@ -523,10 +524,11 @@ def discover_from_bam(
                 ops = rec.cigartuples
                 if not ops:
                     continue
+                host_len = max(0, (rec.reference_end or rec.reference_start) - rec.reference_start)
                 if ops[0][0] == 4 and ops[0][1] >= min_clip:
-                    cur_right.append((chrom, rec.reference_start + 1, seq[:ops[0][1]], rec.reference_end))
+                    cur_right.append((chrom, rec.reference_start + 1, seq[:ops[0][1]], rec.reference_end, host_len))
                 if ops[-1][0] == 4 and ops[-1][1] >= min_clip:
-                    cur_left.append((chrom, rec.reference_end, seq[-ops[-1][1]:], rec.reference_start))
+                    cur_left.append((chrom, rec.reference_end, seq[-ops[-1][1]:], rec.reference_start, host_len))
             flush(cur_left, cur_right, cur_mates)
     finally:
         if fasta is not None:
@@ -538,7 +540,7 @@ def discover_from_bam(
         site["q_mode"] = effective_q
         site["baseq_mean"] = None if effective_q == "drop" else site.get("baseq_mean")
         if classifier_index is not None:
-            probe = site["merged_contig"] or (site["left_contig"] + "N" + site["right_contig"])
+            probe = site["merged_contig"] or (site["left_contig"] + _STUB_SPACER + site["right_contig"])
             site["classification"] = classify_contig(probe, classifier_index, k=k)
     sites.sort(key=lambda c: (-int(c["merged"]), -c["total_clips"], c["chr"], c["left_pos"]))
     return sites
@@ -552,7 +554,7 @@ def write_contigs_fasta(sites, fasta_path):
         for i, site in enumerate(sites, 1):
             contig_id = site.get("contig_id") or f"{site['chr']}:{site['left_pos']}-{site['right_pos']}#{i}"
             site["contig_id"] = contig_id
-            seq = site.get("merged_contig") or (site.get("left_contig", "") + "N" + site.get("right_contig", ""))
+            seq = site.get("merged_contig") or (site.get("left_contig", "") + _STUB_SPACER + site.get("right_contig", ""))
             if seq:
                 fh.write(f">{contig_id}\n{seq}\n")
     return path
@@ -634,7 +636,7 @@ def _aligned_flank_len(site, hit):
         qs, qe = min(hit["qstart"], hit["qend"]), max(hit["qstart"], hit["qend"])
         if qe <= l_len and l_len > 0:
             return l_len
-        if qs > l_len + 1 and r_len > 0:
+        if qs > l_len + _STUB_SPACER_LEN and r_len > 0:
             return r_len
         return max(l_len, r_len)
     lo, hi = min(l_len, r_len), max(l_len, r_len)
@@ -686,16 +688,18 @@ def sites_to_loci(sample_name, sites, start_id=1):
         has_coords = isinstance(tstart, int) and isinstance(tend, int) and tstart >= 1 and tend >= 1
         if has_coords:
             orient = "+" if tstart <= tend else "-"
-            if site.get("merged"):
-                left_donor, right_donor = tstart, tend
-            else:
-                qs, qe = cls.get("qstart"), cls.get("qend")
-                if isinstance(qs, int) and isinstance(qe, int):
-                    qlo, qhi = min(qs, qe), max(qs, qe)
-                    left_donor = tstart if (l_len > 0 and qlo <= l_len) else None
-                    right_donor = tend if (r_len > 0 and qhi > l_len + 1) else None
+            qs, qe = cls.get("qstart"), cls.get("qend")
+            if isinstance(qs, int) and isinstance(qe, int) and qs >= 1 and qe >= 1:
+                qlo, qhi = min(qs, qe), max(qs, qe)
+                t_lo, t_hi = (tstart, tend) if qs <= qe else (tend, tstart)
+                if site.get("merged"):
+                    left_donor = t_lo if qlo <= 3 else None
+                    right_donor = t_hi if (merged_len > 0 and qhi >= merged_len - 2) else None
                 else:
-                    left_donor, right_donor = tstart, None
+                    left_donor = t_lo if (l_len > 0 and qlo <= 3) else None
+                    right_donor = t_hi if (r_len > 0 and qhi >= l_len + _STUB_SPACER_LEN + r_len - 2) else None
+            else:
+                left_donor, right_donor = None, None
             locus_donor = [min(tstart, tend), max(tstart, tend)]
         else:
             orient = None

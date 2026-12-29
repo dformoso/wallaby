@@ -358,7 +358,7 @@ def _is_nonvector_neg_ctrl(tr, contig=None):
         return False
     if c.get("kind") == "vector":
         return False
-    if (c.get("info") or {}).get("sub_kind") == "lab_vector":
+    if (c.get("info") or {}).get("sub_kind") in ("lab_vector", "sequencing_adapter"):
         return False
     return True
 

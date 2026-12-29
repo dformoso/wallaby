@@ -688,3 +688,93 @@ def test_l1_16_canonicalize_shifts_locus_and_transfer_donor_ranges():
     assert tr["donor"] == [504, 9151]
     assert tr["breakpoint"]["donor"] == 9079
     assert tr["donor"][0] <= tr["breakpoint"]["donor"] <= tr["donor"][1]
+
+
+def test_l2_3_adapter_quarantine_strips_pure_rescues_mixed_and_preserves_screen(monkeypatch):
+    from wallaby import results as results_mod
+
+    pfos = "gnl|uv|JX069762.1:1-134"
+    bio = "NC_001526.4"
+    monkeypatch.setattr(results_mod, "_load_donor_aliases", lambda path=None: {})
+    monkeypatch.setattr(results_mod, "_load_donor_sub_kinds", lambda path=None: {pfos: "sequencing_adapter"})
+
+    contigs = [
+        {"name": pfos, "label": "Cloning vector pFosill-2", "kind": "negative_control", "length": 134,
+         "info": {"sub_kind": "lab_vector"}},  # stale sub_kind in saved results.json -> synced to sequencing_adapter
+        {"name": bio, "label": "HPV16", "kind": "virus", "length": 7906, "info": {}},
+    ]
+    loc_pure = {
+        "id": 1, "sample": "S1", "key": "S1:1", "chr": "chr1", "start": 1000, "stop": 1150,
+        "reads": 8, "pairs": 8, "fragments": 8, "types": ["split"], "kinds": {"split": 8},
+        "split": 8, "discordant": 0, "shared": 0, "unique": 8,
+        "viruses": {pfos: 8}, "donor": [1, 134], "score": 16.0, "confidence": "high",
+        "breakpoints": [{"recipient": 1050, "flank": "L", "orientation": "+", "donor_chrom": pfos, "donor": 50,
+                         "reads": 8, "split": 8, "clipped": 8, "fragments": 8, "microhomology": 0, "reach": [80, 60]}],
+        "detail": [],
+    }
+    loc_mixed = {
+        "id": 2, "sample": "S1", "key": "S1:2", "chr": "chr2", "start": 5000, "stop": 5200,
+        "reads": 10, "pairs": 10, "fragments": 10, "types": ["split"], "kinds": {"split": 10},
+        "split": 10, "discordant": 0, "shared": 0, "unique": 10,
+        "viruses": {pfos: 6, bio: 5}, "donor": [20, 3200], "score": 20.0, "confidence": "high",
+        "breakpoints": [
+            {"recipient": 5100, "flank": "L", "orientation": "+", "donor_chrom": pfos, "donor": 40,
+             "reads": 6, "split": 6, "clipped": 6, "fragments": 6, "microhomology": 0, "reach": [80, 60]},
+            {"recipient": 5102, "flank": "L", "orientation": "+", "donor_chrom": bio, "donor": 3100,
+             "reads": 5, "split": 5, "clipped": 5, "fragments": 5, "microhomology": 0, "reach": [80, 60]},
+        ],
+        "detail": [],
+    }
+    tr_pure = {
+        "id": 1, "chr": "chr1", "start": 1000, "stop": 1150, "samples": ["S1"], "n_samples": 1,
+        "loci": ["S1:1"], "reads": 8, "fragments": 8, "split": 8, "discordant": 0,
+        "score": 16.0, "confidence": "high", "donor": [1, 134], "virus": pfos, "viruses": {pfos: 8},
+        "breakpoint": loc_pure["breakpoints"][0], "joins": list(loc_pure["breakpoints"]),
+    }
+    tr_mixed = {
+        "id": 2, "chr": "chr2", "start": 5000, "stop": 5200, "samples": ["S1"], "n_samples": 1,
+        "loci": ["S1:2"], "reads": 10, "fragments": 10, "split": 10, "discordant": 0,
+        "score": 20.0, "confidence": "high", "donor": [20, 3200], "virus": pfos,
+        "viruses": {pfos: 6, bio: 5},
+        "breakpoint": loc_mixed["breakpoints"][0], "joins": list(loc_mixed["breakpoints"]),
+    }
+    doc = {
+        "version": 3,
+        "meta": {"title": "t", "headline": "", "summary": "", "dataset": "t", "library": "dna", "note": "",
+                 "warnings": [], "annotated": False, "finished": True, "calling": {"alpha": 0.05}},
+        "donor": {"name": "panel", "length": 8040, "circular": False, "genes": [], "contigs": contigs},
+        "library": [dict(c) for c in contigs],
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000], ["chr2", 100000]]},
+        "samples": [{
+            "name": "S1", "stage": "done", "alone": 5, "sequenced": 1000000, "loci": 2,
+            "donor_depth": {"contigs": [{"name": pfos, "reads": 4200, "strong": 4000}, {"name": bio, "reads": 500, "strong": 480}]},
+        }],
+        "transfers": [tr_pure, tr_mixed],
+        "loci": [loc_pure, loc_mixed],
+        "screen": {"donors": [], "cells": {}},
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    results_mod.rerank(doc)
+    # 1. Pure-adapter locus & transfer dropped; mixed transfer rescued onto biological HPV16
+    assert len(doc["loci"]) == 1 and doc["loci"][0]["key"] == "S1:2"
+    assert len(doc["transfers"]) == 1
+    tr = doc["transfers"][0]
+    assert tr["chr"] == "chr2" and tr["loci"] == ["S1:2"]
+    assert tr["virus"] == bio
+    assert tr["viruses"] == {bio: 5}
+    assert tr["breakpoint"]["donor_chrom"] == bio and tr["breakpoint"]["donor"] == 3100
+    assert all(j["donor_chrom"] == bio for j in tr["joins"])
+    assert tr["donor"] == [3100, 3100]
+    assert not tr.get("is_vector")
+    assert doc["samples"][0]["loci"] == 1
+    # 2. Adapter contig & screen.cells preserved for QC, and meta.adapter_filtered recorded
+    assert any(c["name"] == pfos and c["info"]["sub_kind"] == "sequencing_adapter" for c in doc["donor"]["contigs"])
+    assert any(d["name"] == pfos for d in doc["screen"]["donors"])
+    assert doc["meta"]["adapter_filtered"] == {
+        "contigs": 1, "reads": 4200, "transfers_suppressed": 1, "loci_suppressed": 1,
+    }
+    # 3. Ageing v2 neg_ctrl_raw_k stays 0 and second rerank() is idempotent
+    assert doc["ageing"]["calibration"]["neg_ctrl_raw_k"] == 0
+    results_mod.rerank(doc)
+    assert doc["meta"]["adapter_filtered"]["transfers_suppressed"] == 1
+    assert doc["meta"]["adapter_filtered"]["loci_suppressed"] == 1

@@ -333,3 +333,77 @@ def test_round3_denovo_c1_c2_c3_regressions():
     }
     rank_transfers([tr], [tsd_loc], Calling(), 1, "VIRAL|X", {"alone": {"S1": 10}, "genome": 3.1e9, "reach": 1000}, {"VIRAL|X": "X"})
     assert not tr.get("long_homology_cap")
+
+
+def test_l2_14_denovo_reach_no_reverse_merge_20n_spacer_and_clip_end_guard(tmp_path):
+    # 1. Reverse-order overlap (right_cons suffix == left_cons prefix) must NOT produce an inverted merged contig
+    left_c = "ACGTTAGCGCTTAGCTAGGCTAGCATGG"
+    right_c = "TTGGCCAATTGCTAGCACGTTAGCGCTT"  # suffix "ACGTTAGCGCTT" (12 bp) matches prefix of left_c
+    asm = assemble_flanks([left_c], [right_c], min_overlap=12)
+    assert asm["merged"] is False and asm["assembly_mode"] == "two_flank_stubs"
+
+    # 2. Unmerged stub spacer is 20 N's in write_contigs_fasta
+    stub_site = {
+        "contig_id": "stub1", "chr": "chr1", "left_pos": 1000, "right_pos": 1004, "tsd_bp": 4,
+        "left_clips": 4, "right_clips": 4, "total_clips": 8, "distinct_starts": 8,
+        "left_contig": "A" * 55, "right_contig": "C" * 55, "merged_contig": "", "merged": False,
+        "left_host_len": 70, "right_host_len": 65,
+        "classification": {"status": "known_match", "top_hit": "VIRAL|Z", "qstart": 1, "qend": 55, "qlen": 130, "tstart": 200, "tend": 254},
+    }
+    fa = write_contigs_fasta([stub_site], tmp_path / "stubs.fa")
+    fasta_txt = fa.read_text(encoding="utf-8")
+    assert ("A" * 55 + "N" * 20 + "C" * 55) in fasta_txt
+
+    # 3. sites_to_loci requires <=2 bp from clip boundary before assigning left_donor/right_donor
+    loc_left_only = sites_to_loci("S1", [stub_site])[0]
+    bps_lo = {bp["flank"]: bp for bp in loc_left_only["breakpoints"]}
+    assert bps_lo["L"]["donor"] == 200 and bps_lo["R"]["donor"] is None
+    assert bps_lo["L"]["reach"] == [70, 55] and bps_lo["R"]["reach"] == [65, 55]
+
+    internal_site = {
+        **stub_site, "merged": True, "merged_contig": "G" * 80,
+        "classification": {"status": "known_match", "top_hit": "VIRAL|Z", "qstart": 15, "qend": 65, "qlen": 80, "tstart": 300, "tend": 350},
+    }
+    loc_int = sites_to_loci("S1", [internal_site])[0]
+    assert all(bp["donor"] is None and bp["orientation"] is None for bp in loc_int["breakpoints"])
+
+    # 4. discover_from_bam populates left_host_len and right_host_len automatically
+    pysam = pytest.importorskip("pysam")
+    ref_fa = tmp_path / "ref2.fa"
+    ref_seq = "ACGT" * 250
+    ref_fa.write_text(f">chr1\n{ref_seq}\n", encoding="utf-8")
+    pysam.faidx(str(ref_fa))
+    inserted = "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATC"
+    bam_p = tmp_path / "hostlen.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 1000}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        for i in range(4):
+            a = pysam.AlignedSegment(out.header)
+            a.query_name = f"L{i}"
+            a.reference_id = 0
+            a.reference_start = 440 + i
+            a.flag = 0
+            a.mapping_quality = 60
+            a.cigar = [(0, 500 - a.reference_start), (4, 28)]
+            a.query_sequence = ref_seq[a.reference_start:500] + inserted[:28]
+            a.query_qualities = pysam.qualitystring_to_array("I" * len(a.query_sequence))
+            out.write(a)
+        for i in range(4):
+            a = pysam.AlignedSegment(out.header)
+            a.query_name = f"R{i}"
+            a.reference_id = 0
+            a.reference_start = 496
+            a.flag = 0
+            a.mapping_quality = 60
+            clip_len = 25 + i
+            match_len = 50 + i
+            a.cigar = [(4, clip_len), (0, match_len)]
+            a.query_sequence = inserted[len(inserted) - clip_len:] + ref_seq[496:496 + match_len]
+            a.query_qualities = pysam.qualitystring_to_array("I" * len(a.query_sequence))
+            out.write(a)
+    found = discover_from_bam(bam_p, reference_fasta=ref_fa, min_clip=15, min_reads=3)
+    assert len(found) == 1
+    assert found[0]["left_host_len"] == 60 and found[0]["right_host_len"] == 53
+    loc_bam = sites_to_loci("S1", found)[0]
+    bps_bam = {bp["flank"]: bp for bp in loc_bam["breakpoints"]}
+    assert bps_bam["L"]["reach"][0] == 60 and bps_bam["R"]["reach"][0] == 53

@@ -237,3 +237,43 @@ def test_round9_longread_multimod_and_multi_insert_host_probs(tmp_path):
     res = call_insertions_from_bam(bam_p, min_insert_bp=50, min_flank_bp=40, cluster_gap=20, sample="LR2")
     assert len(res["calls"]) == 2
     assert res["calls"][0]["meth"]["host_pct"] == 0.0 and res["calls"][0]["meth"]["ins_pct"] == 0.0 and res["calls"][0]["meth"]["ok"] is True
+
+
+def test_l2_4_cigar_i_flank_excludes_softclips_and_neg_ctrl_includes_all_archaea(tmp_path):
+    from wallaby.longread import _find_large_insertions, _is_lr_neg_ctrl_target
+
+    pysam = pytest.importorskip("pysam")
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 5000}]}
+    # Chimeric read: 480S + 30M + 200I + 500M -> aligned left flank is only 30 bp (< 200 bp)
+    bad = pysam.AlignedSegment(pysam.AlignmentHeader.from_dict(header))
+    bad.query_name = "chimera_s"
+    bad.reference_id = 0
+    bad.reference_start = 1000
+    bad.flag = 0
+    bad.mapping_quality = 60
+    bad.cigar = [(4, 480), (0, 30), (1, 200), (0, 500)]
+    bad.query_sequence = "A" * (480 + 30 + 200 + 500)
+    assert _find_large_insertions(bad, min_insert_bp=100, min_flank_bp=200) == []
+
+    # True spanning read: 50S + 300M + 200I + 300M + 50S -> aligned flanks are 300 bp each (>= 200 bp)
+    good = pysam.AlignedSegment(pysam.AlignmentHeader.from_dict(header))
+    good.query_name = "true_span"
+    good.reference_id = 0
+    good.reference_start = 1000
+    good.flag = 0
+    good.mapping_quality = 60
+    good.cigar = [(4, 50), (0, 300), (1, 200), (0, 300), (4, 50)]
+    good.query_sequence = "A" * (50 + 300 + 200 + 300 + 50)
+    evs = _find_large_insertions(good, min_insert_bp=100, min_flank_bp=200)
+    assert len(evs) == 1
+    assert evs[0][6] == 300  # min(left_aligned, right_aligned) excludes soft-clips
+
+    # Negative-control classification covers Nanoarchaeum and Thermococcus alongside the other 4 archaea
+    for tgt in (
+        "V5|NC_005213.1|Nanoarchaeum_equitans",
+        "V5|NC_006624.1|Thermococcus_kodakarensis",
+        "SYN_DECOY_01",
+        "Pyrolobus_fumarii",
+    ):
+        assert _is_lr_neg_ctrl_target(tgt) is True, tgt
+    assert _is_lr_neg_ctrl_target("V5|K03455.1|HIV-1") is False

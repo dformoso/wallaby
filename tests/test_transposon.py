@@ -373,3 +373,33 @@ def test_zero_tsd_tes_support_canonical_scar():
         tr_wide = {**tr, "joins": [tr["joins"][0], {**tr["joins"][1], "recipient": 991}]}
         fp_wide = fingerprint_transfer(tr_wide, contig)
         assert fp_wide["observed_tsd_bp"] == 10 and fp_wide["tsd_match"] is False, name
+
+
+def test_l2_13_natural_bacterial_plasmids_not_vector_and_adapter_is_vector():
+    from wallaby.transposon import has_plasmid_backbone_markers
+
+    natural_plasmids = [
+        {"name": "NC_001372.1", "label": "Chlam_pCHL1", "kind": "bacterial_mge", "length": 7502,
+         "info": {"Organism": "Chlamydia trachomatis", "Family": "Chlamydia cryptic plasmid pCHL1"}},
+        {"name": "AF159249.1", "label": "Fuso_pFN1", "kind": "bacterial_mge", "length": 5887,
+         "info": {"Organism": "Fusobacterium nucleatum", "Family": "Fusobacterium plasmid pFN1"}},
+        {"name": "NC_007110.1", "label": "Rick_pRF", "kind": "bacterial_mge", "length": 62829,
+         "info": {"Organism": "Rickettsia felis", "Family": "Rickettsia conjugative plasmid pRF"}},
+        {"name": "NC_004704.2", "label": "Cox_pQpH1", "kind": "bacterial_mge", "length": 37319,
+         "info": {"Organism": "Coxiella burnetii", "Family": "Coxiella plasmid pQpH1"}},
+    ]
+    for c in natural_plasmids:
+        assert has_plasmid_backbone_markers(c) is False, c["name"]
+        prof = family_of(c["name"], c["label"], c["info"], kind=c["kind"])
+        assert prof is not None and prof["vector_risk"] is False and prof["family"] == "natural bacterial plasmid", c["name"]
+        tr = {"virus": c["name"], "breakpoint": {"recipient": 500, "donor": 1000, "flank": "L", "orientation": "+", "donor_chrom": c["name"], "split": 4}, "joins": []}
+        fp = fingerprint_transfer(tr, c)
+        assert fp["vector_risk"] is False and fp["verdict"] != "canonical_vector", c["name"]
+
+    # Sequencing adapter tagged on negative_control stays recognized as vector/adapter (L2-3 Guardrail 2)
+    pfos = {"name": "gnl|uv|JX069762.1:1-134", "label": "Cloning vector pFosill-2", "kind": "negative_control",
+            "info": {"sub_kind": "sequencing_adapter"}}
+    assert has_plasmid_backbone_markers(pfos) is True
+    # Engineered lab vector with ColE1/AmpR still flagged
+    eng = {"name": "pUC19_custom", "label": "pUC19", "kind": "bacterial_mge", "info": {"Description": "pUC19 cloning vector AmpR"}}
+    assert has_plasmid_backbone_markers(eng) is True

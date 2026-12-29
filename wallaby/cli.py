@@ -454,7 +454,8 @@ async def execute(dataset, settings, port=0, quiet=False):
     genes = await asyncio.to_thread(load_genes, dataset.recipient_annotation) if dataset.recipient_annotation else None
     repeats = (await asyncio.to_thread(load_repeats, dataset.recipient_repeats)
                if dataset.recipient_repeats and dataset.recipient_repeats.exists() else None)
-    run = Run(dataset, settings, budget, make_pool(settings.threads), genes, repeats=repeats)
+    run = Run(dataset, settings, budget, None, genes, repeats=repeats)
+    run.pool = make_pool(run.settings.threads, run.settings.samples_in_flight)
     versions, where = await asyncio.to_thread(tool_versions), machine(telemetry)
     if port:
         serve(settings.out, port)
@@ -556,6 +557,8 @@ async def execute(dataset, settings, port=0, quiet=False):
     finally:
         beat.cancel()
         telemetry.stop()
+        if run.pool is not None:
+            run.pool.shutdown(wait=False, cancel_futures=True)
     if found is None:
         print("The results could not be written.", file=sys.stderr)
         return 1
@@ -887,7 +890,25 @@ def command_rescan_archive(arguments):
                 p1.stdout.close()
                 if p2.wait() != 0 or p1.wait() != 0:
                     raise RuntimeError("recipient re-alignment failed")
-            ev, totals = evidence.read_evidence(sample_name, donor_hit_bam, recip_bam, q_mode=effective_q)
+            rescan_rules = Rules()
+            manifest = Path(arguments.addon_donor).with_name("donors.json")
+            if manifest.exists():
+                try:
+                    entries = json.loads(manifest.read_text(encoding="utf-8"))
+                    circ = []
+                    with pysam.AlignmentFile(str(donor_hit_bam), "rb") as dbam:
+                        ref_lens = dict(zip(dbam.references, dbam.lengths))
+                    for entry in entries if isinstance(entries, list) else ():
+                        if isinstance(entry, dict) and entry.get("circular") and entry.get("name"):
+                            nm = str(entry["name"])
+                            ln = entry.get("length") or ref_lens.get(nm)
+                            if ln:
+                                circ.append((nm, int(ln)))
+                    if circ:
+                        rescan_rules = Rules(circular=tuple(circ))
+                except (OSError, ValueError, TypeError):
+                    pass
+            ev, totals = evidence.read_evidence(sample_name, donor_hit_bam, recip_bam, rules=rescan_rules, q_mode=effective_q)
             found_loci = loci_mod.find_loci(ev, Calling())
     for loc in found_loci:
         loc["sample"] = sample_name

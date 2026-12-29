@@ -600,7 +600,7 @@ def failure_text(error):
 class Run:
     """One run of a dataset: its settings, its schedule, and a record of how each sample is getting on."""
 
-    def __init__(self, dataset, settings, budget, pool, genes=None, repeats=None):
+    def __init__(self, dataset, settings, budget, pool=None, genes=None, repeats=None):
         self.dataset, self.budget, self.pool, self.genes, self.repeats = dataset, budget, pool, genes, repeats
         self.gate = settings.gate == "on" or (settings.gate == "auto" and gate_usable())
         self.donor_bases = sum(fasta_lengths(dataset.donor).values())
@@ -921,7 +921,8 @@ class Run:
                     if attempt == 2:
                         raise
                     if self.pool is pool:
-                        self.pool = make_pool(self.settings.threads)
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        self.pool = make_pool(self.settings.threads, self.settings.samples_in_flight)
 
     async def process(self, index, sample, donor, recipient, scratch):
         """Takes one sample through every step and returns its result."""
@@ -1068,5 +1069,6 @@ class Run:
         return time.monotonic() - self.begun
 
 
-def make_pool(threads):
-    return ProcessPoolExecutor(max_workers=max(1, threads))
+def make_pool(threads, in_flight=0):
+    cap = max(2, in_flight + 2) if in_flight else threads
+    return ProcessPoolExecutor(max_workers=max(1, min(threads, cap)))

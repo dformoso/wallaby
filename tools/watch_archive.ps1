@@ -65,6 +65,10 @@ if ($Stop) {
 }
 
 if ($Watch) {
+    if ((Test-Path $pidFile) -and (Alive (Get-Content $pidFile -ErrorAction SilentlyContinue))) {
+        "watch-archive already running, pid " + (Get-Content $pidFile)
+        return
+    }
     Set-Content -Path $pidFile -Value $PID -Encoding ascii
     Say "watch-archive started (pid $PID, archive=$ArchiveDir, threads=$Threads, poll=${PollSeconds}s, sync=${SyncSeconds}s)"
 }
@@ -87,7 +91,7 @@ function Process-OneSample($cramFile) {
     $sentOut = Join-Path $sdir "sentinel.json"
     if (-not (Test-Path $sentOut)) {
         Say "[$sample] 1/4 sentinel-scan"
-        docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+        docker run --rm --name "wallaby-archive-sentinel-$PID" --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
             -v $repoMount -v $archMount -v $workMount -w /wallaby `
             --entrypoint python3 $engineImg `
             -m wallaby sentinel-scan --input $cramIn --reference $refInContainer `
@@ -99,7 +103,7 @@ function Process-OneSample($cramFile) {
     $contigsPath = Join-Path $sdir "contigs.fa"
     if (-not (Test-Path $dnOut)) {
         Say "[$sample] 2/4 denovo-scan"
-        docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+        docker run --rm --name "wallaby-archive-denovo-$PID" --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
             -v $repoMount -v $archMount -v $workMount -w /wallaby `
             --entrypoint python3 $engineImg `
             -m wallaby denovo-scan --input $cramIn --reference $refInContainer `
@@ -126,7 +130,7 @@ function Process-OneSample($cramFile) {
         Say "[$sample] 4/4 rescan-archive (cached)"
     } elseif (Test-Path (Join-Path $repo "data\ref_genomes\screen_v4_addon\donors.fa.bwt")) {
         Say "[$sample] 4/4 rescan-archive (screen_v4_addon, donor-first)"
-        docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+        docker run --rm --name "wallaby-archive-rescan-$PID" --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
             -v $repoMount -v $archMount -v $workMount -w /wallaby `
             --entrypoint python3 $engineImg `
             -m wallaby rescan-archive --cram $cramIn --reference $refInContainer `
@@ -156,7 +160,7 @@ function Rebuild-Enriched {
     }
     $planFlag = if ($hasCohortPlan -and $OutRoot -like "*lgt_ageing*") { @("--cohort-plan", $cohortPlanIn) } else { @() }
     Say "running wallaby rerank -> out_enriched/index.html"
-    docker run --rm --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+    docker run --rm --name "wallaby-archive-rerank-$PID" --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
         -v $repoMount -w /wallaby `
         --entrypoint python3 $engineImg `
         -m wallaby rerank "/wallaby/$outRootRel/out/results.json" `

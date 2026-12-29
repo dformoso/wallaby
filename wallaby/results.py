@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 
 from .annotate import annotate
-from .loci import Calling, dedup_sample_counts, merge_samples
+from .loci import Calling, best_join, dedup_sample_counts, merge_samples, pool_breakpoints
 import math
 from collections import Counter
 
@@ -425,8 +425,274 @@ def _apply_cohort_plan(samples, cohort_plan, failures=None):
 
 _DONOR_ALIASES_CACHE = None
 _DONOR_OFFSETS_CACHE = None
+_DONOR_SUB_KINDS_CACHE = None
 DEFAULT_DONOR_ALIASES_PATH = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donor_aliases.json"
 DEFAULT_DONOR_OFFSETS_PATH = DEFAULT_DONOR_ALIASES_PATH.with_name("donor_alias_offsets.json")
+DEFAULT_DONOR_MANIFEST_PATH = DEFAULT_DONOR_ALIASES_PATH.with_name("donors.json")
+
+
+def _load_donor_sub_kinds(path=None):
+    """Loads {contig_name: sub_kind} from `screen_v5/donors.json` (mtime-cached; returns {} if absent)."""
+    global _DONOR_SUB_KINDS_CACHE
+    target = Path(path) if path is not None else DEFAULT_DONOR_MANIFEST_PATH
+    try:
+        st = target.stat()
+        sig = (str(target), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    if path is None and _DONOR_SUB_KINDS_CACHE is not None and _DONOR_SUB_KINDS_CACHE[0] == sig:
+        return _DONOR_SUB_KINDS_CACHE[1]
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        out = {}
+        for entry in raw if isinstance(raw, list) else ():
+            if not isinstance(entry, dict) or not entry.get("name"):
+                continue
+            sub = (entry.get("info") or {}).get("sub_kind")
+            if sub:
+                out[str(entry["name"])] = str(sub)
+    except (OSError, ValueError, TypeError):
+        out = {}
+    if path is None:
+        _DONOR_SUB_KINDS_CACHE = (sig, out)
+    return out
+
+
+def _sync_contig_sub_kinds(contigs, library, sub_kinds):
+    """Refreshes `info.sub_kind` on existing contigs/library entries from `donors.json` without mutating contig order."""
+    if not sub_kinds:
+        return
+    for seq in (contigs, library):
+        for entry in seq or ():
+            if not isinstance(entry, dict):
+                continue
+            nm = entry.get("name")
+            if nm in sub_kinds:
+                info = entry.get("info")
+                if not isinstance(info, dict):
+                    info = {}
+                    entry["info"] = info
+                info["sub_kind"] = sub_kinds[nm]
+
+
+def _adapter_contig_names(contigs, library=None, extra=None):
+    """Returns the set of contig names tagged `info.sub_kind == 'sequencing_adapter'` (plus optional explicit overrides)."""
+    found = {str(x) for x in (extra or ()) if x}
+    for seq in (contigs, library):
+        for entry in seq or ():
+            if isinstance(entry, dict) and entry.get("name"):
+                if (entry.get("info") or {}).get("sub_kind") == "sequencing_adapter":
+                    found.add(str(entry["name"]))
+    return found
+
+
+def _adapter_depth_reads(records, adapter_names):
+    """Sums `donor_depth` reads on `adapter_names` across sample dicts or per-sample result dicts."""
+    if not adapter_names:
+        return 0
+    total = 0
+    for rec in records or ():
+        if not isinstance(rec, dict):
+            continue
+        for c in (rec.get("donor_depth") or {}).get("contigs") or ():
+            if isinstance(c, dict) and c.get("name") in adapter_names:
+                total += int(c.get("reads") or 0)
+    return total
+
+
+def _strip_adapter_locus(locus, adapter_names):
+    """Strips `sequencing_adapter` hits from one locus; returns `(None, True)` for pure-adapter loci."""
+    if not adapter_names or not isinstance(locus, dict):
+        return locus, False
+    orig_viruses = locus.get("viruses") if isinstance(locus.get("viruses"), dict) else {}
+    orig_virus = locus.get("virus")
+    bps = locus.get("breakpoints") or ()
+    bp_single = locus.get("breakpoint") if isinstance(locus.get("breakpoint"), dict) else None
+    detail = locus.get("detail") or ()
+    touched = (
+        any(k in adapter_names for k in orig_viruses)
+        or (orig_virus in adapter_names)
+        or any(isinstance(bp, dict) and bp.get("donor_chrom") in adapter_names for bp in bps)
+        or (bp_single is not None and bp_single.get("donor_chrom") in adapter_names)
+        or any(
+            isinstance(row, (list, tuple)) and len(row) >= 5 and isinstance(row[3], list)
+            and any(isinstance(p, (list, tuple)) and len(p) >= 6 and p[5] in adapter_names for p in row[3])
+            for row in detail
+        )
+    )
+    if not touched:
+        return locus, False
+    new_viruses = {k: v for k, v in orig_viruses.items() if k not in adapter_names and v > 0}
+    if (orig_viruses and not new_viruses) or (not orig_viruses and orig_virus in adapter_names):
+        return None, True
+    out = dict(locus)
+    if orig_viruses:
+        out["viruses"] = dict(sorted(new_viruses.items(), key=lambda kv: (-kv[1], kv[0])))
+    if orig_virus in adapter_names or (new_viruses and orig_virus not in new_viruses):
+        out["virus"] = next(iter(out["viruses"])) if out.get("viruses") else None
+    kept_bps = [bp for bp in bps if not (isinstance(bp, dict) and bp.get("donor_chrom") in adapter_names)]
+    if "breakpoints" in out:
+        out["breakpoints"] = kept_bps
+    if bp_single is not None and bp_single.get("donor_chrom") in adapter_names:
+        out["breakpoint"] = kept_bps[0] if kept_bps else None
+    detail_coords = []
+    if detail:
+        new_detail = []
+        for row in detail:
+            if isinstance(row, (list, tuple)) and len(row) >= 5 and isinstance(row[3], list):
+                dparts = [p for p in row[3] if not (isinstance(p, (list, tuple)) and len(p) >= 6 and p[5] in adapter_names)]
+                if not dparts:
+                    continue
+                if len(dparts) != len(row[3]):
+                    new_detail.append([row[0], row[1], row[2], dparts, *row[4:]])
+                else:
+                    new_detail.append(row)
+                for p in dparts:
+                    if isinstance(p, (list, tuple)) and len(p) >= 2 and isinstance(p[0], int) and isinstance(p[1], int):
+                        detail_coords.extend((p[0], p[1]))
+            else:
+                new_detail.append(row)
+        out["detail"] = new_detail
+    bp_coords = [
+        bp["donor"] for bp in kept_bps
+        if isinstance(bp, dict) and isinstance(bp.get("donor"), int) and not isinstance(bp.get("donor"), bool)
+    ]
+    all_coords = [*bp_coords, *detail_coords]
+    if all_coords:
+        out["donor"] = [min(all_coords), max(all_coords)]
+    elif orig_virus in adapter_names and isinstance(out.get("donor"), list):
+        out["donor"] = [0, 0]
+    return out, False
+
+
+def _filter_adapter_loci_and_transfers(document, adapter_names, calling):
+    """Drops pure `sequencing_adapter` loci/transfers and rescues mixed loci/transfers on their biological donors."""
+    if not adapter_names:
+        return 0, 0
+    loci = document.get("loci") or []
+    kept_loci = []
+    dropped_locus_keys = set()
+    dropped_by_sample = Counter()
+    for loc in loci:
+        cleaned, dropped = _strip_adapter_locus(loc, adapter_names)
+        if dropped:
+            if isinstance(loc, dict):
+                if loc.get("key"):
+                    dropped_locus_keys.add(loc["key"])
+                if loc.get("sample"):
+                    dropped_by_sample[loc["sample"]] += 1
+        else:
+            kept_loci.append(cleaned)
+    document["loci"] = kept_loci
+    by_loc = {loc["key"]: loc for loc in kept_loci if isinstance(loc, dict) and "key" in loc}
+
+    rank_conf = {"high": 3, "medium": 2, "low": 1}
+    transfers = document.get("transfers") or []
+    kept_transfers = []
+    dropped_transfers = 0
+    for tr in transfers:
+        orig_keys = tr.get("loci") or []
+        kept_keys = [k for k in orig_keys if k not in dropped_locus_keys and k in by_loc] if orig_keys else []
+        if orig_keys and not kept_keys:
+            dropped_transfers += 1
+            continue
+        orig_viruses = tr.get("viruses") if isinstance(tr.get("viruses"), dict) else {}
+        orig_virus = tr.get("virus")
+        orig_joins = tr.get("joins") or ()
+        orig_bp = tr.get("breakpoint") if isinstance(tr.get("breakpoint"), dict) else None
+        shrunk = bool(orig_keys and len(kept_keys) < len(orig_keys))
+        touched = (
+            shrunk
+            or any(k in adapter_names for k in orig_viruses)
+            or (orig_virus in adapter_names)
+            or any(isinstance(j, dict) and j.get("donor_chrom") in adapter_names for j in orig_joins)
+            or (orig_bp is not None and orig_bp.get("donor_chrom") in adapter_names)
+        )
+        if not touched:
+            kept_transfers.append(tr)
+            continue
+        members = [by_loc[k] for k in kept_keys] if kept_keys else []
+        if members and any(m.get("viruses") for m in members):
+            vir = Counter()
+            for m in members:
+                vir.update(m.get("viruses") or {})
+            new_viruses = {k: v for k, v in vir.most_common() if k not in adapter_names and v > 0}
+        else:
+            new_viruses = dict(sorted(
+                ((k, v) for k, v in orig_viruses.items() if k not in adapter_names and v > 0),
+                key=lambda kv: (-kv[1], kv[0]),
+            ))
+        if not new_viruses and (orig_viruses or orig_virus in adapter_names):
+            dropped_transfers += 1
+            continue
+        if orig_keys:
+            tr["loci"] = kept_keys
+        if new_viruses:
+            tr["viruses"] = new_viruses
+            if orig_virus in adapter_names or orig_virus not in new_viruses:
+                tr["virus"] = next(iter(new_viruses))
+        if members:
+            pts = [bp for bp in pool_breakpoints(members, calling.tolerance) if bp.get("donor_chrom") not in adapter_names]
+        else:
+            pts = [j for j in orig_joins if isinstance(j, dict) and j.get("donor_chrom") not in adapter_names]
+        if not pts and orig_joins:
+            pts = [j for j in orig_joins if isinstance(j, dict) and j.get("donor_chrom") not in adapter_names]
+        tr["breakpoint"] = best_join(pts, calling)
+        tr["joins"] = pts[:4]
+        tr["breakpoint_genes"] = (tr["breakpoint"].get("genes") or "") if tr["breakpoint"] else ""
+
+        d_spans = [m["donor"] for m in members if isinstance(m.get("donor"), list) and len(m["donor"]) == 2 and m["donor"][1] > 0]
+        if d_spans:
+            d0, d1 = min(s[0] for s in d_spans), max(s[1] for s in d_spans)
+        elif orig_virus in adapter_names:
+            d0, d1 = 0, 0
+        else:
+            d0, d1 = (tr["donor"][0], tr["donor"][1]) if isinstance(tr.get("donor"), list) and len(tr["donor"]) == 2 else (0, 0)
+        tr_v = tr.get("virus")
+        same_pts = [
+            bp["donor"] for bp in pts
+            if isinstance(bp, dict) and isinstance(bp.get("donor"), int) and not isinstance(bp.get("donor"), bool)
+            and (not tr_v or (bp.get("donor_chrom") or tr_v) == tr_v)
+        ]
+        if same_pts:
+            if d0 <= 0 or tr_v != orig_virus:
+                d0, d1 = min(same_pts), max(same_pts)
+            else:
+                d0, d1 = min(d0, *same_pts), max(d1, *same_pts)
+        tr["donor"] = [d0, d1]
+
+        if shrunk and members:
+            by_s = {}
+            for m in members:
+                by_s.setdefault(m["sample"], []).append(m)
+            saved_dedup = tr.get("detail_dedup")
+            sc = [dedup_sample_counts(sl, saved_dedup=saved_dedup) for sl in by_s.values()]
+            tr["samples"] = sorted(by_s)
+            tr["n_samples"] = len(by_s)
+            tr["start"] = min(m["start"] for m in members)
+            tr["stop"] = max(m["stop"] for m in members)
+            tr["reads"] = sum(c["reads"] for c in sc)
+            tr["split"] = sum(c["split"] for c in sc)
+            tr["discordant"] = sum(c["discordant"] for c in sc)
+            tr["fragments"] = sum(c["fragments"] for c in sc)
+            tr["score"] = sum(m.get("score", 0.0) for m in members)
+            tr["confidence"] = max((m.get("confidence", "low") for m in members), key=rank_conf.get)
+            if any(m.get("genes") for m in members):
+                tr["genes"] = ", ".join(dict.fromkeys(g for m in members for g in (m.get("genes") or "").split(", ") if g))
+            tr["where"] = next((m.get("where") for m in members if m.get("where")), tr.get("where", ""))
+            if all("counted_pairs_exact" in m for m in members):
+                tr["counted_pairs_exact"] = max(0, sum(m["counted_pairs_exact"] for m in members) - sum(c["dup_dc"] for c in sc))
+            else:
+                tr.pop("counted_pairs_exact", None)
+        kept_transfers.append(tr)
+    document["transfers"] = kept_transfers
+
+    if dropped_by_sample:
+        for sample in document.get("samples") or ():
+            nm = sample.get("name")
+            if nm in dropped_by_sample and isinstance(sample.get("loci"), int):
+                sample["loci"] = max(0, sample["loci"] - dropped_by_sample[nm])
+    return dropped_transfers, len(dropped_locus_keys)
 
 
 def _load_donor_aliases(path=None):
@@ -704,6 +970,24 @@ def assemble(found):
         for locus in done["loci"] if done else []:
             loc = {**locus, "sample": name, "key": f"{name}:{locus['id']}"}
             loci.append(_canonicalize_locus(loc, aliases, offsets) if use_aliases else loc)
+    adapter_names = _adapter_contig_names(contigs, donor_library)
+    adapter_filtered = None
+    if adapter_names:
+        kept_loci = []
+        loci_suppressed = 0
+        for loc in loci:
+            cleaned, dropped = _strip_adapter_locus(loc, adapter_names)
+            if dropped:
+                loci_suppressed += 1
+            else:
+                kept_loci.append(cleaned)
+        loci = kept_loci
+        adapter_filtered = {
+            "contigs": len(adapter_names),
+            "reads": _adapter_depth_reads(results_map.values(), adapter_names),
+            "transfers_suppressed": 0,
+            "loci_suppressed": loci_suppressed,
+        }
     warnings = list(found.warnings)
     if found.genes:
         unknown = annotate(loci, found.genes)
@@ -801,6 +1085,7 @@ def assemble(found):
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "finished": not any(each.get("stage") not in ("done", "failed") for each in samples),
             "machine": found.machine, "versions": found.versions,
+            **({"adapter_filtered": adapter_filtered} if adapter_filtered else {}),
             **({"cohort_target": found.cohort_target} if found.cohort_target > 0 else {}),
         },
         "donor": donor_block,
@@ -849,7 +1134,7 @@ class _SavedRepeats:
         return self.by_site.get((chrom, start, stop))
 
 
-def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longread_sidecar=None, hic_sidecar=None, cohort_plan=None, longread_summaries=None):
+def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longread_sidecar=None, hic_sidecar=None, cohort_plan=None, longread_summaries=None, adapter_contigs=None):
     """Re-ranks an existing results.json document in place and updates all derived tables, summaries, and kept reads.
 
     Accepts optional additive sidecars:
@@ -990,6 +1275,20 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
         _canonicalize_document_donors(document, aliases, _load_donor_alias_offsets())
         loci = document.get("loci") or []
     contigs = donor.get("contigs") or []
+    if len(contigs) > 1:
+        _sync_contig_sub_kinds(contigs, document.get("library"), _load_donor_sub_kinds())
+    adapter_names = _adapter_contig_names(contigs, document.get("library"), extra=adapter_contigs)
+    if adapter_names:
+        dropped_tr, dropped_loc = _filter_adapter_loci_and_transfers(document, adapter_names, calling)
+        loci = document.get("loci") or []
+        transfers = document.get("transfers") or []
+        prev_af = meta.get("adapter_filtered") if isinstance(meta.get("adapter_filtered"), dict) else {}
+        meta["adapter_filtered"] = {
+            "contigs": len(adapter_names),
+            "reads": _adapter_depth_reads(samples, adapter_names),
+            "transfers_suppressed": prev_af.get("transfers_suppressed", 0) + dropped_tr,
+            "loci_suppressed": prev_af.get("loci_suppressed", 0) + dropped_loc,
+        }
     labels = {each["name"]: each["label"] for each in contigs if "name" in each and "label" in each}
     contig_genes = {}
     for gene in donor.get("genes") or []:

@@ -12,9 +12,11 @@ from pathlib import Path
 
 PROTECTED_MODALITIES = frozenset({"clonal", "hifi", "ont"})
 PROTECTED_MARKERS = (
-    "control",
+    "[baseline]",
     "baseline",
-    "positive",
+    "positive control",
+    "control_cell_line",
+    "control_primary",
     "hela",
     "hiv-1",
     "piggybac",
@@ -99,10 +101,13 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
     if not isinstance(samples, dict):
         samples = {}
 
-    failed_counts = load_json(counts_path, {})
-    if not isinstance(failed_counts, dict):
-        failed_counts = {}
-    failed_counts = {str(k): int(v) for k, v in failed_counts.items()}
+    status_time = status_doc.get("time") if isinstance(status_doc, dict) else None
+    raw_counts = load_json(counts_path, {})
+    if not isinstance(raw_counts, dict):
+        raw_counts = {}
+    prev_status_time = raw_counts.get("_status_time")
+    failed_counts = {str(k): int(v) for k, v in raw_counts.items() if not str(k).startswith("_")}
+    stale_status = (status_time is not None and prev_status_time is not None and status_time == prev_status_time)
 
     replaced_log = load_json(replaced_path, [])
     if not isinstance(replaced_log, list):
@@ -116,7 +121,10 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
         if stage == "done":
             failed_counts.pop(name, None)
         elif stage == "failed":
-            failed_counts[name] = failed_counts.get(name, 0) + 1
+            if not stale_status:
+                failed_counts[name] = failed_counts.get(name, 0) + 1
+            else:
+                failed_counts.setdefault(name, 1)
             failed_names.append(name)
 
     master_text = master_path.read_text(encoding="utf-8") if master_path.exists() else ""
@@ -212,7 +220,10 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
                 if entry["dirty"]:
                     atomic_write(entry["path"], format_toml_runs(entry["header"], entry["blocks"]))
             atomic_write(replaced_path, json.dumps(replaced_log, indent=2) + "\n")
-        atomic_write(counts_path, json.dumps(failed_counts, indent=2, sort_keys=True) + "\n")
+        out_counts = dict(failed_counts)
+        if status_time is not None:
+            out_counts["_status_time"] = status_time
+        atomic_write(counts_path, json.dumps(out_counts, indent=2, sort_keys=True) + "\n")
 
     summary = {
         "dataset": dataset,
@@ -221,6 +232,7 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
         "pending_retry": pending_retry,
         "replaced": replaced,
         "unreplaced": unreplaced,
+        "stale_status": stale_status,
         "needs_retry": bool(protected_retry or pending_retry or replaced),
     }
     return summary

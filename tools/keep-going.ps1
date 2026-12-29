@@ -8,7 +8,7 @@
 # After a halt: deal with the cause (usually restart Windows: the kernel non-paged pool only comes back that way), delete outputs\queue\HALTED.txt, start again.
 # Each batch is run with the settings the 32-genome run was agreed with: 14 threads, an 8 GB budget, 150 GB of reads in flight, SRA files from NCBI's open copy.
 # A batch that did not complete (a crash, a stopped container) is tried again up to 3 times; a sample that fails stays failed in its page and the queue moves on.
-param([switch]$Status, [switch]$Stop, [switch]$Run, [switch]$StopWhenEmpty, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 12, [int]$InFlight = 14, [string]$ArchiveMount = '', [string]$ArchiveDir = '')
+param([switch]$Status, [switch]$Stop, [switch]$Run, [switch]$StopWhenEmpty, [string]$Dataset = 'virus_wgs', [string]$QueueDir = 'datasets\queue', [int]$Threads = 32, [double]$DiskGB = 1000, [int]$Downloads = 6, [int]$InFlight = 14, [string]$ArchiveMount = '', [string]$ArchiveDir = '')
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $repo
@@ -29,38 +29,44 @@ function Wait-IfPaused {
     }
     if ($logged -and -not (Test-Path $stoppedFile)) { Say 'resumed (outputs/.paused removed)' }
 }
-function Engine { (docker ps -q --filter 'label=com.docker.compose.service=engine' 2>$null) -join '' }
+function Engine { @(docker ps -q --filter 'label=com.docker.compose.service=engine' 2>$null | Where-Object { $_ }) }
+function AvailGB {
+    try { return (Get-Counter '\Memory\Available MBytes').CounterSamples[0].CookedValue / 1024 }
+    catch { return (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }
+}
 function Trouble {
     $pool = (Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB
-    $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+    $avail = AvailGB
     $disk = (Get-PSDrive C).Free / 1GB
     if ($pool -gt 30) { return ('the kernel non-paged pool is {0:N0} GB (only a restart of Windows returns it)' -f $pool) }
     if ($disk -lt 150) { return ('C: has only {0:N0} GB free' -f $disk) }
-    if ($free -lt 3) { return ('free memory is {0:N1} GB' -f $free) }
+    if ($avail -lt 3) { return ('available memory is {0:N1} GB' -f $avail) }
     return $null
 }
 
 if ($Status) {
     $alive = (Test-Path $pidFile) -and (Alive (Get-Content $pidFile))
-    "runner: $(if ($alive) { 'running' } else { 'NOT running' });  engine container: $(if (Engine) { 'running' } else { 'none' })"
+    "runner: $(if ($alive) { 'running' } else { 'NOT running' });  engine container: $(if ((Engine).Count -gt 0) { 'running' } else { 'none' })"
     if (Test-Path $halt) { 'HALTED: ' + (Get-Content $halt -Raw).Trim() }
     $qp = Join-Path $repo $QueueDir
     $left = @(Get-ChildItem $qp -Filter *.toml -File -ErrorAction SilentlyContinue)
     "queue ($QueueDir): $($left.Count) files waiting ($(($left | Select-Object -First 3 | ForEach-Object { $_.BaseName }) -join ', ')), $(@(Get-ChildItem (Join-Path $qp 'done') -Filter *.toml -ErrorAction SilentlyContinue).Count) done"
     $sf = Get-ChildItem outputs -Directory | ForEach-Object { Get-Item (Join-Path $_.FullName 'out\status.json') -ErrorAction SilentlyContinue } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($sf) { $s = Get-Content $sf.FullName -Raw | ConvertFrom-Json; $n = @($s.samples.PSObject.Properties); "current batch $($sf.Directory.Parent.Name): $(@($n | Where-Object { $_.Value.stage -eq 'done' }).Count) of $($n.Count) samples done, $(@($n | Where-Object { $_.Value.stage -eq 'failed' }).Count) failed; status.json $([math]::Round(((Get-Date) - $sf.LastWriteTime).TotalMinutes, 1)) min old" }
-    $os = Get-CimInstance Win32_OperatingSystem
     $archInfo = ''
     if ($ArchiveMount -and (Test-Path $ArchiveMount)) {
         $drv = (Get-Item $ArchiveMount).PSDrive
         $archInfo = ";  archive ${ArchiveMount} ({0:N0} GB free)" -f ($drv.Free / 1GB)
     }
-    "C: free {0:N0} GB;  free memory {1:N1} GB;  kernel non-paged pool {2:N1} GB$archInfo" -f ((Get-PSDrive C).Free / 1GB), ($os.FreePhysicalMemory / 1MB), ((Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB)
+    "C: free {0:N0} GB;  available memory {1:N1} GB;  kernel non-paged pool {2:N1} GB$archInfo" -f ((Get-PSDrive C).Free / 1GB), (AvailGB), ((Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB)
     'last log lines:'; if (Test-Path $log) { Get-Content $log -Tail 5 | ForEach-Object { '  ' + $_ } }
     return
 }
 if ($Stop) {
-    $c = Engine; if ($c) { docker stop $c | Out-Null; "stopped the engine container $c" }
+    $cs = Engine
+    if ($cs.Count -gt 0) {
+        foreach ($c in $cs) { docker stop $c | Out-Null; "stopped the engine container $c" }
+    }
     if ((Test-Path $pidFile) -and (Alive (Get-Content $pidFile))) { Stop-Process -Id ([int](Get-Content $pidFile)) -Force; 'stopped the runner' } else { 'the runner was not running' }
     Remove-Item $pidFile -ErrorAction SilentlyContinue; Say 'stopped by hand'
     return
@@ -178,35 +184,46 @@ while ($true) {
     $attempts++
     Say "starting the run of $name (attempt $attempts of this round)"
     $bash = 'C:\Program Files\Git\bin\bash.exe'
-    if (Test-Path $bash) { Start-Process $bash -ArgumentList 'outputs/overnight/dropcache_loop.sh' -WindowStyle Hidden | Out-Null }
+    $dropProc = $null
+    if (Test-Path $bash) { $dropProc = Start-Process $bash -ArgumentList 'outputs/overnight/dropcache_loop.sh' -WindowStyle Hidden -PassThru }
     $guard = Start-Job -ArgumentList $halt -ScriptBlock {
         param($halt)
+        function Get-AvailGB {
+            try { return (Get-Counter '\Memory\Available MBytes').CounterSamples[0].CookedValue / 1024 }
+            catch { return (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }
+        }
         $low = 0
         while ($true) {
             Start-Sleep -Seconds 300
             $pool = (Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB
-            $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+            $avail = Get-AvailGB
             $disk = (Get-PSDrive C).Free / 1GB
-            if ($free -lt 3) {
-                $ec = (docker ps -q --filter 'label=com.docker.compose.service=engine')
-                if ($ec) {
-                    docker exec $ec sh /wallaby/outputs/overnight/dropcache.sh 2>$null | Out-Null
+            if ($avail -lt 3) {
+                $ecs = @(docker ps -q --filter 'label=com.docker.compose.service=engine' 2>$null | Where-Object { $_ })
+                if ($ecs.Count -gt 0) {
+                    foreach ($ec in $ecs) { docker exec $ec sh /wallaby/outputs/overnight/dropcache.sh 2>$null | Out-Null }
                     Start-Sleep -Seconds 3
-                    $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+                    $avail = Get-AvailGB
                 }
             }
-            if ($free -lt 3) { $low++ } else { $low = 0 }
+            if ($avail -lt 3) { $low++ } else { $low = 0 }
             $why = $null
-            if ($pool -gt 30) { $why = "the kernel non-paged pool is $([int]$pool) GB" } elseif ($disk -lt 150) { $why = "C: has only $([int]$disk) GB free" } elseif ($low -ge 3) { $why = 'free memory stayed under 3 GB for 15 minutes' }
-            if ($why) { Set-Content $halt "$(Get-Date -Format s) $why"; $c = (docker ps -q --filter 'label=com.docker.compose.service=engine'); if ($c) { docker stop $c | Out-Null }; break }
+            if ($pool -gt 30) { $why = "the kernel non-paged pool is $([int]$pool) GB" } elseif ($disk -lt 150) { $why = "C: has only $([int]$disk) GB free" } elseif ($low -ge 3) { $why = 'available memory stayed under 3 GB for 15 minutes' }
+            if ($why) {
+                Set-Content $halt "$(Get-Date -Format s) $why"
+                $cs = @(docker ps -q --filter 'label=com.docker.compose.service=engine' 2>$null | Where-Object { $_ })
+                foreach ($c in $cs) { docker stop $c | Out-Null }
+                break
+            }
         }
     }
     $osMem = Get-CimInstance Win32_OperatingSystem
     $totalHostGB = [math]::Floor($osMem.TotalVisibleMemorySize / 1MB)
-    $freeHostGB = [math]::Floor($osMem.FreePhysicalMemory / 1MB)
+    $poolGB = try { [math]::Ceiling((Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB) } catch { 0 }
     $dockerBytes = [double]((docker info --format '{{.MemTotal}}' 2>$null) -join '')
     $dockerVMGB = if ($dockerBytes -gt 0) { [math]::Floor($dockerBytes / 1GB) } else { 31 }
-    $hostSafeCap = [math]::Max(8, $totalHostGB - 16)
+    # Reserve 20 GB for Windows + shared apps (Rollie v2) + sibling archive/longread containers, plus live kernel non-paged pool
+    $hostSafeCap = [math]::Max(8, $totalHostGB - $poolGB - 20)
     $dockerCapGB = [math]::Max(8, [math]::Min($dockerVMGB - 2, $hostSafeCap))
     $memBudget = [math]::Max(8, $dockerCapGB - 4)
     $env:WALLABY_MEM_LIMIT = "$([math]::Min($dockerVMGB - 1, $memBudget + 2))g"
@@ -220,13 +237,20 @@ while ($true) {
     } elseif ($ArchiveDir) {
         $archArgs = @('--archive-dir', $ArchiveDir)
     }
-    Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT)) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE) archive=$($ArchiveMount)->$($ArchiveDir)"
-    & .\wallaby.ps1 run $master --source sra --reads-dir /work/reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" @archArgs 2>&1 | Add-Content (Join-Path $state "$name.log")
-    Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
+    Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT), pool_gb=$poolGB, host_cap=$hostSafeCap) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE) archive=$($ArchiveMount)->$($ArchiveDir)"
+    try {
+        & .\wallaby.ps1 run $master --source sra --reads-dir /work/reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" @archArgs 2>&1 | Add-Content (Join-Path $state "$name.log")
+    } finally {
+        Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue
+        if ($dropProc -and -not $dropProc.HasExited) {
+            Stop-Process -Id $dropProc.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
     if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present after run: exiting cleanly'; break }
     if (Test-Path $pausedFile) { Wait-IfPaused; continue }
     if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
     $retryNeeded = $false
+    $swappedCount = 0
     $statusPath = "outputs\$name\out\status.json"
     if ((Test-Path $statusPath) -and (Test-Path 'tools\replace_failed_lgt.py')) {
         $hasFailed = $false
@@ -237,16 +261,31 @@ while ($true) {
         if ($hasFailed) {
             $repArgs = @('tools\replace_failed_lgt.py', '--dataset', $name)
             if (($name -eq 'lgt_ageing') -and (Test-Path 'datasets\queue_lgt_phase2')) { $repArgs += @('--reserve-dir', 'datasets\queue_lgt_phase2') }
-            $repOut = (& python3.14 @repArgs 2>&1) -join ' '
-            Say "failed-sample check: $repOut"
+            $repErrFile = Join-Path $state "$name.replace_err.tmp"
+            $repOut = (& python3.14 @repArgs 2> $repErrFile) -join ' '
+            $repErrText = ''
+            if (Test-Path $repErrFile) {
+                $repErrText = ((Get-Content $repErrFile -Raw -ErrorAction SilentlyContinue) + '').Trim()
+                Remove-Item $repErrFile -ErrorAction SilentlyContinue
+            }
+            Say ("failed-sample check: $repOut" + $(if ($repErrText) { " [stderr: $repErrText]" } else { '' }))
             try {
                 $repJson = $repOut | ConvertFrom-Json
                 $retryNeeded = [bool]$repJson.needs_retry
+                $swappedCount = @($repJson.replaced).Count
             } catch { $retryNeeded = $false }
         }
     }
     if ((Pending) -or $retryNeeded) {
-        if ($attempts -ge 3) { Say 'samples still unfinished after 3 attempts: moving on to the next batch'; $giveUp = $true } else { Say 'the run did not complete: trying again'; Start-Sleep -Seconds 60 }
+        if ($swappedCount -gt 0) {
+            Say "replaced $swappedCount failed sample(s) with reserve accession(s): resetting attempt counter and retrying"
+            $attempts = 0
+            Start-Sleep -Seconds 30
+        } elseif ($attempts -ge 3) {
+            Say 'samples still unfinished after 3 attempts: moving on to the next batch'; $giveUp = $true
+        } else {
+            Say 'the run did not complete: trying again'; Start-Sleep -Seconds 60
+        }
     } else { Say 'the round is complete' }
 }
 Remove-Item $pidFile -ErrorAction SilentlyContinue

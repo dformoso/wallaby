@@ -158,3 +158,34 @@ def test_done_resets_previous_failure_count(tmp_path):
     assert summary["needs_retry"] is False
     counts = json.loads((tmp_path / "outputs" / "queue" / "lgt_ageing_failed_counts.json").read_text(encoding="utf-8"))
     assert counts == {}
+
+
+def test_l2_15_quality_control_bulk_not_protected_and_stale_status_not_double_counted(tmp_path):
+    # Ordinary bulk WGS run whose study title contains "Quality Control" must NOT be falsely protected
+    qc_block = (
+        '[[runs]]\naccession = "SRR_QC1"\nstudy = "PRJNA489865"\nmodality = "bulk"\n'
+        'note = "Sequence Quality Control Phase 2"\n'
+    )
+    assert rfl.is_protected_block(qc_block) is False
+    pos_ctrl_block = '[[runs]]\naccession = "SRR_PC1"\nmodality = "bulk"\nnote = "HPV16 positive control"\n'
+    assert rfl.is_protected_block(pos_ctrl_block) is True
+
+    # Stale status.json (unchanged `time` after a crash before status.json rewrite) must NOT double-increment
+    _setup_repo(tmp_path)
+    status_p = tmp_path / "outputs" / "lgt_ageing" / "out" / "status.json"
+    status_p.write_text(json.dumps({
+        "time": 1700000100.5,
+        "samples": {"SRR_BULK1": {"stage": "failed", "message": "oom"}},
+    }), encoding="utf-8")
+    r1 = rfl.process_failed("lgt_ageing", tmp_path, reserve_dir="datasets/queue_lgt_phase2", max_fails=2)
+    assert r1["stale_status"] is False and r1["pending_retry"] == ["SRR_BULK1"] and r1["replaced"] == []
+    # Second call with identical status.json `time` must NOT increment count to 2 or replace SRR_BULK1
+    r2 = rfl.process_failed("lgt_ageing", tmp_path, reserve_dir="datasets/queue_lgt_phase2", max_fails=2)
+    assert r2["stale_status"] is True and r2["pending_retry"] == ["SRR_BULK1"] and r2["replaced"] == []
+    # Fresh run updates `time` -> now increments to 2 and replaces SRR_BULK1
+    status_p.write_text(json.dumps({
+        "time": 1700000900.0,
+        "samples": {"SRR_BULK1": {"stage": "failed", "message": "oom again"}},
+    }), encoding="utf-8")
+    r3 = rfl.process_failed("lgt_ageing", tmp_path, reserve_dir="datasets/queue_lgt_phase2", max_fails=2)
+    assert r3["stale_status"] is False and len(r3["replaced"]) == 1 and r3["replaced"][0]["old_accession"] == "SRR_BULK1"

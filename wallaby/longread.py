@@ -9,6 +9,7 @@ Provides:
   * ROI-only BAM slicer so `D:\\wallaby_archive` keeps MBs instead of 30-100 GB per long-read run
   * Optional matched-sample cis Hi-C confirmation hook (skips low-VAF somatic inserts; trans-only never confirms)
 """
+import json
 import re
 import subprocess
 from collections import defaultdict
@@ -417,14 +418,25 @@ def _find_large_insertions(rec, min_insert_bp, min_flank_bp):
     ops = rec.cigartuples or ()
     ref_pos = rec.reference_start
     q_pos = 0
+    aligned_before = 0
+    total_aligned = sum(length for op, length in ops if op in (0, 7, 8))
     events = []
     q_len = len(rec.query_sequence or "")
     for op, length in ops:
         if op == 1 and length >= min_insert_bp:
-            left_flank = q_pos
-            right_flank = q_len - (q_pos + length)
-            if left_flank >= min_flank_bp and right_flank >= min_flank_bp and left_flank >= 50 and right_flank >= 50:
+            left_flank = aligned_before
+            right_flank = total_aligned - aligned_before
+            if (
+                left_flank >= min_flank_bp
+                and right_flank >= min_flank_bp
+                and left_flank >= 50
+                and right_flank >= 50
+                and q_pos >= 50
+                and (q_len - (q_pos + length)) >= 50
+            ):
                 events.append((ref_pos + 1, q_pos, q_pos + length, length, 0, "cigar_i", min(left_flank, right_flank), rec.mapping_quality))
+        if op in (0, 7, 8):
+            aligned_before += length
         if op in (0, 7, 8, 2, 3):
             ref_pos += length
         if op in (0, 7, 8, 1, 4):
@@ -445,6 +457,50 @@ def _local_bam_depth(bam, chrom, pos, window=20):
         return cnt
     except (ValueError, OSError):
         return None
+
+
+_LR_NEG_CTRL_RE = re.compile(
+    r"(?:SYN_DECOY_|Pyrolobus|Methanopyrus|Ignicoccus|Haloquadratum|Nanoarchaeum|Thermococcus)",
+    re.IGNORECASE,
+)
+_LR_NEG_CTRL_NAMES_CACHE = None
+
+
+def _screen_v5_neg_ctrl_names():
+    """Lazily loads non-vector `negative_control` contig names from `screen_v5/donors.json` when present."""
+    global _LR_NEG_CTRL_NAMES_CACHE
+    if _LR_NEG_CTRL_NAMES_CACHE is not None:
+        return _LR_NEG_CTRL_NAMES_CACHE
+    names = set()
+    p = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donors.json"
+    if p.exists():
+        try:
+            entries = json.loads(p.read_text(encoding="utf-8"))
+            for e in entries:
+                if not isinstance(e, dict) or e.get("kind") != "negative_control":
+                    continue
+                sub = (e.get("info") or {}).get("sub_kind") or ""
+                if sub in ("lab_vector", "sequencing_adapter"):
+                    continue
+                if e.get("name"):
+                    names.add(str(e["name"]))
+        except (OSError, ValueError, TypeError):
+            pass
+    _LR_NEG_CTRL_NAMES_CACHE = frozenset(names)
+    return _LR_NEG_CTRL_NAMES_CACHE
+
+
+def _is_lr_neg_ctrl_target(tgt):
+    if not tgt:
+        return False
+    if _LR_NEG_CTRL_RE.search(tgt):
+        return True
+    neg_names = _screen_v5_neg_ctrl_names()
+    if neg_names:
+        for tok in str(tgt).split("|"):
+            if tok in neg_names:
+                return True
+    return False
 
 
 def _classify_lr_inserts(calls, mmseqs_db, threads=4):
@@ -496,7 +552,7 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4):
                         h_te_som += 1
                     elif depth is not None and depth >= 8 and (n_span / depth) >= 0.25:
                         g_mei += 1
-            elif "SYN_DECOY_" in tgt or "Pyrolobus" in tgt or "Methanopyrus" in tgt or "Ignicoccus" in tgt or "Haloquadratum" in tgt:
+            elif _is_lr_neg_ctrl_target(tgt):
                 if is_low_vaf:
                     neg_k += 1
         return {"human_te_somatic_k": h_te_som, "germline_mei_hits": g_mei, "neg_ctrl_k": neg_k}

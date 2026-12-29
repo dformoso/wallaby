@@ -22,7 +22,7 @@ _SPECIES_PATTERNS = [
     (r"\bhelicobacter\b|\bh\.? ?pylori\b|\bbacteroides\b|\bclostridioides\b|\bclostridium\b|\blactobacillus\b|\benterococcus\b|\bakkermansia\b|\bctndot\b|\btn916\b|\btn5397\b|\btn4351\b|\bis605\b|\bis607\b|\bis608\b|\bis200\b|\bis4351\b|\btn1546\b", "mucosal_gut"),
     (r"\bstaphylococcus\b|\bs\.\s*aureus\b|\btn551\b|\btn554\b|\bis1595\b", "gram_pos"),
     (r"\bstreptococcus\b|\bprevotella\b|\bveillonella\b|\bfusobacterium\b|\bporphyromonas\b|\brothia\b|\bactinomyces\b|\bhaemophilus\b|\bneisseria\b|\btreponema\b", "oral_flora"),
-    (r"\bescherichia\b|\be\.? ?coli\b|\bsalmonella\b|\bshigella\b|\bklebsiella\b|\bproteus\b|\benterobacter\b|\btn[0-9]+\b|\bis[0-9]+\b", "enterobacterales"),
+    (r"\bescherichia\b|\be\.? ?coli\b|\bsalmonella\b|\bshigella\b|\bklebsiella\b|\bproteus\b|\benterobacter\b|\btn(?:3|5|7|9|10|21)\b", "enterobacterales"),
     (r"\bdrosophila\b|\bfly\b|\bmos1\b|\bminos\b|\bhobo\b|\bhermes\b|\bcopia\b|\bgypsy\b|\bp[_ ]dmel\b", "insect"),
     (r"\bcandida\b|\bmalassezia\b|\baspergillus\b|\bcryptococcus\b|\bfung\w*\b", "commensal_fungi"),
     (r"\bdemodex\b", "skin_mite"),
