@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** Live process/sample counts verified `2026-12-29 ~15:26 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits `21e9ca5`, `092276d`, `a3ef3b8`, `dac2661`; `master` is at `28729d9`)
+> **Snapshot:** Live process/sample counts verified `2026-12-29 ~21:45 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits `21e9ca5`, `092276d`, `a3ef3b8`, `dac2661`, `2835406`; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -70,14 +70,14 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 
 | Container ID | Name | Image | Status / Ports | Purpose |
 | --- | --- | --- | --- | --- |
-| `d998dd48bd72` | `wallaby-engine-run-13e743c49a60` | `dformoso/wallaby-engine:2026.12-gpu` | Up <1 min (started `2026-12-29 15:05:57`) | `lgt_ageing` active round (`lgt_003.toml`, attempt 1 after reload, `memory_gb=25`, `27g` container limit, `in_flight=12`, `screen_v5` `k=25` GPU gate; `47/103` batch done, `0` failed, `6` downloading incl. retrying the 6 previously failed Wave 1–3 samples, `50` waiting) |
-| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~2 d · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
+| `6df90882ddc5` | `wallaby-longread-dl` | `dformoso/wallaby-engine:2026.12` | Up ~6 h (started `2026-12-29 15:26:50`) | Long-read `aria2c` downloading `SRR24181842.sra` (`60/99 GiB`, `10–11 MiB/s`, ETA ~1 h) into `/work/longread_tmp/SRR24181842` |
+| `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~3 d · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
 
 ### Running host PowerShell daemons & local services
 
 | Script / Role | PID | Task ID | PID File | Log File(s) | Exact Flags / Notes |
 | --- | --- | --- | --- | --- | --- |
-| `tools\keep-going.ps1` | `70296` | `task-9797` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` |
+| `tools\keep-going.ps1` | **HALTED** (`70296` exited `21:42:39`) | — | `outputs\queue\HALTED.txt` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | Halted safely at `21:42:36`: **`C: has only 146 GB free`** (`51/103` batch done, `0` failed, `4` reading, `6` archiving, `2` scanning, `40` waiting; `d998dd48bd72` stopped cleanly) |
 | `tools\watch_archive.ps1` | `62720` | `task-9839` (`IsDaemon`) | `outputs\lgt_ageing\addons\watch-archive.pid` | `outputs\lgt_ageing\addons\watch-archive.log` | `-Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4` (uses `sentinel_v2`, `wallaby_nt_v2`, `--cohort-plan`, skips redundant `rescan_v4` on `screen_v5`) |
 | `tools\run_longread_cohort.ps1` | `3756` | `task-9838` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22` (respects `full_24_7`; auto-detects `wallaby_nt_v2.dbtype` and passes `--mmseqs-db` to `wallaby longread-scan`; HBV `SRR24181842`/`SRR24181843` first) |
 | `tools\bandwidth-schedule.ps1` | `26784` | `task-9837` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30` (respects `outputs\.bandwidth_mode`; removes `outputs\.download_limit_kbps` `22:00–07:00` or when `full_24_7`) |
@@ -86,10 +86,8 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
 
-> [!NOTE]
-> Wave 3 reload completed at `2026-12-29 15:05` after the brief internet blip ended `8f8e2399677b` (`14:46:28`), and the 3 remaining Dec-27 daemons (`bandwidth-schedule.ps1`, `run_longread_cohort.ps1`, `watch_archive.ps1`) were reloaded at `15:26` so `outputs/.bandwidth_mode` (`full_24_7`) is respected cleanly. All 5 live services (`keep-going.ps1` PID `70296`, `watch_archive.ps1` PID `62720`, `run_longread_cohort.ps1` PID `3756`, `bandwidth-schedule.ps1` PID `26784`, `wallaby_control.py` PID `65224`) and engine container `d998dd48bd72` now run current code with the `27 GB` container RAM limit (`memory_gb=25`), `outputs/.paused`/`.stopped`, `tools/replace_failed_lgt.py`, and the `wallaby/fetch.py` + `wallaby/pipeline.py` retry loops active.
->
-> Legacy `transposon_hgt_300` outputs/archives were cleared and its manifests archived under `datasets/archive_5000_legacy/`. `/work/indexes/hg38-977b85a30d` and `/work/longread_tmp/SRR24181842/` (112 GB partial HBV long-read) were preserved.
+> [!WARNING]
+> **`keep-going.ps1` halted automatically at `2026-12-29 21:42:36`** (`outputs\queue\HALTED.txt`): **`C: has only 146 GB free`** (`145.1 GB` free now). Major reclaimable culprits: **`outputs\.reads\transposon_hgt_300` (`543.2 GB` legacy reads on `C:`)** and **`170.6 GB` of orphaned `stage=done` reads** inside `/work/reads/lgt_ageing/`. `wallaby-longread-dl` (`6df90882ddc5`) is still running (`SRR24181842.sra`, `60/99 GiB`). Do **NOT** delete `outputs\.reads\transposon_hgt_300` or resume `keep-going.ps1` until the owner confirms.
 
 ---
 
@@ -110,8 +108,8 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 - **Offline add-on screens (`watch_archive.ps1`):** `sentinel-scan` (`data/ref_genomes/sentinel_v2/sentinel_index.json` — **`18` buckets / `769` markers**, `5,792,400 bp`, `90,943` N-masked), `denovo-scan`, `MMseqs2 easy-search` (`data/mmseqs2_db/wallaby_nt_v2` — **`81,108` records, `762.41 Mb`** incl. all 19,640 human-masked RefSeq Viral genomes, `V5|`, uncapped `DFAM_EUK|`, `sentinel_v2`, and `HUMAN_SELF|*` firewall), then `wallaby rerank --cohort-plan` → `outputs/lgt_ageing/out_enriched/`.
 
 ### Disk, memory & Docker volumes
-- **`C:\`:** `329.3 GB` free / `1,861.9 GB`
-- **`D:\`:** `3,716.0 GB` free / `3,726.0 GB`
+- **`C:\`:** `145.1 GB` free / `1,861.9 GB` (**HALTED at 150 GB floor**; `outputs\.reads\transposon_hgt_300` holds `543.2 GB` legacy reads!)
+- **`D:\`:** `3,712.6 GB` free / `3,726.0 GB`
 - **Host RAM:** `9.4 GB` free / `63.7 GB`
 - **Kernel non-paged pool:** `14.5 GB` (`keep-going.ps1` halts automatically at `30 GB`)
 
