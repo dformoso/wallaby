@@ -3,7 +3,6 @@ for building the large (~60 Mb) library where the RTX 5080 GPU k-mer gate beats 
 
 Usage:
     python3.14 tools/fetch_dfam_nonhuman.py --out data/ref_genomes/dfam_nonhuman --limit 200
-    python3.14 tools/fetch_dfam_nonhuman.py --out data/ref_genomes/dfam_nonhuman --clades Mus_musculus Drosophila_melanogaster Saccharomyces_cerevisiae Danio_rerio Zea_mays Caenorhabditis_elegans
 """
 import argparse
 import json

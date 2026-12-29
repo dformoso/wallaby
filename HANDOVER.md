@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** `2026-12-29 ~10:21 (UTC+11)` · **Branch:** `rewrite-2026-12` (Wave 2 MECE 5-Tier + Ageing v2 + localhost control landed; `master` is at `28729d9`)
+> **Snapshot:** Live process/sample counts verified `2026-12-29 ~10:21 (UTC+11)` · **Branch:** `rewrite-2026-12` (docs synced at `dacfb26`: MECE 5-Tier + Ageing v2 + localhost control + global ranking removal + Reads QA; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -35,7 +35,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; current `without_data(empty) = 713,889 B`, `without_data(tiny) = 714,638 B`, live 41-sample `out/index.html` `716,641 B`; compiled JS+CSS `710,845 B`).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; at `dacfb26`: `without_data = 713,977 / 720,000 B`, `+6,023 B` free; `10:21` snapshot live 41-sample `out/index.html` was `716,641 B`).
 - **MECE 5-Tier system (`meta.tier_schema = 5`, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`):** `Tier 1 · Complete`, `Tier 2 · Strong`, `Tier 3 · Moderate`, `Tier 4 · Low`, `Tier 5 · Blocked` (`⊘` icon, `--t5` WCAG AA color, `numt_paralog` NUMT paralog gate, transposon fingerprinting upgrades). Default `MAIN` opens `[1, 2]` with `[3] → [4]` fallback and **never** auto-opens `Tier 5 · Blocked`. Legacy 4-tier live docs upgrade deterministically client-side (`AUTO_TIER5`) to exact `rank.py` parity.
 - **Ageing v2 (`schema_version = 2`, `#/ageing`, alias `#/verdict`, `wallaby/ageing.py` + `41-ageing.js`):** visual-first 4-section layout (`1. Assay Ready & Funnel` → `2. Q-A: Rise with Age?` → `3. Q-B: Speed Up Ageing?` → `4. Full Audit & Transparency`), 4-node clickable Roadmap SVG, dual-question Q-A/Q-B hero card, 5-stage clickable filtering funnel SVG, biological-donor study age-coverage swimlane SVG, dual Age-70 & Age 60+ ceilings (Clonal vs HiFi, ONT 0 single-mol credit until duplex, 15%/50% cell-loss toggle), log-scale biological sufficiency ruler SVG, GENCODE v50 + gnomAD v4.1 (`LOEUF ≤ 0.35`, 3,140 genes) selection card (`k≥30` gate), Bulk WGS Clonal-Sweep lane, Q-A 7-method & Q-B 6-method scorecards, URL-hash-only filters (zero `localStorage`), synced `drawOverviewAge()` (`32-overview.js`) and `#m-ageing` (`49-help.js`).
 - **Localhost run & bandwidth controls (`tools/wallaby_control.py`, `127.0.0.1:8771`) & 24h cross-restart `#/run` telemetry:** stdlib Python 3.14 loopback control server (`GET /api/control/status`, `POST /api/control/{pause,stop,resume,bandwidth}` with Host/Origin allowlist, PID+cmdline checks, persistent `outputs/.bandwidth_mode` `"scheduled"|"full_24_7"`) wired into `app.js` / `48-run.js`; `cli.py` + `48-run.js` preserve continuous 24h cross-restart telemetry (`run.history`).
@@ -79,9 +79,9 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 | --- | --- | --- | --- | --- | --- |
 | `tools\keep-going.ps1` | `39536` | `task-8031` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` |
 | `tools\watch_archive.ps1` | `47092` | `task-8032` (`IsDaemon`) | `outputs\lgt_ageing\addons\watch-archive.pid` | `outputs\lgt_ageing\addons\watch-archive.log` | `-Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4` (uses `sentinel_v2`, `wallaby_nt_v2`, `--cohort-plan`, skips redundant `rescan_v4` on `screen_v5`) |
-| `tools\run_longread_cohort.ps1` | `3596` | `task-8189` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22` (`--mmseqs-db wallaby_nt_v2`; HBV `SRR24181842`/`SRR24181843` first; uncapped `22:00–07:00`) |
+| `tools\run_longread_cohort.ps1` | `3596` | `task-8189` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22` (auto-detects `wallaby_nt_v2.dbtype` and passes `--mmseqs-db` to `wallaby longread-scan`; no `--mmseqs-db` CLI flag on the `.ps1`; HBV `SRR24181842`/`SRR24181843` first; uncapped `22:00–07:00`) |
 | `tools\bandwidth-schedule.ps1` | `46372` | `task-8188` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30` (respects `outputs\.bandwidth_mode`; removes `outputs\.download_limit_kbps` `22:00–07:00` or when `full_24_7`) |
-| `tools\wallaby_control.py` | pending launch | `IsDaemon` (coordinator) | `outputs\queue\wallaby-control.pid` | — | `python3.14 tools\wallaby_control.py` — localhost-only `127.0.0.1:8771` pause/stop/resume + bandwidth toggle API (started by coordinator after Wave 2 integration) |
+| `tools\wallaby_control.py` | verify PID file | `IsDaemon` (coordinator) | `outputs\queue\wallaby-control.pid` | — | `python3.14 tools\wallaby_control.py` — localhost-only `127.0.0.1:8771` pause/stop/resume + bandwidth toggle API (check `outputs\queue\wallaby-control.pid`; live PID was `pending launch` at `10:21` snapshot) |
 | Docker Desktop keep-alive | `3476` | — | — | — | Runs independently; keeps Docker Desktop alive |
 
 **Stale leftover PID files (NOT active daemons):** `outputs\test-full.pid` (`8152`), `outputs\virus_wgs\finisher.pid` (`29172`).
@@ -120,15 +120,21 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 ### Repository layout
 - `wallaby/` — Python engine (`cli.py`, `pipeline.py`, `stream.py`, `fetch.py`, `gate.py`, `gpu_gate.py`, `evidence.py`, `loci.py`, `rank.py`, `results.py`, `ageing.py`, `transposon.py`, `clonality.py`, `sentinel.py`, `denovo.py`, `report.py`).
 - `wallaby/site/` — Single-page results UI compiled and minified by `wallaby/report.py` (`index.html`, `style.css`, `js/*.js`).
-- `tools/` — Daemons & helpers (`keep-going.ps1`, `handoff_batch2.ps1`, `watch_archive.ps1`, `bandwidth-schedule.ps1`, `run_longread_cohort.ps1`, `wallaby_control.py`, `build_mmseqs_db.py`, `write_addons_status.py`, `backfill_failed.py`, `host-sampler.ps1`, `disk-watchdog.ps1`, `shrink-docker-disk.ps1`, `backup-docker.ps1`, `page-units.mjs`, `make-index.ps1`, dataset/library builders).
+- `tools/` — Daemons & helpers (`keep-going.ps1`, `watch_archive.ps1`, `bandwidth-schedule.ps1`, `run_longread_cohort.ps1`, `wallaby_control.py`, `build_mmseqs_db.py`, `write_addons_status.py`, `prune_archive.py`, `backfill_failed.py`, `host-sampler.ps1`, `disk-watchdog.ps1`, `shrink-docker-disk.ps1`, `backup-docker.ps1`, `page-units.mjs`, `make-index.ps1`, dataset/library builders).
 - `tests/` — Engine and website test suites (`test_report.py`, `test_results.py`, `test_denovo.py`, `test_sentinel.py`, etc.).
-- `datasets/` — Dataset TOMLs, BioSample metadata, `queue_te/`, `addons/addon_longread.toml`, `backfill_reserve_metadata.json`.
-- `data/` — Reference genomes, donor libraries (`screen_v2/`, `screen_v3/`, `screen_v4_addon/`, `sentinel/`), GENCODE/RepeatMasker/CpG annotations, `mmseqs2_db/`.
+- `datasets/` — Active study manifests & metadata (`lgt_ageing.toml`, `lgt_ageing_plan.json`, `queue_lgt/`, `queue_lgt_phase2/`, `addons/lgt_longread_phase1.toml`, `sample_metadata.json`; legacy 5k manifests archived under `archive_5000_legacy/`).
+- `data/` — Reference genomes, active donor libraries (`screen_v5/`, `sentinel_v2/`), GENCODE/RepeatMasker/CpG annotations, and `mmseqs2_db/wallaby_nt_v2` (older `screen_v2/`, `screen_v3/`, `screen_v4_addon/`, `sentinel/` are retained as historical inputs).
 - `docs/` — Technical docs (`assessment.md`, `gpu.md`, `human-reference.md`, `transposons.md`, `results-format.md`, `website-redo.md`) and `docs/handover/` (`08-website.md`, `memory/`, untracked `history/`).
 - `workflows/`, `docker/*`, `dash/`, `notebooks/` — Original 2021 WDL/Cromwell pipeline kept for reference.
-- `outputs/` (git-ignored) — Live results (`transposon_hgt_300/out/`, `out_enriched/`), prior runs (`virus_wgs/`, `overnight_screen/`), `longread_addon/`, `queue/`, `.host/`, `rescue_2026-12-23/` (verified snapshot + `verify.ps1`), `docker-backup/`.
+- `outputs/` (git-ignored) — Live results (`lgt_ageing/out/`, `lgt_ageing/out_enriched/`, `lgt_ageing/addons/`, `lgt_longread/`), `queue/`, `.host/`, `rescue_2026-12-23/` (verified snapshot + `verify.ps1`), `docker-backup/`.
 
 ### Recent commits on `rewrite-2026-12` (unpushed)
+- `dacfb26` — Fix Reads below-graph QA polish (`null` append, `Also matches` grouping, SVG halo/legend, `mechBadge`, unified Against count; baseline `without_data = 713,977 / 720,000 B`).
+- `ca080b4` — Consolidate and deduplicate Reads page below-graph sections.
+- `96b25f7` — Improve Reads legend with overhang swatches and view-accurate keys.
+- `d4a4e61` — Remove global insertion ranking; sort silently by tier, fragments, and cautions.
+- `c5fc5bc` — Clarify mechanistic fingerprint and add bidirectional cross-organism insertion links.
+- `4124813` — Update `HANDOVER.md` for Wave 2 MECE 5-Tier, Ageing v2, and localhost controls.
 - `2d53d06` — Visual-first Ageing Tab v2 UI (`41-ageing.js`, `drawOverviewAge()`, `#m-ageing`: 4-node Roadmap SVG, dual Q-A/Q-B hero, 5-stage clickable funnel, study swimlane, log sufficiency ruler, GENCODE v50/gnomAD v4.1 selection card, Bulk Clonal-Sweep lane, Q-A/Q-B scorecards; combined `without_data(empty) = 713,889 / 720,000 B`).
 - `b8ed5fb` — MECE 5-Tier UI across website (`Tier 1 · Complete` through `Tier 5 · Blocked`, `⊘` icon, `--t5` WCAG AA, `MAIN` `[1,2]->[3]->[4]` fallback never auto-opening T5, `numt_paralog` caution wiring, and client-side `AUTO_TIER5` legacy 4-tier upgrade with exact `rank.py` parity).
 - `1fd896d` — Aligned `readsStatusTag` with overview-tables `tsdEndTag` labels.
@@ -169,26 +175,24 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 ### Daemon status, stop & restart
 ```powershell
 # Status checks (read-only)
-.\tools\keep-going.ps1 -Status -QueueDir datasets\queue_te -ArchiveMount D:\wallaby_archive
-.\tools\handoff_batch2.ps1 -Status
-.\tools\watch_archive.ps1 -Status
+.\tools\keep-going.ps1 -Status -QueueDir datasets\queue_lgt -ArchiveMount D:\wallaby_archive
+.\tools\watch_archive.ps1 -Status -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread
 .\tools\bandwidth-schedule.ps1 -Status
-.\tools\run_longread_cohort.ps1 -Status
+.\tools\run_longread_cohort.ps1 -Status -OutRoot outputs\lgt_longread
 docker ps --format "table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
 
 # Stop commands (only when owner asks or at a safe batch/idle boundary)
 .\tools\keep-going.ps1 -Stop
-.\tools\handoff_batch2.ps1 -Stop
 .\tools\watch_archive.ps1 -Stop
 .\tools\bandwidth-schedule.ps1 -Stop
 .\tools\run_longread_cohort.ps1 -Stop
 
 # Exact restart commands (run as persistent/IsDaemon background tasks or in a dedicated shell;
 # NEVER spawn via Start-Process inside a short-lived run_command — Windows Job Object kills children on exit)
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\keep-going.ps1 -Run -Dataset transposon_hgt_300 -QueueDir datasets\queue_te -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 8 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\watch_archive.ps1 -Watch -Threads 4
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\keep-going.ps1 -Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\watch_archive.ps1 -Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\bandwidth-schedule.ps1 -Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_longread_cohort.ps1 -NightOnly -Threads 4 -DayStartHour 7 -DayEndHour 22
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_longread_cohort.ps1 -NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22
 ```
 
 ### Static site server & live page rebuilds
@@ -264,10 +268,10 @@ powershell -ExecutionPolicy Bypass -File outputs\rescue_2026-12-23\verify.ps1
 ## 6. Open Items & Decisions Waiting for Owner
 
 ### Immediate operational watch items
-1. **Automatic Batch 1 → Batch 2 upgrade (`handoff_batch2.ps1` PID `26684`):** Armed via `SCHEDULED_RESTART_BATCH2:` sentinel in `outputs\queue\HALTED.txt`; once `a1003b48f645` and PID `42704` exit, it runs `backfill_failed.py --target 4950 --prune-master` and transitions in-process to fresh `keep-going.ps1 -Run` (`/work/reads`, 3× slice retries).
+1. **Clean-slate `lgt_ageing` progress (`keep-going.ps1` / `watch_archive.ps1`):** Legacy `transposon_hgt_300` / `handoff_batch2.ps1` handoff is complete/superseded (manifests archived under `datasets/archive_5000_legacy/`). Monitor `lgt_ageing` Wave 3+ progress and `outputs\queue\wallaby-control.pid` for the live `wallaby_control.py` PID (`10:21` snapshot listed it as `pending launch`).
 2. **Long-read night resume & `wallaby_scratch` space:** Verify `SRR24181842` (`112.1 GB`) resumes at `22:00` and deletes its raw `.sra` after `longread-scan` writes `roi.bam` + `longread.json`. Watch `wallaby_scratch` and `C:\` free space.
-3. **Review remaining `73` `out_enriched` `Probable` calls:** Human *Alu* (`NC_032111.1`), `NC_055235.1`, HERV-K113 (`NC_022518.1`), and `assembled_unknown` artifacts are cleared (`0` left); remaining calls are mostly 1–3-hit giant-virus/phage accessions plus recurring `V3|D90400.1` (`6` samples) and `ISMsm10_IS1380_unknown` (`3` samples).
-4. **External `D:\` archive capacity:** Monitor `D:\wallaby_archive` growth (~`1.6–2.0 GB`/genome vs `3,991 GB` free) and plan selective retention well before filling the 4 TB drive.
+3. **Review `lgt_ageing` `out_enriched` MECE 5-Tier calls:** Review active `Tier 1 · Complete` / `Tier 2 · Strong` calls as waves finish (the earlier `73` `Probable` call note referred to the cleared legacy `transposon_hgt_300` 4-tier run).
+4. **External `D:\` archive capacity:** Monitor `D:\wallaby_archive` growth (~`1.6–2.0 GB`/genome vs `3,716.0 GB` free in the `10:21` snapshot) and plan selective Profile B retention (`tools/prune_archive.py`) well before filling the 4 TB drive.
 
 ### Decisions waiting for owner approval
 - **Git push / merge:** Whether to merge `rewrite-2026-12` into `master` and/or push to PUBLIC `origin` (`dformoso/wallaby`) — audit commits first.

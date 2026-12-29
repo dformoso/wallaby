@@ -64,6 +64,9 @@ try {
 }
 finally {
     if ($sampler) { Stop-Process -Id $sampler.Id -Force -ErrorAction SilentlyContinue }
-    if ($watchdog) { Stop-Process -Id $watchdog.Id -Force -ErrorAction SilentlyContinue }
+    if ($watchdog) {
+        Stop-Process -Id $watchdog.Id -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path $pidFile -Force -ErrorAction SilentlyContinue
+    }
 }
 exit $code

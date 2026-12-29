@@ -128,7 +128,7 @@ def build_status() -> dict:
 
 
 def write_atomic(path: pathlib.Path, data: dict) -> None:
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, path)
 

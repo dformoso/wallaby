@@ -7,6 +7,8 @@ Retention invariants:
   * NEVER prune mucosal, tumor, virus-positive, ROI-hit, or unscreened high-unmapped runs.
   * Prune ONLY hit-free clean-blood `.wra.cram` archives AND ONLY after both `sentinel` and
     `denovo-scan` completion sidecars exist.
+  * Profile B retention: `--apply` deletes only `.wra.cram` and `.wra.cram.crai`; it always retains
+    `.wra.json` sidecars and `.wra.depth.gz` coverage tracks.
   * Defaults to `--dry-run`; requires explicit `--apply` to delete anything.
 """
 import argparse
@@ -96,6 +98,7 @@ def main(argv=None):
     reclaim_gb = sum(p["bytes"] for p in prunable) / 1e9
     if args.apply:
         for item in prunable:
+            # Profile B: remove only .wra.cram/.crai; keep .wra.json sidecars and .wra.depth.gz tracks.
             p = Path(item["path"])
             p.unlink(missing_ok=True)
             Path(str(p) + ".crai").unlink(missing_ok=True)

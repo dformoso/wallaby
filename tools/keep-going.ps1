@@ -71,6 +71,8 @@ if (-not $Run) {
     $extraArgs = if ($StopWhenEmpty) { @('-StopWhenEmpty') } else { @() }
     if ($ArchiveMount) { $extraArgs += @('-ArchiveMount', $ArchiveMount) }
     if ($ArchiveDir) { $extraArgs += @('-ArchiveDir', $ArchiveDir) }
+    # WARNING: On Windows, calling Start-Process inside a short-lived tool/shell command risks Job Object cleanup
+    # killing the child when that parent exits. Launch with -Run in a persistent/IsDaemon shell instead.
     $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Run', '-Dataset', $Dataset, '-QueueDir', $QueueDir, '-Threads', $Threads, '-DiskGB', $DiskGB, '-Downloads', $Downloads, '-InFlight', $InFlight) + $extraArgs)
     Start-Sleep -Seconds 2; 'started in the background, pid ' + $p.Id + "; log: $log"
     return

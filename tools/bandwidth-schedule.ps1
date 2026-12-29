@@ -101,7 +101,7 @@ if ($Status) {
         "engine containers: none running"
     } else {
         foreach ($cid in $cids) {
-            $tcState = if (Has-Ingress $cid) { "INGRESS PRESENT (legacy tc)" } else { "tc ingress: clean" }
+            $tcState = if (-not $hasTcImage) { "tc image absent (skipped)" } elseif (Has-Ingress $cid) { "INGRESS PRESENT (legacy tc)" } else { "tc ingress: clean" }
             "  $cid : $tcState"
         }
     }
@@ -173,6 +173,8 @@ if (-not $Run) {
         "already running, pid " + (Get-Content $pidFile)
         return
     }
+    # WARNING: On Windows, calling Start-Process inside a short-lived tool/shell command risks Job Object cleanup
+    # killing the child when that parent exits. Launch with -Run in a persistent/IsDaemon shell instead.
     $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList @(
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"",
         "-Run", "-DayMbps", $DayMbps, "-Downloads", $Downloads, "-StartHour", $StartHour, "-EndHour", $EndHour, "-PollSeconds", $PollSeconds

@@ -629,7 +629,12 @@ def make_handler(engine: ControlEngine, allowed_origins: set[str], allowed_hosts
                     extra_headers={"Allow": "GET, OPTIONS"},
                 )
                 return
-            length = int(self.headers.get("Content-Length") or "0")
+            raw_len = (self.headers.get("Content-Length") or "0").strip()
+            try:
+                length = int(raw_len) if raw_len else 0
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid Content-Length"}, origin=origin)
+                return
             if length < 0 or length > MAX_BODY_BYTES:
                 self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"ok": False, "error": "Body too large"}, origin=origin)
                 return
