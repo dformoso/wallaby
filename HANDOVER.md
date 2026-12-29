@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** Live process/sample counts verified `2026-12-30 ~03:06 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits `21e9ca5..e2c6862`; `master` is at `28729d9`)
+> **Snapshot:** Live process/sample counts verified `2026-12-30 ~03:34 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits `21e9ca5..3cb218f`; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -70,15 +70,15 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 
 | Container ID | Name | Image | Status / Ports | Purpose |
 | --- | --- | --- | --- | --- |
-| `ddc97f243656` | `wallaby-engine-run-1ff8483159ec` | `dformoso/wallaby-engine:2026.12-gpu` | Up <1 min (started `2026-12-30 03:05:38`) | `lgt_ageing` active round (`lgt_003.toml`, `memory_gb=25`, `27g` container limit, `in_flight=12`; `51/103` done, `0` failed, `4` evidence, `2` aligning, `2` scanning, `6` reading, `38` waiting) |
-| `28848aa144f4` | `wallaby-longread-dl` | `dformoso/wallaby-engine:2026.12` | Up <1 min (started `2026-12-30 03:06:07`) | Long-read `aria2c` downloading `SRR24181842.sra` (`112.1 GB`) under fixed `run_longread_cohort.ps1` |
+| `76ef49770f6c` | `wallaby-engine-run-d7ddd5d0c8a6` | `dformoso/wallaby-engine:2026.12-gpu` | Up <1 min (started `2026-12-30 03:34:01`) | `lgt_ageing` active round (`lgt_003.toml`, `memory_gb=25`, `27g` container limit, `in_flight=12`; `57/103` done, `0` failed) |
+| `28848aa144f4` | `wallaby-longread-dl` | `dformoso/wallaby-engine:2026.12` | Up ~28 min (started `2026-12-30 03:06:07`) | Long-read `aria2c` downloading `SRR24181842.sra` (`112.1 GB`) under fixed `run_longread_cohort.ps1` |
 | `bdbf9b0d8ca3` | `wallaby-static` | `dformoso/wallaby-engine:2026.12` | Up ~3 d · `127.0.0.1:8770->8770/tcp` | Read-only static HTTP server (`-m http.server 8770 --directory /o --bind 0.0.0.0`) |
 
 ### Running host PowerShell daemons & local services
 
 | Script / Role | PID | Task ID | PID File | Log File(s) | Exact Flags / Notes |
 | --- | --- | --- | --- | --- | --- |
-| `tools\keep-going.ps1` | `19676` | `task-9912` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` (now runs `Clean-StaleReads` before each round) |
+| `tools\keep-going.ps1` | `78412` | `task-9948` (`IsDaemon`) | `outputs\queue\keep-going.pid` | `outputs\queue\keep-going.log`, `outputs\queue\lgt_ageing.log` | `-Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty` (runs `Clean-StaleReads` before each round; guard drops `/work` page cache before counting low-RAM strikes) |
 | `tools\watch_archive.ps1` | `62720` | `task-9839` (`IsDaemon`) | `outputs\lgt_ageing\addons\watch-archive.pid` | `outputs\lgt_ageing\addons\watch-archive.log` | `-Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4` (uses `sentinel_v2`, `wallaby_nt_v2`, `--cohort-plan`, skips redundant `rescan_v4` on `screen_v5`) |
 | `tools\run_longread_cohort.ps1` | `45952` | `task-9913` (`IsDaemon`) | `outputs\lgt_longread\longread-runner.pid` | `outputs\lgt_longread\longread-runner.log` | `-NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22` (respects `full_24_7`; fixed PS5.1 `Start-Process` `$null` ExitCode bug, added `150 GB`/`100 GB` `C:` guard, cleans done `/work/longread_tmp/<acc>`) |
 | `tools\bandwidth-schedule.ps1` | `26784` | `task-9837` (`IsDaemon`) | `outputs\queue\bandwidth-schedule.pid` | `outputs\queue\bandwidth-schedule.log` | `-Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30` (respects `outputs\.bandwidth_mode`; removes `outputs\.download_limit_kbps` `22:00–07:00` or when `full_24_7`) |
@@ -111,8 +111,8 @@ Verified `2026-12-29 ~10:21 (UTC+11)`.
 ### Disk, memory & Docker volumes
 - **`C:\`:** `636.1 GB` free / `1,861.9 GB` (`/work` has `454 GB` free / `1,007 GB`)
 - **`D:\`:** `3,712.6 GB` free / `3,726.0 GB`
-- **Host RAM:** `9.4 GB` free / `63.7 GB`
-- **Kernel non-paged pool:** `14.5 GB` (`keep-going.ps1` halts automatically at `30 GB`)
+- **Host RAM:** `15.7 GB` free / `63.7 GB` (`vmmemWSL` `18.9 GB`)
+- **Kernel non-paged pool:** `16.2 GB` (`keep-going.ps1` halts automatically at `30 GB`)
 
 ---
 
