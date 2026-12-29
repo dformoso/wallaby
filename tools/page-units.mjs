@@ -2001,10 +2001,13 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.equal(v1.findAll(n => n.tag === "table").length, 0, "top verdict omits full MECE table");
     assert.equal(v1.findAll(n => (n.attrs.class ?? "").includes("cautions")).length, 0, "legacy .cautions removed");
     const w1 = dom.whyInside(t1);
-    assert.equal(w1.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg")).length, 1, "bottom whyInside renders proof SVG");
-    assert.equal(w1.findAll(n => n.tag === "table" && (n.attrs.class ?? "").includes("ev-bal")).length, 1, "bottom whyInside renders full MECE table");
-    assert.equal(w1.findAll(n => n.tag === "ul" && (n.attrs.class ?? "").includes("ev-rules")).length, 1, "bottom whyInside renders bulleted live tier rules");
-    assert.ok(w1.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("part=m-tiers")).length === 1, "links to m-tiers");
+    assert.equal(w1.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg")).length, 0, "bottom whyInside removes redundant .ev-svg");
+    assert.equal(w1.findAll(n => n.tag === "ul" && (n.attrs.class ?? "").includes("ev-rules")).length, 0, "bottom whyInside removes redundant ul.ev-rules");
+    assert.equal(w1.findAll(n => n.tag === "table" && (n.attrs.class ?? "").includes("ev-bal")).length, 1, "bottom whyInside renders one unified table.ev-bal");
+    assert.ok(w1.textContent.includes("about 1 in 10⁴⁰"), "keeps noise separation value in table");
+    const tfoot1 = w1.findAll(n => n.tag === "tfoot")[0];
+    assert.ok(tfoot1 && tfoot1.textContent.includes("Tier 1 · Complete"), "tfoot shows unified tier result");
+    assert.ok(tfoot1.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("part=m-tiers")).length === 1, "links to m-tiers");
 
     // Single-sided HPV18 (not penalized)
     const t2 = dom.TRANSFERS.find(t => t.id === 2), b2 = dom.evidenceBalance(t2);
@@ -2036,7 +2039,8 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const whyFold = ins3.findAll(n => n.attrs.id === "why")[0];
     assert.ok(whyFold && "open" in whyFold.attrs, "#why auto-opens on verdict tension");
     whyFold.make();
-    assert.ok(whyFold.textContent.includes("Double-clipped mates") && whyFold.textContent.includes("36 of 39") && whyFold.textContent.includes("LINE/L1: L1M5"));
+    assert.ok(whyFold.textContent.includes("36 of 39 human matches are clipped on both ends") && whyFold.textContent.includes("LINE/L1: L1M5"));
+    assert.ok(whyFold.findAll(n => (n.attrs.class ?? "").includes("ev-mk bad") && n.textContent === "✕").length >= 1, "blocking issues render red ✕ markers");
 
     // Held-back lab_vector
     const t4 = dom.TRANSFERS.find(t => t.id === 4), b4 = dom.evidenceBalance(t4);
@@ -2065,23 +2069,20 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     const t6 = dom.TRANSFERS.find(t => t.id === 6), b6 = dom.evidenceBalance(t6);
     assert.ok(b6.forCount + b6.neutralCount + b6.againstCount > b6.rows.length, "test fixture covers overlapping for+against factor");
     const w6 = dom.whyInside(t6);
-    assert.ok(w6.textContent.includes("Evidence summary") && !w6.textContent.includes("MECE balance"), "uses plain-English Evidence summary label");
-    assert.ok(w6.textContent.includes(`${b6.neutralCount} neutral`) && !/\bneut\b/.test(w6.textContent), "spells neutral without clipping");
-    const evSvg = w6.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg"))[0];
-    const row1Rects = evSvg.findAll(n => n.tag === "rect" && Number(n.attrs.y) === 14);
-    const sumW = row1Rects.reduce((a, r) => a + Number(r.attrs.width), 0);
-    const lblX = Number(evSvg.findAll(n => n.tag === "text" && n.textContent.includes("neutral"))[0].attrs.x);
-    assert.ok(sumW <= 304.5 && 148 + sumW < lblX, `summary bar overflowed: sumW=${sumW}, lblX=${lblX}`);
-    const thrYs = evSvg.findAll(n => n.tag === "text" && n.attrs.class === "ev-thr").map(n => Number(n.attrs.y));
-    assert.ok(thrYs.length >= 2 && thrYs[0] >= 42 && thrYs.slice(1).every((y, i) => y - thrYs[i] >= 34), `ev-thr spacing too tight: ${thrYs}`);
+    assert.equal(w6.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg")).length, 0, "no redundant .ev-svg");
+    assert.equal(w6.findAll(n => n.tag === "ul" && (n.attrs.class ?? "").includes("ev-rules")).length, 0, "no redundant .ev-rules");
+    assert.ok(w6.findAll(n => (n.attrs.class ?? "").includes("ev-mk warn") && n.textContent === "⚠").length >= 1, "non-blocking caution renders amber ⚠");
+    assert.equal(w6.findAll(n => (n.attrs.class ?? "").includes("ev-mk bad")).length, 0, "non-blocking caution renders no red ✕");
+    assert.ok(w6.findAll(n => n.tag === "tfoot")[0].textContent.includes("1 non-blocking caution"), "tfoot notes non-blocking caution");
     const v6 = dom.verdict(t6);
     assert.equal(v6.findAll(n => (n.attrs.class ?? "") === "ev-meter").length, 0, "old .ev-meter removed");
     assert.ok(v6.findAll(n => (n.attrs.class ?? "").includes("ev-chip warn") && n.textContent.includes("⚠")).length >= 1, "non-blocking cautions render as warn chips");
-    // Assembled Probable cap and chimera_dup blocking issue
+    // Assembled Probable cap, chimera_dup blocking issue, and screenshot-exact Tier 1 with non-blocking cautions
     dom.adopt({
       ...documentOf(NEW_LEGEND, [
         { ...engineCall(7, { tier: 2 }), source: "assembled", virus: "hpv18", chr: "chr1", start: 100, stop: 200, samples: ["S1"], n_samples: 1 },
         { ...engineCall(8, { tier: 3, held: 1, flags: [flag("chimera_dup", "PCR chimera")] }), virus: "hpv18", chr: "chr2", start: 100, stop: 200, samples: ["S1"], n_samples: 1 },
+        { ...engineCall(9, { tier: 1, flags: [flag("lab_tool_risk", "Lab tool"), flag("shared_donor_end", "Shared donor base")] }), virus: "hpv18", chr: "chr10", start: 100, stop: 200, samples: ["S1"], n_samples: 1, shared_end: { places: 6 }, both_flanks: true, breakpoint: bpL, joins: [bpL, bpR] },
       ]),
       donor: { name: "screen_v3", length: 7857, genes: [], contigs: [{ name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] },
       samples: [{ name: "S1", stage: "done" }],
@@ -2089,6 +2090,14 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(dom.verdict(dom.TRANSFERS.find(t => t.id === 7)).textContent.includes("Verified assembled contig — needs long reads to confirm"));
     const b8 = dom.evidenceBalance(dom.TRANSFERS.find(t => t.id === 8));
     assert.ok(b8.againstItems.some(it => it.block && it.text.includes("Single-start PCR chimera")), "chimera_dup surfaces as blocking againstItem");
+    const ins9 = dom.viewInsertion({ args: ["9"], query: new URLSearchParams() }).node;
+    const why9 = ins9.findAll(n => n.attrs.id === "why")[0];
+    assert.ok(why9.findAll(n => n.tag === "summary")[0].textContent.includes("(cautions)"), "fold hint labels non-blocking cautions");
+    why9.make();
+    const ag9 = why9.findAll(n => n.tag === "td" && n.attrs.class === "ev-ag");
+    assert.equal(ag9.reduce((a, td) => a + td.findAll(n => (n.attrs.class ?? "").includes("ev-mk warn") && n.textContent === "⚠").length, 0), 2, "two amber ⚠ markers in Against column");
+    assert.equal(ag9.reduce((a, td) => a + td.findAll(n => (n.attrs.class ?? "").includes("ev-mk bad")).length, 0), 0, "zero red ✕ markers for non-blocking Tier 1 cautions");
+    assert.ok(why9.findAll(n => n.tag === "tfoot")[0].textContent.includes("2 non-blocking cautions"), "tfoot counts 2 non-blocking cautions");
   });
   check("virus/family hover popups resolve hyphenated IDs, include plain-English blurbs, and attach on By family, Samples, and Genes", () => {
     const contigs = [
@@ -4452,7 +4461,7 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   tCtx.globalThis = tCtx;
   vm.createContext(tCtx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__t5 = { adopt, get TRANSFERS() { return TRANSFERS; }, get AUTO_TIER5() { return AUTO_TIER5; }, get TIERS() { return TIERS; }, get MAIN() { return MAIN; }, LABELS, DEFAULT_TIERS, select, tidy, count, filterFrom, cautionWord, strength, tierFill, levelLegend, levelMenu, levelChips, evidenceBalance, verdictWhy, tierCriteriaList, viewSample, rawRow, belongs };`, tCtx, { filename: "tiers-ui.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__t5 = { adopt, get TRANSFERS() { return TRANSFERS; }, get AUTO_TIER5() { return AUTO_TIER5; }, get TIERS() { return TIERS; }, get MAIN() { return MAIN; }, LABELS, DEFAULT_TIERS, tierInfo, select, tidy, count, filterFrom, cautionWord, strength, tierFill, levelLegend, levelMenu, levelChips, evidenceBalance, verdictWhy, whyInside, viewSample, rawRow, belongs };`, tCtx, { filename: "tiers-ui.js" });
   const t5 = tCtx.__t5;
   const runT5 = (name, fn) => { try { fn(); } catch (e) { failures.push(`tiers-ui (${name}): ${e.message}`); } };
 
@@ -4582,11 +4591,13 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     assert.equal(t5.tierFill(5), "var(--t5)");
     const leg = t5.levelLegend();
     same(leg.findAll(n => (n.attrs.class ?? "").startsWith("sw ")).map(n => n.attrs.class), ["sw t1", "sw t2", "sw t3", "sw t4", "sw t5"]);
-    // verdictWhy & tierCriteriaList for all 5 tiers
+    // verdictWhy & unified whyInside tfoot for all 5 tiers
     for (const id of [1, 2, 3, 4, 5]) {
-      const tr = t5.TRANSFERS.find(x => x.id === id);
-      assert.ok(t5.verdictWhy(tr).length > 10, `verdictWhy(${id}) non-empty`);
-      assert.ok(t5.tierCriteriaList(tr, t5.evidenceBalance(tr)).findAll(n => n.tag === "li").length >= 1, `tierCriteriaList(${id}) non-empty`);
+      const tr = t5.TRANSFERS.find(x => x.id === id), whyTx = t5.verdictWhy(tr), tbl = t5.whyInside(tr);
+      assert.ok(whyTx.length > 10, `verdictWhy(${id}) non-empty`);
+      assert.equal(tbl.findAll(n => n.tag === "table" && (n.attrs.class ?? "").includes("ev-bal")).length, 1, `whyInside(${id}) renders 1 table.ev-bal`);
+      const tf = tbl.findAll(n => n.tag === "tfoot")[0];
+      assert.ok(tf && tf.textContent.includes(t5.tierInfo(tr.v.tier).label) && tf.textContent.includes(whyTx), `whyInside(${id}) tfoot matches tier label & verdictWhy`);
     }
     assert.ok(t5.verdictWhy(t5.TRANSFERS.find(x => x.id === 5)).includes("Blocked by gate"));
     // 43-samples.js renders Tier 5 count on viewSample
@@ -5033,7 +5044,9 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     assert.equal(loc.findAll(n => n.tag === "button" && n.textContent === "Close up").length, 1, "renders Whole/Close toggle when gene_models present");
     assert.equal(ins.findAll(n => n.attrs.id === "samples").length, 0, "omits 1-row #samples");
     const why = ins.findAll(n => n.attrs.id === "why")[0];
-    assert.ok(why.textContent.includes("Why Tier 1 · Complete") && why.textContent.includes("Unlikely by random noise alone (E < α)"), "why uses E < α");
+    assert.ok(why.textContent.includes("Why Tier 1 · Complete") && why.textContent.includes("Unlikely by chance") && why.textContent.includes("E < α"), "why uses Unlikely by chance & E < α");
+    assert.equal(why.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg")).length, 0, "why omits redundant .ev-svg");
+    assert.equal(why.findAll(n => n.tag === "ul" && (n.attrs.class ?? "").includes("ev-rules")).length, 0, "why omits redundant .ev-rules");
     assert.equal(why.findAll(n => n.tag === "h3").length, 0, "why omits 4 noisy h3 headings");
     assert.equal(why.findAll(n => (n.attrs.class ?? "").includes("ev-bullets")).length, 0, "why omits raw v.why prose");
     assert.equal(ins.findAll(n => n.tag === "#text" && (n.text === "null" || n.text === "undefined")).length, 0, "zero literal null/undefined text nodes in DOM");

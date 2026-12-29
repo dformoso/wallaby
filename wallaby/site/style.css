@@ -406,17 +406,22 @@ button.ev-chip { cursor: pointer; }
 .ev-bal tbody tr:last-child th, .ev-bal tbody tr:last-child td { border-bottom: 0; }
 .ev-bal thead th { background: var(--tint); color: var(--ink-3); font-weight: 600; }
 .ev-bal tbody th { width: 148px; white-space: nowrap; font-weight: 600; color: var(--ink-2); }
-.ev-mk { display: inline-block; width: 15px; font-weight: 700; }
+.ev-mk { flex: none; width: 14px; font-weight: 700; text-align: center; }
 .ev-mk.ok { color: var(--ok); }
 .ev-mk.warn { color: var(--warn); }
+.ev-mk.bad { color: var(--bad); }
 .ev-mk.neut, .ev-neut { color: var(--ink-2); }
 .ev-dash { color: var(--ink-3); }
-.ev-svg { max-width: 680px; }
-.ev-svg .ev-thr { font-size: 10px; fill: var(--ink-3); }
-.ev-rules, .ev-bullets { display: grid; gap: 6px; margin: 0; padding: 0; font-size: var(--f-1); }
-.ev-rules { list-style: none; }
-.ev-rules li { display: flex; gap: 6px; align-items: baseline; }
-.ev-bullets { padding-left: 18px; color: var(--ink-2); }
+.ev-fi, .ev-ai { display: flex; gap: 6px; align-items: baseline; }
+.ev-ai + .ev-ai { margin-top: 4px; }
+.ev-bal tfoot th, .ev-bal tfoot td { background: var(--tint); border-top: 1px solid var(--line-2); border-bottom: 0; padding: 8px 10px; }
+.ev-bal tfoot th { color: var(--ink); font-weight: 650; }
+.ev-res { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; }
+.ev-t5 { color: var(--t5); }
+.ev-caut-note { color: var(--warn); font-weight: 560; }
+.ev-blk-note { color: var(--bad); font-weight: 600; }
+.ev-rules-link { white-space: nowrap; font-size: 12.5px; }
+.ev-bullets { display: grid; gap: 6px; margin: 0; padding: 0 0 0 18px; font-size: var(--f-1); color: var(--ink-2); }
 
 /* ---------- The reads ---------- */
 .reads { padding-block: var(--s-3); border-block: 1px solid var(--line); }

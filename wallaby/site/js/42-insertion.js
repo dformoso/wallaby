@@ -110,16 +110,25 @@ function sharedSamplesInline(tr) {
       () => [`${number(ids.length)} samples`, ...rest.slice(0, 15).map(id => `${id}${formatDepthX(id) ? ` (${formatDepthX(id)})` : ""}`), ...(rest.length > 15 ? [`…+${number(rest.length - 15)}`] : [])])] : null);
 }
 function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
-  const v = tr.v, agN = bal.againstItems.length, ag = agN > 0, sh = ["shared_junction", "recurs_like_repeat", "index_hop_veto"].some(c => v.flagCodes.includes(c));
+  const v = tr.v, agN = bal.againstItems.length, ag = agN > 0, blkN = bal.againstItems.filter(it => it.block).length, cautN = agN - blkN;
+  const sh = ["shared_junction", "recurs_like_repeat", "index_hop_veto"].some(c => v.flagCodes.includes(c));
   const rows = [...bal.rows].sort((a, b) => (Number(b.block) - Number(a.block)) || (Number(Boolean(b.againstText)) - Number(Boolean(a.againstText))));
   const mk = (c, ch) => h("span", { class: `ev-mk ${c}`, "aria-hidden": "true" }, ch);
+  const status = !agN ? [] : blkN === 0
+    ? [" · ", h("span", { class: "ev-caut-note" }, plural(cautN, "non-blocking caution"))]
+    : cautN > 0 ? [" · ", h("span", { class: "ev-blk-note" }, plural(blkN, "hard block")), `, ${plural(cautN, "caution")}`]
+      : [" · ", h("span", { class: "ev-blk-note" }, plural(blkN, "hard block"))];
   return h("div", { class: "ev-box" },
     v.held && bal.tension ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", null, bal.tension)) : null,
     h("div", { class: "tablewrap ev-wrap" }, h("table", { class: "ev-bal", "aria-label": "Evidence for and against this insertion" },
-      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Factor"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(agN)})`) : null)),
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Check"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(agN)})`) : null)),
       h("tbody", null, rows.map(r => h("tr", null, h("th", { scope: "row" }, r.label),
-        h("td", { class: "ev-for" }, r.forText ? [mk("ok", "✓"), r.forText] : !r.againstText && r.note ? h("span", { class: "ev-neut" }, r.note) : h("span", { class: "ev-dash" }, "–")),
-        ag ? h("td", { class: "ev-ag" }, r.against.length ? [...r.against.flatMap((it, i) => [i ? h("br") : null, mk("warn", "✕"), it.text]), r.id === "stats" && sh ? sharedSamplesInline(tr) : null] : null) : null))))));
+        h("td", { class: "ev-for" }, r.forText ? h("div", { class: "ev-fi" }, mk("ok", "✓"), h("span", null, r.forText)) : !r.againstText && r.note ? h("span", { class: "ev-neut" }, r.note) : h("span", { class: "ev-dash" }, "–")),
+        ag ? h("td", { class: "ev-ag" }, r.against.length ? [...r.against.map(it => h("div", { class: `ev-ai${it.block ? " blk" : ""}` }, tipOn(mk(it.block ? "bad" : "warn", it.block ? "✕" : "⚠"), it.block ? "Blocks tier" : "Caution — does not block tier"), h("span", null, it.text))), r.id === "stats" && sh ? sharedSamplesInline(tr) : null] : null) : null))),
+      h("tfoot", null, h("tr", null, h("th", { scope: "row" }, "Result"),
+        h("td", { colspan: ag ? 2 : 1 }, h("div", { class: "ev-res" },
+          h("span", null, ...(v.tier ? [h("b", { class: v.tier === 5 ? "ev-t5" : "" }, tierInfo(v.tier).label), " — ", verdictWhy(tr)] : ["Not graded"]), ...status),
+          h("a", { class: "ev-rules-link", href: address("help", { part: "m-tiers" }) }, "Tier rules →"))))))));
 }
 
 // ---------- The reads ----------
@@ -217,64 +226,8 @@ function readsLegend(r, view, { hasHuman = true, hasDonor = view !== "human", ha
 
 // ---------- What stands behind the folds ----------
 
-function evidenceVisuals(tr, bal) {
-  const v = tr.v, sn = v.detail.pairs, res = v.checks.resolved, X = 148, W = 304, els = [];
-  let y = 14, cx = X;
-  els.push(s("text", { x: 138, y: 26, "text-anchor": "end", class: "strong" }, "Evidence summary"));
-  const agN = bal.againstItems.length, tot = Math.max(1, bal.forCount + bal.neutralCount + agN);
-  for (const [col, n, lbl] of [["var(--ok)", bal.forCount, "For"], ["var(--line-2)", bal.neutralCount, "Neutral"], ["var(--warn)", agN, "Against"]]) {
-    if (!n) continue;
-    const sw = (n / tot) * W;
-    els.push(tipOn(s("rect", { x: cx.toFixed(1), y: 14, width: Math.max(2, sw).toFixed(1), height: 16, rx: 3, fill: col }), `${lbl}: ${number(n)}`));
-    cx += sw;
-  }
-  const bL = `${bal.forCount} for · ${agN} against${bal.neutralCount ? ` · ${bal.neutralCount} neutral` : ""}`;
-  els.push(s("text", { x: 464, y: 26, class: "num" }, bL));
-  y += 38;
-  const bRow = (lb, val, mx, thr, tL, ok, vL) => {
-    const bw = clamp(mx > 0 ? (val / mx) * W : 0, 0, W), tx = X + clamp(mx > 0 ? (thr / mx) * W : 0, 0, W);
-    const tA = tx - X < 20 ? "start" : X + W - tx < 20 ? "end" : "middle", tX = tA === "start" ? X : tA === "end" ? 452 : tx;
-    els.push(s("text", { x: 138, y: y + 12, "text-anchor": "end" }, lb), s("rect", { x: X, y: y + 2, width: W, height: 12, rx: 3, fill: "var(--tint)" }),
-      s("rect", { x: X, y: y + 2, width: bw.toFixed(1), height: 12, rx: 3, fill: ok ? "var(--ok)" : "var(--warn)" }),
-      s("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: y - 1, y2: y + 15, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
-      s("text", { x: tX.toFixed(1), y: y - 5, "text-anchor": tA, class: "ev-thr" }, tL), s("text", { x: 464, y: y + 12, class: "num" }, vL));
-    y += 36;
-  };
-  if (res && v.point?.reach) { const [hr, dr] = v.point.reach, mx = Math.max(120, hr, dr); bRow("Host reach", hr, mx, REACH_MIN, "35 bp", hr >= REACH_MIN, `${number(hr)} bp`); bRow("Donor reach", dr, mx, REACH_MIN, "35 bp", dr >= REACH_MIN, `${number(dr)} bp`); }
-  else if (!res && sn?.hParts >= 3) { bRow("Double-clipped mates", sn.dClip / sn.hParts, 1, 0.5, "50%", sn.dClip < 0.5 * sn.hParts, `${number(sn.dClip)}/${number(sn.hParts)} (${Math.round(sn.dClip / sn.hParts * 100)}%)`); if (sn.stored > 0) bRow("Pairs ≥35 bp both", sn.longPairs / sn.stored, 1, 0.01, ">0", sn.longPairs > 0, `${number(sn.longPairs)}/${number(sn.stored)}`); }
-  if (v.fragments > 0) { const sh = v.chimeric / v.fragments; bRow("Split-read share", sh, 1, SPLIT_SHARE, "10%", sh >= SPLIT_SHARE, shareText(sh)); }
-  if (tr.log10_e != null) { const sep = Math.max(0, -tr.log10_e), thr = Math.max(0, -Math.log10(ALPHA)), mx = Math.max(20, thr * 4, Math.min(60, sep)); bRow("Noise separation", Math.min(sep, mx), mx, thr, `α=${ALPHA}`, v.significant, tr.chance ? tidyChance(tr.chance) : chanceWords(tr.log10_e)); }
-  return s("svg", { class: "chart ev-svg", viewBox: `0 0 680 ${y - 6}`, role: "img", "aria-label": `Evidence summary bars: ${bL}` }, els);
-}
-function tierCriteriaList(transfer, bal) {
-  const v = transfer.v, info = tierInfo(v.tier), codes = new Set(v.flagCodes), items = [];
-  const add = (st, head, body) => items.push(h("li", null, h("span", { class: `ev-mk ${st === "pass" ? "ok" : st === "fail" ? "warn" : "neut"}`, "aria-hidden": "true" }, st === "pass" ? "✓" : st === "fail" ? "✕" : "·"), h("span", null, bold(`${head}: `), body)));
-  if (!PROVEN_BY_ENGINE) { add("neut", info.label, info.rule ? `${upper(info.rule)}.` : "Legacy run rules."); return h("ul", { class: "ev-rules" }, items); }
-  const hf = META.calling?.high_fragments ?? 5, cs = META.calling?.confident_split ?? 3, p = v.point, r = p?.reach, res = v.checks.resolved, pairs = v.counted ?? v.hybrid, fr = p?.fragments ?? 0, sp = p?.split ?? 0;
-  const rOk = res && !codes.has("short_overhang") && (!r || Math.min(...r) >= REACH_MIN), dOk = !codes.has("donor_absent"), fp = resolveTeFp(transfer), nS = transfer.meth?.n_span ?? 0;
-  if (v.tier === 1) {
-    add(nS >= 2 ? "pass" : "neut", "Long reads", `≥2 spanning (${number(nS)})`);
-    add(rOk && transfer.both_flanks && pairs >= 1 && fp?.termini_ok && fp?.tsd_match ? "pass" : "neut", "Canonical scar", `Both ends (≥2 split each, ≥${number(cs)}f, ≥1p) + TSD & outer ends`);
-    add((rOk || nS >= 2) && dOk && !bal.blocking ? "pass" : "fail", "Gates", dOk && !bal.blocking ? `≥35 bp overhang, donor present, clean${r ? ` (${number(r[0])}/${number(r[1])} bp)` : ""}` : "see failing rows above");
-  } else if (v.tier === 2) {
-    add(rOk && transfer.both_flanks && fr >= cs && pairs >= 1 ? "pass" : "neut", "Dual-end", `Both ends (≥2 split each, ≥${number(cs)}f, ≥1p; here ${number(fr)}f, ${number(pairs)}p)`);
-    add(rOk && fr >= hf && sp >= 2 && pairs >= 2 ? "pass" : "neut", "Single-end", `≥${number(hf)}f (≥2 split) + ≥2p (here ${number(fr)}f, ${number(sp)}s, ${number(pairs)}p)`);
-    add(nS === 1 ? "pass" : "neut", "1-mol LR", `Verified HiFi/duplex (${number(nS)})`);
-    add(dOk && !bal.blocking ? "pass" : "fail", "Gates", dOk && !bal.blocking ? "Clean (needs TSD+ends or ≥2 LR for Tier 1)" : "failed — see above");
-  } else if (v.tier === 3) {
-    add(rOk && fr >= cs && sp >= 2 ? "pass" : "neut", "Split-only", `≥${number(cs)}f (≥2 split; here ${number(fr)}f, ${number(pairs)}p)`);
-    add(pairs >= cs + 2 && !bal.doubleClipped ? "pass" : "neut", "Pairs-only", `≥${number(cs + 2)} counted pairs (${number(pairs)}p)`);
-    add(transfer.source === "assembled" && !codes.has("contig_unverified") ? "pass" : "neut", "Assembled", "Verified contig (≥5f, 2 ends, ≥0.90 cons., DB hit)");
-  } else if (v.tier === 4) {
-    add(v.significant ? "pass" : "fail", "Clean low", v.significant ? `Below Tier 3 (<${number(cs)}f & <${number(cs + 2)}p)` : `Within chance (E ≥ ${ALPHA})`);
-  } else {
-    add("fail", "Blocked", `${v.held ? `Lowered from ${tierInfo(v.held).label} — ` : ""}failed hard gate or proof floor`);
-  }
-  return h("ul", { class: "ev-rules" }, items);
-}
 function whyInside(t) {
-  const bal = evidenceBalance(t);
-  return h("div", { class: "stack-s why-full" }, evidenceVisuals(t, bal), evidenceBalanceTable(t, bal), tierCriteriaList(t, bal), h("p", { class: "note" }, h("a", { href: address("help", { part: "m-tiers" }) }, "Full methods & tier rules →")));
+  return evidenceBalanceTable(t);
 }
 function joinsTable(js, chr, d, tr) {
   if (!js.length) return h("p", { class: "note" }, "No split-read join resolved (crossing pairs only).");
@@ -479,9 +432,10 @@ function viewInsertion(route) {
   const locFold = sG || sD || near.length ? oF(lT, () => h("div", { class: "stack-s" },
     sG || sD ? h("div", { class: "loc-grid" }, sG ? genesPanel(tr) : null, sD ? donorPanel(tr) : null) : null,
     near.length ? nearbyStrip(tr, near, lT !== "Nearby insertions") : null), { id: "location", hint: lH, counted: Boolean(near.length) }) : null;
-  const bal = evidenceBalance(tr);
+  const bal = evidenceBalance(tr), agN = bal.againstItems.length, blkN = bal.againstItems.filter(it => it.block).length;
+  const whyHint = `${number(bal.forCount)} for · ${number(agN)} against${agN ? (blkN ? ` (${number(blkN)} blocking)` : " (cautions)") : ""}`;
   root.append(h("div", { class: "folds" },
-    oF(v.tier ? `Why ${tierInfo(v.tier).label}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: `${number(bal.forCount)} for · ${number(bal.againstItems.length)} against` }),
+    oF(v.tier ? `Why ${tierInfo(v.tier).label}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: whyHint }),
     teFold, locFold,
     sev ? oF("Samples", () => samplesTable(tr, n => at({ sample: n }), sm), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}` }) : null,
     otherOrganismsFold(tr)));

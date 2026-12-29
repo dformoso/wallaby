@@ -239,11 +239,13 @@ const EVIDENCE_FACTORS = [
       if (c.has("few_split_reads")) a.push(`Low split-read share (${shareText(v.fragments ? v.chimeric / v.fragments : 0)}, under 10%)`);
       if (c.has("long_homology") && p?.microhomology > 0) a.push(`Long shared sequence at join (${number(p.microhomology)} bp, >10 bp)`);
       if (c.res && !c.has("short_overhang") && !c.has("short_donor_overhang") && !c.has("short_host_overhang")) {
-        const r = p?.reach ? ` (reach ${number(p.reach[0])}/${number(p.reach[1])} bp)` : "";
-        const sh = v.fragments && v.chimeric / v.fragments >= SPLIT_SHARE ? `, ${shareText(v.chimeric / v.fragments)} split` : "";
-        f.push(`Exact join read through by ${plural(p.split, "split fragment")}${r}${sh}`);
+        const r = p?.reach ? ` · reach ${number(p.reach[0])}/${number(p.reach[1])} bp (≥35)` : "";
+        const sh = v.fragments && v.chimeric / v.fragments >= SPLIT_SHARE ? ` · ${shareText(v.chimeric / v.fragments)} split` : "";
+        f.push(`${plural(p.split, "split fragment")} across exact join${r}${sh}`);
       }
       if (t.meth?.n_span >= 2) f.push(`Long-read span: ${number(t.meth.n_span)} uninterrupted read(s)${t.meth.n_duplex ? ` (${number(t.meth.n_duplex)} duplex)` : ""}`);
+      else if (t.meth?.n_span === 1 && v.tier === 2) f.push("1-mol verified HiFi/duplex long read");
+      if (t.source === "assembled" && !c.has("contig_unverified")) f.push("Verified assembled contig (≥5 frags, 2 flanks, ≥0.90 consensus)");
       return evOut(f, a);
     },
   },
@@ -288,8 +290,9 @@ const EVIDENCE_FACTORS = [
       if (c.has("recurs_like_repeat")) a.push(B(`Unresolved locus recurs in ${number(v.nsamples)} samples like a genomic repeat`));
       if (c.has("shared_junction")) a.push("Exact same join recurs across multiple samples — check shared origin or contamination");
       if (v.significant && !c.has("could_be_chance") && !c.has("index_hop_veto")) {
+        const ch = t.chance ? tidyChance(t.chance) : (t.log10_e != null ? chanceWords(t.log10_e) : "");
         const rec = v.nsamples > 1 && !c.has("recurs_like_repeat") && !c.has("shared_junction") ? ` · seen in ${plural(v.nsamples, "sample")}${c.studies > 1 ? ` (${plural(c.studies, "study", "studies")})` : ""}` : "";
-        f.push(`Unlikely by random noise alone (E < α)${rec}`);
+        f.push(`Unlikely by chance (${ch ? `${ch} · ` : ""}E < α)${rec}`);
       }
       return evOut(f, a);
     },
