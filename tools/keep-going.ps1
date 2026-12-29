@@ -187,6 +187,14 @@ while ($true) {
             $pool = (Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB
             $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
             $disk = (Get-PSDrive C).Free / 1GB
+            if ($free -lt 3) {
+                $ec = (docker ps -q --filter 'label=com.docker.compose.service=engine')
+                if ($ec) {
+                    docker exec $ec sh /wallaby/outputs/overnight/dropcache.sh 2>$null | Out-Null
+                    Start-Sleep -Seconds 3
+                    $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+                }
+            }
             if ($free -lt 3) { $low++ } else { $low = 0 }
             $why = $null
             if ($pool -gt 30) { $why = "the kernel non-paged pool is $([int]$pool) GB" } elseif ($disk -lt 150) { $why = "C: has only $([int]$disk) GB free" } elseif ($low -ge 3) { $why = 'free memory stayed under 3 GB for 15 minutes' }
