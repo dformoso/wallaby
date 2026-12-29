@@ -499,6 +499,78 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
   assert.equal(s.timers.at(-1)[1], 5000, "after three failures it asks every 5 s");
 });
 
+check("paintStatus renders stacked cohort bar, active-only job bars in-place, and failed pills cleanly", () => {
+  const paintSrc = app.slice(app.indexOf("function paintStatus("), app.indexOf("\n// New results:"));
+  class El {
+    constructor(tag, props = {}, kids = []) {
+      this.tag = tag; this.attrs = {}; this.style = {}; this.dataset = {}; this.children = []; this.hidden = false; this.textContent = ""; this.parentElement = null;
+      this.classList = { toggle() {} };
+      for (const [k, v] of Object.entries(props ?? {})) if (v != null && v !== false) this.attrs[k] = String(v);
+      for (const kid of kids.flat(Infinity)) { if (kid == null || kid === false) continue; if (kid instanceof El) { kid.parentElement = this; this.children.push(kid); } else this.textContent += String(kid); }
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    get firstElementChild() { return this.children[0] ?? null; }
+    get lastElementChild() { return this.children.at(-1) ?? null; }
+    insertBefore(kid, ref) { kid.parentElement = this; const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, kid); else this.children.unshift(kid); return kid; }
+    replaceChildren(...kids) { this.children = []; for (const kid of kids) { kid.parentElement = this; this.children.push(kid); } }
+  }
+  const wrap = new El("div"), bar = new El("div", { id: "live-bar" });
+  wrap.replaceChildren(bar);
+  const els = { live: new El("aside"), "live-state": new El("strong"), "live-count": new El("span"), "live-active": new El("span"), "live-bar": bar };
+  const h = (tag, props, ...kids) => { const e = new El(tag, props, kids); if (props?.id) els[props.id] = e; return e; };
+  const ctx = {
+    h, $: id => els[id] ?? null, say: (e, tx) => { e.textContent = tx; }, tipOn: e => e,
+    META: { cohort_target: 667 }, STAGES: ["waiting", "reading", "scanning", "aligning", "evidence", "archiving", "done"],
+    SKEW: 120, lastTime: null, moving: false, changed: 1000, stalled: false, liveControl: null,
+    liveStages: new Map(), liveHistory: [], liveTelemetry: [], liveStarted: null, route: { name: "insertions" },
+    lastRunPaint: 0, performance: { now: () => 1500 }, Date, Math, Object, Array, Map, Set, Number, String,
+    finite: v => typeof v === "number" && Number.isFinite(v), clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
+    number: v => v.toLocaleString("en-US"), fixed: (v, d = 1) => String(Number(v.toFixed(d))),
+    plural: (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`,
+    silence: () => 0, ago: s => `${s}s`, newsTime: () => "12:00", clock: s => `${s}s`,
+    stageWord: st => st, isQueuedDownload: e => e.stage === "reading" && /queued/i.test(e.note ?? ""),
+    sampleHref: n => `#/sample/${n}`, renderSoon() {},
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(`${paintSrc}\nglobalThis.__paint = paintStatus;`, ctx);
+
+  const mkSamples = (nDone, nRead, nScan, nWait, nFail = 0) => {
+    const out = {};
+    for (let i = 0; i < nDone; i++) out[`D${i}`] = { stage: "done" };
+    for (let i = 0; i < nFail; i++) out[`F${i}`] = { stage: "failed", message: "boom" };
+    for (let i = 0; i < nRead; i++) out[`R${i}`] = { stage: "reading", pct: 40 + i, note: `${i}/10 GB` };
+    for (let i = 0; i < nScan; i++) out[`SC${i}`] = { stage: "scanning", pct: 12, note: "6/50 slices" };
+    for (let i = 0; i < nWait; i++) out[`W${i}`] = { stage: "waiting" };
+    return out;
+  };
+  ctx.__paint({ time: Date.now() / 1000, cohort_target: 667, samples: mkSamples(60, 6, 1, 36, 0) });
+  const cohort = els["live-cohort"], track = cohort.firstElementChild;
+  assert.equal(track.children.length, 4, "stacked track has done, work, fail, batch tick");
+  assert.equal(track.children[3].style.left, `${(103 / 667 * 100).toFixed(2)}%`);
+  assert.equal(bar.children.length, 7, "only 7 active jobs rendered (no done/waiting slivers)");
+  assert.equal(bar.children[0].attrs.class, "live-job st-scanning", "scanning sorts ahead of reading");
+  assert.equal(bar.children[0].lastElementChild.textContent, "scan 12%");
+  assert.ok(bar.children.every(c => !/[DRS]C?\d/.test(c.lastElementChild.textContent)), "sample IDs never appear in bar text");
+  assert.ok(bar.children[0].dataset.tip.includes("SC0"), "sample ID appears in hover tip");
+  assert.equal(els["live-active"].textContent, "7 active · 36 queued");
+
+  const firstRef = bar.children[1];
+  const upd = mkSamples(60, 6, 1, 36, 0);
+  upd.R5.pct = 88;
+  ctx.__paint({ time: Date.now() / 1000, cohort_target: 667, samples: upd });
+  assert.equal(bar.children[1], firstRef, "reuses DOM element in place on pct update");
+  assert.equal(bar.children[1].lastElementChild.textContent, "↓ 88%");
+
+  ctx.__paint({ time: Date.now() / 1000, cohort_target: 667, samples: mkSamples(60, 2, 0, 39, 2) });
+  assert.equal(bar.children.length, 4);
+  assert.ok(bar.children[0].attrs.class.includes("st-failed") && bar.children[1].attrs.class.includes("st-failed"), "pins 2 failed pills first");
+
+  ctx.__paint({ time: Date.now() / 1000, cohort_target: 667, samples: mkSamples(60, 2, 0, 36, 5) });
+  assert.equal(bar.children.length, 3);
+  assert.equal(bar.children[0].lastElementChild.textContent, "! 5 failed", "groups >3 failures into one pill");
+});
+
 // ---------- the stand-in DOM checks for the held UI, the rank panel, the Help block, and the compact fingerprint ----------
 {
   class FakeNode {

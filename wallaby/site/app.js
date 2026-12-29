@@ -273,45 +273,100 @@ function paintStatus(status) {
   const target = status.cohort_target || META.cohort_target || 0;
   const batchText = `${number(done)} of ${plural(total, "sample")} done`;
   say($("live-count"), target > total ? `${number(done)} of ${number(target)} WGS done (${batchText} in batch).` : `${batchText}.`);
+  const workingFn = ([, each]) => !["queued", "waiting", "done", "failed"].includes(each.stage) && !isQueuedDownload(each);
+  const workingEntries = entries.filter(workingFn), activeCount = workingEntries.length;
+  const queuedCount = Math.max(0, total - done - failed - activeCount);
+  const denom = Math.max(target, total);
   const bar = $("live-bar");
   let cohort = $("live-cohort");
-  if (target > total) {
+  if (denom > 0) {
     if (!cohort && bar?.parentElement) {
-      cohort = h("div", { id: "live-cohort", class: "cohort-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(target) },
-        h("span", { class: "cohort-track" }, h("b")),
+      const track = h("span", { class: "cohort-track" }, h("b", { class: "ct-done" }), h("b", { class: "ct-work" }), h("b", { class: "ct-fail" }), h("i", { class: "ct-batch" }));
+      if (typeof tipOn === "function") tipOn(track, () => track.dataset?.tip || "");
+      cohort = h("div", { id: "live-cohort", class: "cohort-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(denom) },
+        track,
         h("small", { class: "cohort-pct" }));
       bar.parentElement.insertBefore(cohort, bar);
     }
     if (cohort) {
-      const pct = clamp(done / target * 100, 0, 100);
+      const pct = clamp(done / denom * 100, 0, 100);
       cohort.hidden = false;
       cohort.setAttribute("aria-valuenow", String(done));
-      cohort.setAttribute("aria-valuemax", String(target));
-      cohort.setAttribute("aria-label", `${number(done)} of ${number(target)} WGS done (${fixed(pct, 1)}%)`);
-      cohort.firstElementChild.firstElementChild.style.width = `${pct}%`;
-      say(cohort.lastElementChild, `${fixed(pct, 1)}% of ${number(target)} WGS`);
+      cohort.setAttribute("aria-valuemax", String(denom));
+      cohort.setAttribute("aria-label", `${number(done)} of ${number(denom)}${target > total ? " WGS" : ""} done (${fixed(pct, 1)}%)`);
+      const track = cohort.firstElementChild;
+      const [ctDone, ctWork, ctFail, ctBatch] = track.children;
+      ctDone.style.width = `${pct}%`;
+      ctWork.style.width = `${clamp(activeCount / denom * 100, 0, 100)}%`;
+      ctWork.style.minWidth = activeCount ? "3px" : "0";
+      ctFail.style.width = `${clamp(failed / denom * 100, 0, 100)}%`;
+      ctFail.style.minWidth = failed ? "3px" : "0";
+      if (target > total) {
+        ctBatch.hidden = false;
+        ctBatch.style.left = `${(total / denom * 100).toFixed(2)}%`;
+      } else {
+        ctBatch.hidden = true;
+      }
+      if (track.dataset) track.dataset.tip = `${number(done)} done · ${number(activeCount)} active${failed ? ` · ${number(failed)} failed` : ""} · ${number(queuedCount)} queued${target > total ? ` (batch ${number(total)} of ${number(target)} WGS)` : ""}`;
+      say(cohort.lastElementChild, `${fixed(pct, 1)}% of ${number(denom)}${target > total ? " WGS" : ""}`);
     }
   } else if (cohort) {
     cohort.hidden = true;
   }
-  if (bar.children.length !== total) bar.replaceChildren(...entries.map(() => h("span", null, h("b"), h("em", { class: "seg-pct" }))));
-  const showSegPct = total <= 40;
-  entries.forEach(([name, each], index) => {
-    const segment = bar.children[index];
-    const queued = each.stage === "queued" || each.stage === "waiting" || isQueuedDownload(each);
-    const pct = each.stage === "failed" || queued ? 0 : each.stage === "done" ? 100 : finite(each.pct) ? clamp(each.pct, 0, 100) : Math.max(0, STAGES.indexOf(each.stage) - 1) / Math.max(1, STAGES.length - 2) * 100;
-    segment.firstElementChild.style.setProperty("--fill", pct / 100);
-    segment.classList.toggle("failed", each.stage === "failed");
-    const lbl = segment.lastElementChild;
-    if (lbl && lbl !== segment.firstElementChild) lbl.textContent = showSegPct ? (each.stage === "failed" ? "!" : `${Math.round(pct)}%`) : "";
-    segment.title = isQueuedDownload(each) ? `${name}: queued${each.note ? ` (${each.note})` : ""}` : `${name}: ${stageWord(each.stage)} (${Math.round(pct)}%)${each.note ? `, ${each.note}` : ""}`;
+  const stagePri = { evidence: 0, aligning: 1, archiving: 2, scanning: 3, reading: 4 };
+  const failedEntries = entries.filter(([, each]) => each.stage === "failed");
+  const items = [];
+  if (failed > 0 && failed <= 3) {
+    for (const [name, each] of failedEntries) {
+      items.push({ key: `f:${name}`, stage: "failed", ind: false, fillPct: 100, href: sampleHref(name), label: "! failed", tip: `${name}: failed${each.message ? ` — ${each.message}` : ""}` });
+    }
+  } else if (failed > 3) {
+    const names = failedEntries.map(([name]) => name);
+    items.push({ key: "f:many", stage: "failed", ind: false, fillPct: 100, href: "#/samples", label: `! ${number(failed)} failed`, tip: `Failed (${number(failed)}): ${names.slice(0, 8).join(", ")}${failed > 8 ? ` …+${failed - 8}` : ""}` });
+  }
+  const sortedWork = [...workingEntries].sort(([an, ae], [bn, be]) => {
+    const pa = stagePri[ae.stage] ?? 9, pb = stagePri[be.stage] ?? 9;
+    if (pa !== pb) return pa - pb;
+    const qa = finite(ae.pct) ? ae.pct : -1, qb = finite(be.pct) ? be.pct : -1;
+    return (qb - qa) || an.localeCompare(bn);
+  });
+  for (const [name, each] of sortedWork) {
+    const hasPct = finite(each.pct), pct = hasPct ? clamp(each.pct, 0, 100) : 0;
+    const label = each.stage === "reading" ? `↓ ${Math.round(pct)}%`
+      : each.stage === "scanning" ? (hasPct ? `scan ${Math.round(pct)}%` : "scanning")
+        : each.stage === "archiving" ? "archiving"
+          : each.stage === "aligning" ? "aligning"
+            : each.stage === "evidence" ? "calling"
+              : stageWord(each.stage);
+    const ind = !hasPct && each.stage !== "reading";
+    const fillPct = hasPct ? pct : (each.stage === "reading" ? 0 : 100);
+    items.push({ key: `w:${name}`, stage: each.stage, ind, fillPct, href: sampleHref(name), label, tip: `${name} · ${stageWord(each.stage)}${hasPct ? ` ${Math.round(pct)}%` : ""}${each.note ? ` (${each.note})` : ""}` });
+  }
+  bar.hidden = items.length === 0;
+  const sig = items.map(it => it.key).join("|");
+  if ((bar.dataset?.sig ?? "") !== sig) {
+    bar.replaceChildren(...items.map(it => {
+      const el = h("a", { class: `live-job st-${it.stage}${it.ind ? " ind" : ""}`, href: it.href }, h("i"), h("span", null, it.label));
+      if (typeof tipOn === "function") tipOn(el, () => el.dataset?.tip || "");
+      return el;
+    }));
+    if (bar.dataset) bar.dataset.sig = sig;
+  }
+  items.forEach((it, idx) => {
+    const el = bar.children[idx];
+    if (!el) return;
+    el.setAttribute("class", `live-job st-${it.stage}${it.ind ? " ind" : ""}`);
+    el.setAttribute("href", it.href);
+    el.firstElementChild.style.width = `${it.fillPct.toFixed(1)}%`;
+    el.lastElementChild.textContent = it.label;
+    if (el.dataset) el.dataset.tip = it.tip;
   });
   const stageOfEntry = each => (isQueuedDownload(each) ? "waiting" : each.stage);
   const effCount = stage => entries.filter(([, each]) => stageOfEntry(each) === stage).length;
   bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${effCount(stage)} ${stageWord(stage)}`).join(", ")}.`);
-  const readings = status.telemetry ?? [], now = readings.at(-1), working = ([, each]) => !["queued", "waiting", "done", "failed"].includes(each.stage) && !isQueuedDownload(each), quiet = performance.now() - changed > 8000, open = total - done - failed;
-  const words = ([, each]) => `${stageWord(each.stage)}${finite(each.pct) ? ` ${Math.round(each.pct)}%` : ""}${each.note ? ` (${each.note})` : now && each.since != null ? ` for ${clock(Math.max(0, now.t - each.since))}` : ""}`;
-  say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : [...entries.filter(working).slice(0, 3).map(words), entries.filter(working).length > 3 ? `and ${entries.filter(working).length - 3} more` : ""].filter(Boolean).join(" · ") || (done + failed === total && total ? "Finishing up." : "Starting."));
+  const readings = status.telemetry ?? [], quiet = performance.now() - changed > 8000, open = total - done - failed;
+  const activeSummary = [failed ? `${number(failed)} failed` : "", activeCount ? `${number(activeCount)} active` : "", queuedCount ? `${number(queuedCount)} queued` : ""].filter(Boolean).join(" · ") || (done + failed === total && total ? "Finishing up." : "Starting.");
+  say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : activeSummary);
   // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed
   const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);
   const pctMoved = entries.some(([name, each]) => liveStages.get(name)?.pct !== each.pct);

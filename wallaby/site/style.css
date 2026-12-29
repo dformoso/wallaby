@@ -597,14 +597,25 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .live.lost .pulse { background: var(--warn); }
 .live.stalled .pulse { border: 2px solid var(--warn); background: none; }
 .live.stalled #live-state { color: var(--warn); }
-.progress { display: flex; gap: 2px; height: 7px; }
-.progress span { position: relative; flex: 1; max-width: 60px; overflow: hidden; border-radius: 2px; background: var(--line-2); }
-.progress b { position: absolute; inset: 0 auto 0 0; width: calc(var(--fill, 0) * 100%); background: var(--ink-2); }
-.progress .failed { background: var(--bad); }
+.progress { display: flex; flex-wrap: wrap; gap: 6px; }
 .cohort-bar { display: flex; align-items: center; gap: var(--s-2); }
-.cohort-track { position: relative; flex: 1; height: 6px; overflow: hidden; border-radius: 999px; background: var(--line-2); }
-.cohort-track b { display: block; height: 100%; border-radius: 999px; background: var(--ok); transition: width 240ms ease; }
+.cohort-track { position: relative; display: flex; flex: 1; height: 8px; overflow: hidden; border-radius: 999px; background: var(--line-2); cursor: help; }
+.cohort-track b { display: block; flex: none; height: 100%; transition: width 240ms ease; }
+.cohort-track .ct-done { background: var(--ok); }
+.cohort-track .ct-work { background: var(--human); }
+.cohort-track .ct-fail { background: var(--bad); }
+.cohort-track .ct-batch { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: 0.45; pointer-events: none; }
 .cohort-pct { flex: none; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-job { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 1 1 92px; max-width: 170px; height: 20px; padding: 0 8px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--st, var(--line-2)) 45%, var(--line)); border-radius: 6px; background: var(--bg); color: var(--ink); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; box-shadow: inset 3px 0 0 var(--st, var(--ink-3)); }
+.live-job:hover { border-color: var(--st, var(--edge)); }
+.live-job > i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--st, var(--ink-2)) 26%, transparent); transition: width 300ms ease; pointer-events: none; }
+.live-job.ind > i { width: 100%; background: color-mix(in srgb, var(--st, var(--ink-2)) 16%, transparent); }
+.live-job > span { position: relative; z-index: 1; }
+.live-job.st-reading { --st: var(--human); }
+.live-job.st-scanning { --st: var(--donor); }
+.live-job.st-archiving { --st: var(--ok); }
+.live-job.st-aligning, .live-job.st-evidence { --st: var(--t1); }
+.live-job.st-failed { --st: var(--bad); color: var(--bad); flex: 0 1 auto; }
 .kdot { display: inline-block; width: 8px; height: 8px; flex: none; margin-right: 6px; border-radius: 50%; background: var(--edge); vertical-align: 0; }
 .kdot.k-virus { background: var(--k-virus); }
 .kdot.k-bacterial_te, .kdot.k-transposon, .kdot.k-bacterial_mge { background: var(--k-bact); }
@@ -872,7 +883,6 @@ tr.processed-row td:first-child{box-shadow:inset 4px 0 0 var(--ok)}
 tr.active-row td:first-child{box-shadow:inset 4px 0 0 var(--donor)}
 tr.queued-row{opacity:0.72}
 .order-note{margin:0}
-.seg-pct{position:relative;z-index:1;display:block;font-style:normal;font-size:9px;font-weight:700;line-height:12px;text-align:center;color:var(--ink);pointer-events:none;font-variant-numeric:tabular-nums}
 .ds-prog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
 .ds-prog-row{cursor:default}
 .ds-prog-track{position:relative;height:20px;border-radius:6px;background:var(--tint-2);border:1px solid var(--line);overflow:hidden}
