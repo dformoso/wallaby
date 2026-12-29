@@ -699,3 +699,78 @@ def test_longread_lr_flanks_tsd_spanning_factor_ont_zero_and_lr_1mol_reachable(t
     assert loc_c["observed_tsd_bp"] == 4
     assert bps_c["L"]["recipient"] - bps_c["R"]["recipient"] + 1 == 4
 
+
+def test_l1_13_unrounded_or_log_and_clonal_donor_clustering_and_dedup_guards():
+    import importlib.util
+    from wallaby.ageing import biological_donor_id
+
+    # 1. Tiny raw_or (< 0.0005, rounds to 0.000) with ess_obs=1 must NOT raise ValueError: math domain error
+    samples = [{"name": "H1", "stage": "done", "study": "S1", "modality": "hifi", "donor_age_years": 60.0}]
+    transfers = [{"id": 1, "tier": 1, "virus": "fe1", "samples": ["H1"], "where": "exon", "genes": "DYNC1H1"}]
+    # ~350,000 bp/3e9 = ~0.0067 exp_ess_frac; 1 / 400000 / 0.0067 -> raw_or ~ 0.00037 -> round(raw_or, 3) == 0.0!
+    # Use 300_000 harmless hits? Too slow; call _compute_locus_selection directly or construct enough hits cleanly
+    # Actually 300_000 would be slow; 250_000 is unnecessary if we test 250? Wait: exp_ess_frac/exp_harm_frac = 0.00688 -> need harm_obs > 1/(0.0005*0.00688) ~ 291,000.
+    # Let's test via monkeypatching GENCODE_V50_FRACS or directly verifying raw_or < 0.0005 with 2500 hits!
+    from wallaby import ageing as ageing_mod
+    orig_fracs = dict(ageing_mod.GENCODE_V50_FRACS)
+    try:
+        ageing_mod.GENCODE_V50_FRACS = {**orig_fracs, "essential_coding_ccre": 0.50, "harmless_intron": 0.25, "harmless_intergenic": 0.25}
+        tr_many = [
+            {"id": 1, "tier": 1, "virus": "fe1", "samples": ["H1"], "where": "exon", "genes": "DYNC1H1"},
+            *({"id": i + 2, "tier": 1, "virus": "fe1", "samples": ["H1"], "where": "intron", "genes": "INTR"} for i in range(2500)),
+        ]
+        ag = compute_ageing(_base_doc(samples, tr_many))
+        ls = ag["locus_selection"]
+        assert ls["or_essential_vs_harmless"] == 0.0
+        assert ls["or_ci95"] is not None and ls["or_ci95"][1] > 0.0
+    finally:
+        ageing_mod.GENCODE_V50_FRACS = orig_fracs
+
+    # 2. General clonal colony clustering guard (any new clonal study without donor_id) + cultured_cells confound
+    c_a = {"name": "R1", "study": "PRJ_NEW", "modality": "clonal", "biosample": "SAMN1", "donor_age_years": 62.0, "donor_sex": "male"}
+    c_b = {"name": "R2", "study": "PRJ_NEW", "modality": "clonal", "biosample": "SAMN2", "donor_age_years": 62.0, "donor_sex": "male"}
+    c_c = {"name": "R3", "study": "PRJ_NEW", "modality": "clonal", "biosample": "SAMN3", "donor_age_years": 62.0, "donor_sex": "male", "donor_id": "D_EXPLICIT"}
+    assert biological_donor_id(c_a) == biological_donor_id(c_b) == "PRJ_NEW:62_male"
+    assert biological_donor_id(c_c) == "PRJ_NEW:D_EXPLICIT"
+
+    enu = [
+        {"name": f"E{i}", "stage": "done", "study": "PRJNA1129131", "modality": "clonal", "biosample": f"SAMN_E{i}",
+         "tissue": "lung", "donor_sex": "female", "study_title": "ENU primary fibroblasts induced by N-ethyl-N-nitrosourea"}
+        for i in range(4)
+    ]
+    assert len({biological_donor_id(s) for s in enu}) == 1
+    ag_enu = compute_ageing(_base_doc(enu, []))
+    assert "cultured_cells" in ag_enu["study_coverage"][0]["confounds"]
+
+    # 3. L1-1 dedup_screen_v5 forbids >1.25x asymmetric containment & cross-kind negative_control merges
+    spec = importlib.util.spec_from_file_location("dedup_screen_v5", ROOT / "tools" / "dedup_screen_v5.py")
+    d5 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(d5)
+    # Deterministic non-periodic 600 bp sequences (>= 500 unique 25-mers)
+    import random
+    rng = random.Random(42)
+    core_is = "".join(rng.choice("ACGT") for _ in range(600))
+    core_vir = "".join(rng.choice("ACGT") for _ in range(600))
+    flank_l = "".join(rng.choice("ACGT") for _ in range(1200))
+    flank_r = "".join(rng.choice("ACGT") for _ in range(1200))
+    tail_30 = "".join(rng.choice("ACGT") for _ in range(30))
+    donors = [
+        {"name": "ARC_LONG", "kind": "negative_control", "length": 3000, "label": "Archaeon"},
+        {"name": "IS_SHORT", "kind": "bacterial_mge", "length": 600, "label": "IS"},
+        {"name": "VEC_SAME", "kind": "negative_control", "length": 600, "label": "Vec"},
+        {"name": "VIR_A", "kind": "virus", "length": 600, "label": "VirA", "info": {"Virus": "HIV-1"}},
+        {"name": "VIR_B", "kind": "virus", "length": 630, "label": "VirB", "info": {}},
+    ]
+    seqs = {
+        "ARC_LONG": flank_l + core_is + flank_r,
+        "IS_SHORT": core_is,
+        "VEC_SAME": core_is,
+        "VIR_A": core_vir,
+        "VIR_B": core_vir + tail_30,
+    }
+    pairs = d5.find_duplicate_pairs(donors, seqs, threshold=0.98)
+    aliases, _ = d5.build_aliases(donors, pairs)
+    assert "ARC_LONG" not in aliases and "IS_SHORT" not in aliases
+    assert "VEC_SAME" not in aliases
+    assert aliases.get("VIR_B") == "VIR_A"
+

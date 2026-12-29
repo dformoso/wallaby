@@ -1197,3 +1197,49 @@ def test_mece_single_mol_longread_and_proof_failed_monotonicity():
     m_pairs_so = [locus("s1", 3, [bp_so], chr="chr3", start=900, stop=1400, fragments=16, unique=16, split=1, discordant=15)]
     out_pso = rank_transfers([transfer(m_pairs_so, chr="chr3", virus="piggyBac", discordant=15, split=1)], m_pairs_so, CALLING, 1, "panel")[0]
     assert out_p["tier"] == 3 and out_pso["tier"] == 3
+
+
+def test_l1_2_is_vector_contig_catches_negative_control_lab_vector_on_bp_and_votes():
+    contigs = [
+        {"name": "K03455.1", "label": "HIV-1", "kind": "virus", "length": 9719, "genes": [], "info": {}},
+        {"name": "gnl|uv|AY599226.1:797-926", "label": "pUC18-mini-Tn7", "kind": "negative_control", "length": 130,
+         "genes": [], "info": {"sub_kind": "lab_vector"}},
+    ]
+    # Transfer #7619 pattern: primary virus=HIV-1, but resolved bp is on negative_control+lab_vector with split=21
+    bp_vec = {**point(1000, 21, donor=60, split=21), "donor_chrom": "gnl|uv|AY599226.1:797-926", "reach": [80, 80]}
+    m1 = [locus("s1", 1, [bp_vec], chr="chr17", fragments=67, unique=67, split=21, discordant=10,
+                viruses={"K03455.1": 24, "gnl|uv|AY599226.1:797-926": 43})]
+    tr1 = transfer(m1, chr="chr17", virus="K03455.1", viruses={"K03455.1": 24, "gnl|uv|AY599226.1:797-926": 43},
+                   breakpoint=bp_vec, joins=[bp_vec], discordant=10, split=21)
+    r1 = rank_transfers([tr1], m1, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r1["is_vector"] is True and r1["tier"] == 5 and r1["virus"] == "gnl|uv|AY599226.1:797-926"
+    assert "lab_vector" in {f["code"] for f in r1["flags"]}
+
+
+def test_l1_14_short_n_heavy_donor_gate_and_pre_gate_sandwich():
+    contigs = [
+        {"name": "SHORT_N", "label": "DF000006143_mock", "kind": "foreign_euk_te", "length": 199, "n_bases": 68, "genes": [], "info": {}},
+        {"name": "LONG_MASKED", "label": "S_cerevisiae_mt", "kind": "euk_microbe_diet", "length": 85779, "n_bases": 22061, "genes": [], "info": {}},
+        {"name": "CLEAN_SHORT", "label": "CleanMITE", "kind": "foreign_euk_te", "length": 120, "n_bases": 0, "genes": [], "info": {}},
+    ]
+    bp = {**point(1000, 6, donor=50, split=6), "reach": [80, 80]}
+    m_sn = [locus("s1", 1, [{**bp, "donor_chrom": "SHORT_N"}], chr="chr1", fragments=8, unique=8, split=6, discordant=2)]
+    r_sn = rank_transfers([transfer(m_sn, chr="chr1", virus="SHORT_N", discordant=2, split=6)], m_sn, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r_sn["short_n_donor"] is True and r_sn["tier"] == 5 and "short_n_donor" in {f["code"] for f in r_sn["flags"]}
+
+    # Long human-masked contig (85.8 kb, 25.7% N) is NOT gated
+    m_lm = [locus("s1", 2, [{**bp, "donor_chrom": "LONG_MASKED"}], chr="chr2", fragments=8, unique=8, split=6, discordant=2)]
+    r_lm = rank_transfers([transfer(m_lm, chr="chr2", virus="LONG_MASKED", discordant=2, split=6)], m_lm, CALLING, 1, "panel", contigs=contigs)[0]
+    assert not r_lm.get("short_n_donor") and r_lm["tier"] == 2
+
+    # Clean 0-N short contig is NOT gated
+    m_cs = [locus("s1", 3, [{**bp, "donor_chrom": "CLEAN_SHORT"}], chr="chr3", fragments=8, unique=8, split=6, discordant=2)]
+    r_cs = rank_transfers([transfer(m_cs, chr="chr3", virus="CLEAN_SHORT", discordant=2, split=6)], m_cs, CALLING, 1, "panel", contigs=contigs)[0]
+    assert not r_cs.get("short_n_donor") and r_cs["tier"] == 2
+
+    # Sandwich L>R enclosing [start, stop] with discordant=1 and <5 fragments must NOT be over-promoted to held=2
+    j_l = {**point(1040, 3, donor=200, split=3, flank="L", orientation="+"), "donor_chrom": "LONG_MASKED", "reach": [80, 80]}
+    j_r = {**point(1000, 3, donor=160, split=3, flank="R", orientation="+"), "donor_chrom": "LONG_MASKED", "reach": [80, 80]}
+    m_sw = [locus("s1", 4, [j_l, j_r], chr="chr4", start=1000, stop=1040, fragments=6, unique=6, split=6, discordant=1)]
+    r_sw = rank_transfers([transfer(m_sw, chr="chr4", start=1000, stop=1040, virus="LONG_MASKED", discordant=1, split=6)], m_sw, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r_sw["tier"] == 3 and "held" not in r_sw

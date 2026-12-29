@@ -11,7 +11,6 @@ imports `pysam` lazily.
 """
 import json
 import math
-import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path

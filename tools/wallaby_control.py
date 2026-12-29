@@ -4,7 +4,7 @@ Binds strictly to 127.0.0.1:8771 with Host/Origin validation and POST-only state
   GET  /api/control/status    -> live run state, bandwidth mode, containers, verified daemon PIDs
   POST /api/control/pause     -> write outputs/.paused, docker pause wallaby-engine-run*
   POST /api/control/stop      -> write outputs/.stopped, stop verified Wallaby daemon PIDs,
-                                 docker stop wallaby-engine-run* (+ wallaby-longread-dl)
+                                 docker stop wallaby-engine-run* (+ wallaby-longread-dl/scan)
   POST /api/control/resume    -> clear flags, docker unpause paused engine containers,
                                  relaunch dead lgt_ageing daemons with exact HANDOVER flags
   POST /api/control/bandwidth -> persist outputs/.bandwidth_mode ("scheduled"|"full_24_7")
@@ -24,7 +24,6 @@ import math
 import os
 import re
 import subprocess
-import sys
 import threading
 import time
 from http import HTTPStatus
@@ -38,7 +37,7 @@ DEFAULT_UI_PORT = 8770
 MAX_BODY_BYTES = 8192
 
 ENGINE_CONTAINER_RE = re.compile(r"^wallaby-engine-run")
-STOPPABLE_CONTAINER_RE = re.compile(r"^(?:wallaby-engine-run|wallaby-longread-dl$)")
+STOPPABLE_CONTAINER_RE = re.compile(r"^(?:wallaby-engine-run|wallaby-longread-(?:dl|scan)$)")
 VALID_BANDWIDTH_MODES = frozenset({"scheduled", "full_24_7"})
 
 DAEMON_SPECS: dict[str, dict[str, Any]] = {
@@ -453,13 +452,16 @@ class ControlEngine:
             errors: list[str] = []
             for name in ("keep_going", "watch_archive", "longread_runner", "bandwidth_schedule"):
                 info = daemons[name]
+                stop_ok = True
                 if info["alive"] and info["pid"] is not None:
-                    if self.bridge.stop_pid(info["pid"]):
+                    stop_ok = self.bridge.stop_pid(info["pid"])
+                    if stop_ok:
                         stopped_daemons[name] = info["pid"]
                     else:
                         errors.append(f"stop daemon {name} pid {info['pid']} failed")
-                safe_unlink(self.repo / DAEMON_SPECS[name]["pid_file"])
-                self._recent_spawns.pop(name, None)
+                if not info["alive"] or stop_ok:
+                    safe_unlink(self.repo / DAEMON_SPECS[name]["pid_file"])
+                    self._recent_spawns.pop(name, None)
 
             stopped_containers: list[str] = []
             for c in self._stoppable_containers():

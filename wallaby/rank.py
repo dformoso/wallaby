@@ -7,11 +7,12 @@ The page lets a reader re-sort, but it opens in this order, and the command line
 """
 from collections import Counter
 from itertools import groupby
+from pathlib import Path
 
 import math
 import re
 
-from .ageing import CH_DRIVER_GENES, NUMT_GENE_RE, canonical_kind
+from .ageing import CH_DRIVER_GENES, NUMT_GENE_RE, biological_donor_id, canonical_kind
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, dedup_sample_counts, pool_breakpoints, read_part, read_row
 from .report import plural
@@ -279,30 +280,44 @@ def pairs_in(rows, low, high):
     return shown, counting
 
 
-def clipped_island(members):
-    """Whether most human-side matches of uniquely placed pairs in `detail` are clipped on both ends (>= MIN_DOUBLE_CLIP)."""
+def clipped_counts(members):
+    """Returns (clipped, total) across uniquely placed `1Md_1Mr` human parts from `detail` or persisted `clipped_stats`."""
     total = clipped = 0
     for locus in members:
         rows = locus.get("detail")
-        if not isinstance(rows, (list, tuple)):
+        if isinstance(rows, (list, tuple)) and rows:
+            for row in rows:
+                try:
+                    kind, near, _, flags = read_row(row)
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(flags, int) or isinstance(flags, bool) or kind != PAIR_KIND or not flags & UNIQUE:
+                    continue
+                for stored in near:
+                    if not isinstance(stored, (list, tuple)) or len(stored) not in (5, 6):
+                        continue
+                    before, after = stored[2], stored[3]
+                    if isinstance(before, bool) or isinstance(after, bool) or not isinstance(before, (int, float)) or not isinstance(after, (int, float)):
+                        continue
+                    total += 1
+                    if before >= MIN_DOUBLE_CLIP and after >= MIN_DOUBLE_CLIP:
+                        clipped += 1
             continue
-        for row in rows:
-            try:
-                kind, near, _, flags = read_row(row)
-            except (ValueError, TypeError):
-                continue
-            if not isinstance(flags, int) or isinstance(flags, bool) or kind != PAIR_KIND or not flags & UNIQUE:
-                continue
-            for stored in near:
-                if not isinstance(stored, (list, tuple)) or len(stored) not in (5, 6):
-                    continue
-                before, after = stored[2], stored[3]
-                if isinstance(before, bool) or isinstance(after, bool) or not isinstance(before, (int, float)) or not isinstance(after, (int, float)):
-                    continue
-                total += 1
-                if before >= MIN_DOUBLE_CLIP and after >= MIN_DOUBLE_CLIP:
-                    clipped += 1
-    return total >= 3 and clipped >= 0.5 * total
+        stats = locus.get("clipped_stats")
+        if isinstance(stats, (list, tuple)) and len(stats) == 2:
+            c_val, t_val = stats
+            if isinstance(c_val, int) and isinstance(t_val, int) and not isinstance(c_val, bool) and not isinstance(t_val, bool):
+                clipped += c_val
+                total += t_val
+    return clipped, total
+
+
+def clipped_island(members):
+    """Whether most human-side matches of uniquely placed pairs in `detail` are clipped on both ends (>= MIN_DOUBLE_CLIP)."""
+    clipped, total = clipped_counts(members)
+    if total > 0:
+        return total >= 3 and clipped >= 0.5 * total
+    return any(bool(locus.get("clipped_mates")) for locus in members)
 
 
 def real_pairs(members):
@@ -396,8 +411,41 @@ def donor_control(members, contig, strong, calling):
     return sorted(out, key=lambda each: (each[2] - each[1], each[0]))
 
 
+def _bio_donor_for(sname, sample_meta=None):
+    if sample_meta and sname in sample_meta:
+        return biological_donor_id(sample_meta[sname])
+    return sname
+
+
+def _is_sample_index_hopped(sname, point, frags, chrom, default_donor, calling, study_joins, sample_studies=None, sample_meta=None):
+    if not (study_joins and resolved(point)):
+        return False
+    st = (sample_studies or {}).get(sname) or sname
+    dc = point.get("donor_chrom") or default_donor or ""
+    entries = study_joins.get((st, dc, chrom))
+    if not entries:
+        return False
+    pos = point["recipient"]
+    tol = calling.tolerance
+    near = [e for e in entries if abs(e[0] - pos) <= tol]
+    if not near:
+        return False
+    max_cnt = max(e[3] for e in near)
+    thresh = max(10, 10 * max(1, frags))
+    if max_cnt < thresh:
+        return False
+    bd = _bio_donor_for(sname, sample_meta)
+    # Distinct biological donors independently showing high support (not >=10x below max)
+    high_donors = {e[2] for e in near if e[3] >= 10 and e[3] * 10 > max_cnt}
+    if len(high_donors) != 1:
+        return False
+    return any(e[2] != bd and e[3] >= thresh for e in near)
+
+
 def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, contig=None,
-               is_assembled=False, contig_unverified=False, lr_rep=False, lr_1mol=False):
+               is_assembled=False, contig_unverified=False, lr_rep=False, lr_1mol=False,
+               saved_dedup=None, was_clipped_mates=False, study_joins=None, sample_studies=None,
+               sample_meta=None, chrom="", default_donor=""):
     """One row for each sample that has loci in a transfer, with the MECE 5-tier classification of its own evidence."""
     rows = {}
     for locus in members:
@@ -419,7 +467,7 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         row.pop("best")
         row.pop("unique")
         sample_loci = [locus for locus in members if locus["sample"] == row["sample"]]
-        counts = dedup_sample_counts(sample_loci)
+        counts = dedup_sample_counts(sample_loci, saved_dedup=saved_dedup)
         for key in ("reads", "fragments", "split", "discordant"):
             row[key] = counts[key]
         unique = counts["unique"]
@@ -432,16 +480,25 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         )
         sample_start = min(locus["start"] for locus in sample_loci)
         sample_stop = max(locus["stop"] for locus in sample_loci)
+        sample_hopped = _is_sample_index_hopped(
+            row["sample"], point, row["fragments"],
+            chrom or sample_loci[0].get("chr") or "",
+            default_donor or (contig or {}).get("name") or "",
+            calling, study_joins, sample_studies=sample_studies, sample_meta=sample_meta,
+        )
+        if sample_hopped:
+            row["index_hop_veto"] = True
         sample_lr_rep = bool(lr_rep and (single_sample or any(locus.get("long_reads") for locus in sample_loci)))
-        sample_lr_1mol = bool(lr_1mol and (single_sample or any(locus.get("long_reads") for locus in sample_loci)))
+        sample_lr_1mol = bool(lr_1mol and not sample_hopped and (single_sample or any(locus.get("long_reads") for locus in sample_loci)))
         sample_bf2 = has_both_flanks(points, sample_start, sample_stop, min_split=2)
         sample_fp = fingerprint_transfer({"virus": (contig or {}).get("name") or (point or {}).get("donor_chrom") or "", "breakpoint": point, "joins": points}, contig) if (contig and sample_bf2) else None
         sample_canon = has_canonical_scar(points, sample_start, sample_stop, contig=contig, fp=sample_fp, min_split=2) if sample_bf2 else False
         sample_masked = is_masked_patch(points, sample_start, sample_stop, row["discordant"])
         sample_low_uniq = bool(row["fragments"] and unique < 0.5 * row["fragments"])
-        sample_clipped = bool(not resolved(point) and clipped_island(sample_loci))
+        sample_has_clip = any(each.get("detail") or each.get("clipped_stats") or each.get("clipped_mates") for each in sample_loci)
+        sample_clipped = bool(not resolved(point) and (clipped_island(sample_loci) if sample_has_clip else was_clipped_mates))
         sample_absent = bool((row["sample"] in absent) and not (sample_lr_rep or sample_lr_1mol))
-        sample_blocked = bool(hard_blocked or sample_absent or sample_low_uniq or sample_clipped or sample_masked)
+        sample_blocked = bool(hard_blocked or sample_absent or sample_low_uniq or sample_clipped or sample_masked or sample_hopped)
         sample_sig = True
         if noise:
             row["log10_e"] = round(log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0))], noise["genome"], noise["reach"]), 1)
@@ -520,7 +577,7 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
 
 
 def warn(transfer, members, calling=None, control=(), contig_kind="", both_flanks_2=None, canonical_scar=False,
-         shared_te_inside=False, numt_genes=(), donor_label=""):
+         shared_te_inside=False, numt_genes=(), donor_label="", contig=None):
     """Cautions for a reader, as [{code, text}]."""
     flags, point = [], transfer["breakpoint"]
     if not transfer["resolved"]:
@@ -558,7 +615,7 @@ def warn(transfer, members, calling=None, control=(), contig_kind="", both_flank
     by_samp = {}
     for each in members:
         by_samp.setdefault(each["sample"], []).append(each)
-    unique = sum(dedup_sample_counts(sl)["unique"] for sl in by_samp.values())
+    unique = sum(dedup_sample_counts(sl, saved_dedup=transfer.get("detail_dedup"))["unique"] for sl in by_samp.values())
     if transfer["fragments"] and unique < 0.5 * transfer["fragments"]:
         flags.append({"code": "low_uniqueness", "text": "Most of the reads could belong to more than one place."})
     if transfer.get("shared_end"):
@@ -576,13 +633,15 @@ def warn(transfer, members, calling=None, control=(), contig_kind="", both_flank
     if UNPLACED_CONTIG.search(transfer["chr"]):
         flags.append({"code": "unplaced_contig", "text": "Lies on an unplaced, alternate, or decoy contig rather than a primary nuclear chromosome."})
     if transfer.get("is_vector"):
-        if contig_kind == "vector":
+        if _is_vector_contig(contig, contig_kind):
             vec_text = "Matches a lab vector or plasmid-backbone decoy sequence (engineered construct or plasmid carry-over, not a natural cross-species transfer)."
         else:
             vec_text = "Internal break in a lab-vector/plasmid-backbone element (not at its TIR terminus): characteristic of plasmid carry-over or engineered construct rather than active transposition."
         flags.append({"code": "lab_vector", "text": vec_text})
     if transfer.get("masked_patch"):
         flags.append({"code": "masked_patch", "text": "Reads span only a short host segment enclosed by donor matches with no flanking host pairs: hallmark of a masked repeat patch inside the donor rather than an insertion."})
+    if transfer.get("short_n_donor"):
+        flags.append({"code": "short_n_donor", "text": "Donor reference is a short N-heavy fragment (<500 bp with >=25% N or <150 non-N bases): prone to cross-mapping near endogenous repeats."})
     if transfer.get("clipped_mates"):
         flags.append({"code": "clipped_mates", "text": "Most human-side matches of these unresolved pairs are clipped on both ends (an embedded short match inside foreign/bacterial reads, not a full human mate)."})
     if transfer["both_flanks"] and any(each.get("diversity", {}).get("strand_biased") for each in members):
@@ -622,6 +681,77 @@ def warn(transfer, members, calling=None, control=(), contig_kind="", both_flank
 
 
 _ADDON_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
+_MASKED_N_RE = re.compile(r"(\d[\d,]*)\s+bases?\b.*\bmasked\s*\(N\)", re.IGNORECASE)
+_SHORT_N_CACHE = None
+
+
+def _is_vector_contig(contig, kind):
+    return kind == "vector" or (
+        kind == "negative_control" and ((contig or {}).get("info") or {}).get("sub_kind") == "lab_vector"
+    )
+
+
+def _screen_v5_short_n_map():
+    """Lazily indexes `screen_v5/donors.fa` entries with len < 500 and N > 0 as `{name: (length, n_bases)}`."""
+    global _SHORT_N_CACHE
+    if _SHORT_N_CACHE is not None:
+        return _SHORT_N_CACHE
+    found = {}
+    fa = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donors.fa"
+    if fa.exists():
+        name = None
+        length = n_bases = 0
+        try:
+            with fa.open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.startswith(">"):
+                        if name is not None and 0 < length < 500 and n_bases > 0:
+                            found[name] = (length, n_bases)
+                        name = line[1:].strip().split()[0]
+                        length = n_bases = 0
+                    else:
+                        s = line.strip().upper()
+                        length += len(s)
+                        if length < 500:
+                            n_bases += s.count("N")
+                if name is not None and 0 < length < 500 and n_bases > 0:
+                    found[name] = (length, n_bases)
+        except OSError:
+            pass
+    _SHORT_N_CACHE = found
+    return _SHORT_N_CACHE
+
+
+def _is_short_n_heavy_donor(contig):
+    """True for short N-heavy donor fragments (`len < 500` with N>0 and `>=25% N` or `non_N < 150 bp`).
+    Preserves long human-masked contigs (`>=500 bp`, e.g. NC_001224.1 `85.8 kb`) and clean 0-N contigs."""
+    if not isinstance(contig, dict):
+        return False
+    seq = contig.get("sequence")
+    if isinstance(seq, str) and seq:
+        length = len(seq)
+        if length >= 500:
+            return False
+        n_bases = seq.upper().count("N")
+    else:
+        length = int(contig.get("length") or 0)
+        if length <= 0 or length >= 500:
+            return False
+        n_bases = contig.get("n_bases")
+        if not isinstance(n_bases, int) or isinstance(n_bases, bool):
+            n_bases = None
+            hg = str(((contig.get("info") or {}).get("Human genome")) or "")
+            m = _MASKED_N_RE.search(hg)
+            if m:
+                n_bases = int(m.group(1).replace(",", ""))
+            else:
+                hit = _screen_v5_short_n_map().get(contig.get("name") or "")
+                if hit:
+                    length, n_bases = hit
+    if not n_bases or n_bases <= 0 or length <= 0 or length >= 500:
+        return False
+    non_n = length - n_bases
+    return (n_bases / length) >= 0.25 or non_n < 150
 
 
 def _lookup_contig(by_contig, name):
@@ -697,30 +827,35 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         annotate_contamination(transfers, sample_reports, contigs or (), sample_meta=sample_meta)
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
-    # Track exact joins per (study, donor, chr, pos_bin) for index-hopping veto (>=10x ratio)
-    study_join_max = {}
+    # Track per-sample resolved joins per (study, donor_chrom, chr) for per-sample index-hopping veto (>=10x ratio within calling.tolerance)
+    study_joins = {}
     for each in transfers:
-        bp0 = each.get("breakpoint")
-        if resolved(bp0):
-            dc = bp0.get("donor_chrom") or each.get("virus") or ""
-            r_bin = bp0["recipient"] // 3
-            for sname in each.get("samples") or ():
-                st = (sample_studies or {}).get(sname) or sname
-                jkey = (st, dc, each.get("chr"), r_bin)
-                cnt = sum(m["fragments"] for m in (by_key[k] for k in each["loci"]) if m["sample"] == sname)
-                if cnt > study_join_max.get(jkey, 0):
-                    study_join_max[jkey] = cnt
+        t_members = [by_key[k] for k in each["loci"] if k in by_key]
+        t_by_s = {}
+        for m in t_members:
+            t_by_s.setdefault(m["sample"], []).append(m)
+        for sname, sl in t_by_s.items():
+            pts = pool_breakpoints(sl, calling.tolerance)
+            bp_s = best_join(pts, calling)
+            if not resolved(bp_s):
+                continue
+            dc = bp_s.get("donor_chrom") or each.get("virus") or ""
+            st = (sample_studies or {}).get(sname) or sname
+            bd = _bio_donor_for(sname, sample_meta)
+            cnt = dedup_sample_counts(sl, saved_dedup=each.get("detail_dedup"))["fragments"]
+            study_joins.setdefault((st, dc, each.get("chr") or ""), []).append((bp_s["recipient"], sname, bd, cnt))
     for transfer in transfers:
         was_clipped_mates = bool(transfer.get("clipped_mates"))
         for stale in ("held", "raw_tier", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "numt_paralog", "human_repeat", "outside_known_human_te", "masked_patch", "clipped_mates",
-                      "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "chimera_dup", "kitome_demoted",
+                      "short_n_donor", "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "chimera_dup", "kitome_demoted",
                       "mechanism_class", "ch_cancer_driver", "lab_tool_risk", "index_hop_veto"):
             transfer.pop(stale, None)
         members = [by_key[key] for key in transfer["loci"]]
         by_samp = {}
         for each in members:
             by_samp.setdefault(each["sample"], []).append(each)
-        s_counts = [dedup_sample_counts(sl) for sl in by_samp.values()]
+        saved_dedup = transfer.get("detail_dedup")
+        s_counts = [dedup_sample_counts(sl, saved_dedup=saved_dedup) for sl in by_samp.values()]
         dedup_frags = sum(c["fragments"] for c in s_counts)
         dedup_uniq = sum(c["unique"] for c in s_counts)
         point_now = transfer["breakpoint"]
@@ -745,23 +880,24 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                     agg.update(each.get("viruses", {}))
                 viruses = dict(agg)
             bp_chrom = point.get("donor_chrom") if resolved(point) else None
-            _, bp_kind = _contig_kind(by_contig, bp_chrom)
+            bp_contig, bp_kind = _contig_kind(by_contig, bp_chrom)
+            contig_is_vec = _is_vector_contig(contig, contig_kind)
+            bp_is_vec = _is_vector_contig(bp_contig, bp_kind)
             tot_votes = sum(viruses.values())
-            vec_entries = [(name, cnt) for name, cnt in viruses.items() if _contig_kind(by_contig, name)[1] == "vector" and cnt > 0]
+            vec_entries = [(name, cnt) for name, cnt in viruses.items() if _is_vector_contig(*_contig_kind(by_contig, name)) and cnt > 0]
             vec_votes = sum(cnt for _, cnt in vec_entries)
-            non_vec_top = max((cnt for name, cnt in viruses.items() if _contig_kind(by_contig, name)[1] != "vector"), default=0)
+            non_vec_top = max((cnt for name, cnt in viruses.items() if not _is_vector_contig(*_contig_kind(by_contig, name))), default=0)
             is_vector = (
-                contig_kind == "vector"
-                or (contig_kind == "negative_control" and ((contig or {}).get("info") or {}).get("sub_kind") == "lab_vector")
+                contig_is_vec
                 or has_plasmid_backbone_markers(contig)
-                or (bp_kind == "vector" and (point.get("split") or 0) >= 2)
+                or (bp_is_vec and (point.get("split") or 0) >= 2)
                 or (tot_votes > 0 and vec_votes >= 0.4 * tot_votes and vec_votes > non_vec_top)
                 or (bool((fp or {}).get("vector_risk")) and contig_kind != "foreign_euk_te" and (fp or {}).get("termini_ok") is False)
             )
             if is_vector:
                 transfer["is_vector"] = True
-                if contig_kind != "vector":
-                    if bp_chrom and bp_kind == "vector" and bp_chrom in viruses:
+                if not contig_is_vec:
+                    if bp_chrom and bp_is_vec and bp_chrom in viruses:
                         best_vec = bp_chrom
                     elif vec_entries:
                         best_vec = max(vec_entries, key=lambda kv: kv[1])[0]
@@ -788,15 +924,6 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         tr_genes = [g.strip().upper() for g in str(transfer.get("genes") or "").split(",") if g.strip()]
         if any(g in CH_DRIVER_GENES for g in tr_genes):
             transfer["ch_cancer_driver"] = True
-        # Same-study exact-junction index-hopping veto (>= 10x higher count in another sample of the same BioProject)
-        index_hop_veto = False
-        if resolved(point) and len(transfer.get("samples") or ()) == 1:
-            sn0 = transfer["samples"][0]
-            st0 = (sample_studies or {}).get(sn0) or sn0
-            jkey0 = (st0, point.get("donor_chrom") or transfer.get("virus") or "", transfer.get("chr"), point["recipient"] // 3)
-            if study_join_max.get(jkey0, 0) >= max(10, 10 * max(1, dedup_frags)):
-                index_hop_veto = True
-                transfer["index_hop_veto"] = True
         numt_hits = numt_genes_of(transfer, contig)
         numt_paralog = bool(numt_hits)
         if numt_paralog:
@@ -810,8 +937,11 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         masked = is_masked_patch(transfer["joins"], transfer["start"], transfer["stop"], transfer["discordant"])
         if masked:
             transfer["masked_patch"] = True
-        has_any_detail = any(each.get("detail") for each in members)
-        clipped_mates = bool(not transfer["resolved"] and (clipped_island(members) if has_any_detail else was_clipped_mates))
+        short_n_donor = _is_short_n_heavy_donor(contig)
+        if short_n_donor:
+            transfer["short_n_donor"] = True
+        has_clip_info = any(each.get("detail") or each.get("clipped_stats") or each.get("clipped_mates") for each in members)
+        clipped_mates = bool(not transfer["resolved"] and (clipped_island(members) if has_clip_info else was_clipped_mates))
         if clipped_mates:
             transfer["clipped_mates"] = True
         low_uniq = bool(dedup_frags and dedup_uniq < 0.5 * dedup_frags)
@@ -844,7 +974,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             transfer["kitome_demoted"] = 5
         both_flanks_2 = has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], min_split=2)
         canonical_scar = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, min_split=2)
-        canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=False, min_split=2)
+        canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=True, min_split=2)
         meth = transfer.get("meth") or {}
         n_lr_span = int(meth.get("n_span", 0) or 0)
         has_lr_span = n_lr_span >= 2
@@ -859,29 +989,41 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         single_mol_base = bool(n_lr_span == 1 and lr_plat_ok and lr_flank_ok and lr_is_low_vaf and lr_tsd_ok and lr_bact_5mc_ok)
         single_mol_blind = bool(
             single_mol_base
-            and not (transfer.get("is_vector") or numt_paralog or long_mh_cap or kitome_hits or index_hop_veto)
+            and not (transfer.get("is_vector") or numt_paralog or long_mh_cap or kitome_hits or short_n_donor)
         )
         single_mol_verified = bool(single_mol_blind and not transfer.get("is_control"))
         control = donor_control(members, transfer.get("virus"), strong, calling)
-        donor_absent = bool(control and not (has_lr_span or single_mol_verified))
-        donor_absent_blind = bool(control and not (has_lr_span or single_mol_blind))
-        hard_blocked_no_ctrl = bool(
-            transfer.get("is_vector") or numt_paralog or is_mito or is_unplaced or masked
-            or clipped_mates or low_uniq or shared_te_inside or long_mh_cap
-            or contig_unverified or chimera_dup or bool(kitome_hits) or index_hop_veto
-        )
-        hard_blocked = bool(hard_blocked_no_ctrl or transfer.get("is_control") or donor_absent)
-        hard_blocked_blind = bool(hard_blocked_no_ctrl or donor_absent_blind)
         sample_hard_blocked = bool(
             transfer.get("is_vector") or transfer.get("is_control") or numt_paralog or is_mito or is_unplaced
-            or shared_te_inside or long_mh_cap or contig_unverified or chimera_dup or bool(kitome_hits) or index_hop_veto
+            or shared_te_inside or long_mh_cap or contig_unverified or chimera_dup or bool(kitome_hits) or short_n_donor
         )
         transfer["by_sample"] = per_sample(
             members, calling, noise, {each[0] for each in control},
             hard_blocked=sample_hard_blocked, contig=contig,
             is_assembled=is_assembled, contig_unverified=contig_unverified,
             lr_rep=has_lr_span, lr_1mol=single_mol_verified,
+            saved_dedup=saved_dedup,
+            was_clipped_mates=bool(was_clipped_mates and not has_clip_info),
+            study_joins=study_joins,
+            sample_studies=sample_studies,
+            sample_meta=sample_meta,
+            chrom=transfer.get("chr") or "",
+            default_donor=transfer.get("virus") or "",
         )
+        index_hop_veto = bool(transfer["by_sample"]) and all(row.get("index_hop_veto") for row in transfer["by_sample"])
+        if index_hop_veto:
+            transfer["index_hop_veto"] = True
+            single_mol_blind = False
+            single_mol_verified = False
+        donor_absent = bool(control and not (has_lr_span or single_mol_verified))
+        donor_absent_blind = bool(control and not (has_lr_span or single_mol_blind))
+        hard_blocked_no_ctrl = bool(
+            transfer.get("is_vector") or numt_paralog or is_mito or is_unplaced or masked or short_n_donor
+            or clipped_mates or low_uniq or shared_te_inside or long_mh_cap
+            or contig_unverified or chimera_dup or bool(kitome_hits) or index_hop_veto
+        )
+        hard_blocked = bool(hard_blocked_no_ctrl or transfer.get("is_control") or donor_absent)
+        hard_blocked_blind = bool(hard_blocked_no_ctrl or donor_absent_blind)
         checked = real_pairs(members)
         if checked["pairs"] is not None and checked["pairs"] < transfer["discordant"]:
             transfer["counted_pairs"] = checked["pairs"]
@@ -909,7 +1051,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             )
         pre_gate_tier = tier_of(
             point, transfer["discordant"],
-            has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], check=resolved, sandwich=False, min_split=2),
+            has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], check=resolved, sandwich=True, min_split=2),
             calling, floor=False,
             canonical_scar=canonical_scar_raw, is_assembled=is_assembled, contig_unverified=False,
             lr_rep=has_lr_span, lr_1mol=single_mol_base,
@@ -918,7 +1060,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         # Assign canonical 5-row mechanism_class
         if index_hop_veto or kitome_hits or chimera_dup or transfer.get("is_vector") or transfer.get("is_control"):
             mech_cls = "chimera_artifact"
-        elif masked or shared_te_inside or long_mh_cap or numt_paralog or donor_absent:
+        elif masked or short_n_donor or shared_te_inside or long_mh_cap or numt_paralog or donor_absent:
             mech_cls = "human_paralog"
         elif canonical_scar or ((fp or {}).get("termini_ok") is True and (fp or {}).get("tsd_match") is True):
             mech_cls = "canonical_te"
@@ -935,7 +1077,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                                   both_flanks_2=both_flanks_2, canonical_scar=canonical_scar)
         transfer["flags"] = warn(transfer, members, calling, control if donor_absent else (), contig_kind=contig_kind,
                                  both_flanks_2=both_flanks_2, canonical_scar=canonical_scar,
-                                 shared_te_inside=shared_te_inside, numt_genes=numt_hits, donor_label=donor_label)
+                                 shared_te_inside=shared_te_inside, numt_genes=numt_hits, donor_label=donor_label, contig=contig)
     transfers.sort(key=lambda each: (each["tier"], bool(each.get("held")), bool(each.get("is_vector")) or bool(each.get("is_control")), -each["n_studies"], -each["n_samples"],
                                      -(each["breakpoint"]["fragments"] if each["breakpoint"] else 0), -each["discordant"], -each["score"],
                                      chromosome_order(each["chr"]), each["start"]))

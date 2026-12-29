@@ -627,7 +627,9 @@ def command_report(arguments):
         old.library = arguments.library
         found = results_module.assemble(old)
         results_module.write(found, folder)
-    report.write_page(found, folder / "index.html")
+    tmp = folder / f".index.{os.getpid()}.html.tmp"
+    report.write_page(found, tmp)
+    results_module.replace_file(tmp, folder / "index.html")
     print(folder / "index.html")
     return 0
 
@@ -953,7 +955,9 @@ def command_rerank(arguments):
                           hic_sidecar=hic_sidecar, cohort_plan=cohort_plan, longread_summaries=lr_summaries)
     out_dir = Path(arguments.out) if arguments.out else Path(arguments.results).parent
     results_module.write(doc, out_dir)
-    report.write_page(doc, out_dir / "index.html")
+    tmp = out_dir / f".index.{os.getpid()}.html.tmp"
+    report.write_page(doc, tmp)
+    results_module.replace_file(tmp, out_dir / "index.html")
     print(out_dir / "index.html")
     return 0
 

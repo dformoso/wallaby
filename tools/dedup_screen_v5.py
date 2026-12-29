@@ -77,9 +77,18 @@ def same_univec_accession(a, b):
     return a.startswith("gnl|uv|") and b.startswith("gnl|uv|") and a.split(":", 1)[0] == b.split(":", 1)[0]
 
 
-def find_duplicate_pairs(donors, seqs, threshold=0.98):
-    by_d = {d["name"]: d for d in donors}
+def find_duplicate_pairs(donors, seqs, threshold=0.98, max_len_ratio=1.25, min_jaccard=0.80):
+    kinds = {d["name"]: d.get("kind") or "" for d in donors}
     dup_pairs = {}  # (a, b) -> (reason, containment)
+
+    def pair_allowed(a, b):
+        if same_univec_accession(a, b):
+            return False
+        ka, kb = kinds.get(a, ""), kinds.get(b, "")
+        if ka != kb and "negative_control" in (ka, kb):
+            return False
+        la, lb = len(seqs.get(a, "")), len(seqs.get(b, ""))
+        return min(la, lb) > 0 and (max(la, lb) / min(la, lb)) <= max_len_ratio
 
     # 1. Exact forward/reverse-complement sequence duplicates
     by_md5 = defaultdict(list)
@@ -98,7 +107,7 @@ def find_duplicate_pairs(donors, seqs, threshold=0.98):
         for i in range(len(grp)):
             for j in range(i + 1, len(grp)):
                 a, b = grp[i], grp[j]
-                if not same_univec_accession(a, b):
+                if pair_allowed(a, b):
                     dup_pairs[(a, b)] = ("exact", 1.0)
 
     # 2. Shift-invariant anchor 25-mer candidates across ALL donors
@@ -132,7 +141,7 @@ def find_duplicate_pairs(donors, seqs, threshold=0.98):
                     hits[o] += 1
         for o, sh in hits.items():
             pair = (n, o) if n < o else (o, n)
-            if pair in dup_pairs or same_univec_accession(pair[0], pair[1]):
+            if pair in dup_pairs or not pair_allowed(pair[0], pair[1]):
                 continue
             denom = min(len(ks), len(ksets[o]))
             if denom >= 3 and sh / denom >= 0.70:
@@ -176,7 +185,7 @@ def find_duplicate_pairs(donors, seqs, threshold=0.98):
                     hits[cn] += 1
         for cn, sh in hits.items():
             pair = (n, cn) if n < cn else (cn, n)
-            if pair not in dup_pairs and sh >= 3 and not same_univec_accession(pair[0], pair[1]):
+            if pair not in dup_pairs and sh >= 3 and pair_allowed(pair[0], pair[1]):
                 candidates.add(pair)
 
     # Verify every candidate with exact canonical 25-mer containment
@@ -188,6 +197,8 @@ def find_duplicate_pairs(donors, seqs, threshold=0.98):
         return full_k_cache[name]
 
     for a, b in sorted(candidates):
+        if not pair_allowed(a, b):
+            continue
         ka = get_full_k(a)
         kb = get_full_k(b)
         denom = min(len(ka), len(kb))
@@ -195,7 +206,9 @@ def find_duplicate_pairs(donors, seqs, threshold=0.98):
             continue
         sh = len(ka & kb)
         cont = sh / denom
-        if cont >= threshold:
+        union_n = len(ka) + len(kb) - sh
+        jacc = sh / union_n if union_n > 0 else 0.0
+        if cont >= threshold and jacc >= min_jaccard:
             dup_pairs[(a, b)] = ("k25", cont)
 
     return dup_pairs
@@ -226,11 +239,15 @@ def pick_canonical(cluster, by_d):
     return min(cluster, key=rank)
 
 
-def build_aliases(donors, dup_pairs):
+def build_aliases(donors, dup_pairs, max_len_ratio=1.25):
+    by_d = {d["name"]: d for d in donors}
     parent = {}
+    members_map = {}
 
     def find(x):
-        parent.setdefault(x, x)
+        if x not in parent:
+            parent[x] = x
+            members_map[x] = [x]
         while parent[x] != x:
             parent[x] = parent[parent[x]]
             x = parent[x]
@@ -238,17 +255,26 @@ def build_aliases(donors, dup_pairs):
 
     def union(a, b):
         ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+        if ra == rb:
+            return
+        comb = members_map[ra] + members_map[rb]
+        kinds = {by_d[n].get("kind") or "" for n in comb if n in by_d}
+        if len(kinds) > 1 and "negative_control" in kinds:
+            return
+        lens = [int(by_d[n].get("length") or 0) for n in comb if n in by_d]
+        if lens and (min(lens) <= 0 or max(lens) / min(lens) > max_len_ratio):
+            return
+        parent[ra] = rb
+        members_map[rb] = comb
+        del members_map[ra]
 
-    for a, b in dup_pairs:
+    for a, b in sorted(dup_pairs):
         union(a, b)
 
     clusters = defaultdict(list)
     for node in list(parent):
         clusters[find(node)].append(node)
 
-    by_d = {d["name"]: d for d in donors}
     aliases = {}
     summary_clusters = []
     for members in sorted(clusters.values(), key=lambda m: sorted(m)[0]):

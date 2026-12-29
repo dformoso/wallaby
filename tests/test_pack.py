@@ -223,3 +223,28 @@ def test_numbered_read_keeps_non_ascii_digits_as_string():
     packed = pack.numbered_read(detail, "S1", 90)
     assert packed[0][1] == "S1.\u0661"
     assert pack.named_read(packed, "S1", 90)[0][1] == "S1.\u0661"
+
+
+def test_l1_12b_five_tier_and_legacy_four_tier_both_elide_tier_label():
+    from wallaby.rank import LABELS as RANK_LABELS, legend
+
+    doc5 = {
+        "version": 3,
+        "meta": {"tier_schema": 5, "tiers": legend()},
+        "samples": [{"name": "S1"}],
+        "loci": [{"key": "S1:1", "sample": "S1", "id": 1, "chr": "chr1", "start": 100, "stop": 200, "breakpoints": []}],
+        "transfers": [
+            {"id": i, "rank": i, "tier": t, "tier_label": RANK_LABELS[t], "chr": "chr1", "start": 100, "stop": 200,
+             "samples": ["S1"], "loci": ["S1:1"], "breakpoint": None}
+            for i, t in enumerate((1, 2, 3, 4, 5), 1)
+        ],
+    }
+    p5 = pack.pack(doc5)
+    assert "tier_label" in p5["pack"]["transfers"]["follows"]
+    assert "tier_label" not in p5["pack"]["transfers"]["k"]
+    assert pack.unpack(json.loads(json.dumps(p5))) == doc5
+
+    doc4 = json.loads(REAL.read_text(encoding="utf-8"))
+    p4 = pack.pack(doc4)
+    assert "tier_label" in p4["pack"]["transfers"]["follows"]
+    assert pack.unpack(json.loads(json.dumps(p4))) == as_packed(doc4)

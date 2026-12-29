@@ -13,7 +13,24 @@ import re
 from collections import Counter
 
 FORMAT = 1
-LABELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
+LABELS_V4 = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
+LABELS = {
+    1: "Tier 1 · Complete",
+    2: "Tier 2 · Strong",
+    3: "Tier 3 · Moderate",
+    4: "Tier 4 · Low",
+    5: "Tier 5 · Blocked",
+}
+
+
+def tier_labels_of(document):
+    meta = (document or {}).get("meta") or {}
+    tiers = meta.get("tiers")
+    if isinstance(tiers, list) and tiers:
+        mapped = {t["tier"]: t["label"] for t in tiers if isinstance(t, dict) and "tier" in t and "label" in t}
+        if mapped:
+            return mapped
+    return LABELS if (meta.get("tier_schema") or 0) >= 5 else LABELS_V4
 RANKS = ("low", "medium", "high")
 NUMBER = re.compile(r"(?<![\d,])(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*|0)(?!\d|,\d)")
 HOLE = re.compile("[\x01\x02]")
@@ -219,12 +236,12 @@ def untabulate(table, words, start="start", bases=None):
 
 # ---------- What follows from the places behind an insertion ----------
 
-def derived(name, members, at, transfer):
+def derived(name, members, at, transfer, labels=None):
     """What the field `name` of an insertion is when it only adds up its places (`members`: its loci, in its order); None when that cannot be said."""
     if name == "rank":
         return at + 1
     if name == "tier_label":
-        return LABELS.get(transfer.get("tier"))
+        return (labels or LABELS).get(transfer.get("tier"))
     if name == "shared_end":  # the words of the caution say the two numbers
         for flag in transfer.get("flags") or []:
             if flag.get("code") == "shared_donor_end":
@@ -456,7 +473,8 @@ class Packer:
             whys.append(None if "why" not in each else [self.why(line) for line in each["why"]])
             models.append(None if "gene_models" not in each else [self.model(found) for found in each["gene_models"]])
         members_of = [[loci[place[key]] for key in each.get("loci") or []] for each in transfers]
-        follows = follow(rows, DERIVED, lambda name, at, row: derived(name, members_of[at], at, transfers[at]))
+        tier_labels = tier_labels_of(results)
+        follows = follow(rows, DERIVED, lambda name, at, row: derived(name, members_of[at], at, transfers[at], labels=tier_labels))
         table = tabulate(rows, TRANSFER_KINDS, texts)
         table["follows"] = follows
         table["rel"] = {"lo": loci_of, "jn": join_kind, "bk": best, "nb": [None if each is None else len(each) for each in shares], "fl": flags, "wy": whys, "gm": models}
@@ -572,6 +590,7 @@ def unpack(packed):
     exact = dict(by["x"])
     joined, shared = 0, 0
     follows = {name: ({at: value for at, value in found["x"]}, set(found["a"])) for name, found in table.get("follows", {}).items()}
+    tier_labels = tier_labels_of(packed)
     rel = table["rel"]
     for at, each in enumerate(rows):
         indexes = rel["lo"][at]
@@ -619,7 +638,7 @@ def unpack(packed):
             if at in others:
                 each[name] = others[at]
             elif at not in missing:
-                each[name] = derived(name, members, at, each)
+                each[name] = derived(name, members, at, each, labels=tier_labels)
     results["transfers"], results["loci"] = rows, loci
     if box.get("insertions"):
         listed_in = {}

@@ -28,7 +28,6 @@ the engine's rules. A few samples are noisy (tens of thousands of stray fragment
 significant. Genes sit about where they are in hg38, which is good enough for a layout and for nothing else.
 """
 import argparse
-import bisect
 import json
 import math
 import random

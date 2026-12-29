@@ -22,7 +22,6 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from collections import defaultdict
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 ENA_API = "https://www.ebi.ac.uk/ena/portal/api/search"

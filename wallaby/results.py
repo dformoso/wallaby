@@ -14,13 +14,13 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 
 from .annotate import annotate
-from .loci import Calling, merge_samples
+from .loci import Calling, dedup_sample_counts, merge_samples
 import math
 from collections import Counter
 
 from .ageing import canonical_kind, compute_ageing
 from .pack import pack
-from .rank import LABELS, TIER_SCHEMA, chromosome_order, donor_junctions, gene_table, hotspots, legend, rank_transfers, resolved
+from .rank import LABELS, TIER_SCHEMA, chromosome_order, clipped_counts, donor_junctions, gene_table, hotspots, legend, rank_transfers, resolved
 from .significance import chain_reach, log10_chains
 
 VERSION = 3
@@ -98,20 +98,53 @@ def keep_reads(loci, transfers, most=SHOWN_LOCI):
     The page of an insertion shows its reads first, so the loci of the insertions come before all others, in the order of their rank, and Tier 1–2
     insertions keep theirs however many they are, and so do those of an insertion that the engine's checks lowered from there (`held`):
     the reader looks at its reads to see why. By score alone a run of many samples would spend them all on the pile-ups of its
-    noisiest samples. Loci that make no insertion follow in the order given (strongest first). Only what is kept for drawing depends on this.
+    noisiest samples. Loci that make no insertion follow in the order given (strongest first). Persists per-locus `clipped_stats`
+    and per-transfer `detail_dedup` before clearing `detail` so subsequent `rerank()` passes remain idempotent.
     """
     by_key = {each["key"]: each for each in loci}
     ordered = dict.fromkeys(key for each in sorted(transfers, key=lambda found: found["rank"]) for key in each["loci"] if key in by_key)
     always = {key for each in transfers if each["tier"] <= 2 or each.get("held") for key in each["loci"]}
     ordered.update(dict.fromkeys(by_key))
     room = most - sum(bool(by_key[key]["detail"]) for key in always if key in by_key)
+    to_clear = []
     for key in ordered:
         if key in always or not by_key[key]["detail"]:
             continue
         if room > 0:
             room -= 1
         else:
-            by_key[key]["detail"] = []
+            to_clear.append(key)
+    if not to_clear:
+        return
+    clear_set = set(to_clear)
+    for tr in transfers:
+        tr_keys = tr.get("loci") or ()
+        if not any(k in clear_set for k in tr_keys):
+            continue
+        by_s = {}
+        for k in tr_keys:
+            loc = by_key.get(k)
+            if loc and loc.get("sample"):
+                by_s.setdefault(loc["sample"], []).append(loc)
+        for sname, sl in by_s.items():
+            if len(sl) < 2 or not any(loc["key"] in clear_set for loc in sl):
+                continue
+            with_det = [loc for loc in sl if loc.get("detail")]
+            if len(with_det) < 2:
+                continue
+            counts = dedup_sample_counts(sl)
+            dup = counts.get("dup") or (0, 0, 0, 0, 0)
+            if any(dup):
+                tr.setdefault("detail_dedup", {})[sname] = {
+                    "loci": sorted(loc["key"] for loc in with_det),
+                    "dup": list(dup),
+                }
+    for key in to_clear:
+        loc = by_key[key]
+        c_val, t_val = clipped_counts([loc])
+        if t_val > 0:
+            loc["clipped_stats"] = [c_val, t_val]
+        loc["detail"] = []
 
 
 def _build_screen(contigs, sample_depths, transfers, base_screen=None):
@@ -482,18 +515,40 @@ def _remap_bp(bp, aliases, offsets):
     return out
 
 
+def _single_alias_offset(orig_viruses, orig_virus, aliases, offsets):
+    names = [k for k, v in (orig_viruses or {}).items() if v]
+    if not names and orig_virus:
+        names = [orig_virus]
+    if not names or not any(nm in aliases for nm in names):
+        return None
+    offs = {(offsets or {}).get(nm, 0) for nm in names}
+    if len(offs) == 1:
+        val = next(iter(offs))
+        return val if val != 0 else None
+    return None
+
+
 def _canonicalize_locus(locus, aliases, offsets=None):
     if not aliases or not isinstance(locus, dict):
         return locus
     out = dict(locus)
-    if out.get("viruses"):
-        out["viruses"] = _remap_votes(out["viruses"], aliases)
-    if out.get("virus"):
-        out["virus"] = aliases.get(out["virus"], out["virus"])
+    orig_viruses = out.get("viruses") if isinstance(out.get("viruses"), dict) else None
+    orig_virus = out.get("virus")
+    single_off = _single_alias_offset(orig_viruses, orig_virus, aliases, offsets)
+    had_shifted_alias = bool(
+        single_off
+        or any(nm in aliases and (offsets or {}).get(nm, 0) for nm in (orig_viruses or ()))
+        or (orig_virus in aliases and (offsets or {}).get(orig_virus, 0))
+    )
+    if orig_viruses:
+        out["viruses"] = _remap_votes(orig_viruses, aliases)
+    if orig_virus:
+        out["virus"] = aliases.get(orig_virus, orig_virus)
     if out.get("breakpoints"):
         out["breakpoints"] = [_remap_bp(bp, aliases, offsets) for bp in out["breakpoints"]]
     if isinstance(out.get("breakpoint"), dict) and out["breakpoint"].get("donor_chrom") in aliases:
         out["breakpoint"] = _remap_bp(out["breakpoint"], aliases, offsets)
+    detail_spans = []
     if out.get("detail"):
         new_detail = []
         for row in out["detail"]:
@@ -503,14 +558,41 @@ def _canonicalize_locus(locus, aliases, offsets=None):
                 for part in row[3]:
                     if isinstance(part, (list, tuple)) and len(part) >= 6 and part[5] in aliases:
                         off = (offsets or {}).get(part[5], 0)
-                        dparts.append([part[0] + off, part[1] + off, part[2], part[3], part[4], aliases[part[5]]])
+                        np_part = [part[0] + off, part[1] + off, part[2], part[3], part[4], aliases[part[5]]]
+                        dparts.append(np_part)
+                        detail_spans.append((np_part[0], np_part[1]))
+                        changed = True
+                    elif isinstance(part, (list, tuple)) and len(part) == 5 and single_off:
+                        np_part = [part[0] + single_off, part[1] + single_off, part[2], part[3], part[4]]
+                        dparts.append(np_part)
+                        detail_spans.append((np_part[0], np_part[1]))
                         changed = True
                     else:
                         dparts.append(part)
+                        if isinstance(part, (list, tuple)) and len(part) >= 2 and isinstance(part[0], int) and isinstance(part[1], int):
+                            detail_spans.append((part[0], part[1]))
                 new_detail.append([row[0], row[1], row[2], dparts, *row[4:]] if changed else row)
             else:
                 new_detail.append(row)
         out["detail"] = new_detail
+    if isinstance(out.get("donor"), list) and len(out["donor"]) == 2 and had_shifted_alias:
+        bp_coords = []
+        for bp in out.get("breakpoints") or ():
+            if isinstance(bp, dict) and isinstance(bp.get("donor"), int) and not isinstance(bp.get("donor"), bool):
+                bp_coords.append(bp["donor"])
+        if isinstance(out.get("breakpoint"), dict) and isinstance(out["breakpoint"].get("donor"), int) and not isinstance(out["breakpoint"].get("donor"), bool):
+            bp_coords.append(out["breakpoint"]["donor"])
+        if single_off:
+            d0, d1 = out["donor"][0] + single_off, out["donor"][1] + single_off
+        elif detail_spans:
+            d0 = min(s[0] for s in detail_spans)
+            d1 = max(s[1] for s in detail_spans)
+        else:
+            d0, d1 = out["donor"][0], out["donor"][1]
+        if bp_coords:
+            d0 = min(d0, *bp_coords)
+            d1 = max(d1, *bp_coords)
+        out["donor"] = [max(1, d0), max(1, d1)]
     return out
 
 
@@ -541,21 +623,51 @@ def _canonicalize_document_donors(document, aliases, offsets=None):
     loci = document.get("loci") or []
     if loci:
         document["loci"] = [_canonicalize_locus(loc, aliases, offsets) for loc in loci]
+    by_locus = {loc["key"]: loc for loc in document.get("loci") or [] if isinstance(loc, dict) and "key" in loc}
     for tr in document.get("transfers") or []:
-        if tr.get("viruses"):
-            merged_v = _remap_votes(tr["viruses"], aliases)
+        orig_tr_viruses = tr.get("viruses") if isinstance(tr.get("viruses"), dict) else None
+        orig_tr_virus = tr.get("virus")
+        tr_single_off = _single_alias_offset(orig_tr_viruses, orig_tr_virus, aliases, offsets)
+        tr_had_alias = bool(
+            tr_single_off
+            or any(nm in aliases for nm in (orig_tr_viruses or ()))
+            or (orig_tr_virus in aliases)
+            or any(isinstance(j, dict) and j.get("donor_chrom") in aliases for j in (tr.get("joins") or ()))
+            or (isinstance(tr.get("breakpoint"), dict) and tr["breakpoint"].get("donor_chrom") in aliases)
+        )
+        if orig_tr_viruses:
+            merged_v = _remap_votes(orig_tr_viruses, aliases)
             tr["viruses"] = merged_v
             winner = next(iter(merged_v), None)
             if winner:
-                old_v = tr.get("virus")
+                old_v = orig_tr_virus
                 mapped_old = aliases.get(old_v, old_v) if old_v else None
                 tr["virus"] = winner if winner != mapped_old and merged_v.get(winner, 0) >= merged_v.get(mapped_old, 0) else (mapped_old or winner)
-        elif tr.get("virus") in aliases:
-            tr["virus"] = aliases[tr["virus"]]
+        elif orig_tr_virus in aliases:
+            tr["virus"] = aliases[orig_tr_virus]
         if tr.get("joins"):
             tr["joins"] = [_remap_bp(j, aliases, offsets) for j in tr["joins"]]
         if isinstance(tr.get("breakpoint"), dict) and tr["breakpoint"].get("donor_chrom") in aliases:
             tr["breakpoint"] = _remap_bp(tr["breakpoint"], aliases, offsets)
+        if tr_had_alias and isinstance(tr.get("donor"), list) and len(tr["donor"]) == 2:
+            members = [by_locus[k] for k in (tr.get("loci") or ()) if k in by_locus and isinstance(by_locus[k].get("donor"), list) and len(by_locus[k]["donor"]) == 2]
+            if members:
+                d0 = min(m["donor"][0] for m in members)
+                d1 = max(m["donor"][1] for m in members)
+            elif tr_single_off:
+                d0, d1 = tr["donor"][0] + tr_single_off, tr["donor"][1] + tr_single_off
+            else:
+                d0, d1 = tr["donor"][0], tr["donor"][1]
+            same_bps = []
+            tr_v = tr.get("virus")
+            for bp in [*(tr.get("joins") or ()), *([tr["breakpoint"]] if isinstance(tr.get("breakpoint"), dict) else [])]:
+                if isinstance(bp, dict) and isinstance(bp.get("donor"), int) and not isinstance(bp.get("donor"), bool):
+                    if not tr_v or (bp.get("donor_chrom") or tr_v) == tr_v:
+                        same_bps.append(bp["donor"])
+            if same_bps:
+                d0 = min(d0, *same_bps)
+                d1 = max(d1, *same_bps)
+            tr["donor"] = [max(1, d0), max(1, d1)]
     return document
 
 
@@ -787,7 +899,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 by_s = {}
                 for m in members:
                     by_s.setdefault(m["sample"], []).append(m)
-                sc = [dedup_sample_counts(sl) for sl in by_s.values()]
+                sc = [dedup_sample_counts(sl, saved_dedup=hit_tr.get("detail_dedup")) for sl in by_s.values()]
                 joins = pool_breakpoints(members, calling.tolerance)
                 vir = Counter()
                 for m in members:

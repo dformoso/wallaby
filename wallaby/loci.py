@@ -327,14 +327,29 @@ def best_join(points, calling):
     return strongest
 
 
-def dedup_sample_counts(sample_loci):
-    """Sums counts for one sample's loci, subtracting bridging pairs shared across `detail`."""
+def dedup_sample_counts(sample_loci, saved_dedup=None):
+    """Sums counts for one sample's loci, subtracting bridging pairs shared across `detail` (or persisted `saved_dedup`)."""
     totals = {k: sum(l.get(k, l.get("reads", 0) if k == "fragments" else 0) for l in sample_loci) for k in ("reads", "fragments", "split", "discordant")}
     totals["unique"] = sum(l.get("unique", l.get("fragments", l.get("reads", 0))) for l in sample_loci)
     totals["dup_d"] = 0
     totals["dup_dc"] = 0
+    totals["dup"] = (0, 0, 0, 0, 0)
     with_det = [l for l in sample_loci if l.get("detail")]
     if len(with_det) < 2:
+        if saved_dedup and sample_loci:
+            sname = sample_loci[0].get("sample")
+            entry = saved_dedup.get(sname) if isinstance(saved_dedup, dict) else None
+            if isinstance(entry, dict):
+                lkeys = entry.get("loci") or ()
+                dup = entry.get("dup")
+                present = {l.get("key") for l in sample_loci}
+                if isinstance(dup, (list, tuple)) and len(dup) == 5 and lkeys and set(lkeys) <= present:
+                    dup_r, dup_s, dup_d, dup_dc, dup_u = (int(x) for x in dup)
+                    for key, d_val in (("reads", dup_r), ("fragments", dup_r), ("split", dup_s), ("discordant", dup_d), ("unique", dup_u)):
+                        totals[key] = max(0, totals[key] - d_val)
+                    totals["dup_d"] = dup_d
+                    totals["dup_dc"] = dup_dc
+                    totals["dup"] = (dup_r, dup_s, dup_d, dup_dc, dup_u)
         return totals
     seen_r, seen_s, seen_d, seen_dc, seen_u = set(), set(), set(), set(), set()
     dup_r = dup_s = dup_d = dup_dc = dup_u = 0
@@ -373,6 +388,7 @@ def dedup_sample_counts(sample_loci):
         totals[key] = max(0, totals[key] - dup)
     totals["dup_d"] = dup_d
     totals["dup_dc"] = dup_dc
+    totals["dup"] = (dup_r, dup_s, dup_d, dup_dc, dup_u)
     return totals
 
 

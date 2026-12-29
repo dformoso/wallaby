@@ -529,3 +529,162 @@ def test_rerank_preserves_clipped_mates_when_detail_stripped_and_writes_5tier_cs
     write(doc, tmp_path)
     header = (tmp_path / "samples.csv").read_text(encoding="utf-8").splitlines()[0]
     assert "tier1_complete,tier2_strong,tier3_moderate,tier4_low,tier5_blocked" in header
+
+
+def test_l1_5_per_sample_index_hop_veto_and_shared_donor_guards():
+    from wallaby.loci import Calling
+    from wallaby.rank import rank_transfers
+
+    calling = Calling()
+    bp_hi = {"recipient": 1000, "flank": "L", "orientation": "+", "donor_chrom": "HIV-1", "donor": 50,
+             "reads": 50, "split": 50, "clipped": 0, "fragments": 50, "microhomology": 0, "reach": [80, 80]}
+    bp_hop = {**bp_hi, "recipient": 1002, "reads": 4, "split": 4, "fragments": 4}  # within tolerance=3, crosses //3 boundary (1000//3=333 vs 1002//3=334)
+
+    # 1. Multi-sample merged transfer in same study: S_hi (50 frags) stays Tier 2; S_hop (4 frags, >=10x lower, diff donor) -> Tier 5 index_hop_veto
+    l_hi = {"key": "S_hi:1", "id": 1, "sample": "S_hi", "chr": "chr1", "start": 950, "stop": 1150,
+            "reads": 50, "pairs": 50, "fragments": 50, "types": ["split"], "kinds": {"1Md_1Mr": 5},
+            "split": 50, "discordant": 5, "shared": 0, "unique": 50, "score": 100.0, "confidence": "high",
+            "donor": [1, 200], "viruses": {"HIV-1": 50}, "breakpoints": [bp_hi], "detail": []}
+    l_hop = {**l_hi, "key": "S_hop:1", "id": 2, "sample": "S_hop", "reads": 4, "pairs": 4, "fragments": 4,
+             "split": 4, "discordant": 2, "unique": 4, "score": 8.0, "viruses": {"HIV-1": 4}, "breakpoints": [bp_hop]}
+    l_same_donor = {**l_hop, "key": "S_sib:1", "id": 3, "sample": "S_sib"}
+    tr_multi = {
+        "chr": "chr1", "start": 950, "stop": 1150, "samples": ["S_hi", "S_hop", "S_sib"],
+        "loci": ["S_hi:1", "S_hop:1", "S_sib:1"], "reads": 58, "split": 58, "discordant": 9,
+        "score": 116.0, "confidence": "high", "donor": [1, 200], "virus": "HIV-1",
+        "viruses": {"HIV-1": 58}, "breakpoint": bp_hi, "joins": [bp_hi], "genes": "", "where": "",
+    }
+    studies = {"S_hi": "PRJ_A", "S_hop": "PRJ_A", "S_sib": "PRJ_A"}
+    smeta = {
+        "S_hi": {"name": "S_hi", "study": "PRJ_A", "donor_id": "D1"},
+        "S_sib": {"name": "S_sib", "study": "PRJ_A", "donor_id": "D1"},  # same biological donor as S_hi -> NOT hopped!
+        "S_hop": {"name": "S_hop", "study": "PRJ_A", "donor_id": "D2"},
+    }
+    ranked = rank_transfers([tr_multi], [l_hi, l_hop, l_same_donor], calling, 3, "HIV-1",
+                            sample_studies=studies, sample_meta=smeta)
+    by_s = {r["sample"]: r for r in ranked[0]["by_sample"]}
+    assert ranked[0]["tier"] == 2 and not ranked[0].get("index_hop_veto")
+    assert by_s["S_hi"]["tier"] == 2 and not by_s["S_hi"].get("index_hop_veto")
+    assert by_s["S_sib"]["tier"] == 3 and not by_s["S_sib"].get("index_hop_veto")
+    assert by_s["S_hop"]["tier"] == 5 and by_s["S_hop"].get("index_hop_veto") is True
+
+    # 2. Genuine shared control: >=2 distinct biological donors with high counts -> low-count third donor is NOT falsely vetoed
+    l_hi2 = {**l_hi, "key": "S_hi2:1", "id": 4, "sample": "S_hi2", "reads": 40, "fragments": 40, "unique": 40, "viruses": {"HIV-1": 40}}
+    tr_shared = {
+        **tr_multi, "samples": ["S_hi", "S_hi2", "S_hop"], "loci": ["S_hi:1", "S_hi2:1", "S_hop:1"],
+        "reads": 94, "split": 94, "discordant": 12,
+    }
+    studies2 = {"S_hi": "PRJ_A", "S_hi2": "PRJ_A", "S_hop": "PRJ_A"}
+    smeta2 = {
+        "S_hi": {"name": "S_hi", "study": "PRJ_A", "donor_id": "D1"},
+        "S_hi2": {"name": "S_hi2", "study": "PRJ_A", "donor_id": "D3"},
+        "S_hop": {"name": "S_hop", "study": "PRJ_A", "donor_id": "D2"},
+    }
+    ranked_shared = rank_transfers([tr_shared], [l_hi, l_hi2, l_hop], calling, 3, "HIV-1",
+                                   sample_studies=studies2, sample_meta=smeta2)
+    by_s2 = {r["sample"]: r for r in ranked_shared[0]["by_sample"]}
+    assert not by_s2["S_hop"].get("index_hop_veto") and by_s2["S_hop"]["tier"] == 3
+
+    # 3. Single-sample transfer hopping from another transfer in same study -> transfer itself becomes Tier 5 + index_hop_veto flag
+    tr_src = {**tr_multi, "samples": ["S_hi"], "loci": ["S_hi:1"], "reads": 50, "split": 50, "discordant": 5}
+    tr_dst = {**tr_multi, "samples": ["S_hop"], "loci": ["S_hop:1"], "reads": 4, "split": 4, "discordant": 2, "breakpoint": bp_hop, "joins": [bp_hop]}
+    ranked_pair = rank_transfers([tr_src, tr_dst], [l_hi, l_hop], calling, 2, "HIV-1",
+                                 sample_studies=studies, sample_meta=smeta)
+    by_samp_tr = {t["samples"][0]: t for t in ranked_pair}
+    assert by_samp_tr["S_hi"]["tier"] == 2
+    assert by_samp_tr["S_hop"]["tier"] == 5 and by_samp_tr["S_hop"]["index_hop_veto"] is True
+    assert "index_hop_veto" in {f["code"] for f in by_samp_tr["S_hop"]["flags"]}
+
+
+def test_l1_6_keep_reads_then_rerank_is_idempotent_for_clipped_mates_and_multilocus_dedup():
+    from wallaby.loci import UNIQUE
+
+    dbl = [[0, f"c{i}", [[1000, 1029, 20, 30, "+"]], [[10, 109, 0, 0, "+"]], UNIQUE] for i in range(4)]
+    shared_r1 = [0, "BR1", [[2050, 2100, 0, 0, "+"]], [[10, 60, 0, 0, "+"]], UNIQUE]
+    shared_r2 = [0, "BR2", [[2055, 2105, 0, 0, "+"]], [[15, 65, 0, 0, "+"]], UNIQUE]
+    doc = {
+        "version": 3,
+        "meta": {"calling": {"alpha": 0.05}, "annotated": False, "finished": True},
+        "donor": {"name": "panel", "length": 1500, "circular": False, "genes": [],
+                  "contigs": [{"name": "IS1", "label": "IS1", "kind": "bacterial_mge", "length": 1500, "circular": False}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000], ["chr2", 100000]]},
+        "samples": [{"name": "S1", "stage": "done", "alone": 10}],
+        "loci": [
+            {"id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 1000, "stop": 1060,
+             "reads": 4, "pairs": 4, "fragments": 4, "types": ["1Md_1Mr"], "kinds": {"1Md_1Mr": 4},
+             "split": 0, "discordant": 4, "shared": 0, "unique": 4, "score": 4.0, "confidence": "low",
+             "donor": [1, 100], "viruses": {"IS1": 4}, "breakpoints": [], "detail": dbl},
+            {"id": 2, "key": "S1:2", "sample": "S1", "chr": "chr2", "start": 2000, "stop": 2120,
+             "reads": 3, "pairs": 3, "fragments": 3, "types": ["1Md_1Mr"], "kinds": {"1Md_1Mr": 3},
+             "split": 0, "discordant": 3, "shared": 0, "unique": 3, "score": 3.0, "confidence": "low",
+             "donor": [1, 100], "viruses": {"IS1": 3}, "breakpoints": [], "detail": [shared_r1, shared_r2]},
+            {"id": 3, "key": "S1:3", "sample": "S1", "chr": "chr2", "start": 2300, "stop": 2420,
+             "reads": 3, "pairs": 3, "fragments": 3, "types": ["1Md_1Mr"], "kinds": {"1Md_1Mr": 3},
+             "split": 0, "discordant": 3, "shared": 0, "unique": 2, "score": 3.0, "confidence": "low",
+             "donor": [1, 100], "viruses": {"IS1": 3}, "breakpoints": [], "detail": [shared_r1, shared_r2]},
+        ],
+        "transfers": [
+            {"id": 1, "rank": 1, "tier": 4, "chr": "chr1", "start": 1000, "stop": 1060,
+             "samples": ["S1"], "n_samples": 1, "loci": ["S1:1"], "reads": 4, "split": 0, "discordant": 4,
+             "score": 4.0, "confidence": "low", "donor": [1, 100], "virus": "IS1", "viruses": {"IS1": 4},
+             "genes": "", "where": "", "gene_models": [], "breakpoint": None, "joins": []},
+            {"id": 2, "rank": 2, "tier": 4, "chr": "chr2", "start": 2000, "stop": 2420,
+             "samples": ["S1"], "n_samples": 1, "loci": ["S1:2", "S1:3"], "reads": 4, "split": 0, "discordant": 4,
+             "score": 6.0, "confidence": "low", "donor": [1, 100], "virus": "IS1", "viruses": {"IS1": 6},
+             "genes": "", "where": "", "gene_models": [], "breakpoint": None, "joins": []},
+        ],
+        "genes": [], "hotspots": [], "donor_junctions": [], "failures": {}, "run": {},
+    }
+    rerank(doc)
+    # Force-clear detail on all non-T1/T2 loci (simulating >300 loci budget)
+    keep_reads(doc["loci"], doc["transfers"], most=0)
+    assert all(not loc["detail"] for loc in doc["loci"])
+    snap1 = {
+        t["chr"]: (t["tier"], t["fragments"], t.get("clipped_mates"), t.get("log10_e"),
+                   [(r["sample"], r["tier"], r["fragments"], r["discordant"], r.get("log10_e")) for r in t["by_sample"]])
+        for t in doc["transfers"]
+    }
+    rerank(doc)
+    snap2 = {
+        t["chr"]: (t["tier"], t["fragments"], t.get("clipped_mates"), t.get("log10_e"),
+                   [(r["sample"], r["tier"], r["fragments"], r["discordant"], r.get("log10_e")) for r in t["by_sample"]])
+        for t in doc["transfers"]
+    }
+    assert snap1 == snap2
+    assert snap2["chr1"][0] == 5 and snap2["chr1"][2] is True and snap2["chr1"][4][0][1] == 5
+    assert snap2["chr2"][1] == 4 and snap2["chr2"][4][0][2] == 4
+
+
+def test_l1_16_canonicalize_shifts_locus_and_transfer_donor_ranges():
+    from wallaby.results import _canonicalize_document_donors
+
+    aliases = {"NC_001802.1": "K03455.1"}
+    offsets = {"NC_001802.1": 454}
+    doc = {
+        "donor": {"contigs": [
+            {"name": "K03455.1", "label": "HIV-1", "kind": "virus", "length": 9719},
+            {"name": "NC_001802.1", "label": "HIV-1 RefSeq", "kind": "virus", "length": 9181},
+        ]},
+        "samples": [],
+        "loci": [{
+            "key": "S1:1",
+            "donor": [50, 8697],
+            "viruses": {"NC_001802.1": 4},
+            "breakpoints": [{"donor_chrom": "NC_001802.1", "donor": 8625}],
+            "detail": [[2, "S1.1", [[100, 150, 0, 0, "+"]], [[8625, 8697, 0, 0, "+"]], 3]],
+        }],
+        "transfers": [{
+            "id": 1, "loci": ["S1:1"], "donor": [50, 8697],
+            "virus": "NC_001802.1", "viruses": {"NC_001802.1": 4},
+            "joins": [{"donor_chrom": "NC_001802.1", "donor": 8625}],
+            "breakpoint": {"donor_chrom": "NC_001802.1", "donor": 8625},
+        }],
+    }
+    _canonicalize_document_donors(doc, aliases, offsets)
+    loc = doc["loci"][0]
+    tr = doc["transfers"][0]
+    assert loc["donor"] == [504, 9151]
+    assert loc["detail"][0][3][0][:2] == [9079, 9151]
+    assert tr["donor"] == [504, 9151]
+    assert tr["breakpoint"]["donor"] == 9079
+    assert tr["donor"][0] <= tr["breakpoint"]["donor"] <= tr["donor"][1]

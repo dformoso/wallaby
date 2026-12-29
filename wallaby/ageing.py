@@ -232,22 +232,18 @@ def biological_donor_id(s):
 
     Examples:
       * Explicit `donor_id` -> `<study>:<donor_id>`
-      * `PRJNA1206464` (160 clonal HSC colonies with 1 unique BioSample per colony) -> 6 biological
-        donors keyed by `(age, sex)` (`19F, 45F, 48M, 55M, 64F, 68F`).
       * `PRJNA948890` (`PHH,PY39a,...` / `HHO,PY39a,...`) -> 3 biological donors (`PY39a, PY53, PY61`).
       * `PRJNA284338` (`The Blood sample of KPGP-00001`) -> `PRJNA284338:KPGP-00001`.
       * `PRJNA1069647` (`Patient1..10`) -> `PRJNA1069647:Patient1`.
+      * Clonal multi-colony studies without explicit `donor_id` (e.g. `PRJNA1206464`, 160 HSC colonies
+        with unique BioSample per colony) -> conservatively clustered by `<study>:<age>_<sex>` (or
+        `<study>:cultured_<sex>` for unaged cultured lines) so colonies cannot pseudoreplicate as donors.
       * Otherwise falls back to `biosample`, then `name`.
     """
     study = str(s.get("study") or "").strip()
     explicit = str(s.get("donor_id") or "").strip()
     if explicit:
         return f"{study}:{explicit}" if study else explicit
-    if study == "PRJNA1206464":
-        age = _sample_age(s)
-        sex = str(s.get("donor_sex") or "").strip().lower() or "u"
-        if age is not None:
-            return f"PRJNA1206464:{int(round(age))}_{sex}"
     title = str(s.get("sample_title") or "").strip()
     if title:
         m = _HHO_RE.search(title)
@@ -263,6 +259,14 @@ def biological_donor_id(s):
         if m:
             tok = re.sub(r"\s+", "", m.group(1))
             return f"{study}:{tok}" if study else tok
+    if study and (_sample_mod(s) == "clonal" or study == "PRJNA1206464"):
+        age = _sample_age(s)
+        sex = str(s.get("donor_sex") or "").strip().lower() or "u"
+        if age is not None:
+            return f"{study}:{int(round(age))}_{sex}"
+        hay = f"{s.get('tissue') or ''} {s.get('study_title') or ''}".lower()
+        if s.get("cultured_cells") or any(w in hay for w in ("cultured", "hcasmc", "n-ethyl-n-nitrosourea")):
+            return f"{study}:cultured_{sex}"
     bio = str(s.get("biosample") or "").strip()
     if bio:
         return bio
@@ -1118,6 +1122,12 @@ def _build_study_coverage(samples, n_eff_map):
             confounds.append("wga")
         if any(_disease_arm_of(s) != "normal" for s in items):
             confounds.append("disease_arm")
+        if any(
+            s.get("cultured_cells")
+            or any(w in f"{s.get('tissue') or ''} {s.get('study_title') or ''}".lower() for w in ("hcasmc", "cultured", "n-ethyl-n-nitrosourea"))
+            for s in items
+        ):
+            confounds.append("cultured_cells")
         if role == "ont_uncalibrated":
             confounds.append("ont_no_duplex")
 
@@ -1279,12 +1289,13 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
     or_ci95 = None
     p_value = None
     if powered and harm_obs > 0 and exp_ess_frac > 0:
-        or_ess = round((ess_obs / harm_obs) / (exp_ess_frac / exp_harm_frac), 3)
+        raw_or = (ess_obs / harm_obs) / (exp_ess_frac / exp_harm_frac)
+        or_ess = round(raw_or, 3)
         p_cond = exp_ess_frac / (exp_ess_frac + exp_harm_frac)
         p_value = round(binomial_two_sided_p(ess_obs, ess_obs + harm_obs, p_cond, exact=True), 5)
-        if ess_obs > 0:
+        if ess_obs > 0 and raw_or > 0:
             se = math.sqrt((1.0 / ess_obs) + (1.0 / harm_obs))
-            log_or = math.log(or_ess)
+            log_or = math.log(raw_or)
             or_ci95 = [round(math.exp(log_or - 1.96 * se), 3), round(math.exp(log_or + 1.96 * se), 3)]
 
     # Within-coding essential vs non-essential exon test (partially matches open-chromatin accessibility)

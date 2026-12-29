@@ -344,3 +344,33 @@ def test_telemetry_history_24h_persistence_and_host_backfill(tmp_path):
     h3 = cli.TelemetryHistory(out_dir, dataset_name="lgt_ageing")
     h3.load(now_epoch=prior_start + 86400.0 + 100.0)
     assert all(r["ep"] >= prior_start + 100.0 for r in h3.records)
+
+
+def test_l1_7_and_l1_8_stoppable_longread_scan_and_failed_stop_keeps_pid(tmp_path):
+    class FailingStopBridge(FakeBridge):
+        def __init__(self):
+            super().__init__()
+            self.containers.append({"id": "eee555", "name": "wallaby-longread-scan", "state": "running", "status": "Up 2m"})
+            self.fail_pids = {1002}
+
+        def stop_pid(self, pid):
+            if pid in self.fail_pids:
+                return False
+            return super().stop_pid(pid)
+
+    bridge = FailingStopBridge()
+    _seed_pid_files(tmp_path, {"keep_going": 1001, "watch_archive": 1002})
+    engine = wc.ControlEngine(tmp_path, bridge=bridge, now_fn=lambda: dt.datetime(2026, 12, 29, 14, 0, 0))
+    res = engine.stop()
+    assert res["ok"] is False
+    # wallaby-longread-scan is stopped; wallaby-static and unrelated remain untouched
+    assert ("stop", "eee555") in bridge.docker_calls
+    assert {c["id"] for c in bridge.containers} == {"bbb222", "ccc333"}
+    # keep_going stopped -> pid file unlinked; watch_archive failed stop -> pid file KEPT and still alive!
+    assert not (tmp_path / wc.DAEMON_SPECS["keep_going"]["pid_file"]).exists()
+    assert (tmp_path / wc.DAEMON_SPECS["watch_archive"]["pid_file"]).exists()
+    assert res["daemons"]["watch_archive"]["alive"] is True
+    # resume() must NOT spawn a duplicate watch_archive while it is still alive
+    r = engine.resume()
+    assert "watch_archive" not in r["started_daemons"]
+    assert "keep_going" in r["started_daemons"]

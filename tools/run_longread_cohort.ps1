@@ -156,6 +156,7 @@ $workMount = "wallaby_scratch:/work"
 $roiMount = "${RoiDir}:/roi"
 $outRel = $OutRoot.Replace("\", "/")
 $dlName = "wallaby-longread-dl"
+$scanName = "wallaby-longread-scan"
 
 function Is-FullBandwidth247 {
     if (-not (Test-Path $modeFile)) { return $false }
@@ -221,7 +222,7 @@ foreach ($r in $runs) {
     $dlDir = "/work/longread_tmp/$acc"
     $dlIn = "$dlDir/$leaf"
     $outIn = "/wallaby/$outRel/$acc/longread.json"
-    $keepPartial = $false
+    $scanDone = $false
 
     try {
         $dlFailed = $false
@@ -249,7 +250,6 @@ foreach ($r in $runs) {
                 if ((Test-Path $stoppedFile) -and -not $dlProc.HasExited) {
                     docker stop -t 15 $dlName 2>$null | Out-Null
                     $dlProc.WaitForExit(20000) | Out-Null
-                    $keepPartial = $true
                     $stoppedRun = $true
                     Say "[$acc] stopped aria2c (outputs/.stopped); partial kept in $dlDir"
                     break
@@ -258,7 +258,6 @@ foreach ($r in $runs) {
                     docker stop -t 15 $dlName 2>$null | Out-Null
                     $dlProc.WaitForExit(20000) | Out-Null
                     $pausedForDay = $true
-                    $keepPartial = $true
                     Say "[$acc] paused aria2c (outputs/.paused); partial kept in $dlDir"
                     break
                 }
@@ -267,7 +266,6 @@ foreach ($r in $runs) {
                     docker stop -t 15 $dlName 2>$null | Out-Null
                     $dlProc.WaitForExit(20000) | Out-Null
                     $pausedForDay = $true
-                    $keepPartial = $true
                     Say ("[$acc] paused aria2c (C: only {0:N1} GB free < 100 GB); partial kept in $dlDir" -f $freeGB)
                     break
                 }
@@ -275,7 +273,6 @@ foreach ($r in $runs) {
                     docker stop -t 15 $dlName 2>$null | Out-Null
                     $dlProc.WaitForExit(20000) | Out-Null
                     $pausedForDay = $true
-                    $keepPartial = $true
                     Say "[$acc] paused aria2c at daytime window (${DayStartHour}:00); partial kept in $dlDir for resume at ${DayEndHour}:00"
                     break
                 }
@@ -288,10 +285,9 @@ foreach ($r in $runs) {
             if ($null -eq $exitCode -and (Test-Path $dlLog) -and ((Get-Content $dlLog -Tail 20 -ErrorAction SilentlyContinue) -join "`n") -match '\(OK\):download completed\.') {
                 $exitCode = 0
             }
-            $keepPartial = $false
             if ($exitCode -ne 0) {
                 $tail = if (Test-Path $dlLog) { (Get-Content $dlLog -Tail 5 -ErrorAction SilentlyContinue) -join " | " } else { "" }
-                Say "[$acc] WARN aria2c failed (exit $exitCode) $tail"
+                Say "[$acc] WARN aria2c failed (exit $exitCode); partial kept in $dlDir | $tail"
                 $dlFailed = $true
             } else {
                 $dlFailed = $false
@@ -301,10 +297,11 @@ foreach ($r in $runs) {
         if (Test-Path $stoppedFile) { break }
         if ($dlFailed) { continue }
         Wait-IfPaused
-        if (Test-Path $stoppedFile) { $keepPartial = $true; break }
+        if (Test-Path $stoppedFile) { break }
         $mmFlag = if (Test-Path (Join-Path $repo "data\mmseqs2_db\wallaby_nt_v2.dbtype")) { @("--mmseqs-db", "/wallaby/data/mmseqs2_db/wallaby_nt_v2") } else { @() }
+        docker rm -f $scanName 2>$null | Out-Null
         Say "[$acc] running wallaby longread-scan (platform=$($r.modality), threads=$Threads)"
-        docker run --rm --cpus=$Threads --memory=20g -e PYTHONPATH=/wallaby `
+        docker run --rm --name $scanName --cpus=$Threads --memory=20g -e PYTHONPATH=/wallaby `
             -v $repoMount -v $workMount -v $roiMount -w /wallaby `
             --entrypoint python3 $engineImg `
             -m wallaby longread-scan --input $dlIn --align --platform $r.modality `
@@ -312,14 +309,15 @@ foreach ($r in $runs) {
             --roi-bam "/roi/$acc.roi.bam" --sample $acc --threads $Threads @mmFlag `
             --out $outIn
         if ($LASTEXITCODE -eq 0 -and (Test-Path $doneJson)) {
+            $scanDone = $true
             Say "[$acc] DONE -> $doneJson"
         } else {
-            Say "[$acc] WARN longread-scan exit $LASTEXITCODE"
+            Say "[$acc] WARN longread-scan exit $LASTEXITCODE; keeping $dlDir for retry"
         }
         try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
     } finally {
         docker rm -f $dlName 2>$null | Out-Null
-        if (-not $keepPartial) {
+        if ($scanDone) {
             docker run --rm -v $workMount --entrypoint sh $engineImg -c "rm -rf '$dlDir'" 2>$null | Out-Null
         }
     }
