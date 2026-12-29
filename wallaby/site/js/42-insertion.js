@@ -51,9 +51,17 @@ function verdict(transfer) {
       ...agItems.map(it => tipOn(h("button", { class: `ev-chip ${it.block ? "bad" : "warn"}`, type: "button", onclick: showWhy }, it.block ? "✕ " : "⚠ ", brief(it.text)), () => [it.label, it.text]))]
     : [h("span", { class: "ev-chip ok" }, "✓ No issues found"),
       neutRow?.id === "structure" && /Only one end/.test(neutRow.note) ? tipOn(h("span", { class: "ev-chip neut", tabindex: "0" }, "1 end only · neutral"), () => [neutRow.label, neutRow.note]) : null];
-  return h("div", { class: `verdict t${v.tier}` }, tipOn(h("p", { class: "level" }, strength(v.tier), h("b", null, v.tier ? tierInfo(v.tier).label : "Not graded"), mechBadge(transfer)), () => tierTip(v.tier)),
+  const v4Rail = V4_SCHEMA ? h("div", { class: "ev-rail" },
+    v.disp !== "pass" && v.dispReasons?.length ? h("span", { class: "ev-chip bad" }, `Outcome blocker: ${v.dispReasons.map(r => REASON_LABEL[r] ?? r).join(" + ")}`, v.dispReasons.includes("within_chance") && finite(transfer.log10_e) ? ` (Sample E=${Math.pow(10, transfer.log10_e).toPrecision(2)} vs <${ALPHA})` : "") : null,
+    v.log10ECohort != null ? h("span", { class: `ev-chip ${v.cohSig ? "ok" : "neut"}` }, `Ageing v2 FWER: Cohort E(N=${SAMPLES.filter(s => stageOf(s) === "done").length || SAMPLES.length})=${v.log10ECohort < -3 ? `10^${v.log10ECohort.toFixed(1)}` : Math.pow(10, v.log10ECohort).toPrecision(2)}`) : null,
+    v.originTag ? h("span", { class: "ev-chip neut" }, `Origin: ${ORIGIN_LABEL[v.originTag] ?? v.originTag}`) : null,
+    transfer.clipped_unverified ? h("span", { class: "ev-chip warn" }, "⚠ Clipped-read stats unverified (legacy locus)") : null,
+    transfer.weak_unverified ? h("span", { class: "ev-chip warn" }, "⚠ Local weak-donor depth absent") : null,
+  ) : null;
+  return h("div", { class: `verdict ${V4_SCHEMA ? `d-${v.disp}` : `t${v.tier}`}` }, tipOn(h("p", { class: "level" }, V4_SCHEMA ? dispMark(v.disp) : strength(v.tier), h("b", null, V4_SCHEMA ? `${v.evGrade} · ${DISP_DEF[v.disp]?.[1] ?? v.disp}` : v.tier ? tierInfo(v.tier).label : "Not graded"), mechBadge(transfer)), () => (V4_SCHEMA ? [EV_DEF[v.evSub]?.[0] ?? EV_DEF[v.evGrade]?.[0] ?? v.evGrade, EV_DEF[v.evGrade]?.[1] || "", DISP_DEF[v.disp]?.[2] || ""] : tierTip(v.tier))),
     h("div", null, h("p", { class: "sentence" }, say_),
-      v.tier ? h("p", { class: "ev-why" }, bold(`Why ${tierInfo(v.tier).label}: `), verdictWhy(transfer)) : null,
+      v.tier ? h("p", { class: "ev-why" }, bold(V4_SCHEMA ? `Why ${v.evGrade} · ${DISP_DEF[v.disp]?.[1] ?? v.disp}: ` : `Why ${tierInfo(v.tier).label}: `), verdictWhy(transfer)) : null,
+      v4Rail,
       h("div", { class: "ev-brief" },
         ...chips.filter(Boolean),
         h("button", { class: "link ev-more", type: "button", onclick: showWhy }, "Full breakdown ↓")),
@@ -278,7 +286,7 @@ function nearbyStrip(tr, near, hd = true) {
 function stepper(tr) {
   let ord = shownOrder.get("insertions") ?? [];
   if (!ord.includes(tr)) { ord = select({}); lastList = { filter: tidy({}), href: listHref({}) }; }
-  if (!ord.includes(tr)) { const f = { tier: String(tr.v.tier || "all") }; ord = select(f); lastList = { filter: tidy(f), href: listHref(f) }; }
+  if (!ord.includes(tr)) { const f = V4_SCHEMA ? { disp: tr.v.disp, ev: "all" } : { tier: String(tr.v.tier || "all") }; ord = select(f); lastList = { filter: tidy(f), href: listHref(f) }; }
   shownOrder.set("insertions", ord);
   const i = ord.indexOf(tr), st = (o, l, k) => { const x = ord[i + o]; return h("a", { class: "btn", href: x ? insertionHref(x) : undefined, "aria-disabled": x ? undefined : "true", "data-key": `step${o}`, "aria-label": `${l} insertion (key ${k})`, title: `${l} (${k})` }, o < 0 ? icon("left") : null, l, o > 0 ? icon("right") : null); };
   const fr = clamp(i - 60, 0, Math.max(0, ord.length - 120)), jp = h("select", { "aria-label": "Jump to another insertion of the list", "data-key": "jump", onchange: e => goTo(insertionHref(BY_ID.get(Number(e.target.value)))) }, ord.slice(fr, fr + 120).map(e => h("option", { value: e.id, selected: e === tr }, `${e.id} · ${MULTI ? `${donorShortLabel(e.v.donor, 14)} · ` : ""}${e.v.point ? "join at " : "about "}${e.v.locusText}`)));

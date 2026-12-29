@@ -101,7 +101,7 @@ def test_a_donor_is_in_a_sample_by_the_reads_that_score_30_or_more_and_not_by_al
     assert document["cohort"]["by_tier"]["1"] == 0 and document["cohort"]["by_tier"]["2"] == 0
     monkeypatch.setattr(generator, "result_of", with_depth(89531, 89531))  # and one that has the donor
     document = generator.SCENES["single"](random.Random("single 1"))
-    assert not [each for each in document["transfers"] if each.get("held")] and document["cohort"]["by_tier"] == {"1": 0, "2": 4, "3": 3, "4": 5, "5": 0}
+    assert not [each for each in document["transfers"] if each.get("held")] and document["cohort"]["by_tier"] == {"1": 2, "2": 1, "3": 5, "4": 4, "5": 0}
 
 
 def test_no_made_up_run_has_a_call_that_the_checks_lowered():
@@ -196,12 +196,14 @@ def test_rerank_updates_tables_cohort_screen_and_preserves_metadata():
     }
     rerank(document)
     by_chr = {t["chr"]: t for t in document["transfers"]}
-    assert document["meta"]["tier_schema"] == 5
+    assert document["meta"]["tier_schema"] == 6
     assert [t["tier"] for t in document["meta"]["tiers"]] == [1, 2, 3, 4, 5]
+    assert by_chr["chr1"]["ev_grade"] == "P1" and by_chr["chr1"]["disposition"] == "pass"
+    assert by_chr["chr2"]["disposition"] == "control" and by_chr["chrM"]["disposition"] == "compartment"
     assert by_chr["chr1"]["tier"] == 1 and by_chr["chr1"]["te_fingerprint"]["verdict"] == "canonical_transposition"
-    assert by_chr["chr2"]["tier"] == 5 and by_chr["chr2"]["held"] == 2 and by_chr["chr2"]["virus"] == "L09137.2"
+    assert by_chr["chr2"]["tier"] == 5 and by_chr["chr2"]["disposition"] == "control" and by_chr["chr2"]["virus"] == "L09137.2"
     assert by_chr["chr2"]["human_repeat"]["name"] == "L1PA16"  # preserved without RepeatMasker BED
-    assert by_chr["chrM"]["tier"] == 5 and by_chr["chrM"]["held"] == 2
+    assert by_chr["chrM"]["tier"] == 5 and by_chr["chrM"]["disposition"] == "compartment"
     assert document["cohort"]["by_tier"] == {"1": 1, "2": 0, "3": 0, "4": 0, "5": 2}
     assert document["cohort"]["cohort_target"] == 300
     assert document["samples"][0]["tiers"] == {"1": 1, "2": 0, "3": 0, "4": 0, "5": 2}
@@ -599,7 +601,7 @@ def test_l1_5_per_sample_index_hop_veto_and_shared_donor_guards():
 def test_l1_6_keep_reads_then_rerank_is_idempotent_for_clipped_mates_and_multilocus_dedup():
     from wallaby.loci import UNIQUE
 
-    dbl = [[0, f"c{i}", [[1000, 1029, 20, 30, "+"]], [[10, 109, 0, 0, "+"]], UNIQUE] for i in range(4)]
+    dbl = [[0, f"c{i}", [[1000 + i * 20, 1029 + i * 20, 20, 30, "+"]], [[10 + i * 20, 109 + i * 20, 0, 0, "+"]], UNIQUE] for i in range(4)]
     shared_r1 = [0, "BR1", [[2050, 2100, 0, 0, "+"]], [[10, 60, 0, 0, "+"]], UNIQUE]
     shared_r2 = [0, "BR2", [[2055, 2105, 0, 0, "+"]], [[15, 65, 0, 0, "+"]], UNIQUE]
     doc = {

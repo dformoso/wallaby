@@ -74,7 +74,7 @@ def test_the_surest_come_first_and_ties_go_to_the_most_samples():
     ranked = rank_transfers(transfers, loci, CALLING, 2, "hiv")
     assert [each["chr"] for each in ranked] == ["chr3", "chr2", "chr1"]
     assert [each["rank"] for each in ranked] == [1, 2, 3]
-    assert [each["tier"] for each in ranked] == [2, 2, 4]
+    assert [each["tier"] for each in ranked] == [1, 1, 4]  # dual-end NHEJ break-capture upgrades clean strong calls to P1b (T1)
     assert ranked[0]["n_samples"] == 2 and ranked[0]["both_flanks"] and ranked[0]["resolved"]
     assert [each["id"] for each in sorted(ranked, key=lambda each: each["id"])] == [1, 2, 3]  # ids follow the genome
     assert ranked[0]["why"][0] == "8 fragments with a split read join chr3:9,000 to hiv:7"
@@ -346,8 +346,8 @@ def test_both_ends_are_found_only_when_each_join_is_proven():
     left, right = {**point(100, 3, donor=50), "reach": [120, 90]}, {**point(130, 3, donor=70, flank="R", orientation="+"), "reach": [90, 22]}
     members = [locus("a", 1, [left, right], discordant=1, fragments=6)]
     one = rank_transfers([transfer(members, discordant=1)], members, CALLING, 1, "hiv")[0]
-    assert not one["both_flanks"] and one["tier"] == 3 and "one_sided" in {each["code"] for each in one["flags"]}  # second end unproven -> Tier 3 Moderate
-    assert one["held"] == 2  # pre-gate (both ends resolved + 1 pair) was Tier 2 -> held!
+    assert not one["both_flanks"] and one["tier"] == 3 and "one_sided" in {each["code"] for each in one["flags"]}  # second end unproven -> P3 Moderate (T3)
+    assert one["ev_grade"] == "P3" and one["disposition"] == "pass" and "held" not in one
     members = [locus("a", 1, [left, {**right, "reach": [90, 60]}], discordant=1, fragments=6)]
     two = rank_transfers([transfer(members, discordant=1)], members, CALLING, 1, "hiv")[0]
     assert two["both_flanks"] and two["tier"] == 2  # both ends proven (min 2 split each) + >=1 pair -> Tier 2 Strong
@@ -357,7 +357,7 @@ def test_a_shared_stretch_at_the_join_is_said_in_the_cautions():
     joined = {**point(100, 8, donor=50), "reach": [90, 40], "microhomology": 24.0}
     members = [locus("a", 1, [joined], discordant=2)]
     found = rank_transfers([transfer(members, discordant=2)], members, CALLING, 1, "d")[0]
-    assert found["tier"] == 5 and found["held"] == 2
+    assert found["tier"] == 5 and found["ev_grade"] == "P4" and found["disposition"] == "artifact" and "held" not in found
     text = next(each["text"] for each in found["flags"] if each["code"] == "short_overhang")
     assert "share 24 bases" in text and "16 bases" in text and "30 or more" in text
     assert "share 24 bases there" in found["why"][0] and "runs 16 bases into the d" in found["why"][0]
@@ -372,14 +372,14 @@ def three_samples(strong, fragments=(9, 7, 8), **more):
 
 
 def test_a_place_that_shows_in_a_sample_without_the_donor_is_blocked_and_says_which():
-    found = three_samples({"a": {"d": 5000}, "b": {"d": 3}, "c": {"d": 400}})  # b has 3 reads of the donor and 7 fragments here: more than twice as many
-    assert found["tier"] == 5 and found["held"] == 2
+    found = three_samples({"a": {"d": 5000}, "b": {"d": 0}, "c": {"d": 400}})  # b has 0 reads of the donor and 7 fragments (p<0.05 smooth binomial)
+    assert found["tier"] == 5 and found["held"] == 2 and found["disposition"] == "ambiguous"
     assert {row["sample"]: row["tier"] for row in found["by_sample"]} == {"a": 2, "b": 5, "c": 2}  # each sample is judged by its own reads of the donor
     assert "donor_absent" in {each["code"] for each in found["flags"]}
-    assert any(text.startswith("b has 3 reads that match the d well, yet 7 fragments here match it") for text in found["why"])
+    assert any(text.startswith("b has no read that matches the d well, yet 7 fragments here match it") for text in found["why"])
     assert not any(text.startswith("unrelated fragments") for text in found["why"])  # blocked call omits chance sentence
-    assert three_samples({"a": {"d": 5000}, "b": {"d": 0}, "c": {"d": 400}})["why"][-1].startswith("b has no read that matches the d well")
-    for allowed in ({"a": {"d": 5000}, "b": {"d": 4}, "c": {"d": 400}},  # 7 fragments are not more than twice as many as 4 reads
+    for allowed in ({"a": {"d": 5000}, "b": {"d": 3}, "c": {"d": 400}},  # 7 fragments vs 3 reads: smooth binomial p>=0.05 -> allowed
+                    {"a": {"d": 5000}, "b": {"d": 4}, "c": {"d": 400}},
                     {"a": {"d": 5000}, "b": {"d": 30}, "c": {"d": 400}}):
         again = three_samples(allowed)
         assert again["tier"] == 2 and "held" not in again and "donor_absent" not in {each["code"] for each in again["flags"]}
@@ -505,8 +505,10 @@ def test_a_stored_row_that_also_carries_a_junction_counts_like_any_other_pair_ro
 
 
 def test_a_sample_is_judged_from_3_fragments_and_fails_above_twice_its_reads_of_the_donor():
-    for strong, fragments, tier in (({"d": 0}, (9, 3, 8), 5), ({"d": 0}, (9, 2, 8), 2),  # 3 fragments and no read of the donor fail -> Tier 5, 2 are what chance gives -> Tier 2
-                                    ({"d": 4}, (9, 8, 8), 2), ({"d": 4}, (9, 9, 8), 5)):  # 8 fragments for 4 reads are exactly twice as many, 9 are more -> Tier 5
+    # V4 unified smooth conditional binomial with 2x floor: strong=0 -> fr>=6; strong=1 -> fr>=8; strong=2 -> fr>=11; strong=3 -> fr>=13
+    for strong, fragments, tier in (({"d": 0}, (9, 6, 8), 5), ({"d": 0}, (9, 5, 8), 2),
+                                    ({"d": 1}, (9, 7, 8), 2), ({"d": 1}, (9, 8, 8), 5),
+                                    ({"d": 3}, (9, 12, 8), 2), ({"d": 3}, (9, 13, 8), 5)):
         assert three_samples({"a": {"d": 5000}, "b": strong, "c": {"d": 400}}, fragments=fragments)["tier"] == tier, (strong, fragments)
 
 
@@ -514,20 +516,22 @@ def test_a_call_that_had_both_ends_pre_gate_and_failed_proof_keeps_held():
     left, right = {**point(100, 3, donor=50), "reach": [120, 20]}, {**point(130, 3, donor=70, flank="R", orientation="+"), "reach": [90, 22]}
     members = [locus("a", 1, [left, right], discordant=3, fragments=6)]
     one = rank_transfers([transfer(members, discordant=3)], members, CALLING, 1, "hiv")[0]
-    assert one["tier"] == 5 and one["held"] == 2  # pre-gate: both ends (min 2 split) + 3 pairs -> Tier 2; blocked by short_overhang -> held=2
+    assert one["tier"] == 5 and one["ev_grade"] == "P4" and one["disposition"] == "artifact" and "held" not in one
     members = [locus("a", 1, [left, right], discordant=0, fragments=6)]  # with 0 pairs, pre-gate was Tier 3 (not <=2), so not held
     assert "held" not in rank_transfers([transfer(members, discordant=0)], members, CALLING, 1, "hiv")[0]
     assert one["why"][0].endswith("no read runs more than 20 bases into the hiv (35 are needed for the join to count as read through)")
 
 
 def test_the_sample_that_is_named_has_the_widest_gap_and_the_others_are_counted():
-    found = three_samples({"a": {"d": 5000}, "b": {"d": 2}, "c": {"d": 0}})  # b has 7 fragments and 2 reads, c has 8 fragments and none
+    found = three_samples({"a": {"d": 5000}, "b": {"d": 1}, "c": {"d": 0}})  # b has 7 fragments and 1 read (passes), c has 8 fragments and 0 reads (fails smooth binomial)
     said = next(text for text in found["why"] if "well, yet" in text)
-    assert said.startswith("c has no read that matches the d well, yet 8 fragments here match it (1 other sample too): ")
+    assert said.startswith("c has no read that matches the d well, yet 8 fragments here match it: ")
     flag = next(each["text"] for each in found["flags"] if each["code"] == "donor_absent")
-    assert flag.startswith("2 samples have more than twice as many fragments of the donor here as reads that match it well (for example c: 8 fragments, 0 reads).")
-    flag = next(each["text"] for each in three_samples({"a": {"d": 5000}, "b": {"d": 1}, "c": {"d": 400}})["flags"] if each["code"] == "donor_absent")
-    assert "(for example b: 7 fragments, 1 read)" in flag  # not "1 reads"
+    assert flag.startswith("1 sample has more than twice as many fragments of the donor here as reads that match it well (for example c: 8 fragments, 0 reads).")
+    found2 = three_samples({"a": {"d": 5000}, "b": {"d": 0}, "c": {"d": 0}})
+    assert "(1 other sample too): " in next(text for text in found2["why"] if "well, yet" in text)
+    flag2 = next(each["text"] for each in three_samples({"a": {"d": 5000}, "b": {"d": 1}, "c": {"d": 400}}, fragments=(9, 8, 8))["flags"] if each["code"] == "donor_absent")
+    assert "(for example b: 8 fragments, 1 read)" in flag2  # not "1 reads"
 
 
 def test_donor_absent_blocks_low_support_calls_into_tier_5():
@@ -561,11 +565,11 @@ def test_the_sentence_about_the_join_names_the_donor_of_the_join_and_the_one_abo
     labels = {"x": "HBV", "y": "HPV16"}
     join = {**point(100, 6, donor=50), "donor_chrom": "y"}  # the join is to one sequence, and most fragments of the place match another
     members = [locus(name, number, [join], viruses={"x": count}, fragments=count, discordant=2) for number, (name, count) in enumerate(zip("abc", (9, 7, 8)), 1)]
-    noise = {"alone": {"a": 10, "b": 10, "c": 10}, "genome": 3.1e9, "reach": 450, "strong": {"a": {"x": 5000}, "b": {"x": 3}, "c": {"x": 400}}}
+    noise = {"alone": {"a": 10, "b": 10, "c": 10}, "genome": 3.1e9, "reach": 450, "strong": {"a": {"x": 5000}, "b": {"x": 0}, "c": {"x": 400}}}
     found = rank_transfers([transfer(members, virus="x", discordant=6)], members, CALLING, 3, "donor", noise, labels)[0]
     assert found["tier"] == 5 and found["held"] == 2
     assert found["why"][0].startswith("6 fragments with a split read join chr1:100 to HPV16:50")
-    assert any(text.startswith("b has 3 reads that match the HBV well, yet 7 fragments here match it") for text in found["why"])
+    assert any(text.startswith("b has no read that matches the HBV well, yet 7 fragments here match it") for text in found["why"])
     short = {**join, "reach": [120, 22]}  # and the side that is too short is named by the join's sequence as well
     members = [locus("a", 1, [short], discordant=1)]
     assert "no read runs more than 22 bases into the HPV16 (35 are needed" in rank_transfers([transfer(members, virus="x", discordant=1)], members, CALLING, 1, "donor", None, labels)[0]["why"][0]
@@ -851,8 +855,8 @@ def test_clipped_mates_demotes_unresolved_double_clipped_island_and_keeps_genuin
     def row(idx, near_parts, far_parts=None, flags=UNIQUE):
         return [0, f"r{idx}", near_parts, far_parts or [[10, 109, 0, 0, "+"]], flags]
 
-    # Case 1 (#3246 ISNme4 pattern): unresolved with counted_pairs_exact=29, double-clipped human parts in detail -> Tier 5 Blocked
-    double_rows = [row(i, [[1000, 1029, 30, 91, "+"]]) for i in range(6)]
+    # Case 1 (#3246 ISNme4 pattern): 6 distinct double-clipped molecules -> Tier 5 Artifact (clipped_mates_any)
+    double_rows = [row(i, [[1000 + i * 20, 1029 + i * 20, 30, 91, "+"]]) for i in range(6)]
     m_clip = [locus("s1", 1, [], chr="chr5", start=2976225, stop=2976256, fragments=29, unique=29, split=0, discordant=29, detail=double_rows)]
     m_clip[0]["counted_pairs_exact"] = 29
     t_clip = transfer(m_clip, chr="chr5", start=2976225, stop=2976256, virus="ISNme4", discordant=29, split=0)
@@ -871,13 +875,13 @@ def test_clipped_mates_demotes_unresolved_double_clipped_island_and_keeps_genuin
     r_ok = rank_transfers([t_ok], m_ok, CALLING, 1, "panel")[0]
     assert r_ok["tier"] == 3 and "clipped_mates" not in r_ok and "held" not in r_ok
 
-    # Case 3: resolved insertion with split reads and >=2 distinct pairs stays Tier 2 Strong even if detail pairs are double-clipped
+    # Case 3: V4 molecule-deduped clipped_mates_any blocks even resolved calls (unless lr_rep or canonical_scar)
     bp = point(1100, 6, donor=50)
     distinct_double = [row(i, [[1000 + i * 5, 1029 + i * 5, 30, 91, "+"]]) for i in range(6)]
     m_res = [locus("s1", 3, [bp], chr="chr1", start=900, stop=1400, fragments=8, unique=8, split=6, discordant=2, detail=distinct_double)]
     t_res = transfer(m_res, chr="chr1", start=900, stop=1400, virus="HIV-1", discordant=2, split=6)
     r_res = rank_transfers([t_res], m_res, CALLING, 1, "panel")[0]
-    assert r_res["tier"] == 2 and "clipped_mates" not in r_res and "held" not in r_res
+    assert r_res["tier"] == 5 and r_res["disposition"] == "artifact" and "clipped_mates_any" in r_res["disp_reasons"]
 
     # Case 4: loci.summarize() exact_pairs excludes double-clipped human segments while keeping unclipped/single-end clipped mates
     def seg(chrom, start, end, before=0, after=0, strand="+", primary=True):
@@ -1131,12 +1135,12 @@ def test_mece_five_tier_canonical_scar_both_flanks_2_and_unprofiled_te_fallback(
     r6 = rank_transfers([transfer(m6, chr="chr6", virus="IS110_el", discordant=1, split=7)], m6, CALLING, 1, "panel", contigs=contigs)[0]
     assert r6["tier"] == 1
 
-    # 7. Dual-end DNA virus (HAdV-5 with 19 bp deletion, no TSD/TIR) -> Tier 2 Strong (NOT Tier 1)
+    # 7. Dual-end DNA virus (HAdV-5 with 19 bp deletion, no TSD/TIR) -> V4 P1b Complete (NHEJ break-capture, T1)
     v_l = {**point(1000, 10, donor=1, split=10, flank="L"), "donor_chrom": "HAdV5", "reach": [90, 90]}
     v_r = {**point(1020, 8, donor=4344, split=8, flank="R"), "donor_chrom": "HAdV5", "reach": [90, 90]}
     m7 = [locus("s1", 7, [v_l, v_r], chr="chr7", start=800, stop=1200, fragments=20, unique=20, split=18, discordant=5)]
     r7 = rank_transfers([transfer(m7, chr="chr7", virus="HAdV5", discordant=5, split=18)], m7, CALLING, 1, "panel", contigs=contigs)[0]
-    assert r7["tier"] == 2 and r7["tier_label"] == "Tier 2 · Strong"
+    assert r7["tier"] == 1 and r7["ev_grade"] == "P1" and r7["ev_sub"] == "P1b" and r7["disposition"] == "pass"
 
 
 def test_mece_numt_paralog_flag_and_negative_control_label_blind_raw_tier():
@@ -1172,7 +1176,7 @@ def test_mece_numt_paralog_flag_and_negative_control_label_blind_raw_tier():
     # Negative control archaeon failing short_overhang -> tier=5, raw_tier=5 (NO false ageing alarm!)
     m_nc_so = [locus("s1", 5, [bp_short], chr="chr4", fragments=8, unique=8, split=6, discordant=3)]
     r_nc_so = rank_transfers([transfer(m_nc_so, chr="chr4", virus="NC_005213.1", discordant=3, split=6)], m_nc_so, CALLING, 1, "panel", contigs=contigs)[0]
-    assert r_nc_so["is_control"] is True and r_nc_so["tier"] == 5 and r_nc_so["raw_tier"] == 5 and r_nc_so["held"] == 2
+    assert r_nc_so["is_control"] is True and r_nc_so["tier"] == 5 and r_nc_so["raw_tier"] == 5 and r_nc_so["ev_grade"] == "P4" and "held" not in r_nc_so
 
     # gene_table preserves best_tier == 5 when all transfers in a gene are Tier 5 · Blocked
     gt = gene_table([r_numt])
@@ -1243,3 +1247,65 @@ def test_l1_14_short_n_heavy_donor_gate_and_pre_gate_sandwich():
     m_sw = [locus("s1", 4, [j_l, j_r], chr="chr4", start=1000, stop=1040, fragments=6, unique=6, split=6, discordant=1)]
     r_sw = rank_transfers([transfer(m_sw, chr="chr4", start=1000, stop=1040, virus="LONG_MASKED", discordant=1, split=6)], m_sw, CALLING, 1, "panel", contigs=contigs)[0]
     assert r_sw["tier"] == 3 and "held" not in r_sw
+
+
+def test_v4_automated_two_axis_rules():
+    from wallaby.rank import (
+        TIER_SCHEMA, binom_sf, clipped_mol_counts, ev_grade_of, eval_disp,
+        legacy_tier, sample_host_cov, sample_read_len,
+    )
+    from wallaby.significance import log10_cohort
+    import math
+    assert TIER_SCHEMA == 6
+    # 1. Exact log10_cohort and overflow-safe binom_sf
+    assert abs(log10_cohort(-2.0, 62, 1) - (-2.0 + math.log10(62))) < 1e-9
+    assert abs(log10_cohort(-2.0, 667, 2) - (-2.0 + math.log10(667 * 666 // 2))) < 1e-9
+    assert 0.0 <= binom_sf(1500, 3000, 0.5) <= 1.0
+    assert binom_sf(6, 6, 1.3 / 2.3) < 0.05 and binom_sf(5, 5, 1.3 / 2.3) >= 0.05
+    # 2. sample_read_len ignores insert_peak=1 and falls back to 150
+    assert sample_read_len({"insert_peak": 1, "quality": [{"points": [[100, 35], [101, 34]]}]}) == 101
+    assert sample_read_len({"insert_peak": 1, "quality": []}) == 150
+    assert abs(sample_host_cov({"sequenced": 10_000_000, "quality": [{"points": [[150, 35]]}]}) - (10_000_000 * 300 / 3.1e9)) < 1e-6
+    # 3. Guarded legacy_tier
+    assert legacy_tier("P1", "pass", []) == 1
+    assert legacy_tier("P3", "sub_threshold", ["within_chance"]) == 4
+    assert legacy_tier("P4", "sub_threshold", []) == 5  # empty disp_reasons guarded!
+    assert legacy_tier("P4", "sub_threshold", ["near_overhang_28_34"]) == 5
+    # 4. Pass · P4 == 0 invariant (clean P4 always routes to sub_threshold)
+    d, rs = eval_disp("P4", {})
+    assert d == "sub_threshold" and rs == ["unproven_sparse"]
+    # 5. Literal UNIQUE = 2 in clipped_mol_counts (ignores JUNCTION = 1 only rows!)
+    j_only = [1, "r0", [[100, 129, 20, 20, "+"]], [[10, 80, 0, 0, "+"]], 1]  # JUNCTION=1, NOT UNIQUE=2
+    u_rows = [[0, f"u{i}", [[100 + i * 20, 129 + i * 20, 20, 20, "+"]], [[10 + i * 20, 80 + i * 20, 0, 0, "+"]], UNIQUE] for i in range(4)]
+    km, nm, ok = clipped_mol_counts([{"sample": "S1", "detail": [j_only, *u_rows]}])
+    assert ok and (km, nm) == (4, 4)
+    # 6. P1a vs P1b & origin_tag length-normalized viral_episome_risk
+    g_nhej, s_nhej, _ = ev_grade_of({**point(100, 5, donor=10, split=5), "reach": [80, 80], "microhomology": 2}, 5, 5, 3, True, CALLING,
+                                    canonical_scar=False, mol_clip_frac=0.05, left_right_gap=19)
+    assert (g_nhej, s_nhej) == ("P1", "P1b")
+    g_int, s_int, _ = ev_grade_of({**point(100, 5, donor=10, split=5), "reach": [80, 80], "microhomology": 2}, 5, 5, 3, True, CALLING,
+                                  canonical_scar=False, mol_clip_frac=0.25, left_right_gap=19)
+    assert (g_int, s_int) == ("P2", "P2")
+    contigs = [
+        {"name": "HPV18", "label": "HPV18", "kind": "virus", "length": 7857, "genes": [], "info": {}},
+        {"name": "HAdV5", "label": "HAdV5", "kind": "virus", "length": 35938, "genes": [], "info": {}},
+    ]
+    bp_v = {**point(1000, 6, donor=50, split=6), "reach": [80, 80]}
+    m_hpv = [locus("s1", 1, [{**bp_v, "donor_chrom": "HPV18"}], chr="chr8", fragments=8, unique=8, split=6, discordant=2)]
+    m_adv = [locus("s1", 2, [{**bp_v, "donor_chrom": "HAdV5"}], chr="chr9", fragments=8, unique=8, split=6, discordant=2)]
+    noise_v = {"alone": {"s1": 10}, "genome": 3.1e9, "reach": 450, "strong": {"s1": {"HPV18": 10000, "HAdV5": 1500}}}
+    smeta = {"s1": {"stage": "done", "sequenced": 50_000_000, "quality": [{"points": [[150, 35]]}]}}
+    res_v = rank_transfers(
+        [transfer(m_hpv, chr="chr8", virus="HPV18", discordant=2, split=6),
+         transfer(m_adv, chr="chr9", virus="HAdV5", discordant=2, split=6)],
+        m_hpv + m_adv, CALLING, 1, "panel", noise=noise_v, contigs=contigs, sample_meta=smeta, n_done=1,
+    )
+    by_v = {t["virus"]: t for t in res_v}
+    assert by_v["HPV18"]["origin_tag"] == "viral_episome_risk"  # ~191x cov!
+    assert by_v["HAdV5"]["origin_tag"] == "viral_provirus"  # ~6.3x cov!
+    # 7. Cross-study poly triggers only with >=3 distinct real studies (not missing study names!)
+    bp_p = {**point(5000, 6, donor=50, split=6), "reach": [80, 80]}
+    mp = [locus(f"p{i}", i, [bp_p], chr="chr10", fragments=8, unique=8, split=6, discordant=2, viruses={"HAdV5": 8}) for i in range(3)]
+    tp = transfer(mp, chr="chr10", virus="HAdV5", discordant=6, split=18)
+    r_poly = rank_transfers([tp], mp, CALLING, 3, "panel", contigs=contigs, sample_studies={"p0": "ST1", "p1": "ST2", "p2": "ST3"})[0]
+    assert r_poly["disposition"] == "artifact" and "cross_study_poly" in r_poly["disp_reasons"]

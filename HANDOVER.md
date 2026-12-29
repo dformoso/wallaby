@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** System **cleanly paused/stopped for Windows reboot** at `2026-12-30 ~07:47 (UTC+11)` · **Branch:** `rewrite-2026-12` (local commits through `b3e5c79`; `master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** System **cleanly paused/stopped for Windows reboot** at `2026-12-30 ~09:42 (UTC+11)` · **Branch:** `rewrite-2026-12` (V4 Automated 2-Axis `tier_schema=6` committed locally; `master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -35,8 +35,11 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; at `b3e5c79`: live `without_data = 713,215 / 720,000 B`, **`+6,785 B` free**).
-- **MECE 5-Tier system (`meta.tier_schema = 5`, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`):** `Tier 1 · Complete`, `Tier 2 · Strong`, `Tier 3 · Moderate`, `Tier 4 · Low`, `Tier 5 · Blocked` (`⊘` icon, `--t5` WCAG AA color, `numt_paralog` NUMT paralog gate, transposon fingerprinting upgrades). Default `MAIN` opens `[1, 2]` with `[3] → [4]` fallback and **never** auto-opens `Tier 5 · Blocked`. Legacy 4-tier live docs upgrade deterministically client-side (`AUTO_TIER5`) to exact `rank.py` parity.
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; live `without_data = 718,215 / 720,000 B`, **`+1,785 B` free**).
+- **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
+  - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
+  - **Axis 2 — 6 MECE Final Dispositions (`Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Control`, `Artifact` (with literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
+  - **Default opening view:** **`Confirmatory P1–2`** (`disp=pass&ev=P1,P2`, `25` live calls: `16 P1 + 9 P2`), with `Pass` → `Sub-threshold` fallback and read-only legacy `?tier=`/`?t5=`/`?weaker=1` translation inside `tidy()`. Legacy `AUTO_TIER5`/`legacyTier5` removed; `tier` `1..5` retained for backward compatibility.
 - **Ageing v2 (`schema_version = 2`, `#/ageing`, alias `#/verdict`, `wallaby/ageing.py` + `41-ageing.js`):** visual-first 4-section layout (`1. Assay Ready & Funnel` → `2. Q-A: Rise with Age?` → `3. Q-B: Speed Up Ageing?` → `4. Full Audit & Transparency`), 4-node clickable Roadmap SVG, dual-question Q-A/Q-B hero card, 5-stage clickable filtering funnel SVG, biological-donor study age-coverage swimlane SVG, dual Age-70 & Age 60+ ceilings (Clonal vs HiFi, ONT 0 single-mol credit until duplex, 15%/50% cell-loss toggle), log-scale biological sufficiency ruler SVG, GENCODE v50 + gnomAD v4.1 (`LOEUF ≤ 0.35`, 3,140 genes) selection card (`k≥30` gate), Bulk WGS Clonal-Sweep lane, Q-A 7-method & Q-B 6-method scorecards, URL-hash-only filters (zero `localStorage`), synced `drawOverviewAge()` (`32-overview.js`) and `#m-ageing` (`49-help.js`).
 - **Localhost run & bandwidth controls (`tools/wallaby_control.py`, `127.0.0.1:8771`) & 24h cross-restart `#/run` telemetry:** stdlib Python 3.14 loopback control server (`GET /api/control/status`, `POST /api/control/{pause,stop,resume,bandwidth}` with Host/Origin allowlist, PID+cmdline checks, persistent `outputs/.bandwidth_mode` `"scheduled"|"full_24_7"`) wired into `app.js` / `48-run.js`; `cli.py` + `48-run.js` preserve continuous 24h cross-restart telemetry (`run.history`).
 - Donor deduplication & short labels (`tools/dedup_screen_v5.py` → `donor_aliases.json` + `donor_alias_offsets.json`, wired into `wallaby/results.py` `assemble()`/`rerank()` plus client-side `LIVE_DONOR_ALIASES` / `canonicalizeDocDonors()` in `10-model.js`): merges `176` exact/≥98% 25-mer duplicates (`28,487` → `28,311`, incl. `NC_001802.1` → `K03455.1` `HIV-1` with `+454 bp` `detail`/breakpoint offset shift) without touching live `donors.fa` or `scan_key`. `SHORT_DONOR_NAMES` + `dfamShortLabel` + virology abbreviations keep rotated matrix headers `<= 14` chars (full names/accessions on hover and searchable).
@@ -65,8 +68,8 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **`.wslconfig` ready for reboot (`L2-2`):** `C:\Users\gaming\.wslconfig` written (`[wsl2] memory=26GB`, `[experimental] autoMemoryReclaim=gradual`) — activates automatically on reboot / next WSL2 start.
 
 ### Saved web URLs (once `wallaby-static` & `wallaby_control.py` resume)
-- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (`7.16 MB`, `without_data = 713,215 / 720,000 B`, reranked with `pFosill` quarantine)
-- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (`7.16 MB`, reranked with `pFosill` quarantine)
+- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (`without_data = 718,215 / 720,000 B`, reranked V4 `tier_schema=6`)
+- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (reranked V4 `tier_schema=6`)
 - `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`)
 
 ### Post-reboot resume commands (clear `outputs\.paused` and `outputs\queue\HALTED.txt` first)
@@ -94,7 +97,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\keep-going.ps1 -Run -D
 Verified `2026-12-30 ~07:47 (UTC+11)`.
 
 ### Clean-slate `lgt_ageing` cohort layout & live counts
-- **Short-read progress (`outputs/lgt_ageing/out` & `out_enriched`, reranked post-Loop 2):** **`62 / 667`** Phase 1 samples done (`3,368` transfers after `pFosill` quarantine: **`T1=15, T2=10, T3=15, T4=408, T5=2,920`**; `34,008` loci; `results.json = 69.7 MB`; `neg_ctrl_raw_k = 0`).
+- **Short-read progress (`outputs/lgt_ageing/out` & `out_enriched`, reranked V4 `tier_schema=6`):** **`62 / 667`** Phase 1 samples done (`3,368` transfers; `34,008` loci; `neg_ctrl_raw_k = 0` across all slices/calibration; `below_cohort_fwer = 0`).
+  - **V4 Dispositions:** `Pass: 31` (`P1=16 [15 P1a, 1 P1b #2937]`, `P2=9`, `P3=6`, `P4=0`), `Sub-threshold: 183`, `Ambiguous: 551`, `Compartment: 52`, `Control: 108`, `Artifact: 2,443` (sum = `3,368`; `0` primary FPs in `Pass`).
+  - **Legacy `tier` compatibility:** `T1=16, T2=9, T3=6, T4=173, T5=3,164`.
+  - **`origin_tag` (sum `3,368`):** `foreign_euk_te=1,679`, `viral_provirus=511`, `viral_episome_risk=504`, `dietary_mt=247`, `bacterial_mge=203`, `other=191`, `lab_tool=33`.
 - **Queued Phase 1 batches:** `19` remaining files (`lgt_004..022`, with `PRJNA1129131` deprioritized to `lgt_023_prjna1129131.toml`) in `datasets/queue_lgt/`.
 - **Phase 2 reserve queue:** `646` runs across `22` files in `datasets/queue_lgt_phase2/`.
 - **Phase 1 long-read cohort:** `115` runs (`SRR24181842`/`SRR24181843` HBV positive controls FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.

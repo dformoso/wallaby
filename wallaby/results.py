@@ -20,7 +20,7 @@ from collections import Counter
 
 from .ageing import canonical_kind, compute_ageing
 from .pack import pack
-from .rank import LABELS, TIER_SCHEMA, chromosome_order, clipped_counts, donor_junctions, gene_table, hotspots, legend, rank_transfers, resolved
+from .rank import LABELS, TIER_SCHEMA, chromosome_order, clipped_counts, clipped_mol_counts, donor_junctions, gene_table, hotspots, legend, locus_max_dmatch, rank_transfers, resolved
 from .significance import chain_reach, log10_chains
 
 VERSION = 3
@@ -103,7 +103,7 @@ def keep_reads(loci, transfers, most=SHOWN_LOCI):
     """
     by_key = {each["key"]: each for each in loci}
     ordered = dict.fromkeys(key for each in sorted(transfers, key=lambda found: found["rank"]) for key in each["loci"] if key in by_key)
-    always = {key for each in transfers if each["tier"] <= 2 or each.get("held") for key in each["loci"]}
+    always = {key for each in transfers if each.get("ev_grade") in ("P1", "P2") or each["tier"] <= 2 or each.get("held") for key in each["loci"]}
     ordered.update(dict.fromkeys(by_key))
     room = most - sum(bool(by_key[key]["detail"]) for key in always if key in by_key)
     to_clear = []
@@ -144,14 +144,38 @@ def keep_reads(loci, transfers, most=SHOWN_LOCI):
         c_val, t_val = clipped_counts([loc])
         if t_val > 0:
             loc["clipped_stats"] = [c_val, t_val]
+        km, nm, has_m = clipped_mol_counts([loc])
+        if has_m and nm > 0:
+            loc["clipped_stats_all"] = [km, nm]
+        dm, has_dm = locus_max_dmatch([loc])
+        if has_dm and dm > 0:
+            loc["max_dmatch"] = dm
+        rows_det = loc.get("detail") or ()
+        if rows_det and "donor_spans" not in loc:
+            by_dc = {}
+            single_dc = next(iter(loc.get("viruses") or ()), None) if len(loc.get("viruses") or ()) <= 1 else None
+            for row in rows_det:
+                try:
+                    far = row[3]
+                except (IndexError, TypeError):
+                    continue
+                for st in far or ():
+                    if isinstance(st, (list, tuple)) and len(st) in (5, 6):
+                        dc = st[5] if len(st) == 6 else single_dc
+                        if dc and isinstance(st[0], (int, float)) and isinstance(st[1], (int, float)):
+                            by_dc.setdefault(dc, []).extend((int(st[0]), int(st[1])))
+            if by_dc:
+                loc["donor_spans"] = {dc: [min(cs), max(cs)] for dc, cs in by_dc.items()}
         loc["detail"] = []
 
 
 def _build_screen(contigs, sample_depths, transfers, base_screen=None):
     if len(contigs) < 2:
         return None
-    relevant = [each for each in transfers if each["tier"] <= 2]
+    relevant = [each for each in transfers if (each.get("disposition") == "pass" and each.get("ev_grade") in ("P1", "P2")) or (not each.get("disposition") and each["tier"] <= 2)]
     insertions = Counter((each.get("virus"), name) for each in relevant for name in each["samples"])
+    # Retain weak-only cells referenced by any transfer so sample-local donor_weak_only never loses data on rerank
+    referenced = {(each.get("virus"), name) for each in transfers if each.get("virus") for name in (each.get("samples") or ())}
     cells, totals, seen_pairs = [], {}, set()
     if base_screen is not None:
         for cell in base_screen.get("cells") or []:
@@ -159,7 +183,8 @@ def _build_screen(contigs, sample_depths, transfers, base_screen=None):
             seen_pairs.add(key)
             found_here = insertions.get(key, 0)
             reads_here = cell.get("reads", 0)
-            if reads_here or found_here:
+            weak_here = cell.get("weak", 0)
+            if reads_here or found_here or (weak_here and key in referenced):
                 cells.append({**cell, "insertions": found_here})
                 total = totals.setdefault(cell["donor"], {"donor": cell["donor"], "samples": 0, "reads": 0, "insertions": 0})
                 total["samples"] += 1 if reads_here else 0
@@ -170,11 +195,13 @@ def _build_screen(contigs, sample_depths, transfers, base_screen=None):
             seq = max(1, sequenced or 0)
             for contig in (depth or {}).get("contigs", []):
                 cname = contig["name"]
-                seen_pairs.add((cname, sample_name))
-                found_here = insertions.get((cname, sample_name), 0)
-                strong = contig.get("strong", contig["reads"])  # reads that score enough to say the donor is there; a sample made before that was counted has them all
-                if strong or found_here:
-                    cells.append({"donor": cname, "sample": sample_name, "reads": strong, "weak": contig["reads"] - strong,
+                key = (cname, sample_name)
+                seen_pairs.add(key)
+                found_here = insertions.get(key, 0)
+                strong = contig.get("strong", contig["reads"])
+                weak = contig["reads"] - strong
+                if strong or found_here or (weak and key in referenced):
+                    cells.append({"donor": cname, "sample": sample_name, "reads": strong, "weak": weak,
                                   "per_million": round(strong / seq * 1e6, 2), "insertions": found_here})
                     total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
                     total["samples"] += 1 if strong else 0
@@ -1023,8 +1050,19 @@ def assemble(found):
     rank_contigs = [{**each, "genes": contig_genes.get(each["name"], []) if len(contigs) > 1 else (donor_genes or []),
                      "info": each.get("info") or lib_info.get(each["name"]) or {}} for each in contigs]
     sample_studies = {name: (found.sample_meta.get(name) or {}).get("study") or name for name in names}
+    assemble_sample_meta = {
+        name: {
+            **(found.sample_meta.get(name) or {}),
+            **({"stage": "done", "sequenced": results_map[name].get("sequenced", 0),
+                "donor_depth": results_map[name].get("donor_depth"),
+                "quality": (results_map[name].get("quality") or {}).get("quality", [])}
+               if name in results_map else {}),
+        }
+        for name in names
+    }
     rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels,
-                   contigs=rank_contigs, sample_studies=sample_studies, repeats=found.repeats)
+                   contigs=rank_contigs, sample_studies=sample_studies, repeats=found.repeats,
+                   sample_meta=assemble_sample_meta, n_done=len(results_map) or len(names))
     keep_reads(loci, transfers)
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
     insertions = {name: [each for each in transfers if name in each["samples"]] for name in names}
@@ -1313,9 +1351,12 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     if effective_repeats is None and any(each.get("human_repeat") or each.get("outside_known_human_te") for each in transfers):
         effective_repeats = _SavedRepeats(transfers)
 
+    screen_cells = (document.get("screen") or {}).get("cells")
+    n_done_samples = sum(1 for s in samples if isinstance(s, dict) and s.get("stage") == "done") or len(samples) or 1
     rank_transfers(transfers, loci, calling, len(samples), donor.get("name", "donor"), noise, labels or None,
                    contigs=rank_contigs or None, sample_studies=sample_studies, repeats=effective_repeats,
-                   sample_reports=sample_reports, sample_meta=sample_meta)
+                   sample_reports=sample_reports, sample_meta=sample_meta,
+                   screen_cells=screen_cells, n_done=n_done_samples)
     keep_reads(loci, transfers)
 
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
@@ -1431,9 +1472,11 @@ def write(results, folder):
         except OSError:
             pass
     write_table(os.path.join(folder, "insertions.csv"),
-                ["rank", "tier", "label", "chr", "start", "stop", "join_recipient", "join_donor", "orientation", "genes",
+                ["rank", "ev_grade", "ev_sub", "disposition", "disp_reasons", "origin_tag", "log10_e_cohort", "tier", "label", "chr", "start", "stop", "join_recipient", "join_donor", "orientation", "genes",
                  "where", "n_samples", "samples", "fragments", "split", "discordant", "flags", "why"],
-                [[each["rank"], each["tier"], each["tier_label"], each["chr"], each["start"], each["stop"],
+                [[each["rank"], each.get("ev_grade", ""), each.get("ev_sub", ""), each.get("disposition", ""),
+                  "|".join(each.get("disp_reasons") or ()), each.get("origin_tag", ""), each.get("log10_e_cohort", ""),
+                  each["tier"], each["tier_label"], each["chr"], each["start"], each["stop"],
                   (each["breakpoint"] or {}).get("recipient", ""), (each["breakpoint"] or {}).get("donor", ""),
                   each["orientation"] or "", each["genes"], each["where"], each["n_samples"], "|".join(each["samples"]),
                   each["fragments"], each["split"], each["discordant"], "|".join(flag["code"] for flag in each["flags"]),

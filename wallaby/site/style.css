@@ -20,14 +20,15 @@
   /* the two genomes */
   --human: light-dark(#1f6fd6, #4b93ee);
   --human-ground: light-dark(#f0f5fd, #17202d);
-  --donor: light-dark(#e8702a, #ec7434);
+  --donor: light-dark(#b94b0e, #ec7434);
   --donor-ground: light-dark(#fdf3ec, #291d15);
   --donor-soft: light-dark(#f9b48f, #7a3410);
-  /* the evidence levels, strongest first */
-  --t1: light-dark(#3c028a, #6b4ce6);
-  --t2: light-dark(#5f37c0, #8d77e5);
-  --t3: light-dark(#7e68d4, #b3a6fe);
-  --t4: light-dark(#9d92e1, #ddd9fe);
+  /* the evidence levels, strongest first (WCAG AA >=4.5:1 verified) */
+  --t1: light-dark(#3c028a, #9b84f7);
+  --t2: light-dark(#5329b0, #ab98f5);
+  --t3: light-dark(#6247b8, #c2b6fe);
+  --t4: light-dark(#6a56a8, #ddd9fe);
+  --t5: light-dark(#9c4352, #cf7c87);
   --t0: light-dark(#b9bcc2, #4a4d55);
   /* donor categories */
   --k-virus: light-dark(#c2410c, #fb923c);
@@ -859,13 +860,13 @@ tr.queued-row{opacity:0.72}
 .te-diagram{width:100%;max-width:780px;height:auto}.te-h{fill:var(--human)}.te-d,.te-ins,.te-cap{stroke:var(--donor);stroke-width:1.3}.te-d{fill:var(--donor);fill-opacity:.24}.te-d.sc{fill-opacity:.08;stroke-dasharray:4 3}.te-ins{fill:var(--donor);fill-opacity:.45}.te-cap{fill:var(--donor-soft)}.te-cap.pa{stroke-dasharray:2 2}.te-pin{stroke-width:2}.te-pin.u{stroke-dasharray:3 2}
 .te-tsd-cap{cursor:help}.te-cap-num{fill:light-dark(#fff,#111);font-size:9.5px;font-weight:700}.te-cap-lbl{fill:var(--ink);font-size:9.5px;font-weight:650}.te-scale,.te-key{fill:var(--ink-3);font-size:10px}
 .ev-samples{margin-top:4px;font-size:12.5px;color:var(--ink-2)}.ev-samples a{color:var(--link)}
+.choice-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;grid-column:1/-1}.chip.preset{border-color:var(--t1);font-weight:620}.dm{width:12px;height:12px;flex:0 0 12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}.ev-pill{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:12.5px}.ev-pill.d-pass{color:var(--ok)}.ev-pill.d-sub_threshold{color:var(--ink-2)}.ev-pill.d-ambiguous{color:var(--warn)}.ev-pill.d-compartment{color:var(--t2)}.ev-pill.d-control{color:var(--bad)}.ev-pill.d-artifact{color:var(--t5)}.ev-rail{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chip[aria-current="true"] .dm{stroke:var(--bg)}
 /* === tiers-ui === */
-:root{--t5:light-dark(#9c4352,#cf7c87)}
 .strength .t5{fill:var(--t5)}.strength .blk{fill:none;stroke:var(--t5);stroke-width:1.7}
 .chip[aria-current="true"] .strength .blk{stroke:var(--bg)}
 .legend .sw.t5{background:var(--t5)}.seqline a.j5{border-bottom-color:var(--t5)}
 .menu.wide select{max-width:min(420px,100%)}
-.verdict.t5 .level b{color:var(--t5)}
+.verdict.t5 .level b,.verdict.d-artifact .level b{color:var(--t5)}
 /* === ageing-ui === */
 .ag-mbar{display:grid;gap:4px;justify-items:end}
 .ag-road,.age-ov-pills{display:grid;gap:5px}.ag-m0,.ag-bnd{margin:0}

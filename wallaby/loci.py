@@ -101,10 +101,33 @@ def summarize(chrom, start, stop, indexes, usable, calling):
     split = sum(1 for each in sure if here(each))
     points = breakpoints(pairs, chrom, calling, start, stop)
     best = points[0]["fragments"] if points else 0
-    donor = [position for each in pairs for mate in each.donor for segment in mate
-             for position in (segment.start, segment.end)]
-    donor.sort()
+    donor_by_chrom = {}
+    max_dmatch = 0
+    for each in pairs:
+        for mate in each.donor:
+            for segment in mate:
+                donor_by_chrom.setdefault(segment.chrom, []).extend((segment.start, segment.end))
+                dlen = segment.end - segment.start + 1
+                if dlen > max_dmatch:
+                    max_dmatch = dlen
+    donor_spans = {}
+    for dc, coords in donor_by_chrom.items():
+        coords.sort()
+        donor_spans[dc] = [coords[int(len(coords) * 0.02)], coords[min(len(coords) - 1, int(len(coords) * 0.98))]]
     viruses = Counter(name for each in fragments.values() for name in {segment.chrom for mate in each.donor for segment in mate})
+    top_donor_chrom = viruses.most_common(1)[0][0] if viruses else None
+    donor_span = donor_spans[top_donor_chrom] if top_donor_chrom in donor_spans else [0, 0]
+    mols_clip = {}
+    for each in pairs:
+        if not each.unique:
+            continue
+        h_parts = [s for mate in each.recipient for s in mate if _keep_recipient(s, chrom, start, stop)]
+        if not h_parts:
+            continue
+        d_parts = [s for mate in each.donor for s in mate]
+        mk = molecule_key([(s.start, s.end, s.strand) for s in h_parts], [(s.start, s.end, s.strand) for s in d_parts])
+        mols_clip[mk] = mols_clip.get(mk, False) or any(s.before >= 5 and s.after >= 5 for s in h_parts)
+    k_mol_clip, n_mol_clip = sum(mols_clip.values()), len(mols_clip)
     # Exact non-truncated count of unique 1Md_1Mr molecules with >=30 bp on host here and >=30 bp on donor
     exact_pairs = sum(
         1 for each in sure
@@ -135,7 +158,10 @@ def summarize(chrom, start, stop, indexes, usable, calling):
         "counted_pairs_exact": exact_pairs,
         "diversity": div,
         "breakpoints": points, "viruses": dict(viruses.most_common()),
-        "donor": [donor[int(len(donor) * 0.02)], donor[min(len(donor) - 1, int(len(donor) * 0.98))]] if donor else [0, 0],
+        "donor": donor_span,
+        **({"donor_spans": donor_spans} if len(donor_spans) > 1 else {}),
+        **({"clipped_stats_all": [k_mol_clip, n_mol_clip]} if n_mol_clip > 0 else {}),
+        **({"max_dmatch": max_dmatch} if max_dmatch > 0 else {}),
         "score": 2 * split + discordant + 0.5 * shared,
         "confidence": confidence(best, discordant, split, calling),
         "detail": detail(pairs, chrom, calling, start, stop),
@@ -219,6 +245,11 @@ def breakpoints(pairs, chrom, calling, start, stop):
 
 
 JUNCTION, UNIQUE = 1, 2  # the bits of the flags of a stored pair: it has a split read (whose junction may lie in another place); a recipient match of it is uniquely placed
+
+
+def molecule_key(near, far):
+    """Canonical molecule fingerprint from `(start, end, strand)` parts (shared by `loci` and `rank`)."""
+    return tuple(sorted((strand, start if strand == "+" else end) for start, end, strand in (*near, *far)))
 
 
 def part(segment, with_chrom=False):
@@ -428,8 +459,23 @@ def merge_samples(loci, calling=Calling()):
             by_samp.setdefault(locus["sample"], []).append(locus)
         s_counts = [dedup_sample_counts(sl) for sl in by_samp.values()]
         dup_dc = sum(c["dup_dc"] for c in s_counts)
+        donor_by_chrom = {}
+        for locus in members:
+            ds = locus.get("donor_spans")
+            if isinstance(ds, dict):
+                for dc, sp in ds.items():
+                    if isinstance(sp, (list, tuple)) and len(sp) == 2:
+                        prev = donor_by_chrom.get(dc)
+                        donor_by_chrom[dc] = [min(prev[0], sp[0]), max(prev[1], sp[1])] if prev else [sp[0], sp[1]]
+            elif locus.get("viruses") and isinstance(locus.get("donor"), (list, tuple)) and len(locus["donor"]) == 2:
+                dc = next(iter(locus["viruses"]))
+                sp = locus["donor"]
+                prev = donor_by_chrom.get(dc)
+                donor_by_chrom[dc] = [min(prev[0], sp[0]), max(prev[1], sp[1])] if prev else [sp[0], sp[1]]
+        top_v = viruses.most_common(1)[0][0] if viruses else ""
+        tr_donor = donor_by_chrom.get(top_v) or [min(locus["donor"][0] for locus in members), max(locus["donor"][1] for locus in members)]
         item = {
-            "virus": viruses.most_common(1)[0][0] if viruses else "", "viruses": dict(viruses.most_common()),
+            "virus": top_v, "viruses": dict(viruses.most_common()),
             "chr": each["chr"], "start": each["start"], "stop": each["stop"],
             "samples": sorted(by_samp),
             "loci": [locus["key"] for locus in members],
@@ -438,7 +484,7 @@ def merge_samples(loci, calling=Calling()):
             "discordant": sum(c["discordant"] for c in s_counts),
             "score": sum(locus["score"] for locus in members),
             "confidence": max((locus["confidence"] for locus in members), key=rank.get),
-            "donor": [min(locus["donor"][0] for locus in members), max(locus["donor"][1] for locus in members)],
+            "donor": tr_donor,
             "breakpoint": best_join(joins, calling),
             "joins": joins[:4],
         }

@@ -105,7 +105,7 @@ function insertionColumns(fixed = {}) {
     { key: "pairs", label: "Crossing pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: transfer => { const { v } = transfer, st = statusTag(transfer), ex = extraTags(transfer); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", null, donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span", { class: "d-tags" }, st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
-    { key: "evidence", label: "Evidence", render: ({ v }) => evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : "")), value: ({ v }) => (v.tier || 9) * 1e7 - v.fragments },
+    { key: "evidence", label: "Evidence", render: ({ v }) => (V4_SCHEMA ? evidenceV4(v) : evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : ""))), value: ({ v }) => (V4_SCHEMA ? (DISP_ORDER.indexOf(v.disp) * 10 + (EV_RANK[v.evGrade] || 9)) * 1e7 - v.fragments : (v.tier || 9) * 1e7 - v.fragments) },
     { key: "reads", label: "", render: transfer => h("span", { class: "row-acts" }, h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "Reads"), h("button", { class: "copy-locus", type: "button", title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
@@ -163,7 +163,7 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
         : field === "kind" ? () => KIND_TIPS[f.kind] || "" : null;
       return tipFn && typeof pill?.addEventListener === "function" ? tipOn(pill, tipFn) : pill;
     }),
-    loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, tier: f.tier }) }, "Clear") : null,
+    loose.length > 1 ? h("a", { class: "small", href: at({ ...fixed, ...scopeOf(f) }) }, "Clear") : null,
     found ? h("div", { class: "row end" },
       tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track"),
       tipOn(h("button", { class: "btn quiet", type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
@@ -181,6 +181,48 @@ const mChip = (label, fld, k, cur, base, at, n, o = {}, all) => {
   const tgt = tidy({ ...base, [fld]: fld === "donor" ? nx : all && nx.length === all.length && all.every(x => nx.includes(x)) ? "" : nx.join(",") });
   return chip(label, { href: at(tgt), count: n, current: cur.includes(k), key: `${fld}-${k}`, val: k, ...o, exactCount: o.exactCount !== false && sameFilter(tgt, single) });
 };
+function outcomeChips(filter, at = listHref) {
+  if (!V4_SCHEMA || !GRADED) return levelChips(filter, at);
+  const f = tidy(filter), curD = dispOf(f), curE = evOf(f);
+  const baseD = { ...f, disp: "all", ev: "all", reason: "" };
+  const confF = tidy({ ...f, disp: "pass", ev: "P1,P2", reason: "" });
+  const isConf = curD?.length === 1 && curD[0] === "pass" && curE?.length === 2 && curE[0] === "P1" && curE[1] === "P2";
+  const allD = tidy({ ...f, disp: "all", ev: "all", reason: "" });
+  const dCounts = new Map(DISP_ORDER.map(d => [d, 0]));
+  for (const t of select(baseD)) dCounts.set(t.v.disp, (dCounts.get(t.v.disp) ?? 0) + 1);
+  return h("div", { class: "choice-wrap" },
+    chip("● Confirmatory P1–2", { href: at(confF), count: count(confF), current: isConf, key: "preset-conf", val: "conf", class: "preset", tip: "Default Ageing v2 view: Pass · P1–P2 only (0 primary FPs)" }),
+    h("div", { class: "choice wide-choice", role: "group", "aria-label": "Outcome" }, h("span", { class: "label" }, "Outcome"),
+      chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: "All 6 automated outcomes" }),
+      DISP_ORDER.map(d => {
+        const tgt = tidy({ ...f, disp: d, ev: "all", reason: "" });
+        return chip(DISP_DEF[d][0], { href: at(tgt), count: dCounts.get(d) ?? 0, current: !!curD && curD.includes(d), key: `disp-${d}`, val: d, mark: dispMark(d), tip: [DISP_DEF[d][1], DISP_DEF[d][2]] });
+      })));
+}
+function gradeChips(filter, at = listHref) {
+  if (!V4_SCHEMA || !GRADED) return null;
+  const f = tidy(filter), curE = evOf(f) ?? [], baseE = { ...f, ev: "all" };
+  const gCounts = new Map(EV_ORDER.map(g => [g, 0]));
+  for (const t of select(baseE)) gCounts.set(t.v.evGrade, (gCounts.get(t.v.evGrade) ?? 0) + 1);
+  return h("div", { class: "choice", role: "group", "aria-label": "Grade" }, h("span", { class: "label" }, "Grade"),
+    chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: "All physical evidence grades (P1–P4)" }),
+    EV_ORDER.map(g => mChip(g, "ev", g, curE, f, at, gCounts.get(g) ?? 0, { tip: EV_DEF[g] }, EV_ORDER)));
+}
+function reasonChips(filter, at = listHref) {
+  if (!V4_SCHEMA || !GRADED) return t5Chips(filter, at);
+  const f = tidy(filter), ds = dispOf(f);
+  if (!ds || ds.length !== 1 || ds[0] === "pass") return null;
+  const baseR = { ...f, reason: "" }, rows = select(baseR);
+  if (!rows.length && !f.reason) return null;
+  const rCounts = new Map();
+  for (const t of rows) for (const r of t.v.dispReasons) rCounts.set(r, (rCounts.get(r) ?? 0) + 1);
+  const keys = [...rCounts.keys()].sort((a, b) => (rCounts.get(b) ?? 0) - (rCounts.get(a) ?? 0));
+  if (!keys.length) return null;
+  const cur = curOf(f.reason);
+  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Reason" }, h("span", { class: "label" }, "Reason"),
+    chip("All", { href: at(baseR), count: rows.length, current: !f.reason, key: "reason-", val: "" }),
+    keys.map(k => mChip(REASON_LABEL[k] ?? k.replaceAll("_", " "), "reason", k, cur, baseR, at, rCounts.get(k) ?? 0, {}, keys)));
+}
 function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
   const f = tidy(filter), cur = f.tier === "all" ? [] : (tiersOf(f) ?? []).map(String), allC = tidy({ ...f, tier: "all" });
@@ -339,7 +381,7 @@ const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PRO
 const tsdChips = (f, at = listHref, list = "insertions") => facetChips(TRANSFERS.length > 0, "TSD & ends", "tsd", TSD_ORDER, TSD_LABEL, TSD_TIPS, f, at, list, (t, k) => t.v.tsdEnds === k, () => true);
 function filterBar(filter, { at = listHref } = {}) {
   const f = tidy(filter);
-  return h("div", { class: "filters filters-2col" }, levelChips(f, at), t5Chips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
+  return h("div", { class: "filters filters-2col" }, outcomeChips(f, at), gradeChips(f, at), reasonChips(f, at), kindChips(f, at), donorChips(f, at), ageChips(f, at), sampleGroupChips(f, at), modChips(f, at), ctxChips(f, at), proofChips(f, at), tsdChips(f, at),
     h("div", { class: "menus line finder" }, moreFilters(f, at), searchField(f, at)));
 }
 
@@ -350,8 +392,8 @@ function headline() {
   const rows = select({}), nS = unique(rows.flatMap(t => t.v.samples)).length, done = SAMPLES.filter(s => stageOf(s) === "done").length;
   const partial = done > 0 && done < SAMPLES.length, denom = partial ? done : SAMPLES.length, word = partial ? "processed sample" : "sample";
   const where = denom === 1 ? `in 1 ${word}` : `in ${number(nS)} of ${plural(denom, word)}`;
-  if (!rows.length) return TRANSFERS.length ? "No clean biological insertion found" : "No putative insertion found";
-  const k = MAIN?.[0] === 3 ? "moderate" : MAIN?.[0] === 4 ? "low-support" : "putative";
+  if (!rows.length) return TRANSFERS.length ? "No passing biological insertion found" : "No putative insertion found";
+  const k = V4_SCHEMA ? (MAIN_EV === "P1,P2" ? "confirmatory" : MAIN_DISP === "pass" ? "passing" : "sub-threshold") : (MAIN?.[0] === 3 ? "moderate" : MAIN?.[0] === 4 ? "low-support" : "putative");
   return `${number(rows.length)} ${k} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
 function datasetLine() {
@@ -366,9 +408,13 @@ function datasetLine() {
 
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div", { class: "stack" });
+  const subTxt = V4_SCHEMA
+    ? (MAIN_DISP === "pass" && MAIN_EV === "P1,P2" ? "Default: Confirmatory (Pass · P1–P2). Switch Outcome above to browse P3, Sub-threshold, Ambiguous, Compartment, Control, or Artifact."
+      : MAIN_DISP === "sub_threshold" ? "No passing call found; showing Sub-threshold calls (Artifact & Control stay hidden)." : null)
+    : (MAIN?.[0] === 3 ? "No Tier 1–2 call found; showing Tier 3 · Moderate calls."
+      : MAIN?.[0] === 4 ? "No Tier 1–3 call found; showing Tier 4 · Low clean calls (Tier 5 · Blocked stays hidden)." : null);
   root.append(h("div", { class: "answer" }, h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),
-    MAIN?.[0] === 3 ? h("p", { class: "sub" }, "No Tier 1–2 call found; showing Tier 3 · Moderate calls.")
-      : MAIN?.[0] === 4 ? h("p", { class: "sub" }, "No Tier 1–3 call found; showing Tier 4 · Low clean calls (Tier 5 · Blocked stays hidden).") : null));
+    subTxt ? h("p", { class: "sub" }, subTxt) : null));
   const warn = notices({ overview: true });
   if (warn) root.append(warn);
   if (TRANSFERS.length) {

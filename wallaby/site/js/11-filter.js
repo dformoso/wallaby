@@ -1,6 +1,7 @@
 // 11-filter: single URL-backed filter applied by select(); every list count is count() (verified by 90-check.js).
 
-let MAIN = [1, 2]; // the evidence levels that a list shows when none is asked for
+let MAIN = [1, 2]; // legacy 5-tier default
+let MAIN_DISP = "", MAIN_EV = ""; // V4 2-axis default ("pass" & "P1,P2" when confirmatory calls exist)
 const kept = new Map(); // what select() has worked out, until the document changes
 let byDonor = new Map(), bySample = new Map();
 let MAIN_TOTAL = 0, DONOR_MAIN_COUNTS = new Map(), GENE_MAIN_COUNTS = new Map(), SAMPLE_MAIN_COUNTS = new Map(), FAMILY_COUNTS = new Map();
@@ -8,7 +9,14 @@ let MAIN_TOTAL = 0, DONOR_MAIN_COUNTS = new Map(), GENE_MAIN_COUNTS = new Map(),
 function resetLists() {
   kept.clear();
   const have = tier => TRANSFERS.some(transfer => transfer.v.tier === tier);
-  MAIN = !GRADED ? null : (have(1) || have(2)) ? [1, 2] : have(3) ? [3] : have(4) ? [4] : [1, 2]; // fallback 3 -> 4, never auto-opens Tier 5 (Blocked)
+  const havePass = (g) => TRANSFERS.some(t => t.v.disp === "pass" && (!g || g.includes(t.v.evGrade)));
+  MAIN = !GRADED ? null : (have(1) || have(2)) ? [1, 2] : have(3) ? [3] : have(4) ? [4] : [1, 2];
+  if (V4_SCHEMA && GRADED) {
+    if (havePass(["P1", "P2"])) { MAIN_DISP = "pass"; MAIN_EV = "P1,P2"; }
+    else if (havePass()) { MAIN_DISP = "pass"; MAIN_EV = ""; }
+    else if (TRANSFERS.some(t => t.v.disp === "sub_threshold")) { MAIN_DISP = "sub_threshold"; MAIN_EV = ""; }
+    else { MAIN_DISP = "pass"; MAIN_EV = "P1,P2"; }
+  } else { MAIN_DISP = ""; MAIN_EV = ""; }
   byDonor = new Map();
   bySample = new Map();
   MAIN_TOTAL = 0;
@@ -17,7 +25,7 @@ function resetLists() {
   SAMPLE_MAIN_COUNTS = new Map();
   FAMILY_COUNTS = new Map();
   for (const transfer of TRANSFERS) {
-    const v = transfer.v, isMain = !MAIN || MAIN.includes(v.tier);
+    const v = transfer.v, isMain = V4_SCHEMA ? ((!MAIN_DISP || v.disp === MAIN_DISP) && (!MAIN_EV || MAIN_EV.split(",").includes(v.evGrade))) : (!MAIN || MAIN.includes(v.tier));
     if (isMain) MAIN_TOTAL++;
     let dList = byDonor.get(v.donor);
     if (!dList) { dList = []; byDonor.set(v.donor, dList); }
@@ -45,8 +53,10 @@ function resetLists() {
 
 // ---------- The filter ----------
 
-const NO_FILTER = { tier: "", t5: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", tsd: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "" };
+const NO_FILTER = { tier: "", t5: "", disp: "", ev: "", reason: "", kind: "", family: "", donor: [], sample: "", group: "", age: "", mod: "", ctx: "", proof: "", tsd: "", chr: "", where: "", gene: "", region: "", source: "", comp: "", caution: "", shared: false, q: "" };
 const FIELDS = Object.keys(NO_FILTER);
+const dispOf = f => (!V4_SCHEMA || !GRADED ? null : f.disp === "all" ? null : f.disp ? f.disp.split(",") : MAIN_DISP ? MAIN_DISP.split(",") : null);
+const evOf = f => (!V4_SCHEMA || !GRADED ? null : f.ev === "all" ? null : f.ev ? f.ev.split(",") : (!f.disp || f.disp === MAIN_DISP) && MAIN_EV ? MAIN_EV.split(",") : null);
 
 // Canonical filter shape for equality comparison
 const cleanKindFilter = r => {
@@ -57,13 +67,38 @@ const kindMatches = (k, w) => !w || String(w).split(",").some(x => (x === "bio" 
 const kindBioFirst = k => !k || k === "bio" || k.split(",").some(isBioKind);
 function tidy(filter = {}) {
   const f = { ...NO_FILTER, ...filter };
-  const asked = String(f.tier ?? "");
-  if (asked !== "all") {
-    const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 5)).sort();
-    f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 5 ? "all" : String(tiers);
-  } else f.tier = GRADED ? "all" : "";
-  f.t5 = cleanCsv(f.t5, T5_BUCKETS.map(b => b[0]), T5_BUCKETS.map(b => b[0]));
-  if (GRADED && f.t5) { const ts = tiersOf(f); if (ts && !ts.includes(5)) f.t5 = ""; }
+  if (V4_SCHEMA && GRADED) {
+    let rawD = String(f.disp ?? "").trim(), rawE = String(f.ev ?? "").trim();
+    const legT = String(f.tier ?? "").trim(), legT5 = String(f.t5 ?? "").trim();
+    if (!rawD && !rawE && (legT || legT5)) {
+      if (legT === "all") { rawD = "all"; rawE = "all"; }
+      else if (legT === "1,2" || legT === "1" || legT === "2" || legT === "3") { rawD = "pass"; rawE = legT.split(",").map(n => `P${n}`).join(","); }
+      else if (legT === "4") { rawD = "sub_threshold"; rawE = "all"; }
+      else if (legT === "5") { rawD = legT5 === "decoy" ? "control" : legT5 === "compartment" ? "compartment" : legT5 === "artifact" ? "artifact" : "control,compartment,ambiguous,artifact"; rawE = "all"; }
+    }
+    if (rawD === "all") f.disp = "all";
+    else {
+      const ds = unique(rawD.split(",").filter(d => DISP_ORDER.includes(d))).sort((a, b) => DISP_ORDER.indexOf(a) - DISP_ORDER.indexOf(b));
+      f.disp = !ds.length || ds.join(",") === MAIN_DISP ? "" : ds.length === DISP_ORDER.length ? "all" : ds.join(",");
+    }
+    if (rawE === "all") f.ev = (!f.disp && MAIN_EV) ? "all" : "";
+    else {
+      const es = unique(rawE.split(",").map(s => s.toUpperCase()).filter(g => EV_ORDER.includes(g))).sort((a, b) => EV_ORDER.indexOf(a) - EV_ORDER.indexOf(b));
+      const sameDef = !f.disp && es.join(",") === MAIN_EV;
+      f.ev = !es.length || sameDef ? "" : es.length === EV_ORDER.length ? (!f.disp && MAIN_EV ? "all" : "") : es.join(",");
+    }
+    f.reason = String(f.reason ?? "").split(",").filter(Boolean).sort().join(",");
+    f.tier = ""; f.t5 = "";
+  } else {
+    const asked = String(f.tier ?? "");
+    if (asked !== "all") {
+      const tiers = unique(asked.split(",").map(Number).filter(tier => tier >= 1 && tier <= 5)).sort();
+      f.tier = !GRADED || !tiers.length || String(tiers) === String(MAIN) ? "" : tiers.length === 5 ? "all" : String(tiers);
+    } else f.tier = GRADED ? "all" : "";
+    f.t5 = cleanCsv(f.t5, T5_BUCKETS.map(b => b[0]), T5_BUCKETS.map(b => b[0]));
+    if (GRADED && f.t5) { const ts = tiersOf(f); if (ts && !ts.includes(5)) f.t5 = ""; }
+    f.disp = ""; f.ev = ""; f.reason = "";
+  }
   f.kind = cleanKindFilter(f.kind);
   f.family = String(f.family ?? "").trim();
   f.donor = MULTI ? unique([f.donor].flat().filter(Boolean)).sort((a, b) => (CONTIG.get(a)?.index ?? 1e9) - (CONTIG.get(b)?.index ?? 1e9)) : [];
@@ -79,11 +114,11 @@ function tidy(filter = {}) {
   f.q = (f.q ?? "").trim();
   return f;
 }
-// Filter parsed from URL query (unknown names preserved so list stays empty)
+// Filter parsed from URL query (supports V4 ?disp=/?ev=/?reason=, preserves ?proof=, and aliases legacy ?tier=/?weaker=1/?t5=/?held=1)
 function filterFrom(query) {
   const get = (...names) => names.map(name => query.get(name)).find(value => value) ?? "";
   return tidy({
-    tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), t5: get("t5"), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
+    tier: get("tier") || (query.get("weaker") === "1" ? "all" : ""), t5: get("t5"), disp: get("disp"), ev: get("ev"), reason: get("reason"), kind: get("kind"), family: get("family"), donor: [...query.getAll("donor"), ...query.getAll("virus")].map(key => donorFromKey(key) ?? key),
     sample: get("sample"), group: get("group"), age: get("age"), mod: get("mod"), ctx: get("ctx"), proof: get("proof"), tsd: get("tsd"), chr: get("chr"), where: get("where"), gene: get("gene"), region: get("region"), source: get("source"), comp: get("comp"), caution: get("caution") || (query.get("flags") === "1" ? "any" : query.get("held") === "1" ? "held" : ""), shared: get("shared", "multi") === "1", q: get("q"),
   });
 }
@@ -92,18 +127,22 @@ function askOf(filter) {
   const f = tidy(filter);
   return { ...f, donor: f.donor.map(donorKey) };
 }
+const scopeOf = f => (V4_SCHEMA ? { disp: f.disp, ev: f.ev } : { tier: f.tier });
 const sameFilter = (a, b) => address("", askOf(a)) === address("", askOf(b));
 const listHref = filter => address("insertions", askOf(filter));
-const placesHref = filter => address("places", askOf({ ...filter, tier: "" }));
-const without = (filter, field) => ({ ...filter, [field]: field === "tier" ? "all" : NO_FILTER[field] });
-const tiersOf = filter => (filter.tier === "all" ? null : filter.tier ? filter.tier.split(",").map(Number) : MAIN); // null: every level
+const placesHref = filter => address("places", askOf({ ...filter, tier: "", disp: "", ev: "", reason: "" }));
+const without = (filter, field) => ({ ...filter, [field]: field === "tier" || field === "disp" || field === "ev" ? "all" : NO_FILTER[field] });
+const tiersOf = filter => (V4_SCHEMA ? null : (filter.tier === "all" ? null : filter.tier ? filter.tier.split(",").map(Number) : MAIN)); // null: every level
 
 // ---------- What passes it ----------
 
 // One test for each field; null where the field asks nothing
 const TESTS = {
-  tier: f => { const tiers = tiersOf(f); return tiers && (transfer => tiers.includes(transfer.v.tier)); },
-  t5: f => (!f.t5 ? null : transfer => csvMatches(transfer.v.t5Bucket, f.t5)),
+  tier: f => { if (V4_SCHEMA) return null; const tiers = tiersOf(f); return tiers && (transfer => tiers.includes(transfer.v.tier)); },
+  t5: f => (V4_SCHEMA || !f.t5 ? null : transfer => csvMatches(transfer.v.t5Bucket, f.t5)),
+  disp: f => { const ds = dispOf(f); return ds && (t => ds.includes(t.v.disp)); },
+  ev: f => { const es = evOf(f); return es && (t => es.includes(t.v.evGrade)); },
+  reason: f => (!V4_SCHEMA || !f.reason ? null : t => f.reason.split(",").some(r => t.v.dispReasons.includes(r))),
   kind: f => (!f.kind ? null : transfer => kindMatches(CONTIG.get(transfer.v.donor)?.kind, f.kind)),
   family: f => (!f.family ? null : transfer => donorFamily(transfer.v.donor).toLowerCase() === f.family.toLowerCase()),
   donor: f => (f.donor.length ? transfer => f.donor.includes(transfer.v.donor) : null),
@@ -173,19 +212,27 @@ function selectPlaces(filter) {
 
 // ---------- The filter in words ----------
 
-const CAUTIONS = { // short names of the engine's cautions, whose full text is on the page of an insertion
-  unresolved: "exact base not known", single_fragment: "one fragment only", one_sided: "one end found", duplicates: "PCR duplicates (>4×)", low_uniqueness: "reads fit other places too", shared_junction: "same join in several samples",
+const CAUTIONS = {
+  unresolved: "exact base not known", single_fragment: "one fragment only", one_sided: "one end found", duplicates: "PCR duplicates (>4×)", low_uniqueness: "reads fit elsewhere", shared_junction: "same join in several samples",
   could_be_chance: "could be chance", short_overhang: "short overhang (<35 bp)", shared_donor_end: "same donor end elsewhere",
-  short_mates: "mates <30 bp (unverified)", donor_absent: "low donor reads in sample", // the engine's checks of its first two tiers (since 2026-12-25); short_overhang is one too: the join is not read through on its own
+  short_mates: "mates <30 bp (unverified)", donor_absent: "low donor reads in sample",
   lab_vector: "lab vector / plasmid", strand_bias: "strand imbalance", organism_background: "kitome / reagent DNA",
   known_human_te_site: "known human TE site", negative_control: "negative control", numt_paralog: "human mitochondrial pseudogene (NUMT)",
   mitochondrial: "mitochondrial DNA", unplaced_contig: "unplaced / decoy scaffold", masked_patch: "donor–host–donor patch",
-  clipped_mates: "double-clipped short mates", short_n_donor: "short N-heavy donor", flora_chimera_risk: "expected flora chimera risk",
-  contig_unverified: "unverified ref-free contig", long_homology_cap: "excessive homology (>20 bp)", chimera_dup: "single-start PCR chimera",
-  index_hop_veto: "index-hopping veto", lab_tool_risk: "lab-tool / plasmid risk", ch_cancer_driver: "clonal hematopoiesis driver",
+  clipped_mates: "double-clipped short mates", short_n_donor: "short N-heavy donor", flora_chimera_risk: "flora chimera risk",
+  contig_unverified: "unverified contig", long_homology_cap: "homology >20 bp", chimera_dup: "PCR chimera",
+  index_hop_veto: "index-hop veto", lab_tool_risk: "lab-tool / plasmid risk", ch_cancer_driver: "CH driver gene",
 };
 const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {
+  if (V4_SCHEMA) {
+    if (!GRADED) return "";
+    const ds = dispOf(filter), es = evOf(filter);
+    const dTxt = !ds ? "all outcomes" : ds.length === 1 ? (DISP_DEF[ds[0]]?.[1] ?? ds[0]) : listOf(ds.map(d => DISP_DEF[d]?.[0] ?? d));
+    if (!es) return dTxt;
+    if (ds?.length === 1 && ds[0] === "pass" && es.length === 2 && es[0] === "P1" && es[1] === "P2") return "Confirmatory (Pass · P1–2)";
+    return `${dTxt} · ${es.join(",")}`;
+  }
   const tiers = tiersOf(filter);
   if (!tiers) return GRADED ? "every evidence level" : "";
   if (tiers.length === 2 && tiers[0] === 1 && tiers[1] === 2) return "Tier 1–2 (Complete + Strong)";
@@ -195,11 +242,12 @@ function tierWords(filter) {
 // Label with noun, e.g. "confirmed and probable insertions"
 function levelled(filter, found = 2) {
   const words = tierWords(filter), noun = found === 1 ? "insertion" : "insertions";
-  return !GRADED ? `putative ${noun}` : !tiersOf(filter) ? `${noun} of ${found === 1 ? "any" : "every"} evidence level` : `${found === 1 ? words.replace(" and ", " or ") : words} ${noun}`;
+  return !GRADED ? `putative ${noun}` : (!V4_SCHEMA && !tiersOf(filter)) ? `${noun} of ${found === 1 ? "any" : "every"} evidence level` : `${found === 1 ? words.replace(" and ", " or ") : words} ${noun}`;
 }
 // What a filter asks beyond the evidence level, one entry for each field: {field, text}
 function conditions(filter) {
   const f = tidy(filter), out = [], put = (field, text) => out.push({ field, text });
+  if (V4_SCHEMA && f.reason) put("reason", listOf(f.reason.split(",").map(r => REASON_LABEL[r] ?? r), 4));
   if (f.t5) put("t5", listOf(f.t5.split(",").map(k => T5_BUCKETS.find(b => b[0] === k)?.[1] ?? k), 4));
   if (f.kind) put("kind", f.kind === "bio" ? "biological only" : listOf(f.kind.split(",").map(k => kindName(k).toLowerCase()), 4));
   if (f.family) put("family", `family ${f.family}`);
@@ -226,8 +274,13 @@ function conditions(filter) {
 // The choices of evidence level, as filters: what the page opens with, each level, and everything
 function tierChoices(filter) {
   if (!GRADED) return [];
-  const choices = [...(MAIN.length > 1 ? [String(MAIN)] : []), "1", "2", "3", "4", "5", "all"].map(tier => tidy({ ...filter, tier }));
   const now = tidy(filter);
+  if (V4_SCHEMA) {
+    const choices = [tidy({ ...filter, disp: "pass", ev: "P1,P2", reason: "" }), ...DISP_ORDER.map(d => tidy({ ...filter, disp: d, ev: "all", reason: "" })), tidy({ ...filter, disp: "all", ev: "all", reason: "" })];
+    if (!choices.some(c => sameFilter(c, now))) choices.splice(-1, 0, now);
+    return choices;
+  }
+  const choices = [...(MAIN.length > 1 ? [String(MAIN)] : []), "1", "2", "3", "4", "5", "all"].map(tier => tidy({ ...filter, tier }));
   if (!choices.some(choice => choice.tier === now.tier)) choices.splice(-1, 0, now); // an address can ask for levels that no chip stands for: then that choice gets a chip
   return choices;
 }
@@ -293,11 +346,19 @@ function donorChoices(filter, list = "insertions") {
 // Nearby non-empty filters for empty-state suggestions
 function waysOut(filter, fixed = {}) {
   const f = tidy(filter), ways = [], put = (other, text) => { const found = count(other); if (found && !ways.some(way => sameFilter(way.filter, other))) ways.push({ filter: tidy(other), count: found, text: text(found) }); };
-  const tiers = tiersOf(f), loose = conditions(f).filter(({ field }) => !(field in fixed));
-  if (tiers) for (const tier of [1, 2, 3, 4, 5]) if (!tiers.includes(tier)) put({ ...f, tier: String(tier) }, found => `${number(found)} ${tierWord(tier)}`);
-  if (ways.length) return ways; // the same question has an answer at another level: that is the nearest
+  const loose = conditions(f).filter(({ field }) => !(field in fixed));
+  if (V4_SCHEMA) {
+    const ds = dispOf(f);
+    if (ds) for (const d of DISP_ORDER) if (!ds.includes(d)) put({ ...f, disp: d, ev: "all", reason: "" }, n => `${number(n)} ${DISP_DEF[d][1]}`);
+    if (f.ev !== "all") put({ ...f, ev: "all" }, n => `${number(n)} at any grade (P1–P4)`);
+    if (ways.length) return ways;
+  } else {
+    const tiers = tiersOf(f);
+    if (tiers) for (const tier of [1, 2, 3, 4, 5]) if (!tiers.includes(tier)) put({ ...f, tier: String(tier) }, found => `${number(found)} ${tierWord(tier)}`);
+    if (ways.length) return ways; // the same question has an answer at another level: that is the nearest
+  }
   for (const { field, text } of loose) put(without(f, field), found => `${number(found)} without the condition ${text}`);
-  if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), tier: "all" }, found => `${number(found)} of any evidence level without the condition ${text}`);
-  put(fixed, found => `all ${number(found)} ${tierWords({ tier: "" })}`);
+  if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), ...(V4_SCHEMA ? { disp: "all", ev: "all" } : { tier: "all" }) }, found => `${number(found)} of any outcome without the condition ${text}`);
+  put(fixed, found => `all ${number(found)} ${tierWords({})}`);
   return ways;
 }

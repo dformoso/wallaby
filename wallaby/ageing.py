@@ -389,8 +389,13 @@ def _has_nonlabel_hard_artifact(tr, contig=None):
 
 
 def _is_tier12_nonviral_bio(tr, contig=None):
-    """Top high-confidence biological tiers (1 or 2), non-viral foreign, excluding artifacts/lab tools/NUMTs."""
-    if (tr.get("tier") or 5) > 2:
+    """Top high-confidence biological calls (V4: Pass P1-2 + coh_sig; legacy: Tier 1-2), non-viral foreign, excl. artifacts/lab tools/NUMTs."""
+    if tr.get("disposition"):
+        if tr.get("disposition") != "pass" or tr.get("ev_grade") not in ("P1", "P2"):
+            return False
+        if tr.get("coh_sig") is False:
+            return False
+    elif (tr.get("tier") or 5) > 2:
         return False
     if tr.get("mechanism_class") in ("chimera_artifact", "human_paralog"):
         return False
@@ -401,6 +406,47 @@ def _is_tier12_nonviral_bio(tr, contig=None):
     c = contig or {}
     ck = canonical_kind(c.get("kind"), c.get("info"))
     return ck in NONVIRAL_FOREIGN_KINDS
+
+
+def _spearman_rho(xs, ys):
+    """Stdlib Spearman rank correlation (returns None if <5 pairs or constant)."""
+    n = len(xs)
+    if n < 5 or len(ys) != n:
+        return None
+    def _ranks(vals):
+        order = sorted(range(n), key=vals.__getitem__)
+        out = [0.0] * n
+        i = 0
+        while i < n:
+            j = i
+            while j + 1 < n and vals[order[j + 1]] == vals[order[i]]:
+                j += 1
+            r = (i + j) / 2.0 + 1.0
+            for k in range(i, j + 1):
+                out[order[k]] = r
+            i = j + 1
+        return out
+    rx, ry = _ranks(xs), _ranks(ys)
+    mx, my = sum(rx) / n, sum(ry) / n
+    num = sum((rx[i] - mx) * (ry[i] - my) for i in range(n))
+    dx = math.sqrt(sum((rx[i] - mx) ** 2 for i in range(n)))
+    dy = math.sqrt(sum((ry[i] - my) ** 2 for i in range(n)))
+    if dx == 0.0 or dy == 0.0:
+        return None
+    return round(num / (dx * dy), 3)
+
+
+def _batch_age_confounds(samples):
+    """Checks |Spearman(age, QC)| > 0.4 on aged done non-control samples (warning flag for exploratory summaries)."""
+    aged = [s for s in samples if _is_done_sample(s) and not _is_control_sample(s) and _sample_age(s) is not None]
+    out = {}
+    for metric in ("q30", "alone", "insert_peak", "duplication"):
+        pairs = [(_sample_age(s), s.get(metric)) for s in aged if isinstance(s.get(metric), (int, float)) and not isinstance(s.get(metric), bool)]
+        if len(pairs) >= 5:
+            rho = _spearman_rho([p[0] for p in pairs], [float(p[1]) for p in pairs])
+            if rho is not None and abs(rho) > 0.4:
+                out[metric] = rho
+    return out
 
 
 def stratified_poisson_score_test(strata_donors, seed=42, max_exact_perms=2500, n_mc_perms=2000):
@@ -784,7 +830,7 @@ def _compute_slice_kpis(
         tr_samples = tr.get("samples") or []
 
         # Label-blind negative-control alarm (non-vector archaea/decoys passing raw_tier <= 2)
-        if _is_nonvector_neg_ctrl(tr, c) and not _has_nonlabel_hard_artifact(tr, c) and _raw_tier_of(tr) <= 2:
+        if _is_nonvector_neg_ctrl(tr, c) and not _has_nonlabel_hard_artifact(tr, c) and _raw_tier_of(tr) <= 2 and tr.get("coh_sig") is not False:
             nc_nonctrl = [sn for sn in tr_samples if sn in nonctrl_done_names]
             if nc_nonctrl:
                 neg_ctrl_raw_k += 1
@@ -1446,8 +1492,14 @@ def compute_ageing(doc, target_n_eff_70=600.0):
     f_nonviral = 0
     f_sc_aged = 0
     f_denovo = 0
+    below_cohort_fwer = 0
     for tr in transfers:
-        if (tr.get("tier") or 5) <= 2:
+        is_p12 = (tr.get("disposition") == "pass" and tr.get("ev_grade") in ("P1", "P2")) if tr.get("disposition") else ((tr.get("tier") or 5) <= 2)
+        if is_p12:
+            if tr.get("disposition") == "pass" and tr.get("coh_sig") is False:
+                if any(sn in sc_aged_names for sn in (tr.get("samples") or [])):
+                    below_cohort_fwer += 1
+                continue
             f_tier12 += 1
             c = by_contig.get(tr.get("virus") or "") or {}
             if _is_tier12_nonviral_bio(tr, c):
@@ -1457,6 +1509,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
                     if not _is_cross_donor_shared(tr, all_sample_by_name):
                         f_denovo += 1
     funnel = [f_total, f_tier12, f_nonviral, f_sc_aged, f_denovo]
+    batch_age_confound = _batch_age_confounds(samples)
 
     # Power curve points on log-spaced n_eff_70
     grid = [1, 2, 5, 10, 20, 36, 60, 100, 150, 250, 353, 500, 600, 800, 1000, 1500, 2000]
@@ -1563,6 +1616,8 @@ def compute_ageing(doc, target_n_eff_70=600.0):
         "calibration": cal,
         "kpis": kpis,
         "funnel": funnel,
+        "below_cohort_fwer": below_cohort_fwer,
+        **({"batch_age_confound": batch_age_confound} if batch_age_confound else {}),
         "bulk_lane": bulk_lane,
         "study_coverage": study_coverage,
         "slices": slices,

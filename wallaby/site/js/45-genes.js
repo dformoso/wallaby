@@ -23,7 +23,7 @@ function hotspotsOf(filter) {
 }
 
 // What these two pages can be asked: the evidence level, category, family, donor and sample
-const ofMap = filter => tidy({ tier: filter.tier, kind: filter.kind, family: filter.family, donor: filter.donor, sample: filter.sample, tsd: filter.tsd });
+const ofMap = filter => tidy({ ...scopeOf(filter), kind: filter.kind, family: filter.family, donor: filter.donor, sample: filter.sample, tsd: filter.tsd });
 const mapFilters = (filter, at, list) => h("div", { class: "filters" }, kindChips(filter, at, list), donorChips(filter, at, list), tsdChips(filter, at, list), SAMPLES.length > 1 ? h("div", { class: "menus line" }, fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), filter, at, list)) : null);
 
 function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
@@ -139,12 +139,12 @@ function viewGene(route) {
   const gInfo = geneInfoOf(sym);
   const idParts = [gInfo?.ncbi ? `NCBI Gene ${gInfo.ncbi}` : "", gInfo?.ensembl ? `Ensembl ${gInfo.ensembl}` : ""].filter(Boolean);
   const shown = select(filter), maxS = Math.max(1, top(shown.map(t => t.v.nsamples)));
-  root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("genes", { tier: askOf(filter).tier }) }, icon("left"), "All genes hit")),
+  root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("genes", scopeOf(filter)) }, icon("left"), "All genes hit")),
     h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Gene ", hTip(sym, () => geneHoverLines(sym, { link: false }))),
       h("p", { class: "sub" }, [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p", { class: "sub small" }, gInfo.group) : null,
       idParts.length ? h("p", { class: "sub small" }, idParts.join(" · ")) : null),
-    h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),
+    h("div", { class: "filters" }, outcomeChips(filter, at), gradeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),
     shown.length ? chart("gene-map", `Insertions along ${sym}`, { draw: host => geneLollipop(host, sym, shown), legend: levelLegend(h("span", null, `height = samples (1–${number(maxS)})`)) }) : null,
     listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_ }));
   return finish(`Gene ${name}`, root, "genes");

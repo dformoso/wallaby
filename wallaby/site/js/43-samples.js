@@ -1,6 +1,6 @@
 // 43-samples: sample holdings, shared insertions, matrix, and sample page.
 
-const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age, mod: filter.mod, ctx: filter.ctx }); // what a page of totals can be asked
+const ofPage = filter => tidy({ ...scopeOf(filter), kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age, mod: filter.mod, ctx: filter.ctx }); // what a page of totals can be asked
 
 function sentinelBlock(sample) {
   const sen = sample?.sentinel, sb = sentinelBadge(sample);
@@ -251,7 +251,7 @@ function viewSample(route) {
   fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
     h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, hTip(name, () => sampleHoverLines(sample))), h("p", { class: "sub" }, sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, sampleModalityTag(sample) ? [sampleModalityTag(sample), " "] : null, sampleContextTag(sample) ? [sampleContextTag(sample), " · "] : null, [sample.study ? hTip(`Study ${sample.study}`, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : null, sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : null, formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : null, sample.sequenced ? `${number(sample.sequenced)} pairs` : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "QC →")] : null), sampleDonorFacts(sample) ? h("p", { class: "sub small" }, sampleDonorFacts(sample)) : null, sample.description ? h("p", { class: "sub small" }, sample.description) : null), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(name, root, "samples");
-  root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, "Putative insertions"), h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
+  root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", null, "Putative insertions"), h("div", { class: "filters" }, outcomeChips(filter, at), gradeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4, 5].filter(tier => own[tier]);
   if (SAMPLES.length > 1 && mine.length) root.append(h("p", { class: "note" }, tipOn(h("span", { class: "tipq", tabindex: "0" }, "From this sample alone"), "Listed levels pool reads across samples; this shows tiers from this sample alone."), `: ${mine.map(tier => `${number(own[tier])} ${tierWord(tier)}`).join(", ")}.`));
   if (MULTI) root.append(donorsHere(sample, filter));
@@ -266,7 +266,7 @@ const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sampl
 // The donors that this sample has reads of: joined to human or only there
 function donorsHere(sample, filter) {
   const foundByDonor = new Map();
-  for (const transfer of select({ tier: filter.tier, sample: sample.name })) {
+  for (const transfer of select({ ...scopeOf(filter), sample: sample.name })) {
     foundByDonor.set(transfer.v.donor, (foundByDonor.get(transfer.v.donor) ?? 0) + 1);
   }
   const sReads = SAMPLE_READS.get(sample.name);
@@ -280,7 +280,7 @@ function donorsHere(sample, filter) {
   rows.sort((a, b) => b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   return block("Donors in sample", { id: "donors-here" }, sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, donorShortLabel(row.contig.name, 36)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
-    { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tallyLink(row.found, { tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
+    { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tallyLink(row.found, { ...scopeOf(filter), sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
     { key: "reads", label: "Reads", numeric: true, render: row => readsCell(row.contig.name, sample.name), value: row => row.reads?.reads ?? 0 },
     { key: "rate", label: "RPM", numeric: true, tip: "Donor DNA in this sample (reads / million, depth-adjusted)", render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
   ], rows, { id: "donors-here-table", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));

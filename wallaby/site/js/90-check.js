@@ -10,10 +10,11 @@ let plainNumbers = []; // the numbers written into the page for a reader without
 function readPrelude() { plainNumbers = [...document.querySelectorAll("#prelude [data-plain]")].map(node => ({ ask: node.dataset.plain, value: Number(node.textContent.replace(/[^\d]/g, "")) })); }
 
 // What the document itself says of an insertion, without the page's own working out
-function rawRow(transfer) { const n = Number(transfer.tier) || 0, tier = AUTO_TIER5 && transfer.v ? transfer.v.tier : n === 5 ? 5 : n && transfer.significant === false ? 4 : n; return { tier, t5: transfer.v?.t5Bucket ?? "", kind: CONTIG.get(transfer.virus)?.kind ?? "", family: donorFamily(transfer.virus), donor: transfer.virus || transfer.breakpoint?.donor_chrom || transfer.joins?.find(j => j.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "", samples: transfer.samples ?? [], chr: transfer.chr, where: transfer.where ?? "", genes: (transfer.genes ?? "").split(", "), source: transfer.source === "assembled" ? "assembled" : "library", comp: transfer.compartment === "mitochondrial" || MITOCHONDRIAL.test(transfer.chr ?? "") ? "mitochondrial" : "nuclear", flags: [...(transfer.flags ?? []).map(flag => flag.code), ...(transfer.v?.autoFlags ?? []), ...(transfer.v?.checks.codes ?? [])] }; } // the cautions that the checks add (13-checks.js) are the page's own, and the lists ask for them like the engine's
+function rawRow(transfer) { const n = Number(transfer.tier) || 0, tier = n === 5 ? 5 : n && transfer.significant === false ? 4 : n; return { tier, disp: transfer.v?.disp ?? "", ev: transfer.v?.evGrade ?? "", reason: transfer.v?.dispReasons ?? [], t5: transfer.v?.t5Bucket ?? "", kind: CONTIG.get(transfer.virus)?.kind ?? "", family: donorFamily(transfer.virus), donor: transfer.virus || transfer.breakpoint?.donor_chrom || transfer.joins?.find(j => j.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "", samples: transfer.samples ?? [], chr: transfer.chr, where: transfer.where ?? "", genes: (transfer.genes ?? "").split(", "), source: transfer.source === "assembled" ? "assembled" : "library", comp: transfer.compartment === "mitochondrial" || MITOCHONDRIAL.test(transfer.chr ?? "") ? "mitochondrial" : "nuclear", flags: [...(transfer.flags ?? []).map(flag => flag.code), ...(transfer.v?.checks.codes ?? [])] }; } // the cautions that the checks add (13-checks.js) are the page's own, and the lists ask for them like the engine's
 function belongs(transfer, f) {
-  const raw = rawRow(transfer), tiers = f.tier === "all" || !GRADED ? null : f.tier ? f.tier.split(",").map(Number) : MAIN;
-  return (!tiers || tiers.includes(raw.tier)) && (!f.t5 || csvMatches(raw.t5, f.t5)) && kindMatches(raw.kind, f.kind) && (!f.family || raw.family.toLowerCase() === f.family.toLowerCase()) && (!f.donor.length || f.donor.includes(raw.donor)) && (!f.sample || raw.samples.includes(f.sample)) && (!f.group || raw.samples.some(name => sampleGroupMatches(SAMPLE_GROUP.get(name) ?? "", f.group))) && (!f.age || raw.samples.some(name => ageMatches(SAMPLE_AGE.get(name) ?? null, f.age))) && (!f.mod || raw.samples.some(name => modMatches(SAMPLE_MOD.get(name) ?? "bulk", f.mod))) && (!f.ctx || raw.samples.some(name => ctxMatches(SAMPLE_CTX.get(name) ?? "other", f.ctx))) && (!f.proof || proofMatches(transfer, f.proof)) && (!f.tsd || tsdMatches(transferTsdEnds(transfer), f.tsd)) && (!f.chr || raw.chr === f.chr) && (!f.where || f.where.split(",").includes(raw.where || "unknown")) && (!f.source || raw.source === f.source) && (!f.comp || raw.comp === f.comp)
+  const raw = rawRow(transfer), tiers = V4_SCHEMA || f.tier === "all" || !GRADED ? null : f.tier ? f.tier.split(",").map(Number) : MAIN;
+  const ds = dispOf(f), es = evOf(f);
+  return (!ds || ds.includes(raw.disp)) && (!es || es.includes(raw.ev)) && (!f.reason || f.reason.split(",").some(r => raw.reason.includes(r))) && (!tiers || tiers.includes(raw.tier)) && (!f.t5 || csvMatches(raw.t5, f.t5)) && kindMatches(raw.kind, f.kind) && (!f.family || raw.family.toLowerCase() === f.family.toLowerCase()) && (!f.donor.length || f.donor.includes(raw.donor)) && (!f.sample || raw.samples.includes(f.sample)) && (!f.group || raw.samples.some(name => sampleGroupMatches(SAMPLE_GROUP.get(name) ?? "", f.group))) && (!f.age || raw.samples.some(name => ageMatches(SAMPLE_AGE.get(name) ?? null, f.age))) && (!f.mod || raw.samples.some(name => modMatches(SAMPLE_MOD.get(name) ?? "bulk", f.mod))) && (!f.ctx || raw.samples.some(name => ctxMatches(SAMPLE_CTX.get(name) ?? "other", f.ctx))) && (!f.proof || proofMatches(transfer, f.proof)) && (!f.tsd || tsdMatches(transferTsdEnds(transfer), f.tsd)) && (!f.chr || raw.chr === f.chr) && (!f.where || f.where.split(",").includes(raw.where || "unknown")) && (!f.source || raw.source === f.source) && (!f.comp || raw.comp === f.comp)
     && (!f.gene || raw.genes.some(gene => gene.toUpperCase() === f.gene.toUpperCase())) && (!f.shared || raw.samples.length > 1) && (!f.caution || (f.caution === "any" ? raw.flags.length > 0 : f.caution === "none" ? !raw.flags.length : raw.flags.includes(f.caution)));
 }
 
@@ -75,14 +76,23 @@ async function wallabyCheck({ most = 1500, progress = () => {} } = {}) {
       const about = ["insertions", "genes", "places"].find(name => name in seen);
       for (const total of view.querySelectorAll("[data-total]")) if (Number(total.dataset.total) !== seen[about]) wrong(hash, `the heading counts ${total.dataset.total} and the list has ${seen[about] ?? "no rows"}`);
       // what is marked as chosen has to be what the address asks
-      for (const [group, field] of [["Evidence level", "tier"], ["Category", "kind"], ["Donor", "donor"], ["Sample group", "group"], ["Donor age", "age"], ["Modality", "mod"], ["Tissue context", "ctx"], ["Proof", "proof"], ["TSD & ends", "tsd"]]) {
+      for (const [group, field] of [["Evidence level", "tier"], ["Outcome", "disp"], ["Grade", "ev"], ["Reason", "reason"], ["Category", "kind"], ["Donor", "donor"], ["Sample group", "group"], ["Donor age", "age"], ["Modality", "mod"], ["Tissue context", "ctx"], ["Proof", "proof"], ["TSD & ends", "tsd"]]) {
         const box = view.querySelector(`.choice[aria-label="${group}"]`), marked = box && [...box.querySelectorAll('a[aria-current="true"]')];
         if (!box) continue;
         const vals = marked.map(el => el.getAttribute("data-val") ?? "");
         const got = tidy({ ...filter, [field]: field === "donor" ? vals.filter(Boolean) : vals.join(","), ...page })[field];
         if (!marked.length || String(got) !== String(filter[field])) wrong(hash, `the choice marked under ${group} is not what the address asks`);
       }
-      for (const menu_ of view.querySelectorAll('select[data-key^="menu-"], select[data-key="level"]')) { const field = menu_.dataset.key === "level" ? "tier" : menu_.dataset.key.slice(5), chosen = tidy(filterFrom(parseHash(menu_.value).query)); if (String(chosen[field]) !== String(filter[field]) && !(field in page)) wrong(hash, `the menu for ${field} shows something else than the address asks`); }
+      for (const menu_ of view.querySelectorAll('select[data-key^="menu-"], select[data-key="level"]')) {
+        const chosen = tidy(filterFrom(parseHash(menu_.value).query));
+        if (menu_.dataset.key === "level") {
+          const mismatch = V4_SCHEMA ? (chosen.disp !== filter.disp || chosen.ev !== filter.ev) : (chosen.tier !== filter.tier);
+          if (mismatch) wrong(hash, `the menu for level shows something else than the address asks`);
+        } else {
+          const field = menu_.dataset.key.slice(5);
+          if (String(chosen[field]) !== String(filter[field]) && !(field in page)) wrong(hash, `the menu for ${field} shows something else than the address asks`);
+        }
+      }
       visited.set(hash, seen);
       // the numbers on it, and where they lead
       for (const node of view.querySelectorAll("[data-count]")) {

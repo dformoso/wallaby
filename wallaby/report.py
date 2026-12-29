@@ -361,6 +361,11 @@ def tidy(text):
     return re.sub(r"10\^(\d+)", lambda found: "10" + found[1].translate(SUPERSCRIPT), text or "")
 
 
+def _is_v4_schema(results):
+    meta = results.get("meta") or {}
+    return (meta.get("tier_schema") or 0) >= 6 or any(isinstance(t, dict) and t.get("disposition") for t in (results.get("transfers") or []))
+
+
 def _is_five_tier(results):
     meta = results.get("meta") or {}
     if meta.get("tier_schema") == 5:
@@ -411,9 +416,26 @@ def prelude(results):
 
 def answer(results):
     transfers = sorted((each for each in results.get("transfers") or [] if isinstance(each, dict)), key=lambda each: each.get("rank") or 0)
+    v4 = _is_v4_schema(results)
     five = _is_five_tier(results)
     lmap = _levels_map(results)
-    samples, main = results.get("samples") or [], main_levels(transfers, five_tier=five)
+    samples = results.get("samples") or []
+    if v4:
+        pass_trs = [each for each in transfers if each.get("disposition") == "pass"]
+        conf = [each for each in pass_trs if each.get("ev_grade") in ("P1", "P2")]
+        shown = conf if conf else pass_trs if pass_trs else [each for each in transfers if each.get("disposition") == "sub_threshold"]
+        if not shown:
+            title = "No putative insertion found" if not transfers else "No passing biological insertion found"
+            return f"<h1>{title}</h1>" + (disps_line(transfers) if transfers else "")
+        where = {name for each in shown for name in each.get("samples") or []}
+        kind = "confirmatory" if conf else "passing" if pass_trs else "sub-threshold"
+        done = [each for each in samples if isinstance(each, dict) and each.get("stage") == "done"]
+        partial = 0 < len(done) < len(samples)
+        denom, word = (len(done), "processed sample") if partial else (len(samples), "sample")
+        in_who = f"1 {word}" if denom == 1 else f"{len(where):,} of {plural(denom, word)}" if denom else plural(len(where), "sample")
+        title = f"<h1><b data-plain=\"\">{len(shown):,}</b> {kind} insertion{'' if len(shown) == 1 else 's'} in {in_who}</h1>"
+        return title + disps_line(transfers) + donors_line(results, shown, v4_default=bool(conf)) + table(results, shown, lmap)
+    main = main_levels(transfers, five_tier=five)
     shown = [each for each in transfers if main is None or level(each) in main]
     if not shown:
         if not transfers:
@@ -438,6 +460,15 @@ def answer(results):
     return title + (levels_line(transfers, lmap) if main else "") + donors_line(results, shown) + table(results, shown, lmap)
 
 
+def disps_line(transfers):
+    """Single canonical V4 outcome summary (`data-plain="disp=..."`, no duplicated tier= nodes)."""
+    items = (("pass", "pass"), ("sub_threshold", "sub-threshold"), ("ambiguous", "ambiguous"), ("compartment", "compartment"), ("control", "control"), ("artifact", "artifact"))
+    return "<ul class=\"levels\">" + "".join(
+        f"<li><b data-plain=\"disp={key}\">{sum(t.get('disposition') == key for t in transfers):,}</b> {lbl}</li>"
+        for key, lbl in items
+    ) + "</ul>"
+
+
 def levels_line(transfers, lmap=None):
     """How many insertions there are at each evidence level."""
     lmap = lmap or (LEVELS if any(level(each) == 5 for each in transfers) else LEGACY_LEVELS)
@@ -455,7 +486,7 @@ def donor_labels(results):
     return out if len(out) > 1 else {}
 
 
-def donors_line(results, shown):
+def donors_line(results, shown, v4_default=False):
     """How many of the insertions shown are of each donor, most first."""
     labels, counts = donor_labels(results), {}
     for each in shown:
@@ -466,13 +497,14 @@ def donors_line(results, shown):
     repeated = {label for label, n in label_counts.items() if n > 1}  # an address then says the name of the sequence
     items = []
     sorted_counts = sorted(counts.items(), key=lambda each: -each[1])
+    pfx = "disp=pass&ev=P1,P2&" if v4_default else ""
     for name, count in sorted_counts[:10]:
         lbl = labels.get(name, str(name or "unknown"))
         if name is None:
             items.append(f"<li><b>{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
         else:
             key = name if name not in labels or labels[name] in repeated else lbl
-            items.append(f"<li><b data-plain=\"{html.escape('donor=' + quote(str(key), safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
+            items.append(f"<li><b data-plain=\"{html.escape(pfx + 'donor=' + quote(str(key), safe=''))}\">{count:,}</b> {html.escape(VIRUS_NAMES.get(lbl, lbl))}</li>")
     if len(sorted_counts) > 10:
         items.append(f"<li>+{len(sorted_counts) - 10:,} more donors</li>")
     return "<ul class=\"levels\">" + "".join(items) + "</ul>"

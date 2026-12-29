@@ -57,6 +57,13 @@ def log10_joint(counts, genome, reach):
     return total
 
 
+def log10_cohort(raw_log10_e, n_done, m=1):
+    """Cohort-adjusted log10 expected count across `n_done` samples and `m` supporting samples: raw + log10(C(n_done, m))."""
+    n_d = max(1, int(n_done or 1))
+    m_i = max(1, min(int(m or 1), n_d))
+    return raw_log10_e + math.log10(math.comb(n_d, m_i))
+
+
 def needed(alone, genome, reach, alpha=0.05):
     """The fewest fragments at one place that chance is not likely to give in a sample with this much noise."""
     limit = math.log10(alpha)

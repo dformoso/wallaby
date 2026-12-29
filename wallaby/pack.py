@@ -45,11 +45,20 @@ TRANSFER_KINDS = {
     "id": "r", "rank": "r", "tier": "r", "tier_label": "s", "chr": "s", "start": "r", "stop": "span", "samples": "ls", "n_samples": "r", "reads": "r", "split": "r",
     "discordant": "r", "score": "r", "fragments": "r", "confidence": "s", "donor": "r", "virus": "s", "viruses": "ds", "genes": "s", "where": "s",
     "breakpoint_genes": "s", "resolved": "b", "both_flanks": "b", "orientation": "s", "significant": "b", "log10_e": "r", "chance": "s", "shared_end": "se",
+    # V4 Automated 2-Axis columns (FORMAT = 1 compatible!)
+    "ev_grade": "s", "ev_sub": "s", "disposition": "s", "disp_reasons": "ls", "origin_tag": "s", "proof_gap": "s", "log10_e_cohort": "r",
+    "coh_sig": "b", "clipped_unverified": "b", "weak_unverified": "b", "co_donors": "ls", "clipped_mol_stats": "r",
+    # Previously untyped live keys (typed for compression — mechanism_class alone saves ~40 KB!)
+    "lab_tool_risk": "b", "outside_known_human_te": "b", "short_n_donor": "b", "long_homology_cap": "b", "clipped_mates": "b",
+    "numt_paralog": "b", "masked_patch": "b", "ch_cancer_driver": "b", "is_vector": "b", "is_control": "b",
+    "mechanism_class": "s", "compartment": "s",
+    "counted_pairs_exact": "r", "counted_pairs": "r", "n_studies": "r", "held": "r", "raw_tier": "r", "te_fingerprint": "r", "human_repeat": "r",
 }
 LOCUS_KINDS = {
     "id": "r", "sample": "s", "chr": "s", "start": "r", "stop": "span", "reads": "r", "pairs": "r", "fragments": "r", "types": "ls", "kinds": "ds", "split": "r",
     "discordant": "r", "shared": "r", "unique": "r", "score": "r", "confidence": "s", "viruses": "ds", "donor": "r", "genes": "s", "where": "s", "nearest": "s",
     "distance": "r", "log10_e": "r", "significant": "b",
+    "clipped_stats_all": "r", "max_dmatch": "r", "donor_spans": "r",
 }
 JOIN_KINDS = {
     "recipient": "near", "flank": "s", "orientation": "s", "donor_chrom": "s", "donor": "r", "reads": "r", "microhomology": "r", "reach": "r", "split": "r",

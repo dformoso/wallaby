@@ -74,24 +74,37 @@ def plain_numbers(page_text):
 def counted(document, ask):
     """How many insertions the results have for what a number of the page says that it counts, from the document alone."""
     asked, rows = dict(parse_qsl(ask)), document["transfers"]
-    levels = {each["id"]: 5 if each.get("tier") == 5 else 4 if each.get("tier") and each.get("significant") is False else each.get("tier") for each in rows}
-    if any(levels.values()):
-        have = set(levels.values())
-        five = document.get("meta", {}).get("tier_schema") == 5 or len(document.get("meta", {}).get("tiers") or []) >= 5 or 5 in have
-        all_t = {1, 2, 3, 4, 5} if five else {1, 2, 3, 4}
-        if asked.get("tier") == "all":
-            wanted = all_t
-        elif "tier" in asked:
-            wanted = {int(asked["tier"])}
-        elif have & {1, 2}:
-            wanted = {1, 2}
-        elif 3 in have:
-            wanted = {3}
-        elif five and 4 in have:
-            wanted = {4}
-        else:
-            wanted = {1, 2}
-        rows = [each for each in rows if levels[each["id"]] in wanted]
+    v4 = (document.get("meta", {}).get("tier_schema") or 0) >= 6 or any(each.get("disposition") for each in rows)
+    if v4:
+        if "disp" in asked:
+            want_d = set(asked["disp"].split(","))
+            rows = [each for each in rows if each.get("disposition") in want_d]
+        if "ev" in asked:
+            want_e = set(asked["ev"].split(","))
+            rows = [each for each in rows if each.get("ev_grade") in want_e]
+        if "disp" not in asked and "ev" not in asked:
+            pass_trs = [each for each in rows if each.get("disposition") == "pass"]
+            conf = [each for each in pass_trs if each.get("ev_grade") in ("P1", "P2")]
+            rows = conf if conf else pass_trs if pass_trs else [each for each in rows if each.get("disposition") == "sub_threshold"]
+    else:
+        levels = {each["id"]: 5 if each.get("tier") == 5 else 4 if each.get("tier") and each.get("significant") is False else each.get("tier") for each in rows}
+        if any(levels.values()):
+            have = set(levels.values())
+            five = document.get("meta", {}).get("tier_schema") == 5 or len(document.get("meta", {}).get("tiers") or []) >= 5 or 5 in have
+            all_t = {1, 2, 3, 4, 5} if five else {1, 2, 3, 4}
+            if asked.get("tier") == "all":
+                wanted = all_t
+            elif "tier" in asked:
+                wanted = {int(asked["tier"])}
+            elif have & {1, 2}:
+                wanted = {1, 2}
+            elif 3 in have:
+                wanted = {3}
+            elif five and 4 in have:
+                wanted = {4}
+            else:
+                wanted = {1, 2}
+            rows = [each for each in rows if levels[each["id"]] in wanted]
     if asked.get("caution") == "held":  # the calls that the engine's checks lowered (docs/results-format.md: held)
         rows = [each for each in rows if each.get("held") in (1, 2)]
     if "donor" in asked:
@@ -606,12 +619,12 @@ def test_an_older_document_without_the_new_fields_still_gets_its_page(made, tmp_
     document["version"] = 2
     for key in ("genes", "hotspots", "donor_junctions"):
         document.pop(key)
-    for key in ("tiers", "fixture", "annotated"):
-        document["meta"].pop(key)
+    for key in ("tiers", "fixture", "annotated", "tier_schema"):
+        document["meta"].pop(key, None)
     for each in document["transfers"]:
         for key in ("tier", "tier_label", "rank", "n_samples", "fragments", "resolved", "both_flanks", "orientation", "by_sample", "why", "flags",
-                    "gene_models", "significant", "log10_e", "chance"):
-            each.pop(key)
+                    "gene_models", "significant", "log10_e", "chance", "ev_grade", "ev_sub", "disposition", "disp_reasons", "origin_tag", "proof_gap", "log10_e_cohort", "coh_sig"):
+            each.pop(key, None)
     for each in document["samples"]:
         for key in ("accession", "input_gb", "viral_fraction", "donor_depth", "insertions", "tiers", "alone"):
             each.pop(key)
@@ -651,8 +664,10 @@ def check_plain_numbers(document, text):
     """Every number of the plain answer against the results. Returns them."""
     numbers = plain_numbers(text)
     assert numbers == {ask: counted(document, ask) for ask in numbers}
-    if any(each.get("tier") for each in document["transfers"]):
-        assert sum(number for ask, number in numbers.items() if ask.startswith("tier=")) == len(document["transfers"]), "the four levels are all there is"
+    if any(ask.startswith("disp=") and "&" not in ask for ask in numbers):
+        assert sum(number for ask, number in numbers.items() if ask.startswith("disp=") and "&" not in ask) == len(document["transfers"]), "the six V4 outcomes add up to all transfers"
+    elif any(each.get("tier") for each in document["transfers"]):
+        assert sum(number for ask, number in numbers.items() if ask.startswith("tier=")) == len(document["transfers"]), "the levels are all there is"
     donors = [number for ask, number in numbers.items() if ask.startswith("donor=")]
     assert not donors or sum(donors) == numbers[""] or "more donor" in text, "the donors add up to the headline"
     assert text.count("<tr>") - 1 == min(report.SHOWN, numbers.get("", 0)) or "" not in numbers, "as many rows as the headline says, up to the first ten"

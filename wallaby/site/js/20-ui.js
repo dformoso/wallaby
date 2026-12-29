@@ -11,6 +11,32 @@ function strength(tier) {
   for (let bar = 0; bar < 4; bar++) mark.append(s("rect", { x: bar * 5, y: 12 - (3 + bar * 3), width: 3.4, height: 3 + bar * 3, rx: 0.8, class: bar < 5 - tier && tier ? `on t${tier}` : "off" }));
   return mark;
 }
+const DISP_PATHS = {
+  pass: "M2.3 6.2 4.8 8.7 9.7 3.3",
+  sub_threshold: "M6 2a4 4 0 1 0 0 8 4 4 0 1 0 0-8z",
+  ambiguous: "M1.5 6q1.5-2.5 3 0t3 0 3 0",
+  compartment: "M6 1.5 10.5 6 6 10.5 1.5 6z",
+  control: "M6 1.3 10 3v3c0 2.5-1.7 4-4 4.8C3.7 10 2 8.5 2 6V3z",
+  artifact: "M6 1.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 1 0 0-8.8zM3 9 9 3",
+};
+function dispMark(disp) {
+  const cls = DISP_DEF[disp] ? `dm dm-${disp}` : "dm dm-artifact";
+  return s("svg", { class: cls, viewBox: "0 0 12 12", "aria-hidden": "true" }, s("path", { d: DISP_PATHS[disp] ?? DISP_PATHS.artifact }));
+}
+function evidenceV4(v, more = "") {
+  const g = v.evGrade || "P4", d = v.disp || "artifact", dLbl = DISP_DEF[d]?.[0] ?? d;
+  const sub = more || (d !== "pass" && v.dispReasons?.length ? v.dispReasons.slice(0, 2).map(r => REASON_LABEL[r] ?? r.replaceAll("_", " ")).join(" + ") : "");
+  const tip = () => [
+    `${EV_DEF[v.evSub]?.[0] ?? (v.evSub && v.evSub !== g ? `${v.evSub} · ${EV_DEF[g]?.[0]?.split(" · ")[1] ?? ""}` : EV_DEF[g]?.[0] ?? g)} · ${DISP_DEF[d]?.[1] ?? d}`,
+    EV_DEF[g]?.[1] || "", DISP_DEF[d]?.[2] || "",
+    v.originTag ? `Origin: ${ORIGIN_LABEL[v.originTag] ?? v.originTag}` : "",
+    v.dispReasons?.length ? `Reasons: ${v.dispReasons.map(r => REASON_LABEL[r] ?? r).join(", ")}` : "",
+    v.proofGap ? `Proof gap: ${v.proofGap.replaceAll("_", " ")}` : "",
+  ].filter(Boolean);
+  return tipOn(h("span", { class: `ev ev2 d-${d}` },
+    h("span", { class: `ev-pill g-${g} d-${d}` }, h("b", null, g), " · ", dispMark(d), h("span", { class: "w" }, dLbl)),
+    sub ? h("small", null, sub) : null), tip);
+}
 function evidence(tier, more) {
   return tipOn(h("span", { class: "ev" }, strength(tier), h("span", { class: "w" }, tier ? tierInfo(tier).label : "Not graded"), more ? h("small", null, more) : null),
     () => tierTip(tier, more ? `Cautions: ${more}` : ""));
@@ -50,11 +76,12 @@ const insertionTally = (filter, props) => tally(filter, found => [bold(number(fo
 // ---------- Choices: each is a link to the address with that choice made ----------
 // The number on a choice counts the rows of the list on the page that it leads to: insertions as a rule, genes on the page of genes. `list` says which.
 
-function chip(label, { href, count: found, current = false, key, val, mark, title, list = "insertions", exactCount = true, tip } = {}) {
+function chip(label, { href, count: found, current = false, key, val, mark, title, list = "insertions", exactCount = true, tip, class: cls = "" } = {}) {
   const inside = [mark ?? null, h("span", { class: "l" }, label), " ", found != null ? h("span", { class: "n" }, number(found)) : null]; // the space is for those who hear the page
+  const cName = cls ? `chip ${cls}` : "chip";
   const node = !found && found != null && !current
-    ? h("span", { class: "chip zero", title: tip ? undefined : title === "" ? undefined : (title ?? "None under these conditions") }, inside)
-    : h("a", { class: "chip", href, "aria-current": current ? "true" : undefined, "data-key": key, "data-val": val, title: tip ? undefined : (title || undefined), ...(found != null && exactCount ? { "data-count": found, "data-list": list } : {}) }, inside);
+    ? h("span", { class: `${cName} zero`, title: tip ? undefined : title === "" ? undefined : (title ?? "None under these conditions") }, inside)
+    : h("a", { class: cName, href, "aria-current": current ? "true" : undefined, "data-key": key, "data-val": val, title: tip ? undefined : (title || undefined), ...(found != null && exactCount ? { "data-count": found, "data-list": list } : {}) }, inside);
   return tip ? tipOn(node, tip) : node;
 }
 // A menu whose entries are addresses. options: [{text, href, current, count, title, group}]
@@ -104,6 +131,11 @@ const TIER_OPT = {
 function levelMenu(filter, at) {
   if (!GRADED) return null;
   return menu("Count", tierChoices(filter).map(choice => {
+    if (V4_SCHEMA) {
+      const ds = dispOf(choice), es = evOf(choice);
+      const text = !ds ? "All outcomes (all 6)" : ds.length === 1 && ds[0] === "pass" && es?.join(",") === "P1,P2" ? "Confirmatory (Pass · P1–2)" : ds.length === 1 && !es ? `${DISP_DEF[ds[0]][1]} — ${DISP_DEF[ds[0]][2]}` : upper(tierWords(choice));
+      return { text, href: at(choice), current: sameFilter(choice, filter) };
+    }
     const k = choice.tier === "all" ? "all" : (tiersOf(choice) ?? []).join(",");
     return { text: TIER_OPT[k] ?? upper(tierWords(choice)), href: at(choice), current: sameFilter(choice, filter) };
   }), { key: "level", wide: true });

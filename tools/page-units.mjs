@@ -1812,11 +1812,14 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const t1Chips = lc.findAll(n => n.attrs["data-val"] === "1");
     assert.ok(t1Chips.every(hasTip), "levelChips attaches hover tips");
     const t1Tip = readTip(t1Chips[0]);
-    assert.ok(t1Tip.includes("• Both ends (") && t1Tip.includes("• Or ≥2 spanning long reads") && t1Tip.includes("• Passes ≥35 bp"), `Tier 1 hover tip should be bulleted, got: ${t1Tip}`);
+    assert.ok(t1Tip.includes("• Both ends") && t1Tip.includes("• Passes ≥35 bp"), `Tier 1 hover tip should be bulleted, got: ${t1Tip}`);
     const tSec = dom.viewHelp({ query: new URLSearchParams() }).node.findAll(n => n.attrs.id === "m-tiers")[0];
-    const tTbl = tSec.findAll(n => n.tag === "table" && n.attrs.class === "m-tbl")[0];
-    assert.ok(tTbl && tTbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length === 5, "Methods #m-tiers renders 5-row tier table");
-    assert.ok(tTbl.textContent.includes("• Both ends (") && tTbl.textContent.includes("• Decoy / Vector ("), "Methods #m-tiers uses bulleted requirements");
+    const tTbls = tSec.findAll(n => n.tag === "table" && n.attrs.class === "m-tbl");
+    assert.ok(tTbls.length === 2, `Methods #m-tiers renders 2 V4 tables, got ${tTbls.length}`);
+    assert.equal(tTbls[0].findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length, 4, "Physical Grade table has 4 rows");
+    assert.equal(tTbls[1].findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").length, 6, "Final Outcome table has 6 rows");
+    assert.ok(tTbls[0].textContent.includes("P1 · Complete") && tTbls[0].textContent.includes("P4 · Low"), "Grade table lists P1..P4");
+    assert.ok(tTbls[1].textContent.includes("Pass") && tTbls[1].textContent.includes("Artifact"), "Outcome table lists Pass..Artifact");
     const kc = dom.kindChips({ tier: "all" });
     assert.ok(kc.textContent.includes("Shared TEs") && !kc.textContent.includes("Shared TEs (bacteria & human)"), "Shared TEs label is shortened");
     assert.ok(kc.findAll(n => n.attrs["data-val"] === "shared_te").every(hasTip), "kindChips attaches hover tips");
@@ -4496,13 +4499,13 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     set textContent(v) { this.text = String(v); this.children = []; }
     findAll(p, o = []) { if (p(this)) o.push(this); for (const c of this.children) c.findAll(p, o); return o; }
   }
-  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "49-help", "90-check"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "42-insertion", "43-samples", "45-genes", "46-donors", "47-sequence", "49-help", "90-check"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
   const tCtx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: TNode, requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: tag => new TNode(tag), createElementNS: (_, tag) => new TNode(tag), createTextNode: tx => new TNode("#text", tx), body: new TNode("body"), documentElement: Object.assign(new TNode("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   tCtx.globalThis = tCtx;
   vm.createContext(tCtx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__t5 = { adopt, get TRANSFERS() { return TRANSFERS; }, get AUTO_TIER5() { return AUTO_TIER5; }, get TIERS() { return TIERS; }, get MAIN() { return MAIN; }, LABELS, DEFAULT_TIERS, tierInfo, select, tidy, count, filterFrom, cautionWord, strength, tierFill, levelLegend, levelMenu, levelChips, evidenceBalance, verdictWhy, whyInside, viewSample, rawRow, belongs };`, tCtx, { filename: "tiers-ui.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__t5 = { adopt, get TRANSFERS() { return TRANSFERS; }, get V4_SCHEMA() { return V4_SCHEMA; }, get TIERS() { return TIERS; }, get MAIN() { return MAIN; }, LABELS, DEFAULT_TIERS, tierInfo, select, tidy, count, filterFrom, listHref, cautionWord, strength, tierFill, levelLegend, levelMenu, levelChips, outcomeChips, evidenceBalance, verdictWhy, whyInside, viewSample, viewGene, viewDonor, rawRow, belongs };`, tCtx, { filename: "tiers-ui.js" });
   const t5 = tCtx.__t5;
   const runT5 = (name, fn) => { try { fn(); } catch (e) { failures.push(`tiers-ui (${name}): ${e.message}`); } };
 
@@ -4520,7 +4523,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       donor: { name: "panel", length: 10000, genes: [], contigs: [{ name: "hv", label: "HIV-1", kind: "virus", length: 9181 }] },
       samples: [{ name: "S1", stage: "done", sequenced: 1000000, tiers: { 1: 1, 5: 2 } }, { name: "S2", stage: "done", sequenced: 1000000 }],
     });
-    assert.equal(t5.AUTO_TIER5, false, "native schema=5 skips legacy AUTO_TIER5");
+    assert.equal(t5.V4_SCHEMA, false, "native schema=5 keeps V4_SCHEMA false");
     assert.equal(t5.TIERS.length, 5);
     assert.equal(t5.TRANSFERS.find(t => t.id === 5).v.tier, 5, "Tier 5 stays Tier 5 even when significant=false");
     assert.equal(t5.cautionWord("numt_paralog"), "human mitochondrial pseudogene (NUMT)");
@@ -4537,60 +4540,57 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     same(t5.select({ tier: "all" }).map(t => t.id), [5], "tier=all includes Tier 5");
   });
 
-  runT5("AUTO_TIER5 legacy 4-tier upgrade matches rank.py MECE priority order", () => {
-    const bp = (flank, rec, don, dc, split, frags = split, reach = [60, 60]) => ({ flank, recipient: rec, donor: don, donor_chrom: dc, orientation: "+", fragments: frags, split, clipped: 0, reach, microhomology: 0 });
-    const contigs = [
-      { name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 },
-      { name: "hadv5", label: "HAdV-5", kind: "virus", length: 35938 },
-      { name: "Sus_scrofa_mt", label: "Pig mtDNA", kind: "euk_microbe_diet", length: 16613 },
-      { name: "sh1", label: "SharedTE", kind: "shared_te", length: 1200 },
-      { name: "vec1", label: "pUC19", kind: "vector", length: 2686 },
-      ...Array.from({ length: 8 }, (_, i) => ({ name: `pad${i}`, label: `Pad${i}`, kind: "virus", length: 5000 })),
-    ];
-    const mk = (id, extra) => ({ ...engineCall(id, { tier: 1 }), samples: ["S1"], n_samples: 1, ...extra });
+  runT5("V4_SCHEMA=6 native 2-axis adopts ev_grade, disposition, origin_tag, and defaults to Confirmatory P1-2", () => {
+    const mk = (id, tier, ev_grade, disposition, extra = {}) => ({ ...engineCall(id, { tier }), samples: ["S1"], n_samples: 1, virus: "hiv1", ev_grade, ev_sub: ev_grade, disposition, disp_reasons: [], origin_tag: "viral_provirus", ...extra });
     t5.adopt({
-      ...documentOf(NEW_LEGEND, [
-        // 1. Canonical scar both_flanks_2 -> Tier 1
-        mk(1, { virus: "hiv1", discordant: 2, counted_pairs: 2, both_flanks: true, breakpoint: bp("L", 1005, 1, "hiv1", 4), joins: [bp("L", 1005, 1, "hiv1", 4), bp("R", 1001, 9181, "hiv1", 3)], te_fingerprint: { termini_ok: true, tsd_match: true, motif_match: true, terminal: "LTR" } }),
-        // 2. Dual-end non-TSD (HAdV-5) -> Tier 2
-        mk(2, { virus: "hadv5", discordant: 2, counted_pairs: 2, both_flanks: true, breakpoint: bp("L", 2000, 100, "hadv5", 4), joins: [bp("L", 2000, 100, "hadv5", 4), bp("R", 2010, 500, "hadv5", 3)] }),
-        // 3. 1-end >=5 frags (>=2 split) + >=2 pairs -> Tier 2
-        mk(3, { virus: "hadv5", discordant: 3, counted_pairs: 3, breakpoint: bp("L", 3000, 200, "hadv5", 3, 5), joins: [bp("L", 3000, 200, "hadv5", 3, 5)] }),
-        // 4. 1-end >=3 frags (>=2 split) with 0 pairs -> Tier 3
-        mk(4, { virus: "hadv5", discordant: 0, counted_pairs: 0, breakpoint: bp("L", 4000, 200, "hadv5", 3, 5), joins: [bp("L", 4000, 200, "hadv5", 3, 5)] }),
-        // 5. >=2 spanning long reads -> Tier 1
-        mk(5, { virus: "hadv5", discordant: 0, meth: { n_span: 2 }, breakpoint: bp("L", 5000, 200, "hadv5", 1, 1), joins: [bp("L", 5000, 200, "hadv5", 1, 1)] }),
-        // 6. 1-mol verified HiFi (6-gate) -> Tier 2
-        mk(6, { virus: "hiv1", discordant: 0, meth: { n_span: 1, platform: "hifi", min_flank: 600, min_mapq: 40, local_depth: 20 }, breakpoint: bp("L", 6005, 1, "hiv1", 1), joins: [bp("L", 6005, 1, "hiv1", 1), bp("R", 6001, 9181, "hiv1", 1)], te_fingerprint: { termini_ok: true, tsd_match: true, motif_match: true } }),
-        // 7. Clean low support (<3 frags, <5 pairs) -> Tier 4
-        mk(7, { virus: "hadv5", discordant: 2, counted_pairs: 2, breakpoint: bp("L", 7000, 200, "hadv5", 2, 2), joins: [bp("L", 7000, 200, "hadv5", 2, 2)] }),
-        // 8. mtDNA + MTATP6P14 -> Tier 5 + auto numt_paralog
-        mk(8, { virus: "Sus_scrofa_mt", genes: "MTATP6P14", discordant: 5, counted_pairs: 5, breakpoint: bp("L", 8000, 100, "Sus_scrofa_mt", 6), joins: [bp("L", 8000, 100, "Sus_scrofa_mt", 6)] }),
-        // 9. shared_te inside human repeat -> Tier 5
-        mk(9, { virus: "sh1", discordant: 5, counted_pairs: 5, human_repeat: { inside: true, name: "L1", family: "LINE" }, breakpoint: bp("L", 9000, 100, "sh1", 6), joins: [bp("L", 9000, 100, "sh1", 6)] }),
-        // 10. donor_absent via DEPTH_BY_SAMPLE.strong -> Tier 5
-        mk(10, { virus: "hadv5", loci: ["S2:10"], samples: ["S2"], discordant: 5, counted_pairs: 5, breakpoint: bp("L", 10000, 100, "hadv5", 6), joins: [bp("L", 10000, 100, "hadv5", 6)] }),
-        // 11. monotonic proof failure (<35 bp reach, <5 pairs) -> Tier 5
-        mk(11, { virus: "hadv5", discordant: 2, counted_pairs: 2, breakpoint: bp("L", 11000, 100, "hadv5", 4, 4, [20, 60]), joins: [bp("L", 11000, 100, "hadv5", 4, 4, [20, 60])] }),
+      ...documentOf(t5.DEFAULT_TIERS, [
+        mk(1, 1, "P1", "pass", { ev_sub: "P1b" }),
+        mk(2, 2, "P2", "pass"),
+        mk(3, 3, "P3", "pass"),
+        mk(4, 4, "P4", "sub_threshold", { disp_reasons: ["unproven_sparse"] }),
+        mk(5, 5, "P2", "control", { disp_reasons: ["lab_vector"], origin_tag: "lab_tool", genes: "VECGENE" }),
       ]),
-      donor: { name: "screen", length: 80000, genes: [], contigs },
-      samples: [
-        { name: "S1", stage: "done", donor_depth: { contigs: [{ name: "hiv1", reads: 500, strong: 400 }, { name: "hadv5", reads: 500, strong: 400 }] } },
-        { name: "S2", stage: "done", donor_depth: { contigs: [{ name: "hadv5", reads: 10, strong: 1 }] } },
-      ],
-      loci: [{ key: "S2:10", id: 10, sample: "S2", chr: "chr1", start: 9900, stop: 10100, pairs: 6, fragments: 6, split: 6, discordant: 5, viruses: { hadv5: 6 } }],
+      meta: { tier_schema: 6, tiers: t5.DEFAULT_TIERS, annotated: true, finished: true },
+      donor: { name: "screen", length: 10000, genes: [], contigs: [{ name: "hiv1", label: "HIV-1", kind: "virus", length: 9181 }] },
+      samples: [{ name: "S1", stage: "done", sequenced: 1000000 }],
     });
-    assert.equal(t5.AUTO_TIER5, true);
-    const tierOf = id => t5.TRANSFERS.find(t => t.id === id).v.tier;
-    same([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(tierOf), [1, 2, 2, 3, 1, 2, 4, 5, 5, 5, 5]);
-    const t8 = t5.TRANSFERS.find(t => t.id === 8);
-    assert.ok(t8.v.engineCodes.includes("numt_paralog") && t8.v.flags.some(f => f.code === "numt_paralog"), "auto numt_paralog surfaced");
-    assert.ok(t5.TRANSFERS.find(t => t.id === 10).v.engineCodes.includes("donor_absent"), "auto donor_absent surfaced");
-    // 90-check.js rawRow & belongs parity under AUTO_TIER5
-    assert.equal(t5.rawRow(t8).tier, 5);
-    assert.ok(t5.rawRow(t8).flags.includes("numt_paralog"));
-    assert.equal(t5.belongs(t8, t5.tidy({ tier: "5", caution: "numt_paralog" })), true);
-    assert.equal(t5.belongs(t8, t5.tidy({})), false);
+    assert.equal(t5.V4_SCHEMA, true);
+    same(t5.select({}).map(t => t.id).sort((a, b) => a - b), [1, 2], "default view is Confirmatory P1-2");
+    same(t5.select({ disp: "pass", ev: "all" }).map(t => t.id).sort((a, b) => a - b), [1, 2, 3], "explicit Pass shows P1-P3");
+    same(t5.select({ disp: "control", ev: "all" }).map(t => t.id), [5], "explicit Control shows P2 control");
+    assert.equal(t5.filterFrom(new URLSearchParams("tier=1,2")).disp, "");
+    assert.equal(t5.filterFrom(new URLSearchParams("tier=5")).disp, "ambiguous,compartment,control,artifact");
+    assert.equal(t5.rawRow(t5.TRANSFERS.find(t => t.id === 5)).disp, "control");
+    // P0-1 regression: tidy({ tier: "all" }) translates inside tidy(), not only filterFrom()
+    const tAll = t5.tidy({ tier: "all" });
+    assert.equal(tAll.disp, "all");
+    assert.equal(tAll.ev, "");
+    assert.equal(t5.select({ tier: "all" }).length, 5, "select({ tier: 'all' }) returns all 5 V4 rows");
+    // P0-3 regression: outcomeChips marks Pass on default Confirmatory and all 4 non-pass on tier=5
+    const ocDef = t5.outcomeChips({});
+    const oGroupDef = ocDef.findAll(n => n.attrs["aria-label"] === "Outcome")[0];
+    same(oGroupDef.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["pass"], "default outcomeChips marks Pass");
+    const ocT5 = t5.outcomeChips(t5.filterFrom(new URLSearchParams("tier=5")));
+    const oGroupT5 = ocT5.findAll(n => n.attrs["aria-label"] === "Outcome")[0];
+    same(oGroupT5.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["ambiguous", "compartment", "control", "artifact"], "tier=5 outcomeChips marks all 4 non-pass outcomes");
+    // P0-2 regression: V4 levelMenu renders 8 distinct options with distinct hrefs
+    const lmV4 = t5.levelMenu({}, f => t5.listHref(f));
+    const v4Opts = lmV4.findAll(n => n.tag === "option");
+    assert.equal(v4Opts.length, 8, "V4 levelMenu renders 8 options (Confirmatory + 6 outcomes + All)");
+    assert.equal(new Set(v4Opts.map(o => o.attrs.value ?? o.value)).size, 8, "V4 levelMenu options have 8 distinct hrefs");
+    // P0-1/P0-2 regression: secondary views render non-confirmatory calls and V4 Outcome chips
+    const gNode = t5.viewGene({ args: ["VECGENE"], query: new URLSearchParams() }).node;
+    assert.ok(!gNode.textContent.includes("No insertion in VECGENE"), "viewGene does not 404 on Control call");
+    assert.ok(gNode.findAll(n => n.attrs["aria-label"] === "Outcome").length === 1, "viewGene renders V4 Outcome chips");
+    const dNode = t5.viewDonor({ args: ["hiv1"], query: new URLSearchParams() }).node;
+    assert.ok(dNode.findAll(n => n.attrs["aria-label"] === "Outcome").length === 1, "viewDonor renders V4 Outcome chips");
+    const sNodeV4 = t5.viewSample({ args: ["S1"], query: new URLSearchParams() }).node;
+    assert.ok(sNodeV4.findAll(n => n.attrs["aria-label"] === "Outcome").length === 1, "viewSample renders V4 Outcome chips");
+  });
+
+  runT5("legacy tier 1-5 fallback disabled after AUTO_TIER5 removal", () => {
+    const t8 = t5.TRANSFERS.find(t => t.id === 5);
+    assert.ok(t8.v.disp === "control");
   });
 
   runT5("levelMenu, levelChips, strength(5), levelLegend, verdictWhy, viewSample, and CSS budget", () => {
@@ -4650,7 +4650,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const tEnd = css.indexOf("/* ===", tStart + 1);
     const blk = tStart < 0 ? "" : (tEnd > 0 ? css.slice(tStart, tEnd) : css.slice(tStart));
     assert.ok(blk.length > 0 && blk.length <= 600, `tiers-ui CSS block size ${blk.length} > 600 B`);
-    assert.ok(blk.includes("--t5:") && blk.includes(".strength .blk") && blk.includes(".legend .sw.t5"), "tiers-ui CSS defines --t5, .blk, .sw.t5");
+    assert.ok(css.includes("--t5:") && blk.includes(".strength .blk") && blk.includes(".legend .sw.t5"), "tiers-ui CSS defines --t5, .blk, .sw.t5");
   });
 }
 
