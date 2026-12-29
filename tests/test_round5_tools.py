@@ -45,7 +45,7 @@ def test_fetch_metadata_parse_age_years_word_boundaries():
 
 
 def test_build_phage_is_addon_avoids_is_substring():
-    bp = _load("build_phage_is_addon", "tools/build_phage_is_addon.py")
+    bp = _load("build_phage_is_addon", "tools/archive/build_phage_is_addon.py")
     manifest = bp.build_addon_manifest([
         ("phage_p1_lysis", "phage_island", "ACGT" * 20),
         ("phage_IS26_comp", "phage_IS26", "ACGT" * 20),

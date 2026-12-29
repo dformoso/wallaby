@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 QUEUE = ROOT / "datasets" / "queue"
 BATCH = 25
 LIMIT = 60e9

@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** Live process/sample counts verified `2026-12-29 ~10:21 (UTC+11)` · **Branch:** `rewrite-2026-12` (docs synced at `dacfb26`: MECE 5-Tier + Ageing v2 + localhost control + global ranking removal + Reads QA; `master` is at `28729d9`)
+> **Snapshot:** Live process/sample counts verified `2026-12-29 ~10:21 (UTC+11)` · **Branch:** `rewrite-2026-12` (Wave 2 cleanup `1a06eb6..94fbdbb` + Bucket C cleanup; `master` is at `28729d9`)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -277,4 +277,4 @@ powershell -ExecutionPolicy Bypass -File outputs\rescue_2026-12-23\verify.ps1
 - **Git push / merge:** Whether to merge `rewrite-2026-12` into `master` and/or push to PUBLIC `origin` (`dformoso/wallaby`) — audit commits first.
 - **`.wslconfig` memory:** Raising WSL2 Docker VM cap (e.g., to ~`52 GB` + `wsl --shutdown`/reboot) would allow more parallel alignment overlap.
 - **Full Dfam/RefSeq expansion:** Growing the library past ~`17M` k-mers (where the RTX 5080 GPU gate wins 2–4× over CPU threads).
-- **Deferred review:** The stopped `review-streaming-run` code review remains unrun.
+- **Deferred / completed cleanup notes:** Wave 2 (`1a06eb6` UI dedup/copy/T5 parity, `c0835aa` Python cleanup, `94fbdbb` ops/docs sync) and Bucket C cleanups are landed (`zech_helene_bg` Poisson bound label, `kitome_demoted = 5`, unified canonical `NUMT_GENE_RE`, stale `v.rank` tie-breaks replaced, `tests/test_ranking.py` + 3 exclusive fixtures and 6 dead scripts deleted, 8 historical builders archived under `tools/archive/` with `tools/archive/README.md`, `tests/test_repeats.py` synced to MECE 5-Tier). Stopped `review-streaming-run` review remains unrun.

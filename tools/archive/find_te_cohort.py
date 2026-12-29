@@ -21,7 +21,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fetch_sample_metadata import fetch_biosamples, merge_record, parse_age_years  # noqa: E402
 
 BLOCKLIST = {"ERR3242037"}  # known fastq-dump 3.4.1 segfault accession

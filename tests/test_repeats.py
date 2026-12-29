@@ -62,17 +62,17 @@ def test_rank_demotes_shared_te_inside_human_repeat_and_keeps_outside():
     by_virus_pos = {(t["virus"], t["breakpoint"]["recipient"]): t for t in ranked}
 
     in_call = by_virus_pos[("is630_1", 1200)]
-    assert in_call["tier"] == 3 and in_call.get("held") == 1
+    assert in_call["tier"] == 5 and in_call.get("held") == 2
     assert in_call["human_repeat"]["name"] == "Tigger1"
     assert any(f["code"] == "known_human_te_site" for f in in_call["flags"])
 
     out_call = by_virus_pos[("is630_1", 9000)]
-    assert out_call["tier"] == 1 and not out_call.get("held")
+    assert out_call["tier"] == 2 and not out_call.get("held")
     assert out_call.get("outside_known_human_te") is True
     assert not any(f["code"] == "known_human_te_site" for f in out_call["flags"])
 
     bact_call = by_virus_pos[("is1_1", 15000)]
-    assert bact_call["tier"] == 1
+    assert bact_call["tier"] == 2
     assert bact_call.get("outside_known_human_te") is True
 
     ctrl_call = by_virus_pos[("ctrl_Ac", 20000)]

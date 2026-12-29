@@ -11,7 +11,7 @@ from itertools import groupby
 import math
 import re
 
-from .ageing import CH_DRIVER_GENES, canonical_kind
+from .ageing import CH_DRIVER_GENES, NUMT_GENE_RE, canonical_kind
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, dedup_sample_counts, pool_breakpoints, read_part, read_row
 from .report import plural
@@ -40,7 +40,6 @@ PAIR_KIND = KINDS.index("1Md_1Mr")  # the kind of a stored read pair (detail row
 MITOCHONDRIAL = re.compile(r"^(?:chr)?(?:M|MT)$", re.IGNORECASE)
 UNPLACED_CONTIG = re.compile(r"^(?:(?:chr)?Un(?:_|$)|chrEBV$|EBV$|hs37d5$|HLA-|GL\d|KI\d)|_(?:random|alt|fix|decoy)$", re.IGNORECASE)
 MT_DONOR_RE = re.compile(r"(?:^|_)mt(?:$|_)|mitochondri", re.IGNORECASE)
-NUMT_GENE_RE = re.compile(r"^MT(?:ND[1-6]L?|CO[1-3]|ATP[68]|CYB|RNR[12]|T[A-Z]\d?)P\d+$", re.IGNORECASE)
 TE_KINDS = frozenset({"transposon", "bacterial_te", "shared_te", "bacterial_mge", "foreign_euk_te"})
 
 
@@ -698,19 +697,10 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         annotate_contamination(transfers, sample_reports, contigs or (), sample_meta=sample_meta)
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
-    # Track exact joins seen in unexpected kitome calls across >=2 samples (never germline/nuclear)
-    kitome_joins = {}
     # Track exact joins per (study, donor, chr, pos_bin) for index-hopping veto (>=10x ratio)
     study_join_max = {}
     for each in transfers:
         bp0 = each.get("breakpoint")
-        uh = _unexpected_kitome_hits(each)
-        if resolved(bp0) and uh:
-            key = (bp0.get("donor_chrom") or each.get("virus"), bp0["recipient"], bp0["donor"])
-            s_hits = {h["sample"] for h in uh if h.get("sample")}
-            if not s_hits and len(each.get("samples") or ()) == 1:
-                s_hits = {each["samples"][0]}
-            kitome_joins.setdefault(key, set()).update(s_hits)
         if resolved(bp0):
             dc = bp0.get("donor_chrom") or each.get("virus") or ""
             r_bin = bp0["recipient"] // 3
@@ -850,14 +840,8 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         if chimera_dup:
             transfer["chimera_dup"] = True
         kitome_hits = _unexpected_kitome_hits(transfer)
-        kitome_t4 = bool(
-            kitome_hits and (
-                any(h.get("fraction", 0.0) >= 0.005 for h in kitome_hits)
-                or (resolved(point) and len(kitome_joins.get((point.get("donor_chrom") or transfer.get("virus"), point["recipient"], point["donor"]), ())) >= 2)
-            )
-        )
         if kitome_hits:
-            transfer["kitome_demoted"] = 4 if kitome_t4 else 3
+            transfer["kitome_demoted"] = 5
         both_flanks_2 = has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], min_split=2)
         canonical_scar = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, min_split=2)
         canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=False, min_split=2)

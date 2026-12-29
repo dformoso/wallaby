@@ -4,7 +4,7 @@
 //
 //   node tools/page-units.mjs [root of the repository]        prints what failed and exits 1 if anything did (tests/test_page_units.py runs it)
 //
-// The page's modules are run in a context that has no document, as in tools/rank-table.mjs; nothing is drawn.
+// The page's modules are run in a context that has no document; nothing is drawn.
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";

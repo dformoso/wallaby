@@ -324,7 +324,7 @@ def test_bug3_calibration_mei_scope_and_neg_ctrl_raw_alarm():
     assert ag_alarm["kpis"]["neg_ctrl_raw_k"] == 1
     assert ag_alarm["kpis"]["neg_ctrl_k"] == 1
     assert ag_alarm["calibration"]["neg_ctrl_floor_ok"] is False
-    assert ag_alarm["kpis"]["bound_method"] == "feldman_cousins_bg"
+    assert ag_alarm["kpis"]["bound_method"] == "zech_helene_bg"
 
     # Once HiFi samples exist without MEI recall, germline_mei_required flips True and blocks cal.passed
     lr_samples = [

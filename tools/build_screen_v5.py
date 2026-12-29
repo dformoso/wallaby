@@ -43,6 +43,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "archive"))
 import build_mmseqs_db as bm  # noqa: E402
 import build_screen_v3 as bs3  # noqa: E402
 import make_donor_library as mdl  # noqa: E402

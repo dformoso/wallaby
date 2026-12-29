@@ -26,6 +26,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_sample_metadata import merge_record, parse_age_years, parse_biosample_xml  # noqa: E402
 from find_te_cohort import (  # noqa: E402

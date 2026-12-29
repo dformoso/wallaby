@@ -5,7 +5,7 @@ deep WGS replacements (with reserve metadata + live ENA/S3 fallback) to maintain
 Stdlib-only Python 3.14.
 
 Usage:
-    python3.14 tools/backfill_failed.py --dataset transposon_hgt_300 --queue-dir datasets/queue_te --target 4950 --prune-master
+    python3.14 tools/backfill_failed.py --dataset lgt_ageing --queue-dir datasets/queue_lgt --target 4950 --prune-master
 """
 import argparse
 import concurrent.futures
@@ -630,8 +630,8 @@ def render_backfill_toml(chosen):
 
 
 def run_backfill(
-    dataset="transposon_hgt_300",
-    queue_dir="datasets/queue_te",
+    dataset="lgt_ageing",
+    queue_dir="datasets/queue_lgt",
     metadata="datasets/te_cohort_metadata.json",
     status=None,
     results=None,
@@ -804,8 +804,8 @@ def run_backfill(
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--dataset", default="transposon_hgt_300")
-    parser.add_argument("--queue-dir", default="datasets/queue_te")
+    parser.add_argument("--dataset", default="lgt_ageing")
+    parser.add_argument("--queue-dir", default="datasets/queue_lgt")
     parser.add_argument("--metadata", default="datasets/te_cohort_metadata.json")
     parser.add_argument("--reserve-metadata", default=DEFAULT_RESERVE)
     parser.add_argument("--fs-retried", default=DEFAULT_FS_RETRIED)

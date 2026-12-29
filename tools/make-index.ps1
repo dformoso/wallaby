@@ -1,4 +1,4 @@
-param([string]$Dataset = 'transposon_hgt_300')
+param([string]$Dataset = 'lgt_ageing')
 # Writes outputs\index.html: the front page of the static server (http://127.0.0.1:8770/). There is ONE site, the page of the active dataset (outputs\<Dataset>\out),
 # so the front page only sends the reader there.
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path

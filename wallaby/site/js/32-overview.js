@@ -888,7 +888,7 @@ function drawOverviewChromosomes(host, filter, rows) {
 
 function drawOverviewHotspots(host, filter, rows) {
   const hasStudy = SAMPLES.some(sample => sample.study);
-  const recurrent = rows.filter(transfer => transfer.v.nsamples >= 2).sort((a, b) => (hasStudy ? studyCountOf(b) - studyCountOf(a) : 0) || b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank).slice(0, 10);
+  const recurrent = rows.filter(transfer => transfer.v.nsamples >= 2).sort((a, b) => (hasStudy ? studyCountOf(b) - studyCountOf(a) : 0) || b.v.nsamples - a.v.nsamples || (a.v.tier || 9) - (b.v.tier || 9) || b.v.fragments - a.v.fragments || a.id - b.id).slice(0, 10);
   const spots = hotspotsOf(filter).slice(0, 10);
 
   const left = h("div", { class: "stack-s" },

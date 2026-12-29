@@ -92,7 +92,7 @@ MODALITY_SCOPES = {
 }
 
 _MT_DONOR_RE = re.compile(r"(?:_mt\b|\bmitochondri)", re.IGNORECASE)
-_NUMT_GENE_RE = re.compile(r"^MT[A-Z0-9]+P\d+$", re.IGNORECASE)
+NUMT_GENE_RE = re.compile(r"^MT(?:ND[1-6]L?|CO[1-3]|ATP[68]|CYB|RNR[12]|T[A-Z]\d?)P\d+$", re.IGNORECASE)
 _KPGP_RE = re.compile(r"\b(KPGP-\d+)\b", re.IGNORECASE)
 _HHO_RE = re.compile(r"\b(?:PHH|HHO)\s*,\s*([^,]+)", re.IGNORECASE)
 _PATIENT_RE = re.compile(r"\b(Patient\s*\d+)\b", re.IGNORECASE)
@@ -314,7 +314,7 @@ def is_numt_paralog(tr, contig=None):
     if not _MT_DONOR_RE.search(hay):
         return False
     genes = [g.strip() for g in str(tr.get("genes") or "").split(",") if g.strip()]
-    return any(_NUMT_GENE_RE.match(g) for g in genes)
+    return any(NUMT_GENE_RE.match(g) for g in genes)
 
 
 def _is_lab_tool(tr, contig=None):
@@ -663,7 +663,7 @@ def _poisson_ub_for(k, neg_k, n_eff):
     if n_eff <= 0.0:
         return None, None, None, "garwood_exact"
     if neg_k > 0:
-        method = "feldman_cousins_bg"
+        method = "zech_helene_bg"
         raw = background_poisson_ub(k, float(neg_k)) / n_eff
     else:
         method = "garwood_exact"

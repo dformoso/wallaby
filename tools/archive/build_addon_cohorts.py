@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 ENA_API = "https://www.ebi.ac.uk/ena/portal/api/search"
 FIELDS = "run_accession,study_accession,sample_accession,instrument_platform,instrument_model,library_strategy,library_layout,base_count,fastq_bytes,fastq_ftp,sample_title,study_title,tissue_type,disease,description"
 

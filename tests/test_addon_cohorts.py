@@ -16,7 +16,7 @@ def _load(rel):
 
 
 def test_build_addon_cohorts_separates_open_vs_restricted_and_flags_wga():
-    mod = _load("tools/build_addon_cohorts.py")
+    mod = _load("tools/archive/build_addon_cohorts.py")
     rows = [
         {"run_accession": "SRR1", "study_accession": "PRJ1", "fastq_ftp": "ftp.sra/1.fq.gz", "fastq_bytes": "1000", "study_title": "Colon organoid clonal WGS", "instrument_platform": "ILLUMINA"},
         {"run_accession": "SRR2", "study_accession": "PRJ2", "fastq_ftp": "ftp.sra/2.fq.gz", "fastq_bytes": "2000", "study_title": "Single-cell MDA WGA clonal", "instrument_platform": "ILLUMINA"},
@@ -31,7 +31,7 @@ def test_build_addon_cohorts_separates_open_vs_restricted_and_flags_wga():
 
 
 def test_phage_is_addon_never_touches_screen_v3_and_warns_seed_shift():
-    mod = _load("tools/build_phage_is_addon.py")
+    mod = _load("tools/archive/build_phage_is_addon.py")
     built = mod.build_addon_manifest(
         [("Salm_prophage_IS", "phage_IS_composite", "ACGT" * 200)],
         base_screen_v3_bytes=99_999_500,

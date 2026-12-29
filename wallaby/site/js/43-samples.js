@@ -184,7 +184,7 @@ function sharedBlock(filter) {
     box.append(h("p", null, count(filter) ? count(filter) === 1 ? `The one ${levelled(filter, 1)} is seen in one sample only.` : `None of the ${number(count(filter))} ${levelled(filter)} is seen in more than one sample.` : "There is none at this level.", more ? [" At every evidence level there ", more === 1 ? "is " : "are ", tally({ ...shared, tier: "all" }), "."] : null));
     return box;
   }
-  const best = [...rows].sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank);
+  const best = [...rows].sort((a, b) => b.v.nsamples - a.v.nsamples || (a.v.tier || 9) - (b.v.tier || 9) || b.v.fragments - a.v.fragments || a.id - b.id);
   box.append(h("p", null, tally(shared, found => plural(found, "insertion")), " in 2+ samples · ", tipQ("why shared?", "Shared sites may be real recurrent integrations or stretches where reads misalign in every sample.")),
     sortableTable([
       { key: "place", label: "Place", render: transfer => tipOn(h("a", { class: "main", href: insertionHref(transfer) }, transfer.v.locusText), () => chrHoverLines(transfer.chr)), value: transfer => transfer.v.position },
@@ -202,7 +202,7 @@ function matrixBlock(filter) {
   if (!shown.length) return null;
   const sizes = [20, 40, 80, 150].filter(size_ => size_ < shown.length), effTop = sizes.length ? (sizes.includes(matrixState.top) ? matrixState.top : shown.length <= matrixState.top ? shown.length : sizes.at(-1)) : shown.length, sites = () => {
     const list = shown.slice(0, effTop);
-    return matrixState.columns === "shared" ? list.sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank) : matrixState.columns === "position" ? list.sort((a, b) => a.v.position - b.v.position) : list;
+    return matrixState.columns === "shared" ? list.sort((a, b) => b.v.nsamples - a.v.nsamples || (a.v.tier || 9) - (b.v.tier || 9) || b.v.fragments - a.v.fragments || a.id - b.id) : matrixState.columns === "position" ? list.sort((a, b) => a.v.position - b.v.position) : list;
   };
   const lines = () => {
     const list = SAMPLES.filter(sample => stageOf(sample) === "done"), has = new Map(list.map(sample => [sample.name, sites().filter(transfer => transfer.v.own.has(sample.name)).length]));

@@ -938,7 +938,7 @@ def test_publication_proven_assembled_caps_kitome_vs_flora_and_mmej():
     rep = {"checked": 1000, "k": 21, "species": {"oral_flora": {"reads": 10, "checked": 1000, "fraction": 0.01, "risk": "high"}}}
     r_kit = rank_transfers([transfer(m2p, chr="chr4", virus="ISFn1", split=6, discordant=2)], m2p, CALLING, 1, "panel",
                            contigs=contigs, sample_reports={"s1": rep}, sample_meta={"s1": {"tissue": "whole blood"}})[0]
-    assert r_kit["tier"] == 5 and r_kit["kitome_demoted"] == 4
+    assert r_kit["tier"] == 5 and r_kit["kitome_demoted"] == 5
     r_flora = rank_transfers([transfer(m2p, chr="chr4", virus="ISFn1", split=6, discordant=2)], m2p, CALLING, 1, "panel",
                              contigs=contigs, sample_reports={"s1": rep}, sample_meta={"s1": {"tissue": "saliva"}})[0]
     assert r_flora["tier"] == 2 and "flora_chimera_risk" in {f["code"] for f in r_flora["flags"]}
@@ -1013,7 +1013,7 @@ def test_round2_rank_and_loci_regressions():
     kb = locus("s2", 2, [strong_sp], chr="chr1", start=900, stop=1200, fragments=6, unique=6, split=6, discordant=1)
     t_k = transfer([ka, kb], chr="chr1", virus="ISFn1", split=12, discordant=2, breakpoint=strong_sp, joins=[strong_sp])
     r_k = rank_transfers([t_k], [ka, kb], CALLING, 2, "panel", contigs=contigs, sample_reports={"s1": rep_low, "s2": rep_clean}, sample_meta={"s1": {"tissue": "whole blood"}, "s2": {"tissue": "whole blood"}})[0]
-    assert r_k["kitome_demoted"] == 3 and r_k["tier"] == 5
+    assert r_k["kitome_demoted"] == 5 and r_k["tier"] == 5
 
     # [C6 rework] rank_transfers uses deduped fragments/unique for contig_unverified and low_uniq
     b1 = [0, "BR1", [[950, 1000, 0, 0, "+"]], [[10, 60, 0, 0, "+"]], UNIQUE]

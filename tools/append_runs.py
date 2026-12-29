@@ -1,7 +1,7 @@
 """Appends the [[runs]] blocks of one dataset file to another, leaving out accessions that the target has already.
 This is how the keep-going runner keeps ONE dataset, so that every genome is on one results page.
 
-    python3.14 tools/append_runs.py datasets/virus_wgs.toml datasets/queue/q001.toml"""
+    python3.14 tools/append_runs.py datasets/lgt_ageing.toml datasets/queue_lgt/q001.toml"""
 import re
 import sys
 from pathlib import Path
