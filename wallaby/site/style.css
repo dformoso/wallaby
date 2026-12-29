@@ -483,7 +483,7 @@ button.ev-chip { cursor: pointer; }
 .notch { stroke: var(--bg); stroke-width: 1.5; }
 .read.hollow { fill: var(--bg); stroke: var(--donor); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .read.human.hollow { stroke: var(--human); }
-.cut.human { fill: color-mix(in srgb, var(--human) 60%, var(--bg)); } .cut.donor { fill: color-mix(in srgb, var(--donor) 60%, var(--bg)); } .cut.rest { fill: var(--line-2); }
+.cut.human { fill: color-mix(in srgb, var(--human) 68%, var(--bg)); } .cut.donor { fill: color-mix(in srgb, var(--donor) 68%, var(--bg)); } .cut.rest { fill: var(--line-2); }
 .plate { fill: var(--bg); }
 .arrow { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
 .bar-pill.human { fill: color-mix(in srgb, var(--human) 76%, #000); }
@@ -511,6 +511,12 @@ button.ev-chip { cursor: pointer; }
 .legend .k.mate { width: 9px; height: 9px; transform: rotate(45deg); }
 .legend .k.mate.donor { background: var(--donor); } .legend .k.mate.human { background: var(--human); }
 .legend .k.unsure { height: 11px; background: var(--human); border-radius: 2px; }
+.legend .k.cut-donor, .legend .k.cut-human, .legend .k.cut-rest { height: 6px; border-radius: 1px; }
+.legend .k.cut-donor { background: color-mix(in srgb, var(--donor) 68%, var(--bg)); }
+.legend .k.cut-human { background: color-mix(in srgb, var(--human) 68%, var(--bg)); }
+.legend .k.cut-rest { background: var(--line-2); border: 1px solid var(--edge); }
+.legend .k.far.human { border-color: var(--human); }
+.legend .k.unsure.donor { background: var(--donor); }
 
 /* ---------- Charts ---------- */
 svg text { fill: var(--ink-2); font: 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }

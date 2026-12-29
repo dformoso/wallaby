@@ -4701,5 +4701,142 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
   });
 }
 
+// === reads-legend ===
+{
+  class N {
+    constructor(t, tx = "") { this.tag = t; this.text = tx; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(k, fn) { (this.listeners[k] ??= []).push(fn); }
+    append(...xs) { for (const x of xs) if (x != null && x !== false) this.children.push(x instanceof N ? x : new N("#text", String(x))); }
+    prepend(...xs) { const a = []; for (const x of xs) if (x != null && x !== false) a.push(x instanceof N ? x : new N("#text", String(x))); this.children.unshift(...a); }
+    appendChild(x) { this.append(x); return x; }
+    insertBefore(x, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, x); else this.children.unshift(x); return x; }
+    get firstChild() { return this.children[0] ?? null; }
+    replaceChildren(...xs) { this.children = []; this.append(...xs); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(c => c.textContent).join(""); }
+    set textContent(v) { this.text = String(v); this.children = []; }
+    findAll(fn, out = []) { if (fn(this)) out.push(this); for (const c of this.children) c.findAll(fn, out); return out; }
+  }
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "41-ageing", "42-insertion"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const ctx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: N, innerWidth: 1200, innerHeight: 800, requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: () => null, createElement: t => new N(t), createElementNS: (_, t) => new N(t), createTextNode: tx => new N("#text", tx), body: new N("body"), documentElement: Object.assign(new N("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__rl = { adopt, get TRANSFERS() { return TRANSFERS; }, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "reads-legend.js" });
+  const rl = ctx.__rl;
+  const readTip = el => {
+    const tipEl = new N("div");
+    tipEl.offsetWidth = 100; tipEl.offsetHeight = 40;
+    const prevGet = ctx.document.getElementById;
+    ctx.document.getElementById = id => (id === "tip" ? tipEl : prevGet(id));
+    try {
+      for (const fn of el?.listeners?.pointermove ?? []) fn({ clientX: 20, clientY: 20 });
+      return tipEl.textContent;
+    } finally { ctx.document.getElementById = prevGet; }
+  };
+  const runRl = (name, fn) => { try { fn(); } catch (e) { failures.push(`reads-legend ${name}: ${e.message}`); } };
+  const jL = { recipient: 5050, flank: "L", orientation: "+", donor_chrom: "D1", donor: 101, split: 4, clipped: 4, fragments: 4, reach: [70, 70], microhomology: 0 };
+  const contigs = [
+    { name: "D1", label: "EnSpm (Halyo)", kind: "foreign_euk_te", length: 4000, circular: false },
+    { name: "D2", label: "OtherTE", kind: "foreign_euk_te", length: 2000, circular: false },
+  ];
+  const recip = { name: "hg38", chromosomes: [["chr5", 181538259]] };
+  const renderLegend = (id, view, opts = {}) => {
+    rl.clearDraws();
+    const tr = rl.TRANSFERS.find(x => x.id === id);
+    const rb = rl.readsBlock(rl.readsOf(tr, "S1"), { view, at: () => "#/", href: () => "#/", key: `rl-${id}-${view}-${opts.weak ?? ""}`, title: "Reads", genes: [], ...opts });
+    rb.isConnected = true; rl.redrawAll(); rb.isConnected = false;
+    return rb.findAll(n => n.tag === "ul" && (n.attrs.class ?? "").includes("legend"))[0];
+  };
+  const clsHas = (el, c) => (el.attrs.class ?? "").split(/\s+/).includes(c);
+
+  rl.adopt({
+    ...documentOf(NEW_LEGEND, [
+      // 1: Host chimeric overhang + unmapped clip + paired mates + 0 hybrid
+      { ...engineCall(1, { tier: 2 }), virus: "D1", chr: "chr5", start: 4800, stop: 5200, samples: ["S1"], n_samples: 1, split: 3, discordant: 0, fragments: 3, reads: 5, both_flanks: false, resolved: true, orientation: "+", breakpoint: jL, joins: [jL], loci: ["S1:1"] },
+      // 2: Same + hybrid pair + weak donor-clip read
+      { ...engineCall(2, { tier: 1 }), virus: "D1", chr: "chr5", start: 4800, stop: 5200, samples: ["S1"], n_samples: 1, split: 3, discordant: 1, fragments: 4, reads: 6, both_flanks: false, resolved: true, orientation: "+", breakpoint: jL, joins: [jL], loci: ["S1:2"] },
+      // 3: Clean Across join (no clips, no far human)
+      { ...engineCall(3, { tier: 2 }), virus: "D1", chr: "chr5", start: 4800, stop: 5200, samples: ["S1"], n_samples: 1, split: 0, discordant: 1, fragments: 1, reads: 2, both_flanks: false, resolved: true, orientation: "+", breakpoint: jL, joins: [jL], loci: ["S1:3"] },
+      // 4: Across join with unmapped clip + far human mate (> REACH)
+      { ...engineCall(4, { tier: 2 }), virus: "D1", chr: "chr5", start: 3000, stop: 5200, samples: ["S1"], n_samples: 1, split: 2, discordant: 0, fragments: 2, reads: 3, both_flanks: false, resolved: true, orientation: "+", breakpoint: jL, joins: [jL], loci: ["S1:4"] },
+      // 5: Counts-only sketch with hybrid = 0
+      { ...engineCall(5, { tier: 3 }), virus: "D1", chr: "chr5", start: 4900, stop: 5100, samples: ["S1"], n_samples: 1, split: 4, discordant: 0, fragments: 4, reads: 4, both_flanks: false, resolved: true, orientation: "+", breakpoint: jL, joins: [jL], loci: ["S1:5"] },
+      // 6: Counts-only sketch with hybrid = 2
+      { ...engineCall(6, { tier: 3 }), virus: "D1", chr: "chr5", start: 4900, stop: 5100, samples: ["S1"], n_samples: 1, split: 4, discordant: 2, fragments: 6, reads: 8, both_flanks: false, resolved: true, orientation: "+", breakpoint: jL, joins: [jL], loci: ["S1:6"] },
+    ]),
+    donor: { name: "screen_v5", length: 6000, genes: [], contigs }, recipient: recip, samples: [{ name: "S1", stage: "done", alone: 40 }],
+    loci: [
+      { key: "S1:1", id: 1, sample: "S1", chr: "chr5", start: 4800, stop: 5200, pairs: 3, fragments: 3, split: 2, discordant: 0, shared: 0, breakpoints: [jL], detail: [
+        [0, "c1", [[4980, 5050, 0, 70, "+"]], [[101, 170, 70, 0, "+", "D1"]], 3],
+        [1, "m1", [[4850, 4920, 25, 0, "+"], [5100, 5170, 0, 0, "-"]], [], 3],
+      ] },
+      { key: "S1:2", id: 2, sample: "S1", chr: "chr5", start: 4800, stop: 5200, pairs: 4, fragments: 4, split: 2, discordant: 1, shared: 0, breakpoints: [jL], detail: [
+        [0, "c1", [[4980, 5050, 0, 70, "+"]], [[101, 170, 70, 0, "+", "D1"]], 3],
+        [0, "h1", [[4860, 4940, 0, 0, "+"]], [[250, 330, 0, 0, "+", "D1"]], 3],
+        [0, "w1", [[4990, 5050, 0, 20, "+"]], [[101, 120, 60, 0, "+", "D1"]], 1],
+      ] },
+      { key: "S1:3", id: 3, sample: "S1", chr: "chr5", start: 4800, stop: 5200, pairs: 1, fragments: 1, split: 0, discordant: 1, shared: 0, breakpoints: [jL], detail: [
+        [0, "h1", [[4980, 5050, 0, 0, "+"]], [[250, 320, 0, 0, "+", "D1"]], 3],
+      ] },
+      { key: "S1:4", id: 4, sample: "S1", chr: "chr5", start: 3000, stop: 5200, pairs: 2, fragments: 2, split: 1, discordant: 0, shared: 0, breakpoints: [jL], detail: [
+        [0, "c1", [[4980, 5050, 0, 70, "+"]], [[101, 170, 70, 0, "+", "D1"]], 3],
+        [0, "f1", [[3020, 3100, 20, 0, "+"]], [[101, 180, 0, 0, "+", "D1"]], 3],
+      ] },
+      { key: "S1:5", id: 5, sample: "S1", chr: "chr5", start: 4900, stop: 5100, pairs: 4, fragments: 4, split: 4, discordant: 0, shared: 0, breakpoints: [jL], detail: [] },
+      { key: "S1:6", id: 6, sample: "S1", chr: "chr5", start: 4900, stop: 5100, pairs: 6, fragments: 6, split: 4, discordant: 2, shared: 0, breakpoints: [jL], detail: [] },
+    ],
+  });
+
+  runRl("Host view shows donor overhang, unmapped overhang, pair link, join, human only (no thick donor or mate diamond)", () => {
+    const leg = renderLegend(1, "human");
+    assert.ok(leg, "legend rendered");
+    const keys = leg.findAll(n => n.tag === "svg" && clsHas(n, "key"));
+    assert.equal(keys.length, 1, `expected only 1 thick genome swatch in Host view, got ${keys.length}`);
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "cut-donor")).length === 1, "shows .k.cut-donor");
+    const ovLi = leg.children.find(li => li.textContent.includes("overhang on EnSpm (Halyo)"));
+    assert.ok(ovLi && /Soft-clipped part of a chimeric read/.test(readTip(ovLi.findAll(n => clsHas(n, "tipq"))[0])), `overhang tooltip: ${ovLi?.textContent}`);
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "cut-rest")).length === 1 && leg.textContent.includes("unmapped overhang"), "shows .k.cut-rest unmapped overhang");
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "mates")).length === 1 && leg.textContent.includes("pair link"), "shows pair link");
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "join")).length === 1 && leg.textContent.includes("join"), "shows join");
+    assert.equal(leg.findAll(n => n.tag === "i" && clsHas(n, "mate")).length, 0, "omits mate diamond when 0 hybrid pairs");
+    assert.equal(leg.children.filter(li => li.findAll(n => n.tag === "svg" && clsHas(n, "key")).length && li.textContent.includes("EnSpm")).length, 0, "omits thick donor swatch");
+  });
+
+  runRl("Host view shows orange mate diamond when hybrid pair is present", () => {
+    const leg = renderLegend(2, "human");
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "mate") && clsHas(n, "donor")).length === 1 && leg.textContent.includes("mate on EnSpm (Halyo)"), `mate diamond missing: ${leg?.textContent}`);
+  });
+
+  runRl("Donor view shows human overhang, donor weak swatch, donor thick bar only", () => {
+    const leg = renderLegend(2, "donor", { weak: "show" });
+    const keys = leg.findAll(n => n.tag === "svg" && clsHas(n, "key"));
+    assert.equal(keys.length, 1, `expected only 1 thick genome swatch in Donor view, got ${keys.length}`);
+    assert.equal(leg.children.filter(li => li.findAll(n => n.tag === "svg" && clsHas(n, "key")).length && li.textContent.includes("human")).length, 0, "omits thick human swatch");
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "cut-human")).length === 1 && leg.textContent.includes("overhang on human"), "shows .k.cut-human");
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "unsure") && clsHas(n, "donor")).length === 1, "shows orange weak swatch .k.unsure.donor");
+  });
+
+  runRl("Across join shows both genomes, unmapped overhang only with clips, and .k.far.human for off-scale human", () => {
+    const clean = renderLegend(3, "");
+    assert.equal(clean.findAll(n => n.tag === "svg" && clsHas(n, "key")).length, 2, "shows both genome swatches");
+    assert.ok(!clean.textContent.includes("unmapped overhang"), "omits unmapped overhang when no clips");
+    assert.equal(clean.findAll(n => n.tag === "i" && clsHas(n, "far")).length, 0, "no far swatch on clean locus");
+    const far = renderLegend(4, "", { weak: "show" });
+    assert.ok(far.findAll(n => n.tag === "i" && clsHas(n, "rest")).length === 1 && far.textContent.includes("unmapped overhang"), "shows .k.rest unmapped overhang when clips exist");
+    assert.ok(far.findAll(n => n.tag === "i" && clsHas(n, "far") && clsHas(n, "human")).length === 1, "shows .k.far.human for off-scale human match");
+  });
+
+  runRl("Sketch view shows pair link and hybrid hollow swatch only when hybrid > 0", () => {
+    const s0 = renderLegend(5, "");
+    assert.ok(!s0.textContent.includes("pair link") && !s0.textContent.includes("hybrid (positions not stored)"), `sketch hybrid=0: ${s0?.textContent}`);
+    const s2 = renderLegend(6, "");
+    assert.ok(s2.textContent.includes("pair link") && s2.textContent.includes("hybrid (positions not stored)") && s2.findAll(n => n.tag === "i" && clsHas(n, "far")).length === 1, `sketch hybrid=2: ${s2?.textContent}`);
+  });
+}
+
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
 console.log("the page's rules hold");

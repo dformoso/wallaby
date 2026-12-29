@@ -425,16 +425,21 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
   const gps = groupedRows({ placed: str }), sW = whole.filter(p => !p.weak), pks = [];
   const gr = h("div", { class: "rgraph", tabindex: "0", role: "group", "aria-label": `The read pairs of ${r.sample} at this place, one row each: ${gps.map(g => `${g.rows.length} ${GROUPS[g.name].many}`).join(", ")}${band?.count ? `; ${plural(band.count, "weak pair")} ${band.open ? "below" : "not drawn"}` : ""}. Arrow keys go through them. The table view lists the same.` });
   backdrop(gr, layout, fr); gr.append(genomeHead(layout, fr, r));
+  let hasMates = false, hasRest = false;
   const rOf = rows => {
     const svg = s("svg", { class: "rrows", width: full, height: rows.length * row, viewBox: `0 0 ${full} ${rows.length * row}`, "aria-hidden": "true" }), fl = arrows(svg, row, bar);
     rows.forEach((e, i) => {
       const y = i * row + row / 2, ln = s("g", { class: e.pair.weak ? "unsure" : "" });
-      ln.append(s("line", { x1: e.parts[0].x0, x2: top(e.parts.map(p => p.x1)), y1: y, y2: y, class: "mates" }));
+      if (e.parts.length > 1) {
+        let end = e.parts[0].x1;
+        for (let j = 1; j < e.parts.length; j++) { if (e.parts[j].x0 > end + 0.5) hasMates = true; end = Math.max(end, e.parts[j].x1); }
+        ln.append(s("line", { x1: e.parts[0].x0, x2: top(e.parts.map(p => p.x1)), y1: y, y2: y, class: "mates" }));
+      }
       for (const p of e.parts) {
         if (p.zone === "far" || p.through) continue;
         const [, , bf, af] = p.part, [l_, r_] = p.genome === "donor" && fr.way === "-" ? [af, bf] : [bf, af], sw = Math.max(2, bar / 3.4);
-        if (l_ > 4) ln.append(s("line", { x1: Math.max(0, p.x0 - l_ * layout.k), x2: p.x0, y1: y, y2: y, class: "rest", "stroke-width": sw }));
-        if (r_ > 4) ln.append(s("line", { x1: p.x1, x2: Math.min(W, p.x1 + r_ * layout.k), y1: y, y2: y, class: "rest", "stroke-width": sw }));
+        if (l_ > 4) { hasRest = true; ln.append(s("line", { x1: Math.max(0, p.x0 - l_ * layout.k), x2: p.x0, y1: y, y2: y, class: "rest", "stroke-width": sw })); }
+        if (r_ > 4) { hasRest = true; ln.append(s("line", { x1: p.x1, x2: Math.min(W, p.x1 + r_ * layout.k), y1: y, y2: y, class: "rest", "stroke-width": sw })); }
       }
       for (const p of e.parts) readBar(ln, { ...p, y, bar, fill: fl(p.right), hollow: p.zone === "far", bases: p.part[1] - p.part[0] + 1 });
       svg.append(ln);
@@ -454,6 +459,10 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
     const svg = rOf(weak); gr.append(svg); pks.push({ pick: pickRows(host, svg, weak, row, e => pairLines(e.pair, r)), count: weak.length });
   }
   appendLongReads(gr, r, W, full); stepRows(gr, pks); host.append(gr);
+  layout.hasHuman = true; layout.hasDonor = true;
+  layout.hasMates = hasMates; layout.hasRest = hasRest;
+  layout.hasJoin = [fr.left, fr.right].some(e => e && e.state !== "near");
+  layout.joinDonor = fr.joinDonor ?? r.donor;
   return { frame: fr, layout };
 }
 function appendLongReads(graph, reads, width, full) {
@@ -587,9 +596,9 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   host.replaceChildren();
   const ev = whole.flatMap(i => i.members ?? [i]), W = Math.max(280, Math.floor(host.clientWidth || 800)), own = genome === "human", fr = frameOf(r), pD = fr.joinDonor ?? r.donor, st = stretchesOf(r, genome, ev, pD), { row, bar } = rowHeight(pairs.length);
   if (!st.length) {
-    if (r.longReads?.length) { const g = h("div", { class: "rgraph pile" }); appendLongReads(g, r, W, W); host.append(g); return; }
+    if (r.longReads?.length) { const g = h("div", { class: "rgraph pile" }); appendLongReads(g, r, W, W); host.append(g); return { hasHuman: true, hasDonor: true, hasJoin: false, hasMates: false, hasCutOther: false, hasRest: false, hasMate: false, tsd: null, joinDonor: pD }; }
     host.append(h("p", { class: "note" }, "No reads on this genome."));
-    return;
+    return { empty: true };
   }
   const k = (W - 18 * (st.length - 1)) / sum(st, e => e.to - e.from + 1);
   let at = 0;
@@ -623,9 +632,11 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   });
   hd.append(s("text", { x: W, y: 14, "text-anchor": "end" }, `max ${number(dm)}×${r.kept < r.crossing ? ` (${number(ev.length)} kept)` : ""}`));
   const pT = own ? tsdOf(fr, r) : null;
+  let drawnTsd = null, hasMates = false, hasCutOther = false, hasRest = false, hasMate = false;
   if (pT) {
     const on = st.find(e => pT.end >= e.from && pT.start <= e.to);
     if (on) {
+      drawnTsd = pT;
       const x0 = on.x(pT.start), x1 = on.x(pT.end + 1), bw = Math.max(4, x1 - x0), cx = (x0 + x1) / 2;
       hd.append(tipOn(s("rect", { x: (cx - bw / 2).toFixed(1), y: 22, width: bw.toFixed(1), height: fl - 22, class: "tsd-band" }), () => tsdTip(pT, r.chr)),
         tipOn(s("text", { x: clamp(cx, 28, W - 28).toFixed(1), y: 26, "text-anchor": "middle", class: "tsd-lbl" }, `TSD ${number(pT.bp)} bp`), () => tsdTip(pT, r.chr)));
@@ -650,16 +661,21 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
       const y = n * row + row / 2;
       for (const { pair: q, parts: ps, stretch: e } of ln.items) {
         const g = s("g", { class: q.weak ? "unsure" : "" }), inS = px => clamp(px, e.x0, e.x1);
-        if (ps.length > 1) g.append(s("line", { x1: inS(least(ps.map(p => e.x(p[0])))), x2: inS(top(ps.map(p => e.x(p[1] + 1)))), y1: y, y2: y, class: "mates" }));
+        if (ps.length > 1) {
+          const sp = [...ps].sort((u, v) => u[0] - v[0]);
+          let end = inS(e.x(sp[0][1] + 1));
+          for (let j = 1; j < sp.length; j++) { if (inS(e.x(sp[j][0])) > end + 0.5) hasMates = true; end = Math.max(end, inS(e.x(sp[j][1] + 1))); }
+          g.append(s("line", { x1: inS(least(ps.map(p => e.x(p[0])))), x2: inS(top(ps.map(p => e.x(p[1] + 1)))), y1: y, y2: y, class: "mates" }));
+        }
         for (const p of ps) {
           const [a, b, bf, af, sd] = p, pt = q.cross ? (own ? q.donor : q.human).find(o => (own ? crossOf(p, o) : crossOf(o, p))) : null;
           const cB = pt && (own ? crossOf(p, pt).flank === "R" : crossDonorSide(pt, p) === "before"), cA = pt && !cB;
-          if (bf > 4) g.append(s("rect", { x: inS(e.x(a - bf)), y: y - bar / 4, width: Math.max(0, inS(e.x(a)) - inS(e.x(a - bf))), height: bar / 2, class: `cut ${cB ? oth : "rest"}` }));
-          if (af > 4) g.append(s("rect", { x: inS(e.x(b + 1)), y: y - bar / 4, width: Math.max(0, inS(e.x(b + 1 + af)) - inS(e.x(b + 1))), height: bar / 2, class: `cut ${cA ? oth : "rest"}` }));
+          if (bf > 4) { const x0 = inS(e.x(a - bf)), w = Math.max(0, inS(e.x(a)) - x0); if (w > 0) { if (cB) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cB ? oth : "rest"}` })); } }
+          if (af > 4) { const x0 = inS(e.x(b + 1)), w = Math.max(0, inS(e.x(b + 1 + af)) - x0); if (w > 0) { if (cA) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cA ? oth : "rest"}` })); } }
           readBar(g, { x0: inS(e.x(a)), x1: inS(e.x(b + 1)), y, bar, genome: col, fill: fill(sd !== "-"), bases: b - a + 1 });
           if (q.group === "hybrid" && p === mainOf(ps)) {
             const px = sd === "-" ? e.x(a - (bf > 4 ? bf : 0)) - 8 : e.x(b + 1 + (af > 4 ? af : 0)) + 8;
-            if (px > e.x0 + 4 && px < e.x1 - 4) g.append(s("path", { d: `M${px} ${y - 4}l4 4l-4 4l-4 -4z`, class: `mark ${oth}` }));
+            if (px > e.x0 + 4 && px < e.x1 - 4) { hasMate = true; g.append(s("path", { d: `M${px} ${y - 4}l4 4l-4 4l-4 -4z`, class: `mark ${oth}` })); }
           }
         }
         svg.append(g);
@@ -674,6 +690,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   host.append(gr);
   const away = ev.flatMap(pOf).filter(p => !st.some(e => p[1] >= e.from && p[0] <= e.to)).length;
   if (away) host.append(h("p", { class: "note" }, `${plural(away, "match", "matches")} off-window on ${own ? r.chr : sD} `, tipQ("(in table)", "Switch to the Table tab to inspect matches outside the plotted window.")));
+  return { hasHuman: own || Boolean(r.longReads?.length), hasDonor: !own || Boolean(r.longReads?.length), hasJoin: mks.length > 0, hasMates, hasCutOther, hasRest, hasMate, tsd: drawnTsd, joinDonor: pD };
 }
 // On which side of a donor match the read goes on into human, as the donor's own bases run
 function crossDonorSide(human, donor) {
@@ -745,7 +762,7 @@ function drawSketch(host, r) {
       : { end, human: [0, hu], hR, title: "Reads cut short", n: j.fragments ?? 0, words: "Clipped at join" });
   }
   if (r.hybrid) rows.push({ end: main, human: [60, 180], donor: [60, 180], pair: true, title: GROUPS.hybrid.title, n: r.hybrid, words: "Positions not stored" });
-  if (!rows.length) return false;
+  if (!rows.length) return null;
   const rc = (sd, g) => top(rows.filter(q => q.end.side === sd && q[g]).map(q => q[g][1])), hi = 34, bar = 15;
   const lo = layoutOf([], fr, W, { hl: rc("left", "human"), dl: rc("left", "donor"), dr: rc("right", "donor"), hr: rc("right", "human") }), k = lo.k;
   const gr = h("div", { class: "rgraph", role: "group", "aria-label": `${headWords(fr, r)} ${rows.map(q => `${q.title}: ${q.n} ${q.words}`).join(". ")}.` });
@@ -761,5 +778,5 @@ function drawSketch(host, r) {
     gr.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, title), [title, words]), h("span", { class: "n" }, number(n))), svg);
   }
   host.append(gr);
-  return true;
+  return { hasHuman: true, hasDonor: rows.some(q => q.donor), hasMates: Boolean(r.hybrid), hasRest: rows.some(q => !q.donor), hasHollow: Boolean(r.hybrid), hasJoin: [fr.left, fr.right].some(e => e && e.state !== "near"), pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd, terms: lo.terms, joinDonor: fr.joinDonor ?? r.donor };
 }

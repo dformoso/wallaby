@@ -146,9 +146,11 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
   box.append(h("header", null, h("h2", { id: "reads-title" }, title), choice ?? null,
     r.pairs.length ? viewStrip(READ_VIEWS.map(([nm, tx]) => { const el = h("a", { href: at(nm), "aria-current": nm === view ? "true" : undefined, "data-key": `view-${nm}` }, nm === "human" ? `${tx}: ${hu}` : nm === "donor" ? `${tx}: ${donorShortLabel(r.donor, 16)}` : tx); return nm === "human" ? tipOn(el, recipientHoverLines) : nm === "donor" ? tipOn(el, () => donorHoverLines(r.donor)) : el; })) : null), host, foot);
   if (!r.pairs.length) {
-    const sf = frameOf(r);
-    registerDraw(() => { if (!drawSketch(host, r)) host.replaceChildren(h("p", { class: "note" }, "No join or count to draw.")); }, box);
-    foot.append(h("p", { class: "note" }, `Counts only (${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} loci store reads)`), readsLegend(r, "sketch", { tsd: tsdOf(sf, r), terms: frameTerms(sf, r) }));
+    registerDraw(() => {
+      const sk = drawSketch(host, r);
+      if (!sk) { host.replaceChildren(h("p", { class: "note" }, "No join or count to draw.")); foot.replaceChildren(); return; }
+      foot.replaceChildren(h("p", { class: "note" }, `Counts only (${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} loci store reads)`), readsLegend(r, "sketch", sk));
+    }, box);
     return box;
   }
   const draw = () => {
@@ -156,10 +158,10 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     for (const i of items) i.weak = weakness(i, fr);
     const str = items.filter(i => !i.weak), fnt = items.filter(i => i.weak), fP = sum(fnt, "n"), open = weak === "show" ? true : weak === "hide" ? false : !str.length;
     const tbl = view === "table", { ranked, pairs } = planRows(items, { open, more: st.more, table: tbl }), dW = pairs.filter(i => i.weak).length;
-    let lo = null;
+    let lo = null, pl = null;
     const band = { count: fP, rows: fnt.length, open, href: href({ weak: open ? "hide" : "show" }) };
     if (tbl) host.replaceChildren(pairTable(r, ranked));
-    else if (view) drawPile(host, r, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(fr.joinDonor ?? r.donor)?.genes ?? [], whole: ranked });
+    else if (view) pl = drawPile(host, r, pairs, view, { genes: view === "human" ? genes ?? [] : contigOf(fr.joinDonor ?? r.donor)?.genes ?? [], whole: ranked });
     else ({ layout: lo } = drawAcross(host, r, pairs, ranked, { band, onSpread: nm => { st.spread.add(nm); readState.set(key, st); draw(); } }));
     const dist = new Set(r.pairs.map(p => p.key)).size, mrg = r.pairs.length - dist, stl = r.pairs.length - items.length;
     const cN = !mrg ? "" : stl === mrg ? "merged into ×N rows" : !stl ? "expanded one by one" : `${number(stl)} merged into ×N rows, ${number(mrg - stl)} expanded`;
@@ -181,28 +183,34 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     if (mrg > 0 || copies) btns.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
     const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(r.kept)}/${number(r.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
       r.others.length ? `Also matches ${listOf(r.others.map(donorLabel), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; the results do not say which"}` : null].filter(Boolean);
-    foot.replaceChildren(...[btns.length ? h("div", { class: "row" }, btns) : null, tbl ? null : readsLegend(r, view, { weak: dW > 0, farOther: Boolean(lo?.farOther), farAway: Boolean(lo?.farAway), farPast: Boolean(lo?.farPast), farGuess: Boolean(lo?.farGuess), farHuman: Boolean(lo && (lo.farL || lo.farR)), copies: mrg > 0 && !copies, pale: lo && lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo?.tsd ?? null, terms: lo?.terms ?? null }),
+    const lg = lo ? { hasHuman: true, hasDonor: true, hasMates: lo.hasMates, hasRest: lo.hasRest, hasJoin: lo.hasJoin, joinDonor: lo.joinDonor, weak: dW > 0, farOther: Boolean(lo.farOther), farAway: Boolean(lo.farAway), farPast: Boolean(lo.farPast), farGuess: Boolean(lo.farGuess), farHuman: Boolean(lo.farL || lo.farR), copies: mrg > 0 && !copies, pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd ?? null, terms: lo.terms ?? null }
+      : pl && !pl.empty ? { ...pl, weak: dW > 0 } : null;
+    foot.replaceChildren(...[btns.length ? h("div", { class: "row" }, btns) : null, tbl || !lg ? null : readsLegend(r, view, lg),
       mP.length ? h("p", { class: "note" }, mP.flatMap((p, i) => (i ? [" · ", p] : [p]))) : null].filter(Boolean));
   };
   registerDraw(draw, box);
   return box;
 }
-function readsLegend(r, view, { weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null, terms = null } = {}) {
-  const hu = HOST(), lbl = donorLabel(r.donor), it = (mk, tx, tp) => h("li", null, mk, tp ? tipOn(h("span", { class: "tipq", tabindex: "0" }, tx), tp) : h("span", null, tx)), sm = nm => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
-  const tl = [terms?.left, terms?.right].filter(Boolean);
+function readsLegend(r, view, { hasHuman = true, hasDonor = view !== "human", hasMates = false, hasRest = false, hasCutOther = false, hasMate = false, hasHollow = false, hasJoin = true, joinDonor = null, weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null, terms = null } = {}) {
+  const pile = view === "human" || view === "donor", sk = view === "sketch", hu = HOST(), dId = joinDonor ?? r.donor, lbl = donorLabel(dId), dLbl = donorShortLabel(dId, 18), dShort = donorShortLabel(dId, 14);
+  const it = (mk, tx, tp) => h("li", null, mk, tp ? tipOn(h("span", { class: "tipq", tabindex: "0" }, tx), tp) : h("span", null, tx)), sm = nm => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
+  const tl = [terms?.left, terms?.right].filter(Boolean), tOk = tl.find(t => t.atEnd), oth = view === "human" ? "donor" : "human";
   return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
-    it(sm("human"), hu), it(sm("donor"), donorShortLabel(r.donor, 18)), it(h("i", { class: "k mates" }), "pair link"),
-    view === "sketch" ? null : it(h("i", { class: "k rest" }), "unmapped"), it(h("i", { class: "k join" }), "join"),
+    hasHuman ? it(sm("human"), hu) : null, hasDonor ? it(sm("donor"), dLbl) : null,
+    pile && hasCutOther ? it(h("i", { class: `k cut-${oth}` }), view === "human" ? `overhang on ${dShort}` : `overhang on ${hu}`, view === "human" ? `Soft-clipped part of a chimeric read that extends past the join and maps to ${lbl} instead of ${hu}` : `Soft-clipped part of a chimeric read that extends past the join and maps to ${hu} instead of ${lbl}`) : null,
+    hasRest ? it(h("i", { class: pile ? "k cut-rest" : "k rest" }), "unmapped overhang", "Soft-clipped read bases extending past the match that did not align to either genome") : null,
+    hasMates ? it(h("i", { class: "k mates" }), "pair link") : null, hasJoin ? it(h("i", { class: "k join" }), "join") : null,
+    pile && hasMate ? it(h("i", { class: `k mate ${oth}` }), `mate on ${view === "human" ? dShort : hu}`, view === "human" ? `This read's paired mate aligns on ${lbl} instead of ${hu}` : `This read's paired mate aligns on ${hu} instead of ${lbl}`) : null,
+    sk && hasHollow ? it(h("i", { class: "k far" }), "hybrid (positions not stored)", "Paired mates with one read on each genome; exact positions are not stored for counts-only loci") : null,
     tsd ? it(h("i", { class: `k tsd${tsd.match === false ? " warn" : ""}` }), `TSD (${number(tsd.bp)} bp)`, () => tsdTip(tsd, r.chr)) : null,
-    tl.some(t => t.atEnd) ? it(h("i", { class: "k term-ok" }), termLbl(tl[0].terminal), "Join hits within 15 bp of outer terminus") : null,
+    tOk ? it(h("i", { class: "k term-ok" }), termLbl(tOk.terminal), "Join hits within 15 bp of outer terminus") : null,
     tl.some(t => !t.atEnd) ? it(h("i", { class: "k term-warn" }), "internal break", "Join breaks >15 bp inside element") : null,
-    pale ? it(h("i", { class: "k pale" }), "unseen body") : null,
-    farAway || farPast || farOther ? it(h("i", { class: "k far" }), `${donorShortLabel(r.donor, 14)} off-scale`, `A match on ${farOther && !farAway && !farPast ? "another donor sequence" : lbl}: ${[farOther ? "homologous donor contig" : "", farAway ? "away from join" : "", farPast ? `past the ${farGuess ? "estimated " : ""}insertion end` : ""].filter(Boolean).join(", or ")}`) : null,
-    farHuman ? it(h("i", { class: "k far" }), `${r.chr}: >${number(REACH)} bp`, `A match on ${r.chr} reaches more than ${number(REACH)} bases from the join`) : null,
-    view === "human" || view === "donor" ? it(h("i", { class: `k mate ${view === "human" ? "donor" : "human"}` }), `mate on ${view === "human" ? donorShortLabel(r.donor, 14) : hu}`) : null,
+    pale ? it(h("i", { class: "k pale" }), "unseen body", "Interior of the inserted sequence not directly covered by stored reads") : null,
+    farAway || farPast || farOther ? it(h("i", { class: "k far" }), `${dShort} off-scale`, `A match on ${farOther && !farAway && !farPast ? "another donor sequence" : lbl}: ${[farOther ? "homologous donor contig" : "", farAway ? "away from join" : "", farPast ? `past the ${farGuess ? "estimated " : ""}insertion end` : ""].filter(Boolean).join(", or ")}`) : null,
+    farHuman ? it(h("i", { class: "k far human" }), `${r.chr}: >${number(REACH)} bp`, `A match on ${r.chr} reaches more than ${number(REACH)} bases from the join`) : null,
     copies ? it(h("i", { class: "k copies" }, "×N"), "copies", "Click ×N to expand identical PCR copies") : null,
     r.longReads?.length ? it(h("i", { class: "k cpg" }), "5mC CpG", "Single-molecule mammalian 5mC methylation decile ticks (0–9)") : null,
-    weak ? it(h("i", { class: "k unsure" }), "weak", "Faint bars are weak evidence") : null);
+    weak ? it(h("i", { class: `k unsure${view === "donor" ? " donor" : ""}` }), "weak", "Faint bars are weak evidence") : null);
 }
 
 // ---------- What stands behind the folds ----------
