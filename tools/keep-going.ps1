@@ -90,6 +90,61 @@ function Pending {
     if (-not (Test-Path $sf)) { return $false }
     try { $s = Get-Content $sf -Raw | ConvertFrom-Json; return (@($s.samples.PSObject.Properties | Where-Object { $_.Value.stage -notin 'done', 'failed' }).Count -gt 0) } catch { return $false }
 }
+function Clean-StaleReads {
+    $legacyRoot = Join-Path $repo 'outputs\.reads'
+    if (Test-Path $legacyRoot) {
+        foreach ($d in @(Get-ChildItem $legacyRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $name })) {
+            $bytes = (Get-ChildItem $d.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+            Remove-Item -Path $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path $d.FullName)) { Say ("auto-clean: removed legacy outputs/.reads/$($d.Name) ({0:N1} GB)" -f ($bytes / 1GB)) }
+        }
+        if (@(Get-ChildItem $legacyRoot -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+            Remove-Item -Path $legacyRoot -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $sf = Join-Path $repo "outputs\$name\out\status.json"
+    $dockerOk = [bool]((docker info --format '{{.ServerVersion}}' 2>$null) -join '')
+    if ($dockerOk -and (Test-Path $sf)) {
+        try {
+            $st = Get-Content $sf -Raw | ConvertFrom-Json
+            $doneNames = @($st.samples.PSObject.Properties | Where-Object { $_.Value.stage -eq 'done' } | ForEach-Object { $_.Name })
+            $payload = (@{ dataset = $name; done = $doneNames } | ConvertTo-Json -Compress)
+            $cleanPy = @'
+import json, shutil, sys
+from pathlib import Path
+data = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+ds, done = data["dataset"], set(data["done"])
+root = Path("/work/reads")
+if not root.exists():
+    sys.exit(0)
+def dir_bytes(p):
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+freed = 0
+removed = []
+for sub in sorted(root.iterdir()):
+    if not sub.is_dir():
+        continue
+    if sub.name != ds:
+        freed += dir_bytes(sub)
+        shutil.rmtree(sub, ignore_errors=True)
+        removed.append(sub.name)
+    else:
+        for sdir in sorted(sub.iterdir()):
+            if sdir.is_dir() and sdir.name in done:
+                freed += dir_bytes(sdir)
+                shutil.rmtree(sdir, ignore_errors=True)
+                removed.append(f"{ds}/{sdir.name}")
+if removed:
+    print(f"removed {len(removed)} dir(s), freed {freed / 1e9:.1f} GB: " + ", ".join(removed[:6]) + (" ..." if len(removed) > 6 else ""))
+'@
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cleanPy))
+            $res = ($payload | docker run --rm -i -v wallaby_scratch:/work --entrypoint python3 dformoso/wallaby-engine:2026.12 -c "import base64; exec(base64.b64decode('$b64'))" 2>$null) -join ' '
+            if ($res) { Say "auto-clean /work/reads: $res" }
+        } catch {
+            Say "auto-clean /work/reads skipped: $($_.Exception.Message)"
+        }
+    }
+}
 Set-Content $pidFile $PID -Encoding ascii
 Say "keep-going started (pid $PID)"
 $attempts = 0; $giveUp = $false
@@ -98,6 +153,7 @@ while ($true) {
     Wait-IfPaused
     if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present: exiting cleanly'; break }
     if (Test-Path $halt) { Say ('halted: ' + (Get-Content $halt -Raw).Trim()); break }
+    Clean-StaleReads
     $why = Trouble
     if ($why) { Set-Content $halt ("$(Get-Date -Format s) $why"); Say "HALT before a round: $why"; break }
     $dockerVer = (docker info --format '{{.ServerVersion}}' 2>$null) -join ''

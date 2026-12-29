@@ -295,6 +295,19 @@ def test_transient_scan_error_keeps_reads_and_retries(data, tmp_path, monkeypatc
     assert not (tmp_path / "work" / "samples" / data.name / "SRR3" / "reads").exists()
 
 
+def test_reused_sample_deletes_leftover_reads_unless_keep(data, tmp_path, monkeypatch):
+    samples, _ = fake_archive(monkeypatch, data, size_gb=1)
+    dataset = replace(datasets.from_simulation(data), samples=tuple(samples[:1]))
+    run_of(dataset, settings_for(tmp_path))
+    leftover = tmp_path / "work" / "samples" / data.name / "SRR1" / "reads"
+    leftover.mkdir(parents=True, exist_ok=True)
+    (leftover / "SRR1.sra").write_text("leftover", encoding="utf-8")
+    run_of(dataset, settings_for(tmp_path, keep=True))
+    assert leftover.exists(), "keep=True preserves leftover reads"
+    run_of(dataset, settings_for(tmp_path, keep=False))
+    assert not leftover.exists(), "reused sample deletes leftover reads when keep=False"
+
+
 def test_scanning_with_the_gate_finds_what_scanning_without_it_finds(data, tmp_path):
     dataset = datasets.from_simulation(data)
     plain = run_of(dataset, settings_for(tmp_path / "plain", gate="off"))

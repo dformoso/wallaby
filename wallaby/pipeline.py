@@ -932,6 +932,7 @@ class Run:
         keys = self.keys(sample, donor, recipient)
         earlier = finished(scratch / "result", keys["evidence"]) if settings.reuse else None
         if earlier:  # the whole sample was done by an earlier run with these very settings
+            self.delete_reads(sample, scratch)
             await self.space.skip(index)
             self.stage(name, "done", loci=len(earlier["result"]["loci"]), reused=True)
             return earlier["result"]
@@ -965,6 +966,7 @@ class Run:
                   "input_gb": round(size or sample.bytes / 1e9, 2), "unpaired": unpaired}
         (scratch / "result").mkdir(parents=True, exist_ok=True)
         finish(scratch / "result", keys["evidence"], result=result)
+        self.delete_reads(sample, scratch)
         return result
 
     def notify(self, name, result):

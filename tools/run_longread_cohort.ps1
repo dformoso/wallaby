@@ -135,6 +135,22 @@ Set-Content -Path $pidFile -Value $PID -Encoding ascii
 Say "longread-runner started (pid $PID, runs=$($runs.Count), threads=$Threads, roi=$RoiDir)"
 try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
 
+$doneAccs = @($runs | Where-Object { Test-Path (Join-Path $outDir "$($_.accession)\longread.json") } | ForEach-Object { $_.accession })
+if ($doneAccs.Count -gt 0) {
+    $cleanDonePy = @'
+import json, shutil, sys
+from pathlib import Path
+raw = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+accs = set([raw] if isinstance(raw, str) else raw)
+tmp_root = Path("/work/longread_tmp")
+if tmp_root.exists():
+    for d in list(tmp_root.iterdir()):
+        if d.is_dir() and d.name in accs:
+            shutil.rmtree(d, ignore_errors=True)
+'@
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cleanDonePy))
+    ($doneAccs | ConvertTo-Json -Compress) | docker run --rm -i -v "wallaby_scratch:/work" --entrypoint python3 $engineImg -c "import base64; exec(base64.b64decode('$b64'))" 2>$null | Out-Null
+}
 $repoMount = "${repo}:/wallaby"
 $workMount = "wallaby_scratch:/work"
 $roiMount = "${RoiDir}:/roi"
@@ -158,6 +174,19 @@ function Wait-IfPaused {
         Start-Sleep -Seconds 10
     }
     if ($logged -and -not (Test-Path $stoppedFile)) { Say "Resumed (outputs/.paused removed)" }
+}
+function Wait-ForDisk([double]$minFreeGB = 150) {
+    $announced = $false
+    while (-not (Test-Path $stoppedFile)) {
+        $freeGB = (Get-PSDrive C).Free / 1GB
+        if ($freeGB -ge $minFreeGB) { return }
+        if (-not $announced) {
+            Say ("Low disk on C: ({0:N1} GB free < {1:N0} GB): waiting before starting download" -f $freeGB, $minFreeGB)
+            $announced = $true
+        }
+        Start-Sleep -Seconds 60
+        Wait-IfPaused
+    }
 }
 function Wait-ForNight {
     Wait-IfPaused
@@ -198,6 +227,9 @@ foreach ($r in $runs) {
         $dlFailed = $false
         while ($true) {
             Wait-ForNight
+            if (Test-Path $stoppedFile) { $dlFailed = $true; break }
+            Wait-ForDisk 150
+            if (Test-Path $stoppedFile) { $dlFailed = $true; break }
             docker rm -f $dlName 2>$null | Out-Null
             if ($r.source_kind -eq "sra") {
                 $urls = @($sraMirrors | ForEach-Object { $_ -f $acc })
@@ -209,6 +241,7 @@ foreach ($r in $runs) {
             $dlLog = Join-Path $sdir "download.log"
             $dlArgs = @("run", "--rm", "--name", $dlName, "-v", $workMount, "--entrypoint", "aria2c", $engineImg) + $ariaArgs
             $dlProc = Start-Process -FilePath "docker" -NoNewWindow -PassThru -RedirectStandardOutput $dlLog -RedirectStandardError (Join-Path $sdir "download.err.log") -ArgumentList $dlArgs
+            $null = $dlProc.Handle
             $pausedForDay = $false
             $stoppedRun = $false
             while (-not $dlProc.HasExited) {
@@ -229,6 +262,15 @@ foreach ($r in $runs) {
                     Say "[$acc] paused aria2c (outputs/.paused); partial kept in $dlDir"
                     break
                 }
+                $freeGB = (Get-PSDrive C).Free / 1GB
+                if ($freeGB -lt 100 -and -not $dlProc.HasExited) {
+                    docker stop -t 15 $dlName 2>$null | Out-Null
+                    $dlProc.WaitForExit(20000) | Out-Null
+                    $pausedForDay = $true
+                    $keepPartial = $true
+                    Say ("[$acc] paused aria2c (C: only {0:N1} GB free < 100 GB); partial kept in $dlDir" -f $freeGB)
+                    break
+                }
                 if ($NightOnly -and (Is-DayWindow) -and -not $dlProc.HasExited) {
                     docker stop -t 15 $dlName 2>$null | Out-Null
                     $dlProc.WaitForExit(20000) | Out-Null
@@ -240,10 +282,16 @@ foreach ($r in $runs) {
             }
             if ($stoppedRun) { $dlFailed = $true; break }
             if ($pausedForDay) { continue }
+            $dlProc.WaitForExit()
+            $dlProc.Refresh()
+            $exitCode = $dlProc.ExitCode
+            if ($null -eq $exitCode -and (Test-Path $dlLog) -and ((Get-Content $dlLog -Tail 20 -ErrorAction SilentlyContinue) -join "`n") -match '\(OK\):download completed\.') {
+                $exitCode = 0
+            }
             $keepPartial = $false
-            if ($dlProc.ExitCode -ne 0) {
+            if ($exitCode -ne 0) {
                 $tail = if (Test-Path $dlLog) { (Get-Content $dlLog -Tail 5 -ErrorAction SilentlyContinue) -join " | " } else { "" }
-                Say "[$acc] WARN aria2c failed (exit $($dlProc.ExitCode)) $tail"
+                Say "[$acc] WARN aria2c failed (exit $exitCode) $tail"
                 $dlFailed = $true
             } else {
                 $dlFailed = $false
