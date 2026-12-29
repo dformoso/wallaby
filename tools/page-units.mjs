@@ -3028,7 +3028,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       te_fingerprint: { family: "HIV-1", class: "retrovirus", verdict: "canonical_transposition", terminal: "LTR", termini_ok: true, left_at_end: true, right_at_end: true, observed_tsd_bp: 5, expected_tsd: [5, 5], vector_risk: false },
     }]));
     const insNode = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
-    const teFoldEl = insNode.findAll(n => n.tag === "details" && n.textContent.includes("Mechanistic fingerprint"))[0];
+    const teFoldEl = insNode.findAll(n => n.attrs.id === "te-fp")[0];
     teFoldEl.make?.();
     const teFoldText = teFoldEl.textContent;
     assert.ok(teFoldText.includes("expected 5 bp") && !teFoldText.includes("5–5"), `teFold TSD: ${teFoldText}`);
@@ -3258,7 +3258,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
     assert.ok(dom.teFingerprintDiagram(negTe).textContent.includes("TSD: 8 bp del") && !dom.teFingerprintDiagram(negTe).textContent.includes("-8 bp"));
     dom.adopt(documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), te_fingerprint: negTe }]));
     const insN = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
-    const tf = insN.findAll(n => n.tag === "details" && n.textContent.includes("Mechanistic fingerprint"))[0];
+    const tf = insN.findAll(n => n.attrs.id === "te-fp")[0];
     tf.make?.();
     assert.ok(tf.textContent.includes("8 bp del") && !tf.textContent.includes("-8 bp"), `teFold neg TSD: ${tf.textContent}`);
     // [V6] foldedTables Jobs table notes 300-row truncation when > 300 jobs
@@ -3451,8 +3451,11 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
       loci: [{ key: "S1:1", id: 1, chr: "chr1", start: 900, stop: 1100, sample: "S1", pairs: 5, fragments: 5, split: 5, discordant: 0, shared: 0, breakpoints: [bpL], detail: [] }],
     });
     const insNode = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    assert.equal(insNode.findAll(n => n.attrs.id === "details").length, 1, "renders consolidated #details section");
+    assert.equal(insNode.findAll(n => n.attrs.id === "joins").length, 1, "renders #joins inside #details");
+    assert.equal(insNode.findAll(n => n.attrs.id === "samples").length, 0, "omits 1-row #samples on single-sample locus");
     const folds = insNode.findAll(n => n.tag === "details" && (n.attrs.class ?? "").split(/\s+/).includes("fold"));
-    assert.ok(folds.length >= 6, `expected >= 6 folds on viewInsertion, got ${folds.length}`);
+    same(folds.map(f => f.attrs.id), ["why", "te-fp", "location"], "consolidated open folds for 1-sample TE/LTR locus");
     for (const f of folds) {
       assert.ok("open" in f.attrs, `fold #${f.attrs.id} should be open by default`);
       assert.ok(f.findAll(n => (n.attrs.class ?? "") === "inside")[0].children.length > 0, `fold #${f.attrs.id} should render contents eagerly`);
@@ -4835,6 +4838,196 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
     assert.ok(!s0.textContent.includes("pair link") && !s0.textContent.includes("hybrid (positions not stored)"), `sketch hybrid=0: ${s0?.textContent}`);
     const s2 = renderLegend(6, "");
     assert.ok(s2.textContent.includes("pair link") && s2.textContent.includes("hybrid (positions not stored)") && s2.findAll(n => n.tag === "i" && clsHas(n, "far")).length === 1, `sketch hybrid=2: ${s2?.textContent}`);
+  });
+}
+
+// === reads-below ===
+{
+  class N {
+    constructor(t, tx = "") { this.tag = t; this.tagName = t.toUpperCase(); this.text = tx; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(k, fn) { (this.listeners[k] ??= []).push(fn); }
+    append(...xs) { for (const x of xs) if (x != null && x !== false) { const c = x instanceof N ? x : new N("#text", String(x)); c.parent = this; this.children.push(c); } }
+    prepend(...xs) { const a = []; for (const x of xs) if (x != null && x !== false) { const c = x instanceof N ? x : new N("#text", String(x)); c.parent = this; a.push(c); } this.children.unshift(...a); }
+    appendChild(x) { this.append(x); return x; }
+    insertBefore(x, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, x); else this.children.unshift(x); x.parent = this; return x; }
+    get firstChild() { return this.children[0] ?? null; }
+    replaceChildren(...xs) { this.children = []; this.append(...xs); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(c => c.textContent).join(""); }
+    set textContent(v) { this.text = String(v); this.children = []; }
+    closest(sel) { let p = this; while (p) { if (p.tag === sel.toLowerCase()) return p; p = p.parent; } return null; }
+    querySelector(sel) { const tags = sel.split(",").map(s => s.trim().toLowerCase()); return this.findAll(n => tags.includes(n.tag))[0] ?? null; }
+    scrollIntoView() { this._scrolled = true; }
+    focus() { this._focused = true; }
+    findAll(fn, out = []) { if (fn(this)) out.push(this); for (const c of this.children) c.findAll(fn, out); return out; }
+  }
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "41-ageing", "42-insertion"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const byIdMap = new Map();
+  const ctx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: N, innerWidth: 1200, innerHeight: 800, requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: id => byIdMap.get(id) ?? null, createElement: t => new N(t), createElementNS: (_, t) => new N(t), createTextNode: tx => new N("#text", tx), body: new N("body"), documentElement: Object.assign(new N("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: id => byIdMap.get(id) ?? null, say() {}, checking: false };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__rb = { adopt, viewInsertion, viewPlace, showFold, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "reads-below.js" });
+  const rb = ctx.__rb, runRb = (name, fn) => { try { fn(); } catch (e) { failures.push(`reads-below ${name}: ${e.message}`); } };
+  const readTip = el => {
+    const tipEl = new N("div"); tipEl.offsetWidth = 100; tipEl.offsetHeight = 40;
+    byIdMap.set("tip", tipEl);
+    try { for (const fn of el?.listeners?.pointermove ?? []) fn({ clientX: 20, clientY: 20 }); return tipEl.textContent; }
+    finally { byIdMap.delete("tip"); }
+  };
+  const contigs = [
+    { name: "PB1", label: "piggyBac", kind: "foreign_euk_te", length: 2472, circular: false, genes: [] },
+    { name: "EN1", label: "EnSpm", kind: "foreign_euk_te", length: 4000, circular: false, genes: [] },
+    { name: "ADV5", label: "HAdV-5", kind: "virus", length: 35938, circular: false, genes: [{ name: "E1A", start: 560, end: 1545 }] },
+    { name: "REV1", label: "RevDonor", kind: "virus", length: 3000, circular: false, genes: [] },
+  ];
+  const jPbL = { recipient: 10000, flank: "L", orientation: "+", donor_chrom: "PB1", donor: 1, split: 16, clipped: 16, fragments: 16, reach: [120, 110], microhomology: 0 };
+  const jPbR = { recipient: 9997, flank: "R", orientation: "+", donor_chrom: "PB1", donor: 2472, split: 12, clipped: 10, fragments: 14, reach: [115, 105], microhomology: -2 };
+  const jEnClip = { recipient: 20000, flank: "R", orientation: "-", donor_chrom: "EN1", donor: 900, split: 0, clipped: 8, fragments: 8, reach: [90, 28], microhomology: 3 };
+  const jEnExtra = { recipient: 20120, flank: "L", orientation: "-", donor_chrom: "EN1", donor: 950, split: 2, clipped: 2, fragments: 2, reach: [60, 40], microhomology: 0 };
+  const jAdv = { recipient: 50000, flank: "L", orientation: "+", donor_chrom: "ADV5", donor: 500, split: 10, clipped: 9, fragments: 12, reach: [100, 95], microhomology: 0 };
+  const jRev = { recipient: 80000, flank: "L", orientation: "+", donor_chrom: "REV1", donor: 10, split: 5, clipped: 5, fragments: 5, reach: [80, 75], microhomology: 0 };
+
+  rb.adopt({
+    ...documentOf(NEW_LEGEND, [
+      // #1: Tier 1 canonical piggyBac (bare non-circular TE, 1 sample, gene_models, outside human TE)
+      { ...engineCall(1, { tier: 1 }), virus: "PB1", viruses: { PB1: 30 }, chr: "chr1", start: 9800, stop: 10200, samples: ["S1"], n_samples: 1, split: 28, discordant: 9, fragments: 37, reads: 64, both_flanks: true, resolved: true, orientation: "+", genes: "GENE_A", where: "intron", outside_known_human_te: true,
+        gene_models: [{ name: "GENE_A", start: 8000, end: 15000, strand: "+", exons: [[8000, 8400], [14000, 15000]] }],
+        breakpoint: jPbL, joins: [jPbL, jPbR], loci: ["S1:1"],
+        te_fingerprint: { family: "piggyBac", class: "DNA transposon", terminal: "TIR", expected_tsd: [4, 4], expected_motif: "TTAA", vector_risk: false, observed_tsd_bp: 4, tsd_seq: "TTAA", tsd_match: true, left_at_end: true, right_at_end: true, termini_ok: true, verdict: "canonical_transposition", notes: [] } },
+      // #2: Tier 3 single-end internal break + forward cross-match to REV1 + clipped-only join + donor_absent with (for example ...) + extra sample bp
+      { ...engineCall(2, { tier: 3, held: 2, flags: [flag("donor_absent", "1 sample has more than twice as many fragments of the donor here as reads that match it well (for example S1: 12 fragments, 2 reads). A sample cannot hold an insertion.")] }),
+        virus: "EN1", viruses: { EN1: 8, REV1: 4 }, chr: "chr2", start: 19900, stop: 20100, samples: ["S1"], n_samples: 1, split: 0, discordant: 4, fragments: 8, reads: 12, both_flanks: false, resolved: true, orientation: "-",
+        breakpoint: jEnClip, joins: [jEnClip], loci: ["S1:2"],
+        te_fingerprint: { family: "CACTA (En/Spm)", class: "DNA transposon", terminal: "TIR", expected_tsd: [3, 3], vector_risk: true, observed_tsd_bp: null, left_at_end: null, right_at_end: false, termini_ok: false, verdict: "internal_fragment", notes: [] } },
+      // #3: Viral deletion (terminal="none", observed_tsd_bp=-19), multi-sample (S1 + S2), annotated donor (ADV5), nearby #4 + hotspot
+      { ...engineCall(3, { tier: 2 }), virus: "ADV5", viruses: { ADV5: 20 }, chr: "chr3", start: 49900, stop: 50100, samples: ["S1", "S2"], n_samples: 2, split: 10, discordant: 5, fragments: 15, reads: 25, both_flanks: false, resolved: true, orientation: "+",
+        by_sample: [{ sample: "S1", tier: 2, fragments: 10, split: 7, discordant: 3, breakpoint: jAdv, log10_e: -20 }, { sample: "S2", tier: 3, fragments: 5, split: 3, discordant: 2, breakpoint: jAdv, log10_e: -8 }],
+        breakpoint: jAdv, joins: [jAdv], loci: ["S1:3"],
+        te_fingerprint: { family: "HAdV-5", class: "virus", terminal: "none", observed_tsd_bp: -19, vector_risk: false } },
+      // #4: Nearby insertion on chr3 + reverse-only cross-match target (hit by #2) + 5mC + assembly + Hi-C
+      { ...engineCall(4, { tier: 1 }), virus: "REV1", viruses: { REV1: 10 }, chr: "chr3", start: 52000, stop: 52200, samples: ["S1"], n_samples: 1, split: 5, discordant: 2, fragments: 7, reads: 10, both_flanks: false, resolved: true, orientation: "+",
+        breakpoint: jRev, joins: [jRev], loci: ["S1:4"], source: "assembled",
+        meth: { n_span: 3, n_duplex: 2, n_simplex_q20: 1, host_pct: 64.2, ins_pct: 58.1, n_cpg: 24, ok: true, cgi_masked: false },
+        assembly: { assembly_mode: "merged", contig_len: 280, max_depth: 9, mean_agreement: 0.96, contig_seq: "ACGTACGT", classification: { top_hit: "VIRAL|REV1", pident: 98.5 } },
+        hic: { cis_confirmed: true, cis_contacts: 14, trans_contacts: 2, ratio: 7 } },
+      // #5: Unresolved pairs-only locus, empty gene_models, no chance/log10_e/noise (minimal)
+      { id: 5, rank: 5, tier: 3, chr: "chr4", start: 1000, stop: 1200, samples: ["S3"], n_samples: 1, loci: ["S3:5"], reads: 6, split: 0, discordant: 6, fragments: 6, score: 2, confidence: "low",
+        virus: "REV1", resolved: false, both_flanks: false, significant: true, breakpoint: null, joins: [], flags: [] },
+    ]),
+    donor: { name: "screen_v5", length: 50000, genes: [], contigs },
+    recipient: { name: "hg38", chromosomes: [["chr1", 100000], ["chr2", 100000], ["chr3", 100000], ["chr4", 100000]] },
+    samples: [{ name: "S1", stage: "done", alone: 40 }, { name: "S2", stage: "done", alone: 12 }, { name: "S3", stage: "done" }],
+    hotspots: [{ chr: "chr3", start: 49900, stop: 52200, n_samples: 2, transfers: [3, 4] }],
+    loci: [
+      { key: "S1:1", id: 1, sample: "S1", chr: "chr1", start: 9800, stop: 10200, pairs: 37, fragments: 37, split: 28, discordant: 9, shared: 0, breakpoints: [jPbL, jPbR], detail: [] },
+      { key: "S1:2", id: 2, sample: "S1", chr: "chr2", start: 19900, stop: 20100, pairs: 8, fragments: 8, split: 0, discordant: 4, shared: 0, breakpoints: [jEnClip, jEnExtra], detail: [] },
+      { key: "S1:3", id: 3, sample: "S1", chr: "chr3", start: 49900, stop: 50100, pairs: 15, fragments: 15, split: 10, discordant: 5, shared: 0, breakpoints: [jAdv], detail: [] },
+      { key: "S1:4", id: 4, sample: "S1", chr: "chr3", start: 52000, stop: 52200, pairs: 7, fragments: 7, split: 5, discordant: 2, shared: 0, breakpoints: [jRev], detail: [] },
+      { key: "S3:5", id: 5, sample: "S3", chr: "chr4", start: 1000, stop: 1200, pairs: 6, fragments: 6, split: 0, discordant: 6, shared: 0, breakpoints: [], detail: [] },
+    ],
+  });
+
+  runRb("Tier 1 canonical piggyBac: compact Summary & joins, deduplicated bare TE donor track, Host location, no 1-row Samples", () => {
+    const ins = rb.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
+    const det = ins.findAll(n => n.attrs.id === "details")[0];
+    assert.ok(det && det.textContent.includes("Summary & joins") && det.textContent.includes("Copy IGV"), "renders Summary & joins + Copy IGV");
+    const nums = ins.findAll(n => n.attrs.id === "numbers")[0];
+    const dts = nums.findAll(n => n.tag === "dt").map(n => n.textContent);
+    same(dts, ["Locus", "Support", "Repeat context", "Chance & noise"], "4 crisp key facts without duplicated Join/Gene/Samples");
+    assert.ok(nums.textContent.includes("37 distinct fragments") && nums.textContent.includes("28 split · 9 hybrid"), `Support tile: ${nums.textContent}`);
+    const jEl = ins.findAll(n => n.attrs.id === "joins")[0];
+    const jThs = jEl.findAll(n => n.tag === "th").map(n => n.textContent);
+    same(jThs, ["End", "Host base", "Donor base", "Orientation", "Support", "Reach (host / donor)", "Shared bases"], "7 plain-English joins cols");
+    assert.ok(jEl.textContent.includes("Left (L)") && jEl.textContent.includes("Right (R)") && jEl.textContent.includes("+ forward") && jEl.textContent.includes("16 split") && jEl.textContent.includes("12 split / 14") && jEl.textContent.includes("none (+2 bp inserted)"), `joins copy: ${jEl.textContent}`);
+    assert.equal(ins.findAll(n => n.attrs.id === "joins-extra").length, 0, "no extra breakpoints sub-fold when locus matches summary");
+    const te = ins.findAll(n => n.attrs.id === "te-fp")[0];
+    assert.ok(te && "open" in te.attrs && te.textContent.includes("Insertion scar (TSD & termini)"), "te-fp open with new title");
+    assert.ok(!te.textContent.includes("No vector risk"), "omits noisy grey No vector risk tag");
+    assert.equal(te.findAll(n => n.attrs.class === "te-rows")[0].findAll(n => n.tag === "tr").length, 2, "te-rows trimmed to L and R only");
+    assert.ok(te.textContent.includes("All piggyBac joins & sequence →"), "deduped bare TE keeps donor link inside #te-fp");
+    const loc = ins.findAll(n => n.attrs.id === "location")[0];
+    assert.ok(loc && loc.findAll(n => n.tag === "summary")[0].textContent.includes("Host location"), "dynamic title is Host location when donorTrack deduped");
+    assert.equal(loc.findAll(n => n.attrs.id === "genes").length, 1, "renders #genes panel");
+    assert.equal(loc.findAll(n => n.attrs.id === "donor").length, 0, "omits duplicate bare #donor SVG");
+    assert.equal(loc.findAll(n => n.tag === "button" && n.textContent === "Close up").length, 1, "renders Whole/Close toggle when gene_models present");
+    assert.equal(ins.findAll(n => n.attrs.id === "samples").length, 0, "omits 1-row #samples");
+    const why = ins.findAll(n => n.attrs.id === "why")[0];
+    assert.ok(why.textContent.includes("Why Tier 1 · Complete") && why.textContent.includes("Unlikely by random noise alone (E < α)"), "why uses E < α");
+    assert.equal(why.findAll(n => n.tag === "h3").length, 0, "why omits 4 noisy h3 headings");
+    assert.equal(why.findAll(n => (n.attrs.class ?? "").includes("ev-bullets")).length, 0, "why omits raw v.why prose");
+  });
+
+  runRb("Tier 3 single-end with cross-matches: clipped-only support, short donor_absent chip + full table detail, collapsed extra bps, Vector risk badge", () => {
+    const ins = rb.viewInsertion({ args: ["2"], query: new URLSearchParams() }).node;
+    const chips = ins.findAll(n => (n.attrs.class ?? "").includes("ev-chip bad"));
+    const chip = chips.find(n => n.textContent.includes("Sample lacks enough donor reads"));
+    assert.ok(chip && !chip.textContent.includes("for example"), `short donor_absent chip: ${chips.map(c => c.textContent).join(" | ")}`);
+    const why = ins.findAll(n => n.attrs.id === "why")[0];
+    assert.ok(why.textContent.includes("for example S1: 12 fragments, 2 reads"), "why table preserves exact donor_absent sample detail");
+    assert.equal(why.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length, 1, "held call keeps single .ev-alert in #why");
+    const jEl = ins.findAll(n => n.attrs.id === "joins")[0];
+    const supTipEl = jEl.findAll(n => (n.attrs.class ?? "").includes("tipq") && n.textContent.includes("8 clipped / 8"))[0];
+    assert.ok(supTipEl && readTip(supTipEl) === "0 split · 8 clipped · 8 fragments total", `clipped support & tip: ${supTipEl?.textContent} | ${readTip(supTipEl)}`);
+    const exF = ins.findAll(n => n.attrs.id === "joins-extra")[0];
+    assert.ok(exF && !("open" in exF.attrs) && exF.textContent.includes("More breakpoints in S1 (+1)"), "collapsed extra breakpoints sub-fold");
+    const te = ins.findAll(n => n.attrs.id === "te-fp")[0];
+    assert.ok(te && te.textContent.includes("Vector risk"), "shows Vector risk warn badge when vector_risk=true");
+    const xo = ins.findAll(n => n.attrs.id === "donors-here")[0];
+    assert.ok(xo && "open" in xo.attrs && xo.textContent.includes("Also matches other organisms"), "forward cross-matches open by default");
+  });
+
+  runRb("Viral deletion + multi-sample + annotated donor + nearby hotspot: skips blank #te-fp, shows host scar note, highlights active sample, keeps #donor", () => {
+    const ins = rb.viewInsertion({ args: ["3"], query: new URLSearchParams("sample=S2") }).node;
+    assert.equal(ins.findAll(n => n.attrs.id === "te-fp").length, 0, "omits blank #te-fp when terminal==='none'");
+    assert.ok(ins.findAll(n => n.attrs.id === "joins")[0].textContent.includes("Host junction scar: 19 bp deletion"), "shows 1-line host deletion note under #joins");
+    const loc = ins.findAll(n => n.attrs.id === "location")[0];
+    assert.ok(loc.findAll(n => n.tag === "summary")[0].textContent.includes("Host & donor location"), "dynamic title includes donor for annotated virus");
+    assert.equal(loc.findAll(n => n.attrs.id === "donor").length, 1, "renders #donor panel for annotated virus");
+    assert.ok(loc.findAll(n => n.attrs.id === "near")[0].textContent.includes("Hotspot"), "renders #near hotspot sub-strip");
+    const smp = ins.findAll(n => n.attrs.id === "samples")[0];
+    assert.ok(smp && "open" in smp.attrs, "renders #samples for multi-sample locus");
+    const hereRow = smp.findAll(n => n.tag === "tr" && (n.attrs.class ?? "").includes("here"))[0];
+    assert.ok(hereRow && hereRow.textContent.includes("S2") && hereRow.textContent.includes("Viewing") && !hereRow.textContent.includes("See its reads"), `active sample row: ${hereRow?.textContent}`);
+    assert.ok(smp.textContent.includes("Own tier") && smp.textContent.includes("See its reads"), "other sample keeps See its reads link");
+  });
+
+  runRb("5mC + assembled + Hi-C sole ownership & reverse-only #donors-here collapsed by default", () => {
+    const ins = rb.viewInsertion({ args: ["4"], query: new URLSearchParams() }).node;
+    const nums = ins.findAll(n => n.attrs.id === "numbers")[0];
+    assert.ok(!nums.textContent.includes("Long reads / 5mC") && !nums.textContent.includes("Ref-free assembled"), "numbers does not duplicate methCard/assemblyCard");
+    assert.ok(nums.textContent.includes("cis Hi-C confirmed"), "numbers keeps Hi-C orthogonal proof tile");
+    assert.equal(ins.findAll(n => n.attrs.id === "meth-card").length, 1, "renders standalone #meth-card");
+    assert.equal(ins.findAll(n => n.attrs.id === "assembly-card").length, 1, "renders standalone #assembly-card");
+    const xo = ins.findAll(n => n.attrs.id === "donors-here")[0];
+    assert.ok(xo && !("open" in xo.attrs) && xo.findAll(n => n.tag === "summary")[0].textContent.includes("Other insertions also hitting RevDonor") && xo.textContent.includes("1 locus"), `reverse-only #donors-here collapsed: ${xo?.textContent}`);
+    // showFold opens parent <details> when targeting a nested panel (#genes) or collapsed fold (#donors-here)
+    const loc = ins.findAll(n => n.attrs.id === "location")[0], gPanel = loc.findAll(n => n.attrs.id === "genes")[0];
+    loc.open = false; byIdMap.set("genes", gPanel); byIdMap.set("donors-here", xo);
+    try {
+      rb.showFold("genes"); assert.equal(loc.open, true, "showFold opens parent details for nested #genes");
+      rb.showFold("donors-here"); assert.equal(xo.open, true, "showFold opens collapsed #donors-here");
+    } finally { byIdMap.delete("genes"); byIdMap.delete("donors-here"); }
+  });
+
+  runRb("Unresolved minimal locus + empty gene_models + viewPlace null safety + CSS guard", () => {
+    const ins = rb.viewInsertion({ args: ["5"], query: new URLSearchParams() }).node;
+    const det = ins.findAll(n => n.attrs.id === "details")[0];
+    assert.ok(det.findAll(n => n.tag === "h2")[0].textContent === "Summary", "unresolved section titled Summary");
+    assert.ok(!ins.findAll(n => n.attrs.id === "numbers")[0].textContent.includes("Chance & noise"), "omits Chance & noise when chance and sample noise absent");
+    assert.ok(ins.findAll(n => n.attrs.id === "joins")[0].textContent.includes("No split-read join resolved (crossing pairs only)."), "1-line unresolved joins note");
+    const gp = ins.findAll(n => n.attrs.id === "genes")[0];
+    assert.equal(gp.findAll(n => n.tag === "button").length, 0, "empty gene_models omits Whole/Close toggle");
+    assert.equal(gp.findAll(n => n.tag === "svg").length, 0, "empty gene_models omits blank SVG");
+    assert.ok(gp.textContent.includes("Intergenic — no gene within 100 kb."), `empty gene_models note: ${gp.textContent}`);
+    const pl = rb.viewPlace({ args: ["S1:1"], query: new URLSearchParams() }).node;
+    assert.ok(pl.findAll(n => n.attrs.id === "joins")[0].textContent.includes("Left (L)"), "viewPlace renders joins cleanly with transfer=null");
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    const rStart = css.indexOf("/* === reads-below === */");
+    assert.ok(rStart > 0 && css.slice(rStart).includes("520px") && css.slice(rStart).includes("@media print"), "reads-below CSS block present with 520px responsive grid & print rules");
   });
 }
 

@@ -289,9 +289,8 @@ const EVIDENCE_FACTORS = [
       if (c.has("recurs_like_repeat")) a.push(B(`Unresolved locus recurs in ${number(v.nsamples)} samples like a genomic repeat`));
       if (c.has("shared_junction")) a.push("Exact same join recurs across multiple samples — check shared origin or contamination");
       if (v.significant && !c.has("could_be_chance") && !c.has("index_hop_veto")) {
-        const cw = t.chance ? tidyChance(t.chance) : t.log10_e != null ? chanceWords(t.log10_e) : "";
         const rec = v.nsamples > 1 && !c.has("recurs_like_repeat") && !c.has("shared_junction") ? ` · seen in ${plural(v.nsamples, "sample")}${c.studies > 1 ? ` (${plural(c.studies, "study", "studies")})` : ""}` : "";
-        f.push(`Unlikely by random noise alone${cw ? ` (${cw})` : ""}${rec}`);
+        f.push(`Unlikely by random noise alone (E < α)${rec}`);
       }
       return evOut(f, a);
     },
@@ -301,7 +300,11 @@ const EVIDENCE_FACTORS = [
     codes: ["donor_absent", "lab_vector", "lab_tool_risk", "negative_control", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
     eval(t, _, c) {
       const a = [], f = [], k = c.contig?.kind;
-      if (c.has("donor_absent")) a.push(B("Sample lacks enough donor reads to support this locus"));
+      if (c.has("donor_absent")) {
+        const dt = (t.flags ?? []).find(fl => fl.code === "donor_absent")?.text ?? "";
+        const ex = /\(for example [^)]+\)/.exec(dt);
+        a.push(B(ex ? `Sample lacks enough donor reads ${ex[0]}` : (dt ? dt.split(/\.\s/)[0] : "Sample lacks enough donor reads to support this locus")));
+      }
       if (c.has("lab_vector") || k === "vector") a.push(B("Matches a lab vector or plasmid-backbone decoy"));
       if (c.has("lab_tool_risk")) a.push("Lab-tool / vector element (internal break blocks to Tier 5)");
       if (c.has("negative_control") || k === "control" || k === "negative_control") a.push(B("Matches a negative-control element"));
