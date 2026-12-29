@@ -11,8 +11,10 @@ from itertools import groupby
 import math
 import re
 
+from .ageing import CH_DRIVER_GENES, canonical_kind
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, dedup_sample_counts, pool_breakpoints, read_part, read_row
+from .report import plural
 from .sentinel import annotate_contamination
 from .significance import describe as chance_words, log10_joint
 from .transposon import END_TOLERANCE, fingerprint_transfer, has_plasmid_backbone_markers
@@ -50,18 +52,17 @@ def chromosome_order(name):
 
 def legend(calling=None):
     """The five MECE tiers with their exact rules in words, for the page and API consumers."""
+    many = calling.high_fragments if calling else 5
+    some = calling.confident_split if calling else 3
+    pairs_only_min = some + 2
     rules = {
         1: "Both ends (≥2 split each, ≥1 pair) + TSD & outer ends, or ≥2 spanning long reads",
-        2: "Both ends base-resolved (≥2 split each, ≥1 pair), ≥5 junction frags (≥2 split) + ≥2 pairs, or 1-mol verified HiFi/duplex",
-        3: "Incomplete: ≥3 junction frags (≥2 split) only, ≥5 pairs only, or verified assembled contig",
-        4: "Clean biological call passing all gates (<3 frags & <5 pairs, or within chance)",
+        2: f"Both ends base-resolved (≥2 split each, ≥1 pair), ≥{many} junction frags (≥2 split) + ≥2 pairs, or 1-mol verified HiFi/duplex",
+        3: f"Incomplete: ≥{some} junction frags (≥2 split) only, ≥{pairs_only_min} pairs only, or verified assembled contig",
+        4: f"Clean biological call passing all gates (<{some} frags & <{pairs_only_min} pairs, or within chance)",
         5: "Failed hard gate (vector, neg. control, NUMT, repeat, chrM, unplaced, artifact) or proof floor",
     }
     return [{"tier": tier, "label": LABELS[tier], "rule": rules[tier]} for tier in LABELS]
-
-
-def plural(count, word):
-    return f"{count:,} {word}{'' if count == 1 else 's'}"
 
 
 def resolved(point):
@@ -120,8 +121,8 @@ def is_sandwich(left, right, start, stop):
     return l_pos > r_pos and start >= r_pos - 5 and stop <= l_pos + 5
 
 
-def has_both_flanks(points, start=None, stop=None, check=proven, sandwich=True, min_split=1):
-    """Whether L and R joins passing `check` (and split >= min_split) share donor contig & orientation within 500 bp and (when `sandwich`) are not a masked patch."""
+def _matching_flank_pairs(points, start=None, stop=None, check=proven, sandwich=True, min_split=1):
+    """Yields `(left, right)` flank pairs passing `check` (and `split >= min_split`) that share donor contig & orientation within 500 bp."""
     lefts = [point for point in points if point.get("flank") == "L" and check(point) and (point.get("split") or 0) >= min_split]
     rights = [point for point in points if point.get("flank") == "R" and check(point) and (point.get("split") or 0) >= min_split]
     for left in lefts:
@@ -134,37 +135,31 @@ def has_both_flanks(points, start=None, stop=None, check=proven, sandwich=True, 
                 continue
             if sandwich and is_sandwich(left, right, start, stop):
                 continue
-            return True
-    return False
+            yield left, right
+
+
+def has_both_flanks(points, start=None, stop=None, check=proven, sandwich=True, min_split=1):
+    """Whether L and R joins passing `check` (and split >= min_split) share donor contig & orientation within 500 bp and (when `sandwich`) are not a masked patch."""
+    return any(_matching_flank_pairs(points, start=start, stop=stop, check=check, sandwich=sandwich, min_split=min_split))
 
 
 def has_canonical_scar(joins, start, stop, contig=None, fp=None, check=proven, sandwich=True, min_split=2):
     """Whether a transfer shows a canonical mechanistic transposition scar (TIR/LTR, 5'-truncated polyA, zero-TSD TE, or unprofiled TE outer-end fallback)."""
-    if not has_both_flanks(joins, start, stop, check=check, sandwich=sandwich, min_split=min_split):
+    pairs = list(_matching_flank_pairs(joins, start=start, stop=stop, check=check, sandwich=sandwich, min_split=min_split))
+    if not pairs:
         return False
     if fp and fp.get("termini_ok") is True and fp.get("tsd_match") is True and fp.get("motif_match") is not False:
         return True
     contig_kind = (contig or {}).get("kind") or ""
     clen = (contig or {}).get("length") or 0
     if contig_kind in TE_KINDS and (fp is None or fp.get("termini_ok") is None) and clen > 0:
-        lefts = [point for point in joins if point.get("flank") == "L" and check(point) and (point.get("split") or 0) >= min_split]
-        rights = [point for point in joins if point.get("flank") == "R" and check(point) and (point.get("split") or 0) >= min_split]
-        for left in lefts:
-            for right in rights:
-                if left.get("donor_chrom") and right.get("donor_chrom") and left["donor_chrom"] != right["donor_chrom"]:
-                    continue
-                if left.get("orientation") and right.get("orientation") and left["orientation"] != right["orientation"]:
-                    continue
-                if abs(left["recipient"] - right["recipient"]) > 500:
-                    continue
-                if sandwich and is_sandwich(left, right, start, stop):
-                    continue
-                tsd = left["recipient"] - right["recipient"] + 1
-                if not (2 <= tsd <= 20):
-                    continue
-                ld, rd = left.get("donor"), right.get("donor")
-                if ld is not None and rd is not None and min(abs(ld - 1), abs(ld - clen)) <= END_TOLERANCE and min(abs(rd - 1), abs(rd - clen)) <= END_TOLERANCE:
-                    return True
+        for left, right in pairs:
+            tsd = left["recipient"] - right["recipient"] + 1
+            if not (2 <= tsd <= 20):
+                continue
+            ld, rd = left.get("donor"), right.get("donor")
+            if ld is not None and rd is not None and min(abs(ld - 1), abs(ld - clen)) <= END_TOLERANCE and min(abs(rd - 1), abs(rd - clen)) <= END_TOLERANCE:
+                return True
     return False
 
 
@@ -211,11 +206,11 @@ def tier_of(point, discordant, both, calling, pairs=None, floor=True, canonical_
             hard_blocked=False, significant=True):
     """MECE 5-tier classification (1=Complete, 2=Strong, 3=Moderate, 4=Low, 5=Blocked) in strict priority order.
 
-    1) Tier 5 · Blocked: `hard_blocked` OR `proof_failed` (`((short_overhang and eff_pairs < 5) or (short_mates and not proven(bp))) and not (lr_rep or lr_1mol)`).
+    1) Tier 5 · Blocked: `hard_blocked` OR `proof_failed` (`((is_short_overhang and eff_pairs < pairs_only_min) or is_short_mates) and not (lr_rep or lr_1mol)`), where `pairs_only_min = calling.confident_split + 2` and `is_short_overhang = resolved(bp) and not proven(bp)`.
     2) Tier 4 · Low: `(not significant) and not (lr_rep or lr_1mol)`.
-    3) Tier 1 · Complete: `lr_rep` OR `(not is_assembled and proven(bp) and both_flanks_2 and bp.fragments >= 3 and eff_pairs >= 1 and canonical_scar)`.
-    4) Tier 2 · Strong: `lr_1mol` OR `(not is_assembled and proven(bp) and ((both_flanks_2 and bp.fragments >= 3 and eff_pairs >= 1) or (bp.fragments >= 5 and bp.split >= 2 and eff_pairs >= 2)))`.
-    5) Tier 3 · Moderate: `(proven(bp) and bp.fragments >= 3 and bp.split >= 2) or eff_pairs >= 5 or (is_assembled and not contig_unverified)`.
+    3) Tier 1 · Complete: `lr_rep` OR `(not is_assembled and proven(bp) and both_flanks_2 and bp.fragments >= some and eff_pairs >= 1 and canonical_scar)`.
+    4) Tier 2 · Strong: `lr_1mol` OR `(not is_assembled and proven(bp) and ((both_flanks_2 and bp.fragments >= some and eff_pairs >= 1) or (bp.fragments >= many and bp.split >= 2 and eff_pairs >= 2)))`.
+    5) Tier 3 · Moderate: `(proven(bp) and bp.fragments >= some and bp.split >= 2) or eff_pairs >= pairs_only_min or (is_assembled and not contig_unverified)`.
     6) Tier 4 · Low: all remaining clean biological calls.
 
     With `floor=False`, ignores `hard_blocked` and `proof_failed` and uses `resolved(point)` and `discordant` to compute `pre_gate_tier` (for `held`).
@@ -592,7 +587,7 @@ def warn(transfer, members, calling=None, control=(), contig_kind="", both_flank
     if transfer.get("clipped_mates"):
         flags.append({"code": "clipped_mates", "text": "Most human-side matches of these unresolved pairs are clipped on both ends (an embedded short match inside foreign/bacterial reads, not a full human mate)."})
     if transfer["both_flanks"] and any(each.get("diversity", {}).get("strand_biased") for each in members):
-        flags.append({"code": "strand_bias", "text": "Strong strand imbalance among distinct human-side fragments (binomial p < 0.001): check for alignment or library bias."})
+        flags.append({"code": "strand_bias", "text": "Strong strand imbalance among distinct human-side fragments (two-sided binomial p < 0.001): check for alignment or library bias."})
     hr = transfer.get("human_repeat")
     if hr and (contig_kind in ("shared_te", "bacterial_te") or shared_te_inside):
         where_text = "inside" if hr.get("inside") else f"within {hr['distance']:,} bp of"
@@ -620,7 +615,7 @@ def warn(transfer, members, calling=None, control=(), contig_kind="", both_flank
         unexpected = [h for h in contam if h.get("role") != "expected_flora"]
         if unexpected:
             top_hit = max(unexpected, key=lambda h: h.get("fraction", 0.0))
-            flags.append({"code": "organism_background", "text": f"Bulk {top_hit['species']} DNA detected in {len(unexpected)} sample(s) ({top_hit.get('fraction', 0.0)*100:.2f}%): unexpected kitome/contaminant background."})
+            flags.append({"code": "organism_background", "text": f"Bulk {top_hit['species']} DNA detected in {len(unexpected)} sample(s) ({top_hit.get('fraction', 0.0)*100:.2f}%): unexpected background species DNA."})
         else:
             top_hit = max(contam, key=lambda h: h.get("fraction", 0.0))
             flags.append({"code": "flora_chimera_risk", "text": f"Expected {top_hit['species']} sample flora detected in {len(contam)} sample(s) ({top_hit.get('fraction', 0.0)*100:.2f}%): elevated chimera risk; verify with single-molecule proof."})
@@ -725,7 +720,6 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                 cnt = sum(m["fragments"] for m in (by_key[k] for k in each["loci"]) if m["sample"] == sname)
                 if cnt > study_join_max.get(jkey, 0):
                     study_join_max[jkey] = cnt
-    from .ageing import CH_DRIVER_GENES, canonical_kind
     for transfer in transfers:
         was_clipped_mates = bool(transfer.get("clipped_mates"))
         for stale in ("held", "raw_tier", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "numt_paralog", "human_repeat", "outside_known_human_te", "masked_patch", "clipped_mates",

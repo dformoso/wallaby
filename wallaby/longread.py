@@ -9,7 +9,6 @@ Provides:
   * ROI-only BAM slicer so `D:\\wallaby_archive` keeps MBs instead of 30-100 GB per long-read run
   * Optional matched-sample cis Hi-C confirmation hook (skips low-VAF somatic inserts; trans-only never confirms)
 """
-import json
 import re
 import subprocess
 from collections import defaultdict

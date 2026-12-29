@@ -8,7 +8,6 @@ CRAM 3.1 compression while preserving 100% cross-slice mate pairing, and drops
 base qualities after fastp trimming.
 """
 import argparse
-import asyncio
 import datetime as dt
 import json
 import os
@@ -17,7 +16,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .stages import StageError, run_chain
+from .stages import run_chain
 
 CLIP_BP = 8
 MAX_TLEN = 1500
@@ -1139,7 +1138,8 @@ async def archive_sample(
         if quality_report_path and Path(quality_report_path).exists():
             try:
                 quality = read_quality(quality_report_path)
-            except Exception:
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                print(f"warning: could not read quality report {quality_report_path}: {error}", file=sys.stderr)
                 quality = None
 
         paths = archive_paths(archive_dir, name)

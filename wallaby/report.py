@@ -488,7 +488,7 @@ def table(results, shown, lmap=None):
         cells = [f"{samples[0]}{f' and {len(samples) - 1:,} more' if len(samples) > 1 else ''}" if samples else "", str(each.get("id", "")), each.get("chr") or "", f"{int(each.get('start') or 0):,}", f"{int(each.get('stop') or 0):,}",
                  f"{pairs:,}", names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "") if names else "", *([VIRUS_NAMES.get(d_lbl, d_lbl)] if labels else []), lmap.get(level(each), "")]
         rows.append("<tr>" + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in cells) + "</tr>")
-    heads = ["Sample", "Locus ID", "Chromosome", "Start", "End", "Read pairs that cross", "Gene", *(["Donor"] if labels else []), "Evidence"]
+    heads = ["Sample", "Locus ID", "Chromosome", "Start", "End", "Crossing pairs", "Gene", *(["Donor"] if labels else []), "Evidence"]
     more = f"<p>Top {SHOWN} of <b data-plain=\"\">{len(shown):,}</b>.</p>" if len(shown) > SHOWN else ""
     return "<div class=\"tablewrap\"><table><thead><tr>" + "".join(f"<th scope=\"col\">{head}</th>" for head in heads) + f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>{more}"
 

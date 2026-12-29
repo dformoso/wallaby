@@ -27,7 +27,7 @@ VERSION = 3
 MAIN_CHROMOSOME = re.compile(r"(chr)?(\d{1,2}|X|Y|M|MT)")
 RNA_NOTE = ("These reads come from RNA, so a join marks where a transcript passes from one genome into the other. "
             "The DNA insertion itself can lie some distance away, in an intron or beside the gene.")
-SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; those of confirmed and probable insertions, and of those that the checks lowered from there (`held`), keep theirs beyond it
+SHOWN_LOCI = 300  # loci that keep their read pairs, so that the page stays small; Tier 1–2 insertions, and those that the checks lowered from there (`held`), keep theirs beyond it
 
 SAMPLE_GROUPS = (
     ("control_cell_line", "Control (cell line)"),
@@ -95,8 +95,8 @@ def timeline(jobs, now=None):
 def keep_reads(loci, transfers, most=SHOWN_LOCI):
     """Lets `most` loci keep the read pairs behind them (`detail`), for the page to draw, and empties the rest.
 
-    The page of an insertion shows its reads first, so the loci of the insertions come before all others, in the order of their rank, and those of the
-    confirmed and the probable ones keep theirs however many they are, and so do those of an insertion that the engine's checks lowered from there (`held`):
+    The page of an insertion shows its reads first, so the loci of the insertions come before all others, in the order of their rank, and Tier 1–2
+    insertions keep theirs however many they are, and so do those of an insertion that the engine's checks lowered from there (`held`):
     the reader looks at its reads to see why. By score alone a run of many samples would spend them all on the pile-ups of its
     noisiest samples. Loci that make no insertion follow in the order given (strongest first). Only what is kept for drawing depends on this.
     """
@@ -114,35 +114,62 @@ def keep_reads(loci, transfers, most=SHOWN_LOCI):
             by_key[key]["detail"] = []
 
 
-def _build_screen(contigs, sample_depths, transfers):
+def _build_screen(contigs, sample_depths, transfers, base_screen=None):
     if len(contigs) < 2:
         return None
     relevant = [each for each in transfers if each["tier"] <= 2]
     insertions = Counter((each.get("virus"), name) for each in relevant for name in each["samples"])
-    cells, totals = [], {}
-    for sample_name, depth, sequenced in sample_depths:
-        seq = max(1, sequenced or 0)
-        seen_here = set()
-        for contig in (depth or {}).get("contigs", []):
-            cname = contig["name"]
-            seen_here.add(cname)
-            found_here = insertions.get((cname, sample_name), 0)
-            strong = contig.get("strong", contig["reads"])  # reads that score enough to say the donor is there; a sample made before that was counted has them all
-            if strong or found_here:
-                cells.append({"donor": cname, "sample": sample_name, "reads": strong, "weak": contig["reads"] - strong,
-                              "per_million": round(strong / seq * 1e6, 2), "insertions": found_here})
-                total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
-                total["samples"] += 1 if strong else 0
-                total["reads"] += strong
+    cells, totals, seen_pairs = [], {}, set()
+    if base_screen is not None:
+        for cell in base_screen.get("cells") or []:
+            key = (cell["donor"], cell["sample"])
+            seen_pairs.add(key)
+            found_here = insertions.get(key, 0)
+            reads_here = cell.get("reads", 0)
+            if reads_here or found_here:
+                cells.append({**cell, "insertions": found_here})
+                total = totals.setdefault(cell["donor"], {"donor": cell["donor"], "samples": 0, "reads": 0, "insertions": 0})
+                total["samples"] += 1 if reads_here else 0
+                total["reads"] += reads_here
                 total["insertions"] += found_here
-        for (cname, sname), found_here in insertions.items():
-            if sname == sample_name and cname not in seen_here and found_here:
-                cells.append({"donor": cname, "sample": sample_name, "reads": 0, "weak": 0,
-                              "per_million": 0.0, "insertions": found_here})
-                total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
-                total["insertions"] += found_here
+    else:
+        for sample_name, depth, sequenced in sample_depths:
+            seq = max(1, sequenced or 0)
+            for contig in (depth or {}).get("contigs", []):
+                cname = contig["name"]
+                seen_pairs.add((cname, sample_name))
+                found_here = insertions.get((cname, sample_name), 0)
+                strong = contig.get("strong", contig["reads"])  # reads that score enough to say the donor is there; a sample made before that was counted has them all
+                if strong or found_here:
+                    cells.append({"donor": cname, "sample": sample_name, "reads": strong, "weak": contig["reads"] - strong,
+                                  "per_million": round(strong / seq * 1e6, 2), "insertions": found_here})
+                    total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
+                    total["samples"] += 1 if strong else 0
+                    total["reads"] += strong
+                    total["insertions"] += found_here
+    allowed_samples = None if base_screen is not None else {sample_name for sample_name, _, _ in sample_depths}
+    for (cname, sname), found_here in insertions.items():
+        if allowed_samples is not None and sname not in allowed_samples:
+            continue
+        if (cname, sname) not in seen_pairs and found_here:
+            cells.append({"donor": cname, "sample": sname, "reads": 0, "weak": 0,
+                          "per_million": 0.0, "insertions": found_here})
+            total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
+            total["insertions"] += found_here
     by_donor = sorted(totals.values(), key=lambda each: (-each["insertions"], -each["samples"], -each["reads"], each["donor"]))
+    if base_screen is not None:
+        return {**base_screen, "cells": cells, "by_donor": by_donor}
     return {"donors": [dict(each) for each in contigs], "cells": cells, "by_donor": by_donor}
+
+
+def _union_genes(members):
+    g_union = []
+    for m in members:
+        for g_name in str(m.get("genes") or "").split(","):
+            g_name = g_name.strip()
+            if g_name and g_name not in g_union:
+                g_union.append(g_name)
+    return ", ".join(g_union)
 
 
 def screen_table(found, samples, transfers):
@@ -779,13 +806,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 hit_tr["breakpoint"] = best_join(joins, calling)
                 hit_tr["joins"] = joins[:4]
                 if any(m.get("genes") for m in members):
-                    g_union = []
-                    for m in members:
-                        for g_name in str(m.get("genes") or "").split(","):
-                            g_name = g_name.strip()
-                            if g_name and g_name not in g_union:
-                                g_union.append(g_name)
-                    hit_tr["genes"] = ", ".join(g_union)
+                    hit_tr["genes"] = _union_genes(members)
                 if not hit_tr.get("where"):
                     hit_tr["where"] = next((m.get("where") for m in members if m.get("where")), "")
                 hit_tr["breakpoint_genes"] = (hit_tr["breakpoint"].get("genes") or "") if hit_tr["breakpoint"] else ""
@@ -797,13 +818,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 added_transfers = merge_samples(standalone, calling)
                 for tr in added_transfers:
                     members = [by_loc_all[k] for k in tr.get("loci", []) if k in by_loc_all]
-                    g_union = []
-                    for m in members:
-                        for g_name in str(m.get("genes") or "").split(","):
-                            g_name = g_name.strip()
-                            if g_name and g_name not in g_union:
-                                g_union.append(g_name)
-                    tr.setdefault("genes", ", ".join(g_union))
+                    tr.setdefault("genes", _union_genes(members))
                     tr.setdefault("where", next((m.get("where") for m in members if m.get("where")), ""))
                     if tr.get("breakpoint") and tr["breakpoint"].get("genes") is not None:
                         tr.setdefault("breakpoint_genes", tr["breakpoint"]["genes"])
@@ -945,28 +960,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             sample_depths = [(each["name"], each.get("donor_depth"), each.get("sequenced", 0)) for each in samples]
             document["screen"] = _build_screen(contigs, sample_depths, transfers)
         else:
-            relevant = [each for each in transfers if each["tier"] <= 2]
-            ins_counts = Counter((each.get("virus"), name) for each in relevant for name in each["samples"])
-            old_screen = document["screen"]
-            cells, totals, seen = [], {}, set()
-            for cell in old_screen.get("cells") or []:
-                key = (cell["donor"], cell["sample"])
-                seen.add(key)
-                found_here = ins_counts.get(key, 0)
-                reads_here = cell.get("reads", 0)
-                if reads_here or found_here:
-                    cells.append({**cell, "insertions": found_here})
-                    total = totals.setdefault(cell["donor"], {"donor": cell["donor"], "samples": 0, "reads": 0, "insertions": 0})
-                    total["samples"] += 1 if reads_here else 0
-                    total["reads"] += reads_here
-                    total["insertions"] += found_here
-            for (cname, sname), found_here in ins_counts.items():
-                if (cname, sname) not in seen and found_here:
-                    cells.append({"donor": cname, "sample": sname, "reads": 0, "weak": 0, "per_million": 0.0, "insertions": found_here})
-                    total = totals.setdefault(cname, {"donor": cname, "samples": 0, "reads": 0, "insertions": 0})
-                    total["insertions"] += found_here
-            by_donor = sorted(totals.values(), key=lambda each: (-each["insertions"], -each["samples"], -each["reads"], each["donor"]))
-            document["screen"] = {**old_screen, "cells": cells, "by_donor": by_donor}
+            document["screen"] = _build_screen(contigs, (), transfers, base_screen=document["screen"])
 
     if contigs and "library_counts" not in donor:
         donor["library_counts"] = dict(Counter(canonical_kind(c.get("kind"), c.get("info")) for c in contigs))

@@ -8,14 +8,29 @@ import math
 from pathlib import Path
 
 
-def binomial_two_sided_p(k, n, p=0.5):
-    """Exact two-sided binomial p-value for small/medium n, normal approximation for large n."""
+def _log_comb(n, k):
+    if k < 0 or k > n:
+        return float("-inf")
+    return math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+
+
+def binomial_two_sided_p(k, n, p=0.5, exact=False):
+    """Two-sided binomial p-value (exact for n <= 200 or when `exact=True`, else normal approx)."""
+    k, n = int(k), int(n)
+    if exact:
+        if n <= 0 or not (0.0 < p < 1.0):
+            return 1.0
+        if k < 0 or k > n:
+            return 0.0
+        lp, lq = math.log(p), math.log(1.0 - p)
+        probs = [math.exp(_log_comb(n, i) + i * lp + (n - i) * lq) for i in range(n + 1)]
+        p_obs = probs[k]
+        return min(1.0, sum(pr for pr in probs if pr <= p_obs + 1e-12))
     if n <= 0:
         return 1.0
-    k = max(0, min(n, int(k)))
+    k = max(0, min(n, k))
     if n <= 200:
-        probs = [math.exp(math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
-                          + i * math.log(p) + (n - i) * math.log(1 - p))
+        probs = [math.exp(_log_comb(n, i) + i * math.log(p) + (n - i) * math.log(1 - p))
                  for i in range(n + 1)]
         target = probs[k] * (1 + 1e-12)
         return min(1.0, sum(pr for pr in probs if pr <= target))

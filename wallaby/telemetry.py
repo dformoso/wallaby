@@ -6,7 +6,6 @@ CPU and memory of Windows itself, come from tools\\host-sampler.ps1, which walla
 Windows' figures are the ones that say how busy the PC was, whatever else it was doing.
 """
 import bisect
-import csv
 import threading
 import time
 from pathlib import Path

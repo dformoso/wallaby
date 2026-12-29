@@ -37,11 +37,11 @@ import random
 import re
 from collections import Counter, defaultdict
 
+from .clonality import _log_comb, binomial_two_sided_p
 from .loeuf_genes import (
     GENCODE_V50_BP,
     GENCODE_V50_FRACS,
     LOEUF_CONSTRAINED_COUNT,
-    LOEUF_CONSTRAINED_GENES,
     WITHIN_EXON_ESSENTIAL_FRAC,
     is_constrained_gene,
 )
@@ -54,7 +54,6 @@ MIN_LOCUS_HITS = 30
 HIFI_SPAN_FALLBACK_NEFF = 6.6  # ~10.2 raw diploid cells * ~0.65 spanning geometry (1-5 kb inserts on 12-15 kb HiFi)
 
 CANONICAL_KINDS = ("foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "virus", "human_te_control", "negative_control")
-FOREIGN_KINDS = ("foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "virus")
 NONVIRAL_FOREIGN_KINDS = ("foreign_euk_te", "bacterial_mge", "euk_microbe_diet")
 MECH_ROWS = ("canonical_te", "break_capture", "chimera_artifact", "human_paralog", "unresolved")
 
@@ -166,25 +165,6 @@ def background_poisson_ub(k, b, alpha=0.05):
     return hi
 
 
-def _log_comb(n, k):
-    if k < 0 or k > n:
-        return float("-inf")
-    return math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
-
-
-def exact_binomial_two_sided_p(k, n, p):
-    """Exact two-sided binomial p-value for observing k successes in n trials under null prob p."""
-    k, n = int(k), int(n)
-    if n <= 0 or not (0.0 < p < 1.0):
-        return 1.0
-    if k < 0 or k > n:
-        return 0.0
-    lp, lq = math.log(p), math.log(1.0 - p)
-    probs = [math.exp(_log_comb(n, i) + i * lp + (n - i) * lq) for i in range(n + 1)]
-    p_obs = probs[k]
-    return min(1.0, sum(pr for pr in probs if pr <= p_obs + 1e-12))
-
-
 def fisher_exact_two_sided_p(a, b, c, d):
     """Exact two-sided Fisher's exact test p-value for a 2x2 table [[a, b], [c, d]]."""
     a, b, c, d = int(a), int(b), int(c), int(d)
@@ -290,11 +270,7 @@ def biological_donor_id(s):
     return f"{study}:{name}" if (study and name) else name
 
 
-# Backward-compatible internal alias
-_donor_key = biological_donor_id
-
-
-def _sample_neff(sample, lr_cal_ok=False):
+def _sample_neff(sample):
     """Conservative diploid cell-genomes inspected by one processed sample.
 
     ONT stays strictly 0.0 unless an explicit positive `longread_summary.n_eff_lr` is supplied
@@ -439,7 +415,6 @@ def stratified_poisson_score_test(strata_donors, seed=42, max_exact_perms=2500, 
     prepared = []
     tot_t = 0.0
     tot_sxx = 0.0
-    tot_var = 0.0
     any_nonzero = False
     for donors in strata_donors:
         valid = [(d, float(a), float(e), float(kf), float(kn)) for d, a, e, kf, kn in donors if e > 0.0]
@@ -461,10 +436,8 @@ def stratified_poisson_score_test(strata_donors, seed=42, max_exact_perms=2500, 
         sum_k_abs = sum(x[3] + x[4] for x in valid)
         if sum_k_abs > 0.0:
             any_nonzero = True
-        var_s = (sum_k_abs / sum_e) * s_xx
         tot_t += t_s
         tot_sxx += s_xx
-        tot_var += var_s
         prepared.append({
             "ages": [x[1] for x in valid],
             "exps": [x[2] for x in valid],
@@ -472,7 +445,6 @@ def stratified_poisson_score_test(strata_donors, seed=42, max_exact_perms=2500, 
             "resids": resids,
             "t_s": t_s,
             "s_xx": s_xx,
-            "var_s": var_s,
         })
 
     if not prepared or tot_sxx <= 1e-12:
@@ -710,7 +682,6 @@ def _compute_slice_kpis(
     by_contig,
     all_sample_by_name,
     target_n_eff_70=600.0,
-    lr_cal_ok=False,
 ):
     done = [s for s in samples if _is_done_sample(s)]
     n_eff_map = {}
@@ -729,7 +700,7 @@ def _compute_slice_kpis(
     lr_aged_names = set()
 
     for s in done:
-        ne = _sample_neff(s, lr_cal_ok=lr_cal_ok)
+        ne = _sample_neff(s)
         n_eff_map[s["name"]] = ne
         if not _is_control_sample(s):
             n_eff_cells += ne
@@ -1283,7 +1254,7 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
         exp = round(n_sel_hits * frac, 2)
         rr = round(obs / exp, 3) if exp > 0 and powered else None
         h_rr = round(h_bins[bkey] / (n_h_hits * frac), 3) if n_h_hits >= 10 and frac > 0 else None
-        p_bin = round(exact_binomial_two_sided_p(obs, n_sel_hits, frac), 5) if powered else None
+        p_bin = round(binomial_two_sided_p(obs, n_sel_hits, frac, exact=True), 5) if powered else None
         bins_out.append({
             "key": bkey,
             "label": blabel,
@@ -1310,7 +1281,7 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
     if powered and harm_obs > 0 and exp_ess_frac > 0:
         or_ess = round((ess_obs / harm_obs) / (exp_ess_frac / exp_harm_frac), 3)
         p_cond = exp_ess_frac / (exp_ess_frac + exp_harm_frac)
-        p_value = round(exact_binomial_two_sided_p(ess_obs, ess_obs + harm_obs, p_cond), 5)
+        p_value = round(binomial_two_sided_p(ess_obs, ess_obs + harm_obs, p_cond, exact=True), 5)
         if ess_obs > 0:
             se = math.sqrt((1.0 / ess_obs) + (1.0 / harm_obs))
             log_or = math.log(or_ess)
@@ -1326,7 +1297,7 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
                 (ess_obs / noness_obs) / (WITHIN_EXON_ESSENTIAL_FRAC / (1.0 - WITHIN_EXON_ESSENTIAL_FRAC)),
                 3,
             )
-        within_exon_p = round(exact_binomial_two_sided_p(ess_obs, tot_exon_obs, WITHIN_EXON_ESSENTIAL_FRAC), 5)
+        within_exon_p = round(binomial_two_sided_p(ess_obs, tot_exon_obs, WITHIN_EXON_ESSENTIAL_FRAC, exact=True), 5)
 
     # Young vs Old essential-exon shift (depletion intensifying with age)
     shift_or = None
@@ -1410,10 +1381,9 @@ def compute_ageing(doc, target_n_eff_70=600.0):
     lr_done = [s for s in samples if s.get("longread_summary")]
     lr_fp_rates = [float(s["longread_summary"].get("neg_ctrl_k", 0) or 0) for s in lr_done]
     single_mol_fp = round(sum(lr_fp_rates) / len(lr_fp_rates), 5) if lr_fp_rates else None
-    lr_cal_ok = bool(single_mol_fp is not None and single_mol_fp < 1e-3)
 
     kpis, n_eff_map, foreign_tr_by_s, neg_by_s, human_te_by_s = _compute_slice_kpis(
-        samples, transfers, by_contig, all_sample_by_name, target_n_eff_70=target_n_eff_70, lr_cal_ok=lr_cal_ok
+        samples, transfers, by_contig, all_sample_by_name, target_n_eff_70=target_n_eff_70
     )
 
     # Scope MEI recall gate to long-read once LR single-cell power or explicit MEI recall is present
@@ -1548,7 +1518,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
         ms = [s for s in samples if _sample_mod(s) == mod]
         if ms:
             mk, mne, mf_tr, mn_s, mh_s = _compute_slice_kpis(
-                ms, transfers, by_contig, all_sample_by_name, target_n_eff_70=target_n_eff_70, lr_cal_ok=lr_cal_ok
+                ms, transfers, by_contig, all_sample_by_name, target_n_eff_70=target_n_eff_70
             )
             m_paired, _, m_pf, m_ph, m_rr, m_mp = _build_strata_and_trends(ms, mne, mf_tr, mn_s, mh_s)
             mk["n_studies_paired"] = len(m_paired)

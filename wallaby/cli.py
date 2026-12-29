@@ -566,7 +566,7 @@ async def execute(dataset, settings, port=0, quiet=False):
         say(f"Windows saw the CPU {usage['host_cpu_mean']}% busy, memory peak {usage.get('host_memory_peak_gb', 0)} GB"
             + (f", GPU {usage['gpu_mean']}% (peak {usage['gpu_peak']}%)" if "gpu_mean" in usage else ""))
     else:
-        say("no Windows readings: start the engine with wallaby.ps1 to record the graphics card's load")
+        say("no Windows readings: start the engine with tools/keep-going.ps1 to record the graphics card's load")
     say(found["meta"]["headline"] + "\n" + found["meta"]["summary"])
     for warning in found["meta"]["warnings"]:
         say("note: " + warning)
@@ -795,7 +795,7 @@ def command_denovo_scan(arguments):
 
 
 def command_sentinel_scan(arguments):
-    """Offline organism-background sentinel scan over unmapped/half-mapped reads of a `.wra.cram` or BAM."""
+    """Offline background species scan over unmapped/half-mapped reads of a `.wra.cram` or BAM."""
     from . import sentinel
     raw_idx = json.loads(Path(arguments.index).read_text(encoding="utf-8"))
     index = sentinel.build_index(raw_idx, k=arguments.k)
@@ -808,14 +808,14 @@ def command_sentinel_scan(arguments):
         out_path = Path(arguments.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        print(f"wrote sentinel report ({rep['checked']:,} reads) to {out_path}")
+        print(f"wrote background species report ({rep['checked']:,} reads) to {out_path}")
     else:
         print(json.dumps(payload, indent=2))
     return 0
 
 
 def command_rescan_archive(arguments):
-    """Offline rescan of a saved `.wra.cram` archive against an add-on donor FASTA (never mutates screen_v3)."""
+    """Offline rescan of a saved `.wra.cram` archive against an add-on donor FASTA (never mutates screen_v5)."""
     import tempfile
     from . import denovo, evidence, loci as loci_mod
     effective_q = denovo.detect_q_mode(arguments.cram, q_mode=arguments.q_mode)
@@ -935,7 +935,7 @@ def command_longread_scan(arguments):
 
 
 def command_rerank(arguments):
-    """Applies additive sentinel, denovo, long-read, and Hi-C sidecars via `results.rerank()` and rebuilds HTML."""
+    """Applies additive background-screen, denovo, long-read, and Hi-C sidecars via `results.rerank()` and rebuilds HTML."""
     doc = json.loads(Path(arguments.results).read_text(encoding="utf-8"))
     sample_reports = json.loads(Path(arguments.sentinel).read_text(encoding="utf-8")) if arguments.sentinel else None
     extra_loci = None
@@ -1057,8 +1057,8 @@ def main(argv=None):
     dn_cmd.add_argument("--reference", help="recipient FASTA (required for .wra.cram)")
     dn_cmd.add_argument("--sample", default="")
     dn_cmd.add_argument("--out", default="")
-    dn_cmd.add_argument("--contigs-fa", default="", help="write candidate contigs FASTA for MMseqs2/BLAST")
-    dn_cmd.add_argument("--mmseqs-tsv", default="", help="attach 6-col MMseqs2/BLAST TSV hits")
+    dn_cmd.add_argument("--contigs-fa", default="", help="write candidate contigs FASTA for MMseqs2 (wallaby_nt_v2)")
+    dn_cmd.add_argument("--mmseqs-tsv", default="", help="attach 6-col MMseqs2 (wallaby_nt_v2) TSV hits")
     dn_cmd.add_argument("--min-clip", type=at_least(5), default=15)
     dn_cmd.add_argument("--min-reads", type=at_least(2), default=3)
     dn_cmd.add_argument("--max-gap", type=at_least(1), default=30)
@@ -1067,7 +1067,7 @@ def main(argv=None):
     dn_cmd.add_argument("--no-mates", action="store_true")
     dn_cmd.set_defaults(handler=command_denovo_scan)
 
-    sn_cmd = commands.add_parser("sentinel-scan", help="screen unmapped/half-mapped reads of a .wra.cram or BAM")
+    sn_cmd = commands.add_parser("sentinel-scan", help="background species screen over unmapped/half-mapped reads of a .wra.cram or BAM")
     sn_cmd.add_argument("--input", required=True)
     sn_cmd.add_argument("--reference", help="recipient FASTA (required for .wra.cram)")
     sn_cmd.add_argument("--index", required=True, help="JSON {species: [seq, ...]} marker dictionary")

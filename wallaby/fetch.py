@@ -300,7 +300,7 @@ async def sra_bytes(accession):
     """Bytes of the run's SRA file in NCBI's open copy, or 0 when it has none (a HEAD request, nothing is downloaded)."""
     try:
         status, length = await asyncio.to_thread(head, SRA[0].format(accession))
-    except Exception:
+    except (OSError, urllib.error.URLError, ValueError, TimeoutError):
         return 0
     return length if status == 200 and length > 0 else 0
 
@@ -322,7 +322,7 @@ def probe(url, size, seconds=15, patience=20):
                 if not block:
                     break
                 got += len(block)
-    except Exception:
+    except (OSError, urllib.error.URLError, ValueError, TimeoutError):
         pass
     return got / max(1e-3, time.monotonic() - began)
 

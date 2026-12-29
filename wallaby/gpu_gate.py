@@ -60,7 +60,7 @@ def gpu_usable():
     try:
         import cupy
         return bool(cupy.cuda.runtime.getDeviceCount() > 0)
-    except Exception:
+    except (ImportError, OSError, RuntimeError):
         return False
 
 

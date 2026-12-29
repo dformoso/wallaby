@@ -359,7 +359,7 @@ def scan_memory_gb(gate=False, donor_bases=0):
     return max(GATE_GB, round(table_gb + 3.5, 1))
 
 
-async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, stage_cb=None, gate_sem=None):
+async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None):
     """Trims and checks the reads, aligns them to the donor, keeps the pairs with a mate on it.
 
     With the gate the reads are first looked at as they are, and only the pairs that share a stretch with the donor are trimmed and
@@ -523,7 +523,7 @@ def analyse(name, donor_bam, recipient_bam, rules, calling):
 
 def read_gate_quality(path):
     """The figures of a whole sample from the gate's statistics: counts are exact, the rest is measured on a sample of the reads.
-    The insert size is that of the first million pairs, which fastp read as files."""
+    The insert size is that of the first 200,000 pairs, which fastp read as files."""
     stats = json.loads(Path(path).read_text())
     first = Path(path).with_name("fastp.json")
     insert = json.loads(first.read_text())["insert_size"]["peak"] if first.exists() else None
