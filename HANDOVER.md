@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** System **cleanly paused/stopped for Windows reboot** at `2026-12-30 ~09:42 (UTC+11)` · **Branch:** `rewrite-2026-12` (V4 Automated 2-Axis `tier_schema=6` committed locally; `master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE post-reboot** at `2026-12-30 ~09:57 (UTC+11)` · **Branch:** `rewrite-2026-12` (V4 Automated 2-Axis `tier_schema=6` at `3ed756f`; `master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -61,27 +61,24 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**PAUSED / STOPPED FOR WINDOWS REBOOT** (`2026-12-30 ~07:47 UTC+11`).
-- **Docker containers:** **0 running** (`wallaby-longread-dl` and `wallaby-static` stopped cleanly with `docker stop -t 15`; `wallaby-engine-run*` had already stopped after the `06:25:04` low-RAM halt).
-- **Host daemons:** **0 running** (`run_longread_cohort.ps1`, `watch_archive.ps1`, `bandwidth-schedule.ps1`, `wallaby_control.py`, and `keep-going.ps1` all stopped cleanly; stale PID files cleared).
-- **State flags preserved:** `outputs\.paused` written (`paused for Windows reboot`), `outputs\.bandwidth_mode` preserved as `full_24_7`, `outputs\queue\HALTED.txt` from `06:25:00` retained until resume.
-- **`.wslconfig` ready for reboot (`L2-2`):** `C:\Users\gaming\.wslconfig` written (`[wsl2] memory=26GB`, `[experimental] autoMemoryReclaim=gradual`) — activates automatically on reboot / next WSL2 start.
+**ACTIVE (post-reboot)** (`2026-12-30 ~09:57 UTC+11`).
+- **Docker containers (`3` running):**
+  - `80c4d09863a1` — `wallaby-engine-run-cfa7d5b65f4d` (`lgt_ageing` short-read wave; `threads=32`, `memory_gb=19`, container limit `21g`, `pool_gb=1`, `host_cap=42`)
+  - `08cfa7a5cc55` — `wallaby-longread-dl` (resumed `SRR24181842` `112.1 GB` under `full_24_7` mode)
+  - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
+- **Host daemons (`5` running as persistent `IsDaemon` tasks + Docker Desktop keep-alive):**
+  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`27880`** (`ok: true`, `state: "running"`)
+  - `keep-going.ps1`: PID **`14100`**
+  - `watch_archive.ps1`: PID **`15336`**
+  - `run_longread_cohort.ps1`: PID **`27996`**
+  - `bandwidth-schedule.ps1`: PID **`28236`**
+- **State flags:** `outputs\.paused` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = full_24_7`** preserved (`limit_kbps: null`).
+- **`.wslconfig` active (`L2-2`):** `MemTotal = 27,308,806,144` (`25.43 GiB`, `memory=26GB` + `autoMemoryReclaim=gradual` verified live); post-reboot RAM **`31.14 / 63.69 GB` free**, **Non-paged pool `0.61 GB`** (down from `15.7–16.3 GB`).
 
-### Saved web URLs (once `wallaby-static` & `wallaby_control.py` resume)
+### Live web URLs
 - `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (`without_data = 718,215 / 720,000 B`, reranked V4 `tier_schema=6`)
 - `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (reranked V4 `tier_schema=6`)
 - `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`)
-
-### Post-reboot resume commands (clear `outputs\.paused` and `outputs\queue\HALTED.txt` first)
-```powershell
-Remove-Item outputs\.paused, outputs\queue\HALTED.txt -Force -ErrorAction SilentlyContinue
-docker start wallaby-static
-python3.14 tools\wallaby_control.py   # background daemon (127.0.0.1:8771)
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\bandwidth-schedule.ps1 -Run -DayMbps 50 -Downloads 6 -StartHour 7 -EndHour 22 -PollSeconds 30
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\watch_archive.ps1 -Watch -OutRoot outputs\lgt_ageing -LongreadRoot outputs\lgt_longread -Threads 4
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_longread_cohort.ps1 -NightOnly -Manifest datasets\addons\lgt_longread_phase1.toml -OutRoot outputs\lgt_longread -Threads 4 -DayStartHour 7 -DayEndHour 22
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\keep-going.ps1 -Run -Dataset lgt_ageing -QueueDir datasets\queue_lgt -Threads 32 -DiskGB 1000 -Downloads 6 -InFlight 12 -ArchiveMount D:\wallaby_archive -ArchiveDir /archive -StopWhenEmpty
-```
 
 > [!NOTE]
 > **Loop 1 (`602e2a7`, `50b1a24`, `4fb0f18`) + Loop 2 (`525047b`, `b3e5c79`) landed locally before pause:**
