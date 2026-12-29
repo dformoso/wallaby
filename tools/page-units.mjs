@@ -597,7 +597,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, viewHelp, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleGroupChips, modChips, ctxChips, proofChips, tsdChips, transferTsdEnds, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewAgeing, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, insertionsTable, sampleColor, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, datasetProgressBlock, jobLabel });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, viewHelp, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, donorChips, donorChoices, ageChips, sampleGroupChips, modChips, ctxChips, proofChips, tsdChips, transferTsdEnds, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewAgeing, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, insertionsTable, sampleColor, studyColor, studyBucketsOf, CAT_HUES, searchAll, withDonorLinks, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, sampleContextTag, joinsOf, genesInStretch, pearsonOf, ageCorrelationStats, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, foldedTables, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, datasetProgressBlock, jobLabel });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -1100,9 +1100,16 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     rendered.append(...sCol.render(dom.TRANSFERS.find(t => t.id === 1)));
     assert.equal(rendered.findAll(n => n.attrs.class === "s-top").length, 1, "sample cell groups name and depth on one top line");
     assert.equal(rendered.findAll(n => n.attrs.class === "s-more").length, 1, "sample cell shows explicit +N more sample label");
-    assert.equal(rendered.findAll(n => n.attrs.class === "s-more")[0].textContent, "+1 more sample");
+    assert.equal(rendered.findAll(n => n.attrs.class === "s-more")[0].textContent, "+1 more");
     assert.equal(rendered.findAll(n => n.attrs.class === "s-meta").length, 1, "sample cell groups badges inline in .s-meta");
-    assert.equal(rendered.findAll(n => n.attrs.class === "stag").length, 1, "sample cell shows multi-study badge");
+    assert.equal(rendered.findAll(n => n.attrs.class === "stag").length, 0, "omits duplicate multi-study badge when Study column shown");
+    const stCol = dom.insertionColumns({}).find(c => c.key === "study");
+    const stNode = stCol.render(dom.TRANSFERS.find(t => t.id === 1));
+    same(stNode.findAll(n => (n.attrs.class ?? "").includes("st-pill")).map(n => n.textContent), ["P1", "P2"]);
+    const noStCell = domContext.document.createElement("div");
+    noStCell.append(...dom.insertionColumns({ study: "P1" }).find(c => c.key === "sample").render(dom.TRANSFERS.find(t => t.id === 1)));
+    assert.equal(noStCell.findAll(n => n.attrs.class === "stag").length, 1, "keeps multi-study badge when Study column omitted");
+    assert.equal(noStCell.findAll(n => n.attrs.class === "stag")[0].textContent, "2 studies");
   });
   check("Loop 7 Evidence Map tab renders scatter SVG with points, alpha line, and accented rings", () => {
     dom.overviewState.tab = "scatter"; dom.overviewState.collapsed = false;
@@ -1854,25 +1861,58 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const cols = dom.insertionColumns({});
     assert.ok(cols.find(c => c.key === "pairs")?.tip && !cols.some(c => c.key === "checks"), "insertionColumns defines Pairs hover tip and omits Checks column");
   });
-  check("sample column colors rows deterministically by primary sample in multi-sample tables only", () => {
+  check("sample and study columns use brown-free jewel palette, segmented bars, dots, and study pills", () => {
+    const hueOf = css => { const m = /hsl\((\d+)/.exec(css); assert.ok(m, `expected hsl in ${css}`); return Number(m[1]); };
+    assert.ok(dom.CAT_HUES.every(h => h >= 152 && h <= 350), "CAT_HUES must exclude brown/olive/yellow hues");
     dom.adopt({
       ...documentOf(NEW_LEGEND, [
         { ...engineCall(1, { tier: 1 }), samples: ["S1"], n_samples: 1 },
         { ...engineCall(2, { tier: 1 }), samples: ["S1"], n_samples: 1 },
-        { ...engineCall(3, { tier: 1 }), samples: ["S2"], n_samples: 1 },
+        { ...engineCall(3, { tier: 1 }), samples: ["S2", "S3"], n_samples: 2 },
+        { ...engineCall(4, { tier: 2 }), samples: ["S1", "S4", "S5"], n_samples: 3 },
+        { ...engineCall(5, { tier: 2 }), samples: ["S1", "S2", "S4", "S5"], n_samples: 4 },
       ]),
-      samples: [{ name: "S1", stage: "done" }, { name: "S2", stage: "done" }],
+      samples: [
+        { name: "S1", stage: "done", study: "PRJ1", study_title: "Study one" },
+        { name: "S2", stage: "done", study: "PRJ2", study_title: "Study two" },
+        { name: "S3", stage: "done", study: "PRJ2", study_title: "Study two" },
+        { name: "S4", stage: "done", study: "PRJ3", study_title: "Study three" },
+        { name: "S5", stage: "done", study: "PRJ4", study_title: "Study four" },
+      ],
     });
+    for (const k of ["S1", "S2", "UNKNOWN_X"]) {
+      assert.ok(hueOf(dom.sampleColor(k)) >= 152 && hueOf(dom.sampleColor(k)) <= 350, `sample hue out of jewel range for ${k}`);
+      assert.ok(hueOf(dom.studyColor(k)) >= 152 && hueOf(dom.studyColor(k)) <= 350, `study hue out of jewel range for ${k}`);
+    }
+    const cols = dom.insertionColumns({});
+    assert.equal(cols[0].key, "sample");
+    assert.equal(cols[1].key, "study", "study column sits right next to sample");
     const tbl = dom.insertionsTable({});
     const cells = tbl.findAll(n => n.tag === "td" && (n.attrs.class ?? "").includes("c-sample"));
-    assert.equal(cells.length, 3);
+    assert.equal(cells.length, 5);
     assert.ok(cells.every(c => (c.attrs.class ?? "").includes("has-sc") && c.style["--sc"]), "multi-sample rows get has-sc and --sc");
-    assert.equal(cells[0].style["--sc"], cells[1].style["--sc"], "same sample shares exact --sc color");
+    assert.equal(cells[0].style["--sc"], cells[1].style["--sc"], "same single sample shares exact --sc color");
+    assert.ok(!cells[0].style["--sc-bar"], "single-sample row omits --sc-bar");
     assert.notEqual(cells[0].style["--sc"], cells[2].style["--sc"], "different samples get distinct --sc colors");
+    assert.ok(cells[2].style["--sc-bar"]?.startsWith("linear-gradient(to bottom,"), "multi-sample row uses segmented --sc-bar");
+    assert.equal(cells[2].style["--sc-a"], "8%", "multi-sample row uses lighter wash");
+    assert.equal(cells[2].findAll(n => (n.attrs.class ?? "") === "sc-dot").length, 2, "multi-sample row renders sample color dots");
+    assert.equal(cells[2].findAll(n => (n.attrs.class ?? "") === "stag").length, 0, "no duplicate N studies stag when Study column shown");
+    const stCells = tbl.findAll(n => n.tag === "td" && (n.attrs.class ?? "").includes("c-study"));
+    assert.equal(stCells.length, 5);
+    const pillsOf = cell => cell.findAll(n => (n.attrs.class ?? "").includes("st-pill"));
+    same(pillsOf(stCells[0]).map(p => p.textContent), ["PRJ1"], "1-study 1-sample row shows single pill without ×1");
+    same(pillsOf(stCells[2]).map(p => p.textContent), ["PRJ2×2"], "same-study 2-sample row shows ×2");
+    assert.equal(pillsOf(stCells[3]).length, 3, "3-study row shows all 3 pills");
+    assert.equal(pillsOf(stCells[3])[0].style["--stc"], pillsOf(stCells[0])[0].style["--stc"], "shared study reuses exact --stc color");
+    same(pillsOf(stCells[4]).map(p => p.textContent), ["PRJ1", "PRJ2", "+2 more"], "4-study row shows top 2 + overflow pill");
+    assert.match(readTip(pillsOf(stCells[4])[2]), /PRJ3[\s\S]*PRJ4/, "overflow pill tooltip lists remaining studies");
     const fixedTbl = dom.insertionsTable({ sample: "S1" }, { fixed: { sample: "S1" } });
+    assert.ok(!dom.insertionColumns({ sample: "S1" }).some(c => c.key === "study"), "fixed.sample omits study column");
     const fixedCells = fixedTbl.findAll(n => n.tag === "td" && (n.attrs.class ?? "").includes("c-sample"));
     assert.ok(fixedCells.every(c => !(c.attrs.class ?? "").includes("has-sc") && !c.style["--sc"]), "fixed.sample table omits --sc");
-    dom.adopt({ ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), samples: ["S1"], n_samples: 1 }]), samples: [{ name: "S1", stage: "done" }] });
+    dom.adopt({ ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), samples: ["S1"], n_samples: 1 }]), samples: [{ name: "S1", stage: "done", study: "PRJ1" }] });
+    assert.ok(!dom.insertionColumns({}).some(c => c.key === "study"), "single-sample doc omits study column");
     const singleCells = dom.insertionsTable({}).findAll(n => n.tag === "td" && (n.attrs.class ?? "").includes("c-sample"));
     assert.ok(singleCells.length === 1 && !(singleCells[0].attrs.class ?? "").includes("has-sc") && !singleCells[0].style["--sc"], "single-sample doc omits --sc");
   });
@@ -3016,10 +3056,10 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     } finally {
       domContext.showTip = prevShowTip;
     }
-    // [V2] tablet & phone .c-checks rules exist in style.css
+    // [V2] tablet & phone .c-study rules exist in style.css
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
-    assert.ok(css.includes(".sheet.cards .c-checks { grid-column: 1 / -1; grid-row: 4; }"));
-    assert.ok(css.includes(".sheet.cards .c-checks { order: 11; grid-column: 1 / -1; }"));
+    assert.ok(css.includes(".sheet.cards .c-study { grid-column: 1 / -1; grid-row: 4; }"));
+    assert.ok(css.includes(".sheet.cards .c-study { order: 11; grid-column: 1 / -1; }"));
     // [V5/V6/V7] drawHeat short title, >=3600s h:mm:ss label, runLive kept when !charts so updateRunAddons works
     const prevRun = domContext.RUN;
     try {

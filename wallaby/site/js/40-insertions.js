@@ -49,35 +49,55 @@ function extraTags(t) {
   }
   return out;
 }
-let scDoc = null, scMap = new Map();
-function sampleColor(name) {
-  if (scDoc !== DOC) {
-    scDoc = DOC;
-    scMap = new Map();
-    const counts = new Map();
-    for (const t of TRANSFERS) { const s = t.v.samples[0]; if (s) counts.set(s, (counts.get(s) ?? 0) + 1); }
-    const ordered = [...unique([...[...counts.keys()].sort((a, b) => (counts.get(b) - counts.get(a)) || a.localeCompare(b)), ...SAMPLES.map(s => s.name)])];
-    ordered.forEach((s, i) => {
-      const hue = Math.round((i * 137.508 + 205) % 360);
-      scMap.set(s, `light-dark(hsl(${hue} 70% 44%), hsl(${hue} 74% 58%))`);
-    });
+const CAT_HUES = [212, 162, 298, 350, 152, 256, 332, 272, 192, 240, 314, 176];
+const jewel = h => `light-dark(hsl(${h} 70% 42%),hsl(${h} 80% 64%))`;
+const hIdx = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 12; };
+const scDot = c => h("i", { class: "sc-dot", style: { background: c } });
+const scDots = cs => h("span", { class: "sc-dots", "aria-hidden": "true" }, cs.map(scDot));
+const sDx = s => `${s}${formatDepthX(s) ? ` (${formatDepthX(s)})` : ""}`;
+const capL = (xs, n, fn) => [...xs.slice(0, n).map(fn), ...(xs.length > n ? [`…+${xs.length - n} more`] : [])];
+let scDoc, scMap, stMap, stTot, stMeta;
+function ensureColors() {
+  if (scDoc === DOC) return;
+  scDoc = DOC; scMap = new Map(); stMap = new Map(); stTot = new Map(); stMeta = new Map();
+  const sW = new Map(), stW = new Map(), add = (m, k, w = 1) => m.set(k, (m.get(k) ?? 0) + w);
+  for (const s of SAMPLES) if (s.study) { add(stTot, s.study); if (!stMeta.has(s.study)) { const d = s.study_title || shortStudyDesc(s); if (d) stMeta.set(s.study, d); } }
+  for (const t of TRANSFERS) {
+    const w = t.v.tier === 1 || t.v.tier === 2 ? 1e6 : 1, seen = new Set();
+    for (const s of t.v.samples) if (s) { add(sW, s, w); const st = BY_SAMPLE.get(s)?.study; if (st && !seen.has(st)) { seen.add(st); add(stW, st, w); } }
   }
-  if (scMap.has(name)) return scMap.get(name);
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  const hue = hash % 360;
-  return `light-dark(hsl(${hue} 70% 44%), hsl(${hue} 74% 58%))`;
+  const fill = (m, w, rest, off) => unique([...[...w.keys()].sort((x, y) => (w.get(y) - w.get(x)) || x.localeCompare(y)), ...rest]).forEach((k, i) => m.set(k, jewel(CAT_HUES[(i + off) % 12])));
+  fill(scMap, sW, SAMPLES.map(s => s.name), 0);
+  fill(stMap, stW, SAMPLES.map(s => s.study).filter(Boolean), 6);
+}
+const sampleColor = s => (ensureColors(), scMap.get(s) ?? jewel(CAT_HUES[hIdx(`${s}`)]));
+const studyColor = s => (ensureColors(), stMap.get(s) ?? jewel(CAT_HUES[(hIdx(`${s}`) + 6) % 12]));
+const sampleBar = ss => { const l = unique(ss).slice(0, 5), n = l.length; return n < 2 ? "" : `linear-gradient(to bottom,${l.map((s, i) => `${sampleColor(s)} ${(i * 100 / n).toFixed(1)}% ${((i + 1) * 100 / n).toFixed(1)}%`).join(",")})`; };
+function studyBucketsOf(t) {
+  const p = BY_SAMPLE.get(t.v.samples[0])?.study || "", g = new Map();
+  for (const s of unique(t.v.samples)) { const k = BY_SAMPLE.get(s)?.study || ""; (g.get(k) ?? g.set(k, []).get(k)).push(s); }
+  return [...g].map(([study, samples]) => ({ study, samples })).sort((a, b) => (!a.study - !b.study) || (b.samples.length - a.samples.length) || (a.study === p ? -1 : b.study === p ? 1 : 0) || a.study.localeCompare(b.study));
 }
 function insertionColumns(fixed = {}) {
+  const showSt = !fixed.sample && !fixed.study && SAMPLES.length > 1 && SAMPLES.some(s => s.study), pad = n => `~${String(1e6 - n).padStart(7, "0")}`;
   return [
     fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", cellStyle: ({ v }) => (SAMPLES.length > 1 && v.samples[0] ? { "--sc": sampleColor(v.samples[0]) } : null), render: transfer => {
-        const { v } = transfer, sName = v.samples[0], studies = studyCountOf(transfer), dx = sName ? formatDepthX(sName) : "";
-        const tag = sName ? tipOn(h("span", null, breakable(sName)), () => sampleHoverLines(sName)) : "–";
-        const top = h("div", { class: "s-top" }, tag, dx ? h("span", { class: "s-dx" }, dx) : null);
-        const metaItems = [sName ? sampleGroupTag(BY_SAMPLE.get(sName), { quietNormal: true }) : null, sName ? sampleModalityTag(sName) : null, sName ? sampleContextTag(sName) : null, v.nsamples > 1 ? tipOn(h("span", { class: "s-more", tabindex: "0" }, `+${plural(v.nsamples - 1, "more sample")}`), () => [`Also found in ${plural(v.nsamples - 1, "more sample")} (${number(v.nsamples)} total)`, ...v.samples.slice(1, 10).map(s => `${s}${formatDepthX(s) ? ` (${formatDepthX(s)})` : ""}`), ...(v.nsamples > 10 ? [`…and ${number(v.nsamples - 10)} more`] : [])]) : null, studies >= 2 ? tipOn(h("small", { class: "stag" }, `${number(studies)} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean))) : null].filter(Boolean);
-        return [top, metaItems.length ? h("div", { class: "s-meta" }, metaItems) : null].filter(Boolean);
-      }, value: ({ v }) => (v.nsamples > 1 ? `~${String(1e6 - v.nsamples).padStart(7, "0")}` : v.samples[0] ?? "") },
+      : { key: "sample", label: "Sample", cellStyle: ({ v }) => { if (SAMPLES.length < 2 || !v.samples[0]) return null; const bar = v.nsamples > 1 ? sampleBar(v.samples) : ""; return { "--sc": sampleColor(v.samples[0]), ...(bar ? { "--sc-bar": bar, "--sc-a": "8%" } : {}) }; }, render: t => {
+        const { v } = t, sn = v.samples[0], st = studyCountOf(t), dx = sn ? formatDepthX(sn) : "";
+        const top = h("div", { class: "s-top" }, sn ? tipOn(h("span", null, breakable(sn)), () => sampleHoverLines(sn)) : "–", dx ? h("span", { class: "s-dx" }, dx) : null);
+        const more = v.nsamples > 1 ? tipOn(h("span", { class: "s-more", tabindex: "0" }, scDots(unique(v.samples).slice(0, 5).map(sampleColor)), `+${v.nsamples - 1} more`), () => {
+          const bs = studyBucketsOf(t), ns = bs.filter(b => b.study).length || 1;
+          return [`${plural(v.nsamples, "sample")} across ${plural(ns, "study", "studies")}`, ...capL(bs, 10, b => `${b.study || "No study"} (${b.samples.length}): ${b.samples.slice(0, 4).map(sDx).join(", ")}${b.samples.length > 4 ? `, +${b.samples.length - 4}` : ""}`)];
+        }) : null;
+        const meta = [sn && sampleGroupTag(BY_SAMPLE.get(sn), { quietNormal: true }), sn && sampleModalityTag(sn), sn && sampleContextTag(sn), more, !showSt && st >= 2 && tipOn(h("small", { class: "stag" }, `${st} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean)))].filter(Boolean);
+        return [top, meta.length ? h("div", { class: "s-meta" }, meta) : null].filter(Boolean);
+      }, value: ({ v }) => (v.nsamples > 1 ? pad(v.nsamples) : v.samples[0] ?? "") },
+    ...(showSt ? [{ key: "study", label: "Study", tip: ["BioProject / study", "Color-coded per study; ×N = multiple samples from one study"], render: t => {
+      const bs = studyBucketsOf(t).filter(b => b.study);
+      if (!bs.length) return "–";
+      const shown = bs.length <= 3 ? bs : bs.slice(0, 2), rest = bs.length <= 3 ? [] : bs.slice(2);
+      return h("div", { class: "st-list" }, ...shown.map(b => { const c = studyColor(b.study); return tipOn(h("span", { class: "st-pill", style: { "--stc": c }, tabindex: "0" }, scDot(c), b.study, b.samples.length > 1 ? h("b", null, `×${b.samples.length}`) : null), () => (ensureColors(), [b.study, stMeta.get(b.study) || "", `${b.samples.length} of ${plural(stTot.get(b.study) ?? b.samples.length, "sample")} in study${bs.length === 1 && t.v.nsamples > 1 ? " (single study)" : ""}`, ...capL(b.samples, 10, sDx)].filter(Boolean))); }), rest.length ? tipOn(h("span", { class: "st-pill st-more", tabindex: "0" }, scDots(rest.slice(0, 3).map(b => studyColor(b.study))), `+${rest.length} more`), () => [`${plural(bs.length, "study", "studies")} (${plural(t.v.nsamples, "sample")})`, ...capL(rest, 12, b => `${b.study}${b.samples.length > 1 ? ` ×${b.samples.length}` : ""}${stMeta.get(b.study) ? ` — ${short(stMeta.get(b.study), 50)}` : ""}`)]) : null);
+    }, value: t => { const n = studyBucketsOf(t).filter(b => b.study); return !n.length ? "~~" : n.length === 1 ? n[0].study : `${pad(n.length)}|${n[0].study}`; } }] : []),
     { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
     { key: "chr", label: "Chr", render: ({ chr }) => [hTip(breakable(chr), () => chrHoverLines(chr)), MITOCHONDRIAL.test(chr) ? [" ", tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "chrM"), "Mitochondrial lane (blocked to Tier 5 · Blocked; candidate foreign→mtDNA)")] : null], value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
@@ -89,10 +109,10 @@ function insertionColumns(fixed = {}) {
     { key: "reads", label: "", render: transfer => h("span", { class: "row-acts" }, h("a", { class: "see", href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "Reads"), h("button", { class: "copy-locus", type: "button", title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
-function geneCell(transfer) {
-  const { genes, where, nearest } = transfer.v;
-  if (!genes.length) return [h("span", { class: "muted" }, where === "intergenic" ? "between genes" : "unannotated"), nearest ? [" ", tipOn(h("small", null, `near ${nearest}`), () => geneHoverLines(nearest))] : null];
-  return [watch.has(transfer) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", null, short(genes[0], 22)), () => geneHoverLines(genes[0])), " ", h("small", null, WHERE[where] ?? where, genes.length > 1 ? [WHERE[where] || where ? " " : "", tipOn(h("span", null, `and ${plural(genes.length - 1, "more gene")}`), () => genes.slice(1).map(g => { const info = geneInfoOf(g); return info?.name ? `${g} — ${info.name}` : g; }))] : null)];
+function geneCell(t) {
+  const { genes: gs, where: w, nearest: nr } = t.v;
+  if (!gs.length) return [h("span", { class: "muted" }, w === "intergenic" ? "between genes" : "unannotated"), nr ? [" ", tipOn(h("small", null, `near ${nr}`), () => geneHoverLines(nr))] : null];
+  return [watch.has(t) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", null, short(gs[0], 22)), () => geneHoverLines(gs[0])), " ", h("small", null, WHERE[w] ?? w, gs.length > 1 ? [WHERE[w] || w ? " " : "", tipOn(h("span", null, `and ${plural(gs.length - 1, "more gene")}`), () => gs.slice(1).map(g => { const i = geneInfoOf(g); return i?.name ? `${g} — ${i.name}` : g; }))] : null)];
 }
 
 // Last viewed list for previous/next navigation
@@ -252,37 +272,37 @@ function fieldMenu(label, field, everything, values, filter, at, list = "inserti
     gFast = { total, counts };
   }
   const fast = gFast ?? (list === "insertions" && FACET_FIELDS.has(field) ? facetCounts(f, field) : null);
-  const countOf = value => (fast ? (fast.counts.get(String(value)) ?? 0) : sizeOf(list, { ...f, [field]: value }));
-  const totalCount = fast ? fast.total : sizeOf(list, rest);
-  const options = [{ text: everything, href: at(rest), count: totalCount, current: !f[field] }, ...values.map(({ value, text }) => ({ text, href: at({ ...f, [field]: value }), count: countOf(value), current: String(f[field]) === String(value) }))];
-  if (!options.some(option => option.current)) options.push({ text: conditions(f).find(each => each.field === field)?.text ?? String(f[field]), href: at(f), count: sizeOf(list, f), current: true });
-  return menu(label, options.filter(option => option.count || option.current), { key: `menu-${field}`, list });
+  const countOf = v => (fast ? (fast.counts.get(String(v)) ?? 0) : sizeOf(list, { ...f, [field]: v }));
+  const total = fast ? fast.total : sizeOf(list, rest);
+  const opts = [{ text: everything, href: at(rest), count: total, current: !f[field] }, ...values.map(({ value: v, text }) => ({ text, href: at({ ...f, [field]: v }), count: countOf(v), current: String(f[field]) === String(v) }))];
+  if (!opts.some(o => o.current)) opts.push({ text: conditions(f).find(e => e.field === field)?.text ?? String(f[field]), href: at(f), count: sizeOf(list, f), current: true });
+  return menu(label, opts.filter(o => o.count || o.current), { key: `menu-${field}`, list });
 }
 function searchField(filter, at = listHref) {
   const f = tidy(filter);
   const input = h("input", { type: "search", value: f.q, "data-key": "list-search", placeholder: "Gene, place, sample or ID", autocomplete: "off", spellcheck: "false",
-    oninput: debounce(event => { if (input.isConnected) goTo(at({ ...f, q: input.value }), { keep: true, replace: true }); }, 220) });
+    oninput: debounce(() => { if (input.isConnected) goTo(at({ ...f, q: input.value }), { keep: true, replace: true }); }, 220) });
   return h("label", { class: "menu grow" }, h("span", null, "Find in this table"), input);
 }
 function moreFilters(filter, at = listHref) {
   const f = tidy(filter), on = conditions(f).filter(({ field }) => ["sample", "chr", "where", "source", "comp", "caution", "shared"].includes(field)).length;
-  const codes = unique(TRANSFERS.flatMap(transfer => transfer.v.flagCodes));
+  const codes = unique(TRANSFERS.flatMap(t => t.v.flagCodes));
   const srcs = unique(TRANSFERS.map(t => t.v.source)), comps = unique(TRANSFERS.map(t => t.v.comp));
   return fold("More filters", () => h("div", { class: "menus" },
-    SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(sample => ({ value: sample.name, text: sample.name })), f, at) : null,
-    fieldMenu("Chromosome", "chr", "All chromosomes", [...unique(TRANSFERS.map(transfer => transfer.chr))].sort((a, b) => (CHROM.get(a)?.index ?? 999) - (CHROM.get(b)?.index ?? 999)).map(chr => ({ value: chr, text: chr })), f, at),
-    ANNOTATED ? fieldMenu("Gene region", "where", "Anywhere", unique(TRANSFERS.map(transfer => transfer.v.where).filter(Boolean)).sort().map(where => ({ value: where, text: upper(WHERE[where] ?? where) })), f, at) : null,
+    SAMPLES.length > 1 ? fieldMenu("Sample", "sample", "All samples", SAMPLES.map(s => ({ value: s.name, text: s.name })), f, at) : null,
+    fieldMenu("Chromosome", "chr", "All chromosomes", [...unique(TRANSFERS.map(t => t.chr))].sort((a, b) => (CHROM.get(a)?.index ?? 999) - (CHROM.get(b)?.index ?? 999)).map(c => ({ value: c, text: c })), f, at),
+    ANNOTATED ? fieldMenu("Gene region", "where", "Anywhere", unique(TRANSFERS.map(t => t.v.where).filter(Boolean)).sort().map(w => ({ value: w, text: upper(WHERE[w] ?? w) })), f, at) : null,
     srcs.length > 1 || f.source ? fieldMenu("Source", "source", "Any source", [{ value: "library", text: "Library match" }, { value: "assembled", text: "Ref-free assembled" }], f, at) : null,
     comps.length > 1 || f.comp ? fieldMenu("Compartment", "comp", "Nuclear + chrM", [{ value: "nuclear", text: "Nuclear" }, { value: "mitochondrial", text: "Mitochondrial (chrM)" }], f, at) : null,
     SAMPLES.length > 1 ? fieldMenu("Seen in", "shared", "Any number of samples", [{ value: true, text: "2 or more samples" }], f, at) : null,
-    codes.length ? fieldMenu("Cautions", "caution", "With or without", [{ value: "none", text: "Without cautions" }, { value: "any", text: "With a caution" }, ...codes.map(code => ({ value: code, text: upper(cautionWord(code)) }))], f, at) : null,
+    codes.length ? fieldMenu("Cautions", "caution", "With or without", [{ value: "none", text: "Without cautions" }, { value: "any", text: "With a caution" }, ...codes.map(c => ({ value: c, text: upper(cautionWord(c)) }))], f, at) : null,
     ANNOTATED ? watchField() : null), { id: "more-filters", hint: on ? `${on} on` : `${SAMPLES.length > 1 ? "sample, " : ""}chromosome, ${ANNOTATED ? "place in a gene, " : ""}cautions`, counted: true });
 }
 // Genes to watch: their rows come first, with a star. No row comes or goes.
 function watchField() {
-  const box = h("div", { class: "watch" }), add = text => { for (const name of text.split(/[\s,;]+/)) watch.add(name); render({ keep: true }); };
-  box.append(h("label", { class: "menu" }, h("span", null, "Genes to watch, listed first"), h("input", { type: "text", "data-key": "watch", placeholder: "Such as MYC, then Enter", autocomplete: "off", spellcheck: "false", onkeydown: event => { if (event.key === "Enter" && event.target.value.trim()) { const text = event.target.value; event.target.value = ""; add(text); } } })),
-    ...watch.names.map(name => h("button", { class: "pill", type: "button", "aria-label": `Stop watching ${name}`, onclick: () => { watch.remove(name); render({ keep: true }); } }, icon("star"), name, icon("x"))));
+  const box = h("div", { class: "watch" }), add = txt => { for (const n of txt.split(/[\s,;]+/)) watch.add(n); render({ keep: true }); };
+  box.append(h("label", { class: "menu" }, h("span", null, "Genes to watch, listed first"), h("input", { type: "text", "data-key": "watch", placeholder: "Such as MYC, then Enter", autocomplete: "off", spellcheck: "false", onkeydown: e => { if (e.key === "Enter" && e.target.value.trim()) { const t = e.target.value; e.target.value = ""; add(t); } } })),
+    ...watch.names.map(n => h("button", { class: "pill", type: "button", "aria-label": `Stop watching ${n}`, onclick: () => { watch.remove(n); render({ keep: true }); } }, icon("star"), n, icon("x"))));
   return box;
 }
 function facetChips(enabled, label, fld, order, labels, tips, f, at, list, matchFn, allKeysFn) {
@@ -310,19 +330,19 @@ function filterBar(filter, { at = listHref } = {}) {
 
 // The answer in one line
 function headline() {
-  const rows = select({}), samples = unique(rows.flatMap(transfer => transfer.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(samples)} of ${plural(SAMPLES.length, "sample")}`;
+  const rows = select({}), nS = unique(rows.flatMap(t => t.v.samples)).length, where = SAMPLES.length === 1 ? "in 1 sample" : `in ${number(nS)} of ${plural(SAMPLES.length, "sample")}`;
   if (!rows.length) return TRANSFERS.length ? "No clean biological insertion found" : "No putative insertion found";
-  const kind = MAIN?.[0] === 3 ? "moderate" : MAIN?.[0] === 4 ? "low-support" : "putative";
-  return `${number(rows.length)} ${kind} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
+  const k = MAIN?.[0] === 3 ? "moderate" : MAIN?.[0] === 4 ? "low-support" : "putative";
+  return `${number(rows.length)} ${k} ${rows.length === 1 ? "insertion" : "insertions"} ${where}${following ? " so far" : ""}`;
 }
 function datasetLine() {
-  const part = (label, value) => h("div", null, h("dt", null, label), h("dd", null, value));
-  const done = SAMPLES.filter(sample => stageOf(sample) === "done").length;
-  const donorTotal = DONOR_TOTAL || CONTIGS.length;
-  const donorTip = () => [DONOR.name, ...(DONOR_LIB_COUNTS ? Object.entries(DONOR_LIB_COUNTS).filter(([, n]) => n > 0).map(([k, n]) => `${number(n)} ${kindName(k)}`) : KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`))];
-  const donorDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(donorTotal)} sequences`), donorTip) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
-  const dsName = META.dataset_title || META.dataset;
-  return h("dl", { class: "dataset" }, dsName ? part("Dataset", dsName) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", donorDd), part("Host", tipQ(RECIP.name, recipientHoverLines)));
+  const part = (k, v) => h("div", null, h("dt", null, k), h("dd", null, v));
+  const done = SAMPLES.filter(s => stageOf(s) === "done").length;
+  const dTot = DONOR_TOTAL || CONTIGS.length;
+  const dTip = () => [DONOR.name, ...(DONOR_LIB_COUNTS ? Object.entries(DONOR_LIB_COUNTS).filter(([, n]) => n > 0).map(([k, n]) => `${number(n)} ${kindName(k)}`) : KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`))];
+  const dDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(dTot)} sequences`), dTip) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
+  const ds = META.dataset_title || META.dataset;
+  return h("dl", { class: "dataset" }, ds ? part("Dataset", ds) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", dDd), part("Host", tipQ(RECIP.name, recipientHoverLines)));
 }
 
 function viewInsertions(route) {
@@ -349,14 +369,14 @@ function viewPlaces(route) {
   root.append(pageHead("Excluded sites", `Multi-mapping ${HOST()}/donor clusters excluded from calls.`),
     h("div", { class: "listhead" }, h("p", { role: "status", "data-total": rows.length }, bold(number(rows.length)), ` ${rows.length === 1 ? "place" : "places"}`), asked.map(({ field, text }) => { const pill = h("a", { class: "pill", href: placesHref(without(filter, field)), "aria-label": `Leave out the condition: ${text}` }, text, icon("x")); return field === "donor" && typeof pill?.addEventListener === "function" ? tipOn(pill, () => (filter.donor.length === 1 ? donorHoverLines(filter.donor[0]) : filter.donor.map(donorCommonName))) : pill; })),
     rows.length ? sortableTable([
-      { key: "sample", label: "Sample", render: locus => hTip(breakable(locus.sample), () => sampleHoverLines(locus.sample)), value: locus => locus.sample },
-      { key: "chr", label: "Chr", render: locus => hTip(breakable(locus.chr), () => chrHoverLines(locus.chr)), value: locus => (CHROM.get(locus.chr)?.index ?? 999) * 1e10 + locus.start },
-      { key: "start", label: "Start", numeric: true, render: locus => number(locus.start), value: locus => locus.start },
-      { key: "end", label: "End", numeric: true, render: locus => number(locus.stop), value: locus => locus.stop },
-      { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: locus => number(locus.pairs), value: locus => locus.pairs },
-      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: locus => (locus.genes ? geneListTips(geneNames(locus.genes), 3) : locus.nearest ? h("span", { class: "muted" }, "near ", hTip(locus.nearest, () => geneHoverLines(locus.nearest, { link: false }))) : h("span", { class: "muted" }, locus.where === "intergenic" ? "between genes" : "unannotated")), value: locus => locus.genes || `~${locus.nearest ?? ""}` }] : []),
-      ...(MULTI ? [{ key: "donor", label: "Donor", render: locus => tipOn(h("span", null, donorShortLabel(donorOfLocus(locus))), () => donorHoverLines(donorOfLocus(locus))), value: locus => donorLabel(donorOfLocus(locus)) }] : []),
-      { key: "reads", label: "", render: locus => h("a", { class: "see", href: placeHref(locus) }, "Reads") },
+      { key: "sample", label: "Sample", render: l => hTip(breakable(l.sample), () => sampleHoverLines(l.sample)), value: l => l.sample },
+      { key: "chr", label: "Chr", render: l => hTip(breakable(l.chr), () => chrHoverLines(l.chr)), value: l => (CHROM.get(l.chr)?.index ?? 999) * 1e10 + l.start },
+      { key: "start", label: "Start", numeric: true, render: l => number(l.start), value: l => l.start },
+      { key: "end", label: "End", numeric: true, render: l => number(l.stop), value: l => l.stop },
+      { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: l => number(l.pairs), value: l => l.pairs },
+      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: l => (l.genes ? geneListTips(geneNames(l.genes), 3) : l.nearest ? h("span", { class: "muted" }, "near ", hTip(l.nearest, () => geneHoverLines(l.nearest, { link: false }))) : h("span", { class: "muted" }, l.where === "intergenic" ? "between genes" : "unannotated")), value: l => l.genes || `~${l.nearest ?? ""}` }] : []),
+      ...(MULTI ? [{ key: "donor", label: "Donor", render: l => tipOn(h("span", null, donorShortLabel(donorOfLocus(l))), () => donorHoverLines(donorOfLocus(l))), value: l => donorLabel(donorOfLocus(l)) }] : []),
+      { key: "reads", label: "", render: l => h("a", { class: "see", href: placeHref(l) }, "Reads") },
     ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Excluded sites" })
       : h("div", { "data-list": "places", "data-rows": 0 }, empty("No such place", h("p", { class: "ways" }, asked.length ? h("a", { class: "btn", href: placesHref({}) }, "Show all of them") : h("a", { class: "btn", href: listHref({}) }, "The putative insertions")))));
   return finish("Excluded sites", root, "insertions");

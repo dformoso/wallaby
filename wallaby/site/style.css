@@ -455,7 +455,6 @@ button.ev-chip { cursor: pointer; }
 .rgroup .d { color: var(--ink-3); font-weight: 400; font-size: 12.5px; }
 .check { display: inline-flex; align-items: center; }
 .check.no { color: var(--ink); } .check.na { color: var(--ink-3); }
-.c-checks { padding-inline: var(--s-2); }
 .c-reads { padding-inline-start: var(--s-2); }
 .rgroup.weakband { padding-top: var(--s-3); }
 .rgroup.weakband a.t { color: var(--ink-2); text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -643,8 +642,14 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .s-more { cursor: help; border-bottom: 1px dotted var(--line-2); }
 .s-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }
 .s-meta .dtag, .s-meta .stag { margin-top: 0; }
-.sheet td.c-sample.has-sc { background: color-mix(in srgb, var(--sc) 13%, transparent); box-shadow: inset 4px 0 0 var(--sc); padding-left: 12px; }
-.sheet tr.go:hover td.c-sample.has-sc { background: color-mix(in srgb, var(--sc) 20%, var(--tint)); }
+.sheet td.c-sample.has-sc { background: var(--sc-bar, linear-gradient(var(--sc), var(--sc))) left/4px 100% no-repeat, color-mix(in srgb, var(--sc) var(--sc-a, 14%), var(--sc-bg, transparent)); padding-left: 12px; }
+.sheet tr.go:hover td.c-sample.has-sc { --sc-a: 22%; --sc-bg: var(--tint); }
+.sc-dots { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; vertical-align: middle; }
+.sc-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.st-list { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; max-width: 220px; }
+.st-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 999px; font-size: 11.5px; font-weight: 560; line-height: 1.4; white-space: nowrap; cursor: help; background: color-mix(in srgb, var(--stc) 16%, transparent); border: 1px solid color-mix(in srgb, var(--stc) 36%, transparent); color: light-dark(color-mix(in srgb, var(--stc) 62%, #000), color-mix(in srgb, var(--stc) 36%, #fff)); }
+.st-pill b { font-weight: 700; font-size: 10.5px; opacity: .85; font-variant-numeric: tabular-nums; }
+.st-pill.st-more { background: var(--tint-2); border-color: var(--line-2); color: var(--ink-2); }
 
 /* ---------- Before the script has run ---------- */
 .prelude { display: grid; gap: var(--s-4); }
@@ -758,7 +763,8 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .sheet.cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .sheet.cards tr { display: grid; grid-auto-flow: row dense; gap: 1px var(--s-5); padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
   .sheet.cards tr > td { width: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; }
-  .sheet.cards tr > td.c-sample.has-sc { padding: 2px 6px 2px 9px; border-radius: 4px; background: color-mix(in srgb, var(--sc) 13%, transparent); box-shadow: inset 3px 0 0 var(--sc); }
+  .sheet.cards tr > td.c-sample.has-sc { padding: 2px 6px 2px 9px; border-radius: 4px; background: var(--sc-bar, linear-gradient(var(--sc), var(--sc))) left / 3px 100% no-repeat, color-mix(in srgb, var(--sc) var(--sc-a, 14%), transparent); }
+  .sheet.cards .st-list { max-width: none; }
   .sheet.cards tr > .c-reads, .sheet.cards tr > .c-pairs, .sheet.cards tr > .c-id { text-align: right; }
   .sheet.cards .c-start, .sheet.cards .c-end, .sheet.cards .c-pairs { color: var(--ink-2); }
   .sheet.cards .c-id, .sheet.cards .c-sample { color: var(--ink-3); }
@@ -781,7 +787,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .sheet.cards .c-reads { grid-column: 4; grid-row: 1; }
   .sheet.cards .c-pairs { grid-column: 4; grid-row: 2; }
   .sheet.cards .c-id { grid-column: 4; grid-row: 3; }
-  .sheet.cards .c-checks { grid-column: 1 / -1; grid-row: 4; }
+  .sheet.cards .c-study { grid-column: 1 / -1; grid-row: 4; }
 }
 @media (max-width: 760px) {
   :root { --f-5: 23px; --f-4: 20px; --f-3: 16px; }
@@ -813,7 +819,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
   .sheet.cards .c-id { order: 8; grid-column: 2; }
   .sheet.cards .c-end { order: 9; grid-column: 1; }
   .sheet.cards tr > .c-sample { order: 10; grid-column: 2; text-align: right; }
-  .sheet.cards .c-checks { order: 11; grid-column: 1 / -1; }
+  .sheet.cards .c-study { order: 11; grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
   .btn, .chip, .seg button { min-height: 38px; }
