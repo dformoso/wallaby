@@ -234,6 +234,67 @@ def test_a_failed_download_does_not_hold_up_the_samples_after_it(data, tmp_path,
     assert "connection was reset" in run.failures["SRR1"] and set(run.results) == {"SRR2", "SRR3"}
 
 
+def test_transient_aria2c_download_retries_and_succeeds(data, tmp_path, monkeypatch):
+    assert pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 1): dropped"))
+    assert pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 22): bad header"))
+    assert pipeline._is_transient_download_error(RuntimeError("HTTP Error 503: Service Unavailable"))
+    assert pipeline._is_transient_download_error(TimeoutError("timed out"))
+    assert not pipeline._is_transient_download_error(RuntimeError("the connection was reset"))
+    assert not pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 3): not found"))
+
+    samples, _ = fake_archive(monkeypatch, data, size_gb=1)
+    original = fetch.fetch_run
+    tries = {}
+    monkeypatch.setattr(pipeline, "DOWNLOAD_RETRY_WAIT_S", 0.0)
+
+    async def flaky_aria(accession, folder, connections=8, files=None):
+        tries[accession] = tries.get(accession, 0) + 1
+        if accession == "SRR1" and tries[accession] == 1:
+            raise RuntimeError("aria2c failed (exit 1): transient network drop")
+        return await original(accession, folder, connections, files)
+
+    monkeypatch.setattr(fetch, "fetch_run", flaky_aria)
+    run = run_of(replace(datasets.from_simulation(data), samples=tuple(samples)), settings_for(tmp_path, disk_gb=1.5))
+    assert not run.failures and set(run.results) == {"SRR1", "SRR2", "SRR3"}
+    assert tries["SRR1"] == 2
+
+
+def test_transient_scan_error_keeps_reads_and_retries(data, tmp_path, monkeypatch):
+    assert pipeline._is_transient_scan_error(RuntimeError("exit code -9"))
+    assert pipeline._is_transient_scan_error(RuntimeError("reader of the pipes stopped"))
+    assert pipeline._is_transient_scan_error(MemoryError("oom"))
+    assert not pipeline._is_transient_scan_error(RuntimeError("invalid fastq format"))
+
+    samples, _ = fake_archive(monkeypatch, data, size_gb=1)
+    orig_scan = pipeline.scan
+    monkeypatch.setattr(pipeline, "SCAN_RETRY_WAIT_S", 0.0)
+    attempts = {}
+    reads_on_retry = {}
+
+    async def flaky_scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None):
+        attempts[name] = attempts.get(name, 0) + 1
+        if name == "SRR1" and attempts[name] == 1:
+            raise RuntimeError("scan failed with exit code -9")
+        if name == "SRR1" and attempts[name] == 2:
+            reads_on_retry[name] = all(Path(p).exists() for p in mates)
+        if name == "SRR2" and attempts[name] == 1:
+            raise RuntimeError("reader of the pipes stopped")
+        if name == "SRR2" and attempts[name] == 2:
+            reads_on_retry[name] = all(Path(p).exists() for p in mates)
+        if name == "SRR3":
+            raise RuntimeError("invalid fastq format")
+        return await orig_scan(name, mates, donor, budget, settings, folder, key, gate=gate, feed=feed,
+                               donor_bases=donor_bases, gate_sem=gate_sem)
+
+    monkeypatch.setattr(pipeline, "scan", flaky_scan)
+    run = run_of(replace(datasets.from_simulation(data), samples=tuple(samples)), settings_for(tmp_path, disk_gb=1.5))
+    assert set(run.results) == {"SRR1", "SRR2"}
+    assert "SRR3" in run.failures and attempts["SRR3"] == 1
+    assert attempts["SRR1"] == 2 and reads_on_retry["SRR1"] is True
+    assert attempts["SRR2"] == 2 and reads_on_retry["SRR2"] is True
+    assert not (tmp_path / "work" / "samples" / data.name / "SRR3" / "reads").exists()
+
+
 def test_scanning_with_the_gate_finds_what_scanning_without_it_finds(data, tmp_path):
     dataset = datasets.from_simulation(data)
     plain = run_of(dataset, settings_for(tmp_path / "plain", gate="off"))

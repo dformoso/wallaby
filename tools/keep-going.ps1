@@ -144,7 +144,7 @@ while ($true) {
     $dockerVMGB = if ($dockerBytes -gt 0) { [math]::Floor($dockerBytes / 1GB) } else { 31 }
     $hostSafeCap = [math]::Max(8, $totalHostGB - 16)
     $dockerCapGB = [math]::Max(8, [math]::Min($dockerVMGB - 2, $hostSafeCap))
-    $memBudget = [math]::Max(8, [math]::Min($dockerCapGB - 3, $freeHostGB - 2))
+    $memBudget = [math]::Max(8, $dockerCapGB - 4)
     $env:WALLABY_MEM_LIMIT = "$([math]::Min($dockerVMGB - 1, $memBudget + 2))g"
     $gpuTag = (docker images -q dformoso/wallaby-engine:2026.12-gpu 2>$null) -join ''
     if ($gpuTag) { $env:WALLABY_ENGINE_IMAGE = 'dformoso/wallaby-engine:2026.12-gpu' }
@@ -162,7 +162,26 @@ while ($true) {
     if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present after run: exiting cleanly'; break }
     if (Test-Path $pausedFile) { Wait-IfPaused; continue }
     if (Test-Path $halt) { Say ('halted during the run: ' + (Get-Content $halt -Raw).Trim()); break }
-    if (Pending) {
+    $retryNeeded = $false
+    $statusPath = "outputs\$name\out\status.json"
+    if ((Test-Path $statusPath) -and (Test-Path 'tools\replace_failed_lgt.py')) {
+        $hasFailed = $false
+        try {
+            $st = Get-Content $statusPath -Raw | ConvertFrom-Json
+            $hasFailed = (@($st.samples.PSObject.Properties | Where-Object { $_.Value.stage -eq 'failed' }).Count -gt 0)
+        } catch { $hasFailed = $false }
+        if ($hasFailed) {
+            $repArgs = @('tools\replace_failed_lgt.py', '--dataset', $name)
+            if (($name -eq 'lgt_ageing') -and (Test-Path 'datasets\queue_lgt_phase2')) { $repArgs += @('--reserve-dir', 'datasets\queue_lgt_phase2') }
+            $repOut = (& python3.14 @repArgs 2>&1) -join ' '
+            Say "failed-sample check: $repOut"
+            try {
+                $repJson = $repOut | ConvertFrom-Json
+                $retryNeeded = [bool]$repJson.needs_retry
+            } catch { $retryNeeded = $false }
+        }
+    }
+    if ((Pending) -or $retryNeeded) {
         if ($attempts -ge 3) { Say 'samples still unfinished after 3 attempts: moving on to the next batch'; $giveUp = $true } else { Say 'the run did not complete: trying again'; Start-Sleep -Seconds 60 }
     } else { Say 'the round is complete' }
 }

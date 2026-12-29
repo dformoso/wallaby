@@ -267,3 +267,63 @@ def test_run_retries_transient_aria2c_exit_and_fails_fast_on_non_transient(tmp_p
     with pytest.raises(RuntimeError, match="exit 3"):
         asyncio.run(fetch.run(cmd, tmp_path))
     assert len(seen_404) == 1
+
+
+def test_run_steps_down_aria2c_connections_on_retries(tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "DOWNLOAD_LIMIT_FILES", (tmp_path / "missing_limit",))
+    monkeypatch.setattr(fetch, "ARIA_RETRY_WAIT_S", 0.0)
+    monkeypatch.setattr(fetch.asyncio, "sleep", lambda seconds: REAL_SLEEP(0))
+
+    base = ["aria2c", "-x", "16", "-s", "64", "--continue=true", "-d", str(tmp_path), "-o", "SRR2.sra", "https://x/SRR2.sra"]
+    capped2 = fetch._with_download_limit(base, 1041, max_conn=2)
+    assert (capped2[capped2.index("-x") + 1], capped2[capped2.index("-s") + 1]) == ("2", "2")
+    capped1 = fetch._with_download_limit(base, None, max_conn=1)
+    assert (capped1[capped1.index("-x") + 1], capped1[capped1.index("-s") + 1]) == ("1", "1")
+
+    seen = []
+    codes = [1, 1, 1, 1, 1, 0]
+
+    class FakeProc:
+        def __init__(self, code):
+            self.returncode = code
+
+        async def communicate(self):
+            return f"exit {self.returncode}".encode(), None
+
+    async def fake_exec(*cmd, cwd=None, stdout=None, stderr=None):
+        seen.append(list(cmd))
+        return FakeProc(codes[len(seen) - 1])
+
+    monkeypatch.setattr(fetch.asyncio, "create_subprocess_exec", fake_exec)
+    asyncio.run(fetch.run(base, tmp_path))
+    pairs = [(c[c.index("-x") + 1], c[c.index("-s") + 1]) for c in seen]
+    assert pairs == [("16", "64"), ("16", "64"), ("2", "2"), ("2", "2"), ("1", "1"), ("1", "1")]
+
+
+def test_fetch_run_downloads_ena_mates_sequentially(tmp_path, monkeypatch):
+    active = 0
+    max_active = 0
+    conns = []
+    order = []
+
+    async def fake_fetch_file(url, md5, size, folder, connections):
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        conns.append(connections)
+        order.append(url.rsplit("/", 1)[1])
+        await REAL_SLEEP(0.02)
+        active -= 1
+        return Path(folder) / url.rsplit("/", 1)[1]
+
+    monkeypatch.setattr(fetch, "fetch_file", fake_fetch_file)
+    files = [("https://ftp.sra.ebi.ac.uk/SRR9_1.fastq.gz", "a", 10), ("https://ftp.sra.ebi.ac.uk/SRR9_2.fastq.gz", "b", 12)]
+    m1, m2 = asyncio.run(fetch.fetch_run("SRR9", tmp_path, connections=16, files=files))
+    assert (m1.name, m2.name) == ("SRR9_1.fastq.gz", "SRR9_2.fastq.gz")
+    assert order == ["SRR9_1.fastq.gz", "SRR9_2.fastq.gz"]
+    assert max_active == 1
+    assert conns == [4, 4]
+
+    conns.clear()
+    asyncio.run(fetch.fetch_run("SRR9", tmp_path, connections=2, files=files))
+    assert conns == [2, 2]

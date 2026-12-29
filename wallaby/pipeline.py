@@ -23,6 +23,7 @@ import shutil
 import sys
 import time
 import traceback
+import urllib.error
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass, field, replace
@@ -68,6 +69,32 @@ PRESENCE_SCORE = 30  # the scan keeps alignments to the donor from a score of 20
 # 500,000 pairs reach 20 while about 150 reach 30, once what the human genome shares with the donors is masked
 LIBRARY_BASES = 8_000_000  # most bases of donor sequence that the page carries: beyond it the library is listed without its sequences
 TOOLS = ("fastp", "bwa", "bwa-mem2", "samtools")
+DOWNLOAD_RETRY_ATTEMPTS = 3
+DOWNLOAD_RETRY_WAIT_S = 60.0
+SCAN_RETRY_ATTEMPTS = 3
+SCAN_RETRY_WAIT_S = 45.0
+
+
+def _is_transient_download_error(error):
+    """Whether a download error warrants releasing the slot, backing off, and retrying with partial files intact."""
+    if isinstance(error, (TimeoutError, ConnectionError, urllib.error.URLError)):
+        return True
+    if isinstance(error, RuntimeError):
+        text = str(error)
+        match = re.search(r"aria2c failed \(exit (\d+)\)", text)
+        if match and int(match.group(1)) in fetch.ARIA_TRANSIENT_CODES:
+            return True
+        if re.search(r"HTTP Error (?:403|408|429|5\d\d)\b", text):
+            return True
+    return False
+
+
+def _is_transient_scan_error(error):
+    """Whether a scan error looks like a transient OOM / SIGKILL / pipe-death that may succeed on retry."""
+    if isinstance(error, MemoryError):
+        return True
+    text = failure_text(error)
+    return any(marker in text for marker in ("exit code -9", "exit code 137", "reader of the pipes stopped", "Cannot allocate memory"))
 
 
 @dataclass
@@ -753,18 +780,32 @@ class Run:
                         pct = round(min(99.9, 100.0 * done_b / denom), 1)
                         self.stage(sample.name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
                         self._set_job_pct(sample.name, "download", pct)
-            async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
-                self.stage(sample.name, "reading", note=f"0.0/{expected_b / 1e9:.1f} GB", pct=0.0)
-                self._set_job_pct(sample.name, "download", 0.0)
-                ticker = asyncio.create_task(dl_ticker())
+            for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
                 try:
-                    if self.sra.get(sample.accession):
-                        if self.streaming:
-                            return fetch.Streamed(await fetch.download_sra(sample.accession, folder, validate=False))
-                        return await fetch.fetch_run_sra(sample.accession, folder, threads=max(2, min(8, self.settings.threads // 2)))
-                    return await fetch.fetch_run(sample.accession, folder, files=self.files.get(sample.accession))
-                finally:
-                    ticker.cancel()
+                    async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
+                        done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                        denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                        init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
+                        self.stage(sample.name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
+                        self._set_job_pct(sample.name, "download", init_pct)
+                        ticker = asyncio.create_task(dl_ticker())
+                        try:
+                            if self.sra.get(sample.accession):
+                                if self.streaming:
+                                    return fetch.Streamed(await fetch.download_sra(sample.accession, folder, validate=False))
+                                return await fetch.fetch_run_sra(sample.accession, folder, threads=max(2, min(8, self.settings.threads // 2)))
+                            return await fetch.fetch_run(sample.accession, folder, files=self.files.get(sample.accession))
+                        finally:
+                            ticker.cancel()
+                except Exception as error:
+                    if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
+                        raise
+                    wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
+                    print(f"  {sample.name}: transient download error ({failure_text(error)[:160]}); "
+                          f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
+                          file=sys.stderr, flush=True)
+                    self.stage(sample.name, "waiting", note=f"retrying download ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
+                    await asyncio.sleep(wait_s)
         if len(sample.fastq) == 1:
             async with self.budget.reserve("unpack", sample.name, least=1, memory_gb=0.5, gb=round(size, 2)):
                 self.stage(sample.name, "reading", note="unpacking")
@@ -806,39 +847,52 @@ class Run:
         async with self.space.hold(index, size):
             self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
             raw_source = await self.reads(sample, scratch, size)  # a download that fails keeps its pieces, to carry on from
-            mates = raw_source
-            self.stage(name, "scanning")
-            feed, ticker = None, None
-            try:
-                if isinstance(mates, fetch.Streamed):
-                    feed = await stream.Feed.open(mates.sra, stream.slices_folder(self.settings.work))
-                    mates = feed.mates
+            found = None
+            for scan_attempt in range(1, SCAN_RETRY_ATTEMPTS + 1):
+                mates = raw_source
+                self.stage(name, "scanning")
+                feed, ticker, retry_wait = None, None, None
+                try:
+                    if isinstance(mates, fetch.Streamed):
+                        feed = await stream.Feed.open(mates.sra, stream.slices_folder(self.settings.work))
+                        mates = feed.mates
 
-                    async def report():  # how far the file has come, for the page, while the scan is on
-                        while True:
-                            await asyncio.sleep(5)
-                            prog = feed.progress()
-                            pct = None
-                            mp = re.search(r"(\d+)\s*/\s*(\d+)", prog or "")
-                            if mp and int(mp.group(2)) > 0:
-                                pct = round(min(99.9, 100.0 * int(mp.group(1)) / int(mp.group(2))), 1)
-                            elif mp is None:
-                                mp2 = re.search(r"(\d+(?:\.\d+)?)\s*%", prog or "")
-                                if mp2:
-                                    pct = round(min(99.9, float(mp2.group(1))), 1)
-                            self.stage(name, "scanning", note=prog, **({"pct": pct} if pct is not None else {}))
-                            self._set_job_pct(name, "scan", pct)
-                    ticker = asyncio.create_task(report())
-                found = await scan(name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed,
-                                   donor_bases=self.donor_bases, gate_sem=self.gate_sem)
-            except Exception:  # the reads of a failed sample do not stay on a disk that is counted as free
-                self.delete_reads(sample, scratch)
-                raise
-            finally:
-                if ticker:
-                    ticker.cancel()
-                if feed:
-                    feed.close()
+                        async def report():  # how far the file has come, for the page, while the scan is on
+                            while True:
+                                await asyncio.sleep(5)
+                                prog = feed.progress()
+                                pct = None
+                                mp = re.search(r"(\d+)\s*/\s*(\d+)", prog or "")
+                                if mp and int(mp.group(2)) > 0:
+                                    pct = round(min(99.9, 100.0 * int(mp.group(1)) / int(mp.group(2))), 1)
+                                elif mp is None:
+                                    mp2 = re.search(r"(\d+(?:\.\d+)?)\s*%", prog or "")
+                                    if mp2:
+                                        pct = round(min(99.9, float(mp2.group(1))), 1)
+                                self.stage(name, "scanning", note=prog, **({"pct": pct} if pct is not None else {}))
+                                self._set_job_pct(name, "scan", pct)
+                        ticker = asyncio.create_task(report())
+                    found = await scan(name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed,
+                                       donor_bases=self.donor_bases, gate_sem=self.gate_sem)
+                    break
+                except Exception as error:
+                    if scan_attempt < SCAN_RETRY_ATTEMPTS and _is_transient_scan_error(error):
+                        retry_wait = SCAN_RETRY_WAIT_S * scan_attempt
+                        print(f"  {name}: transient scan error ({failure_text(error)[:160]}); "
+                              f"keeping reads and retrying scan ({scan_attempt + 1}/{SCAN_RETRY_ATTEMPTS}) in {retry_wait:.0f}s",
+                              file=sys.stderr, flush=True)
+                    else:
+                        self.delete_reads(sample, scratch)  # the reads of a failed sample do not stay on a disk that is counted as free
+                        raise
+                finally:
+                    if ticker:
+                        ticker.cancel()
+                    if feed:
+                        feed.close()
+                if retry_wait is not None:
+                    shutil.rmtree(scratch / "scan", ignore_errors=True)
+                    self.stage(name, "waiting", note=f"retrying scan ({scan_attempt + 1}/{SCAN_RETRY_ATTEMPTS})")
+                    await asyncio.sleep(retry_wait)
             if self.settings.archive_dir:
                 await self.maybe_archive(sample, raw_source, recipient, scratch, found[1], size)
             self.delete_reads(sample, scratch)  # a run that is stopped keeps them, to carry on from

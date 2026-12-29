@@ -56,8 +56,8 @@ def md5_of(path, block=1 << 24):
 DOWNLOAD_LIMIT_FILES = (Path("/wallaby/outputs/.download_limit_kbps"), Path("outputs/.download_limit_kbps"))
 DOWNLOAD_LIMIT_POLL_S = 5.0
 ARIA_TRANSIENT_CODES = frozenset({1, 2, 6, 7, 19, 22, 24, 28, 29})
-ARIA_RETRY_ATTEMPTS = 5
-ARIA_RETRY_WAIT_S = 10.0
+ARIA_RETRY_ATTEMPTS = 8
+ARIA_RETRY_WAIT_S = 15.0
 _UNSET = object()
 
 
@@ -79,8 +79,8 @@ def _download_limit_args(limit_kbps=_UNSET):
     return ["--max-overall-download-limit", f"{limit}K"] if limit else []
 
 
-def _with_download_limit(command, limit_kbps):
-    """Copy of an aria2c command with live download limit applied and sockets capped while throttled."""
+def _with_download_limit(command, limit_kbps, max_conn=None):
+    """Copy of an aria2c command with live download limit applied and sockets capped while throttled or retrying."""
     out = []
     i = 0
     n = len(command)
@@ -92,9 +92,13 @@ def _with_download_limit(command, limit_kbps):
         if tok.startswith("--max-overall-download-limit="):
             i += 1
             continue
-        if limit_kbps and tok in ("-x", "-s") and i + 1 < n and str(command[i + 1]).isdigit():
-            cap = 4 if tok == "-x" else 8
-            out.extend((tok, str(min(int(command[i + 1]), cap))))
+        if tok in ("-x", "-s") and i + 1 < n and str(command[i + 1]).isdigit():
+            cap = int(command[i + 1])
+            if limit_kbps:
+                cap = min(cap, 4 if tok == "-x" else 8)
+            if max_conn is not None:
+                cap = min(cap, max_conn)
+            out.extend((tok, str(cap)))
             i += 2
             continue
         out.append(tok)
@@ -128,7 +132,8 @@ async def run(command, folder):
     attempt = 0
     while True:
         cur = _download_limit_kbps()
-        cmd = _with_download_limit(command, cur)
+        max_conn = 1 if attempt >= 4 else (2 if attempt >= 2 else None)
+        cmd = _with_download_limit(command, cur, max_conn=max_conn)
         process = await asyncio.create_subprocess_exec(*cmd, cwd=folder, stdout=asyncio.subprocess.PIPE,
                                                        stderr=asyncio.subprocess.STDOUT)
         comm = asyncio.create_task(process.communicate())
@@ -150,7 +155,7 @@ async def run(command, folder):
         if process.returncode:
             if process.returncode in ARIA_TRANSIENT_CODES and attempt + 1 < ARIA_RETRY_ATTEMPTS:
                 attempt += 1
-                wait_s = min(60.0, ARIA_RETRY_WAIT_S * attempt)
+                wait_s = min(120.0, ARIA_RETRY_WAIT_S * attempt)
                 target = cmd[cmd.index("-o") + 1] if "-o" in cmd and cmd.index("-o") + 1 < len(cmd) else cmd[-1]
                 print(f"  aria2c exit {process.returncode} on {target}; resuming (attempt {attempt + 1}/{ARIA_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
                       file=sys.stderr, flush=True)
@@ -225,9 +230,12 @@ async def fetch_run(accession, folder, connections=8, files=None):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     files = await file_report(accession) if files is None else files
-    if files:  # the two mates at the same time, each in fewer pieces
-        return tuple(await asyncio.gather(*(fetch_file(url, md5, size, folder, max(2, connections // 2))
-                                            for url, md5, size in files)))
+    if files:  # fetch paired mates sequentially to avoid ENA multi-socket throttling
+        mate_conns = min(4, max(2, connections // 2))
+        fetched = []
+        for url, md5, size in files:
+            fetched.append(await fetch_file(url, md5, size, folder, mate_conns))
+        return tuple(fetched)
     await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
     await run(["fasterq-dump", "--split-files", "--threads", str(connections), "-O", str(folder), str(folder / accession)],
               folder)
