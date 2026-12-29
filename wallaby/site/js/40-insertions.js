@@ -146,8 +146,8 @@ function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
   const f = tidy(filter), cur = f.tier === "all" ? [] : (tiersOf(f) ?? []).map(String), allC = tidy({ ...f, tier: "all" });
   return h("div", { class: "choice", role: "group", "aria-label": "Evidence level" }, h("span", { class: "label" }, "Evidence"),
-    [1, 2, 3, 4, 5].map(n => { const info = tierInfo(n); return mChip(info.label, "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: tierTip(n) }); }),
-    chip("All", { href: at(allC), count: count(allC), current: f.tier === "all", key: "tier-all", val: "all", tip: "Show all 5 tiers (including Tier 5 · Blocked)" }));
+    chip("All", { href: at(allC), count: count(allC), current: f.tier === "all", key: "tier-all", val: "all", tip: "Show all 5 tiers (including Tier 5 · Blocked)" }),
+    [1, 2, 3, 4, 5].map(n => { const info = tierInfo(n); return mChip(info.label, "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: tierTip(n) }); }));
 }
 function kindChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || KINDS.length < 2) return null;

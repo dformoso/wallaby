@@ -4570,9 +4570,10 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
       ["5", "Tier 5 · Blocked — Failed artifact, vector, neg. control, NUMT, repeat, or proof gate"],
       ["all", "All tiers (Tiers 1–5)"],
     ]);
-    // levelChips single row with 5 tiers + All; toggling 5th on 1,2,3,4 collapses to all; strength(5) blocked SVG icon
+    // levelChips single row with All first (not defaulted) + 5 tiers; toggling 5th on 1,2,3,4 collapses to all; strength(5) blocked SVG icon
     const lc = t5.levelChips({});
-    same(lc.findAll(n => n.tag === "a").map(a => a.attrs["data-val"]), ["1", "2", "3", "4", "5", "all"]);
+    same(lc.findAll(n => n.tag === "a").map(a => a.attrs["data-val"]), ["all", "1", "2", "3", "4", "5"]);
+    same(lc.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(a => a.attrs["data-val"]), ["1", "2"]);
     const lc14 = t5.levelChips({ tier: "1,2,3,4" }), a5 = lc14.findAll(n => n.tag === "a" && n.attrs["data-val"] === "5")[0];
     assert.equal(new URLSearchParams((a5.attrs.href ?? "").split("?")[1] ?? "").get("tier"), "all", "selecting all 5 tiers collapses to all");
     const s5 = t5.strength(5);
