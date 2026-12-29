@@ -527,7 +527,7 @@ function sentinelBadge(s) {
   if (!sen) return null;
   const [label, cls] = SENT_SPEC[sen.status] ?? [sen.status, "muted"];
   const fmt = x => `${x.sp}: ${number(x.reads)} (${(x.frac * 100).toFixed(x.frac >= 0.01 ? 2 : 3)}%, ${x.risk})`;
-  const tip = [`Sentinel: ${label} (${number(sen.checked)} reads)`, ...(sen.unexpected?.length ? ["Unexpected: " + sen.unexpected.map(fmt).join("; ")] : []), ...(sen.expected?.length ? ["Expected flora: " + sen.expected.map(fmt).join("; ")] : [])];
+  const tip = [`Background: ${label} (${number(sen.checked)} reads)`, ...(sen.unexpected?.length ? ["Unexpected: " + sen.unexpected.map(fmt).join("; ")] : []), ...(sen.expected?.length ? ["Expected flora: " + sen.expected.map(fmt).join("; ")] : [])];
   return { label, cls, status: sen.status, tip };
 }
 function sampleDepthX(s) {
@@ -769,7 +769,7 @@ function chrHoverLines(chr) {
 }
 function recipientHoverLines() {
   const meta = [CHROM.size ? plural(CHROM.size, "chromosome") : "", GENOME ? `${fixed(GENOME / 1e9, 2)} Gb` : "", ANNOTATED ? "gene-annotated" : "unannotated"].filter(Boolean).join(" · ");
-  return [`Recipient: ${RECIP.name || HOST()}`, ...(meta ? [meta] : [])];
+  return [`Host: ${RECIP.name || HOST()}`, ...(meta ? [meta] : [])];
 }
 function geneListTips(names, max = 3, filter = null) {
   const uniq = unique((names ?? []).filter(Boolean));

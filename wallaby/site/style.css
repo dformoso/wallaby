@@ -36,7 +36,7 @@
   --k-vec: light-dark(#64748b, #94a3b8);
   --k-ctrl: light-dark(#b91c1c, #f87171);
   --sg-ctl-cell:light-dark(#9333ea,#c084fc);--sg-ctl-prim:light-dark(#be123c,#fb7185);--sg-blood:light-dark(#0284c7,#38bdf8);--sg-solid:light-dark(#0f766e,#2dd4bf);--sg-tumor:light-dark(#c2410c,#fb923c);
-  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
   --f-1: 13px; --f-2: 15px; --f-3: 17px; --f-4: 22px; --f-5: 27px;
   --bar: 48px;
   --pad: clamp(16px, 3vw, 32px);
@@ -255,7 +255,6 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .age-jump { margin-left: auto; color: var(--link); }
 .cs-foot { margin-top: auto; padding-top: var(--s-2); border-top: 1px solid var(--line); }
 .sg-rows .reg-row { grid-template-columns: minmax(128px, 160px) 1fr auto; }
-.age-badge.neg { border-color: var(--k-virus); color: light-dark(color-mix(in srgb,var(--k-virus) 85%,#000),var(--k-virus)); background: color-mix(in srgb, var(--k-virus) 12%, var(--bg)); }
 .age-kpi { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
 .age-kpi .k-lbl { font-size: 12px; color: var(--ink-3); }
 .age-kpi .k-val { font-size: var(--f-3); color: var(--ink); }
@@ -293,7 +292,6 @@ i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{backgrou
 .ctx-other { background: var(--edge); }
 .ctx-vec { background: var(--k-vec); }
 .ctx-ctrl { background: var(--k-ctrl); }
-.te-diagram { width: 100%; max-width: 560px; height: auto; }
 .te-diagram .te-lbl { fill: var(--ink-2); font-size: 12px; font-weight: 600; }
 .te-diagram .te-body-lbl { fill: var(--ink); font-size: 13px; }
 .te-diagram .te-end-lbl { font-size: 11px; font-weight: 600; }
@@ -548,7 +546,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .seqtools { display: grid; gap: var(--s-3); }
 .seqtools .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .seqtools .label { width: 56px; color: var(--ink-3); }
-.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.seqtools .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .seqstatus { min-height: 1.5em; color: var(--ink-2); font-size: var(--f-1); }
 .seqview { position: relative; height: min(60vh, 520px); overflow: auto; border: 1px solid var(--line-2); border-radius: 8px; font: 14px/1 ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace; }
 /* what stands in the width of a character (ch) keeps the font of the bases itself, and only the words inside it are set smaller: another font has another width */
@@ -602,10 +600,11 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .cohort-pct { flex: none; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kdot { display: inline-block; width: 8px; height: 8px; flex: none; margin-right: 6px; border-radius: 50%; background: var(--edge); vertical-align: 0; }
 .kdot.k-virus { background: var(--k-virus); }
-.kdot.k-bacterial_te, .kdot.k-transposon { background: var(--k-bact); }
-.kdot.k-shared_te { background: var(--k-shared); }
-.kdot.k-vector { background: var(--k-vec); }
-.kdot.k-control { background: var(--k-ctrl); }
+.kdot.k-bacterial_te, .kdot.k-transposon, .kdot.k-bacterial_mge { background: var(--k-bact); }
+.kdot.k-shared_te, .kdot.k-foreign_euk_te { background: var(--k-shared); }
+.kdot.k-vector, .kdot.k-euk_microbe_diet { background: var(--k-vec); }
+.kdot.k-human_te_control { background: var(--ok); }
+.kdot.k-control, .kdot.k-negative_control { background: var(--k-ctrl); }
 .chip .kdot { margin-right: 0; }
 .dtag { display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; cursor: help; }
 .dtag.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
@@ -672,7 +671,6 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .hm-cell:hover { outline: 2px solid var(--link); outline-offset: -1px; }
 .hm-muted-n { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 4px; border-radius: 5px; background: var(--tint); color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hm-rollup th, .hm-rollup td { border-top: 1px dashed var(--line-2); }
-.hm-inter th, .hm-inter td { border-top: 1px solid var(--line); }
 .heatmap tr.hl > th.hm-row, .heatmap thead th.hl, .heatmap td.hl,
 .cohort-matrix tr.hl > th.cm-row, .cohort-matrix thead th.hl, .cohort-matrix td.hl { background: var(--tint-2); }
 .heatmap tr.hl > th.hm-row, .heatmap thead th.hl .hm-rot,
@@ -903,7 +901,7 @@ tr.queued-row{opacity:0.72}
 .tsd-pill.neut rect{fill:var(--ink-2);fill-opacity:.12;stroke:var(--ink-3)}.tsd-pill.neut text{fill:var(--ink-2)}
 .term-pill{cursor:help}.term-pill text{font-size:10.5px;font-weight:660}.term-pill.ok rect{fill:var(--ok);fill-opacity:.15;stroke:var(--ok)}.term-pill.ok text{fill:var(--ok)}
 .legend .k.term-ok,.legend .k.term-warn{width:10px;height:10px;border-radius:50%}
-.te-diagram{max-width:780px}.te-h{fill:var(--human)}.te-d,.te-ins,.te-cap{stroke:var(--donor);stroke-width:1.3}.te-d{fill:var(--donor);fill-opacity:.24}.te-d.sc{fill-opacity:.08;stroke-dasharray:4 3}.te-ins{fill:var(--donor);fill-opacity:.45}.te-cap{fill:var(--donor-soft)}.te-cap.pa{stroke-dasharray:2 2}.te-pin{stroke-width:2}.te-pin.u{stroke-dasharray:3 2}
+.te-diagram{width:100%;max-width:780px;height:auto}.te-h{fill:var(--human)}.te-d,.te-ins,.te-cap{stroke:var(--donor);stroke-width:1.3}.te-d{fill:var(--donor);fill-opacity:.24}.te-d.sc{fill-opacity:.08;stroke-dasharray:4 3}.te-ins{fill:var(--donor);fill-opacity:.45}.te-cap{fill:var(--donor-soft)}.te-cap.pa{stroke-dasharray:2 2}.te-pin{stroke-width:2}.te-pin.u{stroke-dasharray:3 2}
 .te-tsd-cap{cursor:help}.te-cap-num{fill:#fff;font-size:9.5px;font-weight:700}.te-cap-lbl{fill:var(--ink-2);font-size:9.5px;font-weight:650}.te-scale,.te-key{fill:var(--ink-3);font-size:10px}
 .ev-samples{margin-top:4px;font-size:12.5px;color:var(--ink-2)}.ev-samples a{color:var(--link)}
 /* === tiers-ui === */

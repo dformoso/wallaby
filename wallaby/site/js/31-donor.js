@@ -26,8 +26,8 @@ function donorTrack(host, o = {}) {
     const split = o.split ?? "none", two = split !== "none";
     const side = join => (split === "flank" ? (join.flank === "R" ? 1 : 0) : split === "orientation" ? (join.orientation === "-" ? 1 : 0) : 0);
     const bins = clamp(Math.round(plot / 9), 24, 120), size = Math.ceil(length / bins), bw = plot / bins;
-    const counts = [0, 1].map(() => Array.from({ length: bins }, () => [0, 0, 0, 0, 0]));
-    for (const join of o.junctions) counts[side(join)][clamp(Math.floor((join.pos - 1) / size), 0, bins - 1)][clamp(join.tier ?? 0, 0, 4)]++;
+    const counts = [0, 1].map(() => Array.from({ length: bins }, () => [0, 0, 0, 0, 0, 0]));
+    for (const join of o.junctions) counts[side(join)][clamp(Math.floor((join.pos - 1) / size), 0, bins - 1)][clamp(join.tier ?? 0, 0, 5)]++;
     const peak = Math.max(1, top(counts.flatMap(rows => rows.map(cell => sum(cell, value => value)))));
     if (!two) y += 18; // room for the name above the bars
     const half = two ? 58 : 82, mid = y + half + (two ? 2 : 0), scale = half / peak;
@@ -36,7 +36,7 @@ function donorTrack(host, o = {}) {
       const direction = group === 0 ? -1 : 1;
       counts[group].forEach((cell, at) => {
         let used = 0;
-        for (const tier of [1, 2, 3, 4, 0]) {
+        for (const tier of [1, 2, 3, 4, 5, 0]) {
           const count = cell[tier];
           if (!count) continue;
           const tall = Math.max(2, count * scale - 1);
@@ -59,7 +59,7 @@ function donorTrack(host, o = {}) {
       if (!total[0] && !total[1]) continue;
       const area = s("rect", { x: left + at * bw, y: y, width: bw, height: two ? 2 * half + 2 : half, fill: "transparent" });
       tipOn(area, () => [`${label} bases ${number(at * size + 1)}–${number(Math.min(length, (at + 1) * size))}`,
-        ...[0, 1].flatMap(group => (total[group] ? [`${two ? `${names[group]}: ` : ""}${plural(total[group], "join")}${[1, 2, 3, 4].map(tier => (counts[group][at][tier] ? ` · ${counts[group][at][tier]} ${tierWord(tier)}` : "")).join("")}`] : []))]);
+        ...[0, 1].flatMap(group => (total[group] ? [`${two ? `${names[group]}: ` : ""}${plural(total[group], "join")}${[1, 2, 3, 4, 5].map(tier => (counts[group][at][tier] ? ` · ${counts[group][at][tier]} ${tierWord(tier)}` : "")).join("")}`] : []))]);
       over.append(area);
     }
     y = mid + (two ? half : 0) + 14;
@@ -298,7 +298,7 @@ function geneLollipop(host, sym, transfers) {
     svg.append(s("line", { x1: left, x2: width - right, y1: baseY, y2: baseY, stroke: "var(--line-2)", "stroke-width": 4 }));
   }
 
-  // Lollipop stems & dots (draw weak first so Confirmed/Probable sit on top)
+  // Lollipop stems & dots (draw weaker tiers first so Tier 1–2 sit on top)
   const maxS = Math.max(1, top(transfers.map(t => t.v.nsamples)));
   const marks = [];
   for (const transfer of [...transfers].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {

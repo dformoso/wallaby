@@ -117,13 +117,11 @@ const store = {
 
 const ICONS = {
   search: [["circle", { cx: 7, cy: 7, r: 4.8 }], ["path", { d: "M10.6 10.6L14 14" }]],
-  chevron: [["path", { d: "M3.5 6L8 10.5 12.5 6" }]],
   warn: [["path", { d: "M8 2L14.6 13.5H1.4L8 2z" }], ["path", { d: "M8 6.4v3.2M8 11.6v.2" }]],
   star: [["path", { d: "M8 1.8l1.9 4 4.3.5-3.2 3 .9 4.3L8 11.4l-3.9 2.2.9-4.3-3.2-3 4.3-.5L8 1.8z", fill: "currentColor" }]],
   copy: [["rect", { x: 5.5, y: 5.5, width: 8, height: 8, rx: 1.5 }], ["path", { d: "M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" }]],
   download: [["path", { d: "M8 2.5v8M4.7 7.4L8 10.7l3.3-3.3M2.8 13.5h10.4" }]],
   x: [["path", { d: "M3.5 3.5l9 9M12.5 3.5l-9 9" }]],
-  check: [["path", { d: "M3 8.5l3.2 3.2L13 4.5" }]],
   info: [["circle", { cx: 8, cy: 8, r: 6.4 }], ["path", { d: "M8 7.2v4.2M8 4.8v.2" }]],
   left: [["path", { d: "M13 8H3M7 4L3 8l4 4" }]],
   right: [["path", { d: "M3 8h10M9 4l4 4-4 4" }]],
@@ -185,9 +183,9 @@ const GLOSSARY = {
   duplication: ["Duplication", "The share of reads that are copies of the same DNA fragment."],
   q30: ["Bases at quality 30", "The share of bases that the sequencer calls with less than 1 error in 1,000."],
   insert: ["Fragment length", "The most common length of the DNA fragments, as far as the read pairs show it. Also called the insert size."],
-  assembled: ["Ref-free contig", "An insertion discovered directly from opposing soft-clip overhangs in saved .wra.cram archives without pre-selecting a donor reference, then classified with MMseqs2/BLAST."],
+  assembled: ["Ref-free contig", "An insertion discovered directly from opposing soft-clip overhangs in saved archives without pre-selecting a donor reference, then classified with MMseqs2/BLAST."],
   five_mc: ["5mC CpG", "Mammalian DNA methylation on CG dinucleotides measured by native PacBio HiFi or ONT reads. Real integrated DNA adopts flanking host methylation; bacterial 6mA/4mC are excluded."],
-  wra: ["Profile B .wra.cram", "Lossless cleaned CRAM keeping both mates of unmapped, split, discordant, clipped (≥8 bp; ≥5 bp at MAPQ=0), indel (≥3 bp), or NM > 3.5% pairs; drops Q-scores and clean ref pairs."],
+  wra: ["Saved archives (Profile B)", "Lossless cleaned read archive keeping both mates of unmapped, split, discordant, clipped (≥8 bp; ≥5 bp at MAPQ=0), indel (≥3 bp), or NM > 3.5% pairs; drops Q-scores and clean ref pairs."],
 };
 // A word with its explanation: a button, so that touch and the keyboard get it as the pointer does. The text opens in place, below.
 function term(key, label) {

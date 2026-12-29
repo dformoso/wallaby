@@ -35,10 +35,11 @@ function insertionTip(transfer) {
 
 let genomeMode = store.get("genome-mode", "band");
 // The mark nearest the pointer, or the one that the arrow keys have come to, says what it is
-function attachMarks(svg, marks, { ring = 5, filter = null } = {}) {
+const CANON_CHR = /^(?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M|MT)$/i;
+function attachMarks(svg, marks, { ring = 5, filter = null, tipFor = insertionTip, pullOf = m => m.pull ?? 0, ringOf = () => ring + 5, clickChr = Boolean(filter) } = {}) {
   let chosen = -1;
   const focus = svg.appendChild(s("circle", { class: "focusring", r: ring + 5, hidden: "" }));
-  const chrOf = event => event?.target?.getAttribute?.("data-chr") || "";
+  const chrOf = event => (clickChr ? event?.target?.getAttribute?.("data-chr") || "" : "");
   const show = (index, event) => {
     chosen = index;
     if (index < 0) {
@@ -53,16 +54,17 @@ function attachMarks(svg, marks, { ring = 5, filter = null } = {}) {
     focus.removeAttribute("hidden");
     focus.setAttribute("cx", mark.x);
     focus.setAttribute("cy", mark.y);
+    focus.setAttribute("r", ringOf(mark));
     svg.style.cursor = "pointer";
-    if (event) showTip(event.clientX, event.clientY, insertionTip(mark.transfer));
-    else { const box = svg.getBoundingClientRect(); showTip(box.left + mark.x, box.top + mark.y + 12, insertionTip(mark.transfer)); }
+    if (event) showTip(event.clientX, event.clientY, tipFor(mark.transfer));
+    else { const box = svg.getBoundingClientRect(); showTip(box.left + mark.x, box.top + mark.y + 12, tipFor(mark.transfer)); }
   };
   const near = event => {
     const box = svg.getBoundingClientRect();
     const px = event.clientX - box.left, py = event.clientY - box.top;
     let best = -1, away = 18;
     marks.forEach((mark, at) => {
-      const gap = Math.hypot(mark.x - px, mark.y - py) - (mark.pull ?? 0);
+      const gap = Math.hypot(mark.x - px, mark.y - py) - pullOf(mark);
       if (gap < away || (gap === away && best >= 0 && mark.transfer.v.rank < marks[best].transfer.v.rank)) { away = gap; best = at; }
     });
     return best;
@@ -103,7 +105,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   const dense = placed.length > 250;
   const binTip = (chr, b) => {
     const mixed = b.chrs?.size > 1, lbl = mixed ? [...b.chrs].map(chromosomeLabel).join("/") : chr;
-    const counts = [1, 2, 3, 4, 0].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${tierInfo(t).label.toLowerCase()}`).join(" · ");
+    const counts = [1, 2, 3, 4, 5, 0].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${tierInfo(t).label.toLowerCase()}`).join(" · ");
     const topLine = b.top ? `Top: ${donorShortLabel(b.top.v.donor, 26)}${b.top.v.genes[0] ? ` in ${b.top.v.genes[0]}` : ""}` : "";
     return [`${lbl} · ${plural(b.count, "insertion")}`, ...(counts ? [counts] : []), ...(topLine ? [topLine] : []), mixed ? "Spans multiple chromosomes" : "Click to filter this chromosome"];
   };
@@ -116,7 +118,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   };
   const addIntoBin = (bins, bi, t) => {
     let b = bins.get(bi);
-    if (!b) { b = { count: 0, bestTier: 9, chr: t.chr, chrs: new Set(), top: t, tiers: [0, 0, 0, 0, 0] }; bins.set(bi, b); }
+    if (!b) { b = { count: 0, bestTier: 9, chr: t.chr, chrs: new Set(), top: t, tiers: [0, 0, 0, 0, 0, 0] }; bins.set(bi, b); }
     b.count++;
     b.chrs.add(t.chr);
     b.chr = b.chrs.size === 1 ? t.chr : "";
@@ -126,7 +128,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     if (t.v.rank < b.top.v.rank) b.top = t;
   };
   if (mode === "tracks") {
-    const canon = [...CHROM.keys()].filter(name => /^(?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M|MT)$/i.test(name));
+    const canon = [...CHROM.keys()].filter(name => CANON_CHR.test(name));
     const names = dense && CHROM.size > 28 && canon.length ? canon : [...CHROM.keys()].filter(name => CHROM.get(name).length > 1e6 || placed.some(transfer => transfer.chr === name));
     const row = 21, label = 36, longest = top(names.map(name => CHROM.get(name).length)), scale = (width - label - 10) / longest, height = names.length * row + 10;
     svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
@@ -267,7 +269,6 @@ function genomeChart(transfers, filter = null) {
 // `row` and `col`: {items, label(item), href(item), size} ; `tip(row, col, cell)` gives the tooltip
 function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colHref, tip, cellHref, size = 16, hideColLabels = false, fit = false, ariaLabel }) {
   host.replaceChildren();
-  const narrow = widthOf(host) < 520;
   const longest = labels => top(labels.map(text => Math.min(text.length, 22)));
   const left = clamp(longest(rows.map(rowLabel)) * 6.4 + 16, 80, 190), headRoom = hideColLabels ? 8 : clamp(longest(cols.map(colLabel)) * 5.9 + 20, 40, 150);
   if (fit) size = clamp(Math.floor((widthOf(host) - left - 12) / Math.max(1, cols.length)) - 3, 10, 24);

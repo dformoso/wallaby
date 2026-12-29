@@ -3,7 +3,7 @@
 // Every number that leads to a list carries data-count (the number) and data-list (which list). The check goes to a page, takes every such number on
 // it, follows it as a reader would, and looks at what is there: how many rows the list says it has, how many are drawn, what the heading counts, which
 // choices are marked, and whether each row belongs there by the raw document, read a second time by other code than the list's own. It goes on from the
-// pages it reaches. Run it at #/check ("More", "Check the numbers"), or as wallabyCheck({ most: 20000 }) in the console, which gives the report back.
+// pages it reaches. Run it at #/check (linked from the bottom of Methods), or as wallabyCheck({ most: 20000 }) in the console, which gives the report back.
 
 let checking = false; // while it runs, drawings are made at once and nothing is announced
 let plainNumbers = []; // the numbers written into the page for a reader without the script, read before the script takes their place

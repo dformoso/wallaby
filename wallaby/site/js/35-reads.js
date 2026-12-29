@@ -395,7 +395,7 @@ function stepRows(host, pickers) {
   host.addEventListener("blur", () => { all[now]?.pick(null); now = -1; });
 }
 // `whole`: every row that could be drawn, of which a long list draws the first; the heading says how many of how many, and how many pairs the rows are
-function groupHeading(group, reads, whole) {
+function groupHeading(group, whole) {
   const all = whole.filter(pair => pair.group === group.name), pairs = sum(all, "n"), drawn = group.rows.length, distinct = new Set(all.map(pair => pair.key)).size, copies = pairs - distinct; // opened copy rows still count as copies
   return h("h3", { class: "rgroup" },
     tipOn(h("span", { class: "t tipq", tabindex: "0" }, group.title), [group.title, group.one]),
@@ -453,7 +453,7 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
     });
     return svg;
   };
-  for (const g of gps) { const svg = rOf(g.rows); gr.append(groupHeading(g, r, sW), svg); pks.push({ pick: pickRows(host, svg, g.rows, row, e => pairLines(e.pair, r)), count: g.rows.length }); }
+  for (const g of gps) { const svg = rOf(g.rows); gr.append(groupHeading(g, sW), svg); pks.push({ pick: pickRows(host, svg, g.rows, row, e => pairLines(e.pair, r)), count: g.rows.length }); }
   if (band?.open && weak.length) {
     gr.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Weak reads"), "Fits other places, <35 bp match, or off-join"), h("span", { class: "n" }, weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
     const svg = rOf(weak); gr.append(svg); pks.push({ pick: pickRows(host, svg, weak, row, e => pairLines(e.pair, r)), count: weak.length });
@@ -493,7 +493,7 @@ function appendLongReads(graph, reads, width, full) {
 // The ground that the rows lie on: a tint for each genome, and a line at each join
 function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
   const strip = (name, from, to) => { if (to > from) graph.append(h("i", { class: `ground ${name}`, style: { left: `${from}px`, width: `${to - from}px` } })); };
-  strip(has.hl ? "human" : "blank", farL ? 0 : 0, humanL);
+  strip(has.hl ? "human" : "blank", 0, humanL);
   strip("donor", x.left, x.right);
   strip(has.hr ? "human" : "blank", humanR, width);
   for (const [end, at] of [[frame.left, x.left], [frame.right, x.right]]) if (end && end.state !== "near") graph.append(h("i", { class: "joinline", style: { left: `${at}px` } }));
@@ -681,7 +681,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
         svg.append(g);
       }
     });
-    gr.append(groupHeading({ ...gp, name: nm, rows: mn }, r, whole), svg);
+    gr.append(groupHeading({ ...gp, name: nm, rows: mn }, whole), svg);
     pks.push({ pick: pickRows(host, svg, ls, row, ln => ln.items.length === 1 ? pairLines(ln.items[0].pair, r) : [plural(ln.items.length, "read pair"), ...ln.items.slice(0, 4).map(i => `${i.pair.name}: ${number(i.parts[0][0])}–${number(i.parts.at(-1)[1])}`)]), count: ls.length });
   }
   appendLongReads(gr, r, W, W); stepRows(gr, pks);
@@ -759,7 +759,7 @@ function drawSketch(host, r) {
   for (const end of [fr.left, fr.right].filter(e => e?.join)) {
     const { join: j } = end, hR = Boolean(j.reach), [hu, dn] = j.reach ?? [90, 0];
     rows.push(j.donor != null ? { end, human: [0, hu], donor: [0, dn], hR, title: GROUPS.chimeric.title, n: j.split ?? 0, words: "Longest match per side" }
-      : { end, human: [0, hu], hR, title: "Reads cut short", n: j.fragments ?? 0, words: "Clipped at join" });
+      : { end, human: [0, hu], hR, title: "Clipped reads", n: j.fragments ?? 0, words: "Clipped at join" });
   }
   if (r.hybrid) rows.push({ end: main, human: [60, 180], donor: [60, 180], pair: true, title: GROUPS.hybrid.title, n: r.hybrid, words: "Positions not stored" });
   if (!rows.length) return null;

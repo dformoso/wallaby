@@ -41,16 +41,8 @@ function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
     h("h3", null, "Regions"),
     h("div", { class: "reg-bar", role: "img", "aria-label": regItems.map(([, lbl, n]) => `${lbl}: ${n}`).join(", ") },
       regItems.map(([, , n, cls]) => h("i", { class: cls, style: { width: `${(n / wTot * 100).toFixed(1)}%` } }))),
-    h("div", { class: "reg-rows", role: "list", "aria-label": "Insertion counts by genomic region" }, regItems.map(([key, lbl, n, cls]) => {
-      const share = n / wTot * 100;
-      const body = [
-        h("span", { class: "reg-lbl" }, h("i", { class: `sw ${cls}`, "aria-hidden": "true" }), lbl),
-        h("span", { class: "tg-track", "aria-hidden": "true" }, h("i", { class: cls, style: { width: `${Math.max(3, share).toFixed(1)}%` } })),
-        h("span", { class: "tg-val" }, `${number(n)} (${percent(n / wTot)})`),
-      ];
-      return key ? h("a", { class: "reg-row", role: "listitem", href: listHref({ ...filter, where: key }) }, body)
-        : h("div", { class: "reg-row", role: "listitem" }, body);
-    })),
+    h("div", { class: "reg-rows", role: "list", "aria-label": "Insertion counts by genomic region" }, regItems.map(([key, lbl, n, cls]) =>
+      barRow(lbl, cls, n / wTot * 100, `${number(n)} (${percent(n / wTot)})`, key ? listHref({ ...filter, where: key }) : null))),
     h("div", { class: "reg-stats" },
       h("span", null, "Genes hit ", h("b", null, number(genes.length))),
       h("span", null, "Recurrent (2+ samples) ", h("b", null, number(recurrent))),

@@ -33,8 +33,8 @@ function mechBadge(tr) {
   const mc = tr.mechanism_class, res = mc === "unresolved" && tr.v.checks.resolved, sr = res && tr.v.flagCodes.includes("short_overhang");
   if (!mc) return null;
   const m = typeof MECH !== "undefined" ? MECH[mc] : null;
-  const l = res ? (sr ? "Short-reach join" : "Mechanism unclear") : (m?.[0] || (typeof MECH_LABELS !== "undefined" && MECH_LABELS[mc]) || mc.replaceAll("_", " "));
-  const t = res ? (sr ? "Split join resolved, overhang <35 bp." : "Resolved join; mechanism unclear.") : (m?.[1] || (typeof MECH_TIPS !== "undefined" && MECH_TIPS[mc]) || "");
+  const l = res ? (sr ? "Short-reach join" : "Mechanism unclear") : (m?.[0] || mc.replaceAll("_", " "));
+  const t = res ? (sr ? "Split join resolved, overhang <35 bp." : "Resolved join; mechanism unclear.") : (m?.[1] || "");
   return t ? tipOn(h("small", { class: "dtag info", tabindex: "0" }, l), t) : h("small", { class: "dtag info" }, l);
 }
 function readsStatusTag(tr) {
@@ -501,8 +501,8 @@ function viewPlace(route) {
     tr ? h("p", null, h("a", { href: insertionHref(tr) }, `This place is part of insertion ${tr.id}`)) : h("p", { class: "sentence" }, `Excluded: reads align to multiple ${HOST()} loci.`),
     readsBlock(reads, { view: vw, at: n => pHref({ view: n }), href: pHref, copies: q.get("copies") === "1", weak: q.get("weak") ?? "", key: lc.key, title: ["The reads in ", hTip(lc.sample, () => sampleHoverLines(lc.sample))] }),
     block("Numbers", { id: "numbers" }, facts([
-      { label: "Crossing pairs", term: "crossing", value: number(lc.pairs), note: plural(lc.fragments, "distinct fragment") }, { label: "Fit only here", term: "sure", value: number(lc.unique) },
-      { label: "Chimeric reads", term: "chimeric", value: number(lc.split) }, { label: "Hybrid pairs", term: "hybrid", value: number(lc.discordant) }, { label: "By chance", term: "chance", value: chanceWords(lc.log10_e) }])),
+      { label: "Support", value: plural(lc.fragments, "distinct fragment"), note: [`${number(lc.split)} split`, `${number(lc.discordant)} hybrid`, lc.unique != null ? `${number(lc.unique)} unique` : "", lc.pairs !== lc.fragments ? plural(lc.pairs, "crossing pair") : ""].filter(Boolean).join(" · ") },
+      { label: "Chance & noise", term: "chance", value: chanceWords(lc.log10_e) }])),
     h("div", { class: "folds" }, fold("Joins", () => joinsTable((lc.breakpoints ?? []).slice(0, 9), lc.chr, reads.donor), { id: "joins", hint: plural(lc.breakpoints?.length ?? 0, "join"), open: true })));
   return finish(`Place ${lc.chr}:${number(lc.start)}`, root, "insertions");
 }

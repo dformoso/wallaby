@@ -21,7 +21,7 @@ const isOdd = (sample, key) => qcReport()[key].odd.has(sample.name);
 const QC_COLUMNS = () => [
   { key: "sequenced", label: "Pairs", tip: "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
   { key: "gc", label: "GC", tip: "GC base fraction (~41% in human DNA)", format: percent }, { key: "insert_peak", label: "Insert", term: "insert", tip: GLOSSARY.insert, format: value => (value == null ? "–" : `${number(value)} bp`) },
-  { key: "viral_fraction", label: SCREEN?.cells ? "Donor RPM" : "All-pair RPM", term: "viral", tip: GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray hits", term: "alone", tip: GLOSSARY.alone, format: number },
+  { key: "viral_fraction", label: rpmLabel(), term: "viral", tip: GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray hits", term: "alone", tip: GLOSSARY.alone, format: number },
 ];
 
 function qcSummaryFacts(known, odd) {
@@ -50,7 +50,7 @@ function viewQuality(route) {
     { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     ...(HAS_SENTINEL ? [{ key: "sentinel", label: "Background", tip: "Background species & kitome screen", render: sample => { const sb = sentinelBadge(sample); return sb ? tipOn(h("small", { class: `dtag ${sb.cls}`, tabindex: "0" }, sb.label), sb.tip) : "–"; }, value: sample => ({ kitome_high: 3, kitome_mod: 2, flora: 1, clean: 0 })[sample.sentinel?.status] ?? -1 }] : []),
-    ...QC_COLUMNS().map(column => { const sr = column.key === "viral_fraction" && SCREEN?.cells, show = column.cell ?? column.format, txt = s => (sr ? (s.sequenced === undefined ? "–" : (r => r?.reads ? perMillion(r.rpm, r.reads) : "0")(sampleStrongRpm(s))) : show(s[column.key])); return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: s => (sr ? (s.sequenced === undefined ? -1 : sampleStrongRpm(s)?.rpm ?? 0) : s[column.key] ?? -1),
+    ...QC_COLUMNS().map(column => { const isR = column.key === "viral_fraction", sr = isR && SCREEN?.cells, show = column.cell ?? column.format, txt = s => (isR ? rpmPair(s)[0] : show(s[column.key])); return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: s => (isR ? rpmPair(s)[1] : s[column.key] ?? -1),
       render: s => (isOdd(s, column.key) ? h("span", { class: "oddone", title: `Unlike most samples, whose ${sr ? "all-pair " : ""}median is ${show(qcReport()[column.key].median)}` }, icon("warn"), txt(s)) : txt(s)) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
   if (known.length >= 6) root.append(chart("qc", "The samples side by side", { hint: tipQ("colored = outlier", "One bar per sample; highlighted bars lie >4 MAD from the median."), draw: host => qcStrip(host, known), table: () => qcTable(known) }));
@@ -63,7 +63,7 @@ function viewQualityOf(route) {
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0]} in these results.`, h("a", { href: qualityHref() }, "Quality of all samples"), "samples");
   const name = sample.name, root = h("div", { class: "stack" }), fact = (key, note) => { const column = QC_COLUMNS().find(each => each.key === key); return { label: column.label, term: column.term, value: sample[key] == null ? null : column.format(sample[key]), odd: isOdd(sample, key), note: isOdd(sample, key) ? `unlike most samples (median ${column.format(qcReport()[key].median)})` : note }; };
   fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Quality control of ", hTip(name, () => sampleHoverLines(sample))), h("p", { class: "sub" }, formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "Sample overview"))), stageNotice(sample)]);
-  if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "quality");
+  if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "samples");
 
   const kept = sample.trimmed != null && sample.sequenced ? `${number(sample.trimmed)} after trimming (${percent(sample.trimmed / sample.sequenced)})` : "";
   const dx = SAMPLE_DEPTH.get(name) ?? sampleDepthX(sample);

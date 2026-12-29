@@ -1,10 +1,10 @@
 // 13-checks: trust checklist per insertion and default sort order. Engine tiers stay unchanged; failed checks appear as cautions.
-// Since 2026-12-25 the engine proves tiers 1-2 (wallaby/rank.py); engine cautions fail matching checks and mark lowered calls held.
+// The engine proves tiers 1-2 directly; engine cautions fail matching checks and mark lowered calls held.
 
 const REACH_MIN = 35, SPLIT_MIN = 2, SPLIT_SHARE = 0.1, PAIRS_MIN = 2, PAIRS_ONLY_MIN = 3, PAIRS_ONLY_BASES = 35, HOMOLOGY_MAX = 10, GAP_MAX = 25, REPEAT_SAMPLES = 5;
 const MITOCHONDRIAL = /^(chr)?(m|mt)$/i;
 
-// The checks in display order; the last exists only for engines with the 2026-12-25 tier rule.
+// The checks in display order; the last exists only for engines that verify donor reads.
 const CHECKS = [
   { key: "joined", label: "The two genomes meet at one exact base, read through by 2 or more split fragments" },
   { key: "reach", label: "Reads reach 35 or more bases into both genomes at the join" },
@@ -17,7 +17,6 @@ const CHECKS = [
   { key: "donor", label: "The samples that show the place hold enough reads of the donor" },
 ];
 const ENGINE_ONLY = new Set(["donor"]); // checks that results made before the engine's new tier rule cannot answer: they are not among the checks of such a document (never taken as passed)
-const BONUS = { key: "ltr", label: "The join is at the end of an LTR of the donor, where a retrovirus joins" };
 
 // True if the engine proves tiers 1-2 (legend mentions donor reads, or any call has held/counted_pairs).
 const NEW_TIER_RULE = /fragments of the donor here/;
@@ -151,7 +150,7 @@ function checklistOf(transfer, v, words = false) {
     if (!shortByEngine) return numbers;
     return `${numbers} · ${shortByNumbers ? "page (<35 bp) & engine failed" : reach ? "page passed, engine failed" : "engine failed"}: ${said("short_overhang")}`;
   });
-  if (reach && !shortByEngine) { // where the engine says short_overhang (since 2026-12-25 of every join that is not read through on its own, before of one with hardly a pair across it), its own caution says it
+  if (reach && !shortByEngine) { // when the engine omits short_overhang, apply the page's overhang check
     if (reach[1] < REACH_MIN) caution("short_donor_overhang", { n: reach[1] });
     if (reach[0] < REACH_MIN) caution("short_host_overhang", { n: reach[0] });
   }
@@ -209,7 +208,7 @@ function checklistOf(transfer, v, words = false) {
   const count = state => states.filter(each => each === state).length;
   const light = { states, passed: count("pass"), failed: count("fail"), applicable: states.length - count("na"), bonus, resolved, reads: stored, codes: cautions.length ? cautions.map(flag => flag.code) : NONE,
     fingerprint: states.map(state => ({ pass: "+", fail: "-", na: "." }[state])).join("") + (bonus ? "*" : "") };
-  return words ? { ...light, rows, cautions, pairs: seen, bonusRow: bonus ? { ...BONUS, state: "pass", value: `base ${number(point.donor)}` } : null } : light;
+  return words ? { ...light, rows, cautions, pairs: seen } : light;
 }
 
 // Default table order: MECE tier (1 -> 5), then most supporting fragments, then fewest cautions, then locus ID.
@@ -352,7 +351,8 @@ const EVIDENCE_FACTORS = [
         if (one) f.push(`${oL ? "L" : "R"} at ${termLbl(fp.terminal, oJ?.donor, len)}${ps(oJ) ? ` (${ps(oJ)})` : ""}${tsd ? `; ${tsd}` : ""}`);
         else if (tsd && fp.tsd_match) f.push(`${tsd} (expected ${expBp(fp.expected_tsd)} bp)`);
       }
-      if (/^canonical_/.test(fp?.verdict ?? "")) f.push(`Canonical transposition: outer ${tp}s${tsd ? ` + ${tsd}` : ""}`);
+      if (fp?.verdict === "canonical_vector") f.push(`Canonical vector-end join (plasmid/vector risk): outer ${tp}s${tsd ? ` + ${tsd}` : ""}`);
+      else if (/^canonical_/.test(fp?.verdict ?? "")) f.push(`Canonical transposition: outer ${tp}s${tsd ? ` + ${tsd}` : ""}`);
       else if (fp?.termini_ok) { const j = fp.left_at_end && !fp.right_at_end ? l : fp.right_at_end && !fp.left_at_end ? r : null; f.push(`Join matches ${j ? termLbl(fp.terminal, j.donor, len) : tp}${ps(j) ? ` (${ps(j)})` : ""}${tsd ? `; ${tsd}` : ""}`); }
       else if (bon && v.point?.donor != null) f.push(`Join at outer LTR end (base ${number(v.point.donor)})`);
       else if (tsd && fp?.termini_ok !== false) f.push(tsd);

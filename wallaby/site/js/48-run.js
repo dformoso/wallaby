@@ -145,7 +145,7 @@ function jobsBlock(jobs) {
     { key: "most", label: "Longest", numeric: true, render: r => duration(r.most), value: r => r.most },
   ], ks, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })), ks.map(k => `${k.kind}:${k.count}:${Math.round(k.total)}`).join("|")];
 }
-function datasetProgressBlock(jobs = []) {
+function datasetProgressBlock() {
   const entries = liveStages.size
     ? [...liveStages.entries()].map(([name, info]) => ({ name, stage: info.stage, note: info.note || "", pct: info.stage === "done" ? 100 : info.stage === "failed" ? 0 : finite(info.pct) ? clamp(info.pct, 0, 100) : null }))
     : SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence", "done"].includes(stageOf(s))).slice(0, 24).map(s => ({ name: s.name, stage: stageOf(s), note: noteOf(s), pct: stageOf(s) === "done" ? 100 : null }));
@@ -170,7 +170,7 @@ function updateRunLive() {
   patchFacts(runLive.tiles, usageTiles(r, u));
   runLive.charts.update(r, j, u);
   if (runLive.progHost) {
-    const pb = datasetProgressBlock(j);
+    const pb = datasetProgressBlock();
     runLive.progHost.hidden = !pb;
     runLive.progHost.replaceChildren(...(pb ? [pb] : []));
   }
@@ -195,7 +195,7 @@ function addonsBlock(data) {
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
       lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} ROI BAMs` : "" } : null,
       { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: disk },
-      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} done`), `Sentinel ${number(ar.sentinel ?? 0)} · De novo ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)} · v4 rescan ${number(ar.rescan_v4 ?? 0)}`) },
+      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} done`), `Background ${number(ar.sentinel ?? 0)} · De novo ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · Rescan ${number(ar.rescan_v4)}` : ""}`) },
     ]));
 }
 function updateRunAddons() {
@@ -207,14 +207,14 @@ function updateRunAddons() {
 }
 function viewRun() {
   const root = h("div", { class: "stack" }), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
-  const liveMore = (liveTelemetry.length > 0 || liveHistory.length > 0) && (readings.length > (RUN.telemetry?.length ?? 0) || Boolean(readings._jobOffset)), head = pageHead("Run & machine", runSub(used, liveMore));
+  const liveMore = (liveTelemetry.length > 0 || liveHistory.length > 0) && (readings.length > (RUN.telemetry?.length ?? 0) || Boolean(readings._jobOffset)), sub = h("span", null, runSub(used, liveMore)), head = pageHead("Run & machine", sub);
   root.append(head);
   const warn = notices();
   if (warn) root.append(warn);
   let tiles = null, charts = null;
   if (readings.length) { tiles = usageTiles(readings, used); charts = runCharts(readings, jobs, used); root.append(tiles, charts); }
   else root.append(empty("No machine readings", "Not recorded for this run."));
-  const progHost = h("div"), pb = datasetProgressBlock(jobs);
+  const progHost = h("div"), pb = datasetProgressBlock();
   progHost.hidden = !pb;
   if (pb) progHost.append(pb);
   root.append(progHost);
@@ -239,7 +239,7 @@ function viewRun() {
   }
   const [jb, sig] = jobsBlock(jobs);
   if (jb) root.append(jb);
-  runLive = { root, sub: head.querySelector?.(".sub") ?? head.children?.[0]?.children?.[1], tiles, charts, progHost, pace, addonsHost, jobs: jb, sig };
+  runLive = { root, sub, tiles, charts, progHost, pace, addonsHost, jobs: jb, sig };
   return finish("The run", root, "run");
 }
 
@@ -303,7 +303,7 @@ function runFacts() {
     ["System", machine.system],
     ["Threads allowed", RUN.threads ? `${RUN.threads}` : ""], ["Memory allowed", RUN.memory_gb ? `${RUN.memory_gb} GB` : ""],
     ["Threads for each scan", RUN.scan_threads], ["Samples at once", RUN.samples_in_flight], ["Downloads at once", RUN.downloads], ["Disk allowed for reads", RUN.disk_gb ? `${RUN.disk_gb} GB` : ""],
-    ["Aligner", RUN.aligner], ["Calling", META.calling ? `gap ${META.calling.gap}, merge ${META.calling.merge_gap}, alpha ${META.calling.alpha ?? "–"}` : ""],
+    ["Aligner", RUN.aligner], ["Calling", META.calling ? `gap ${META.calling.gap} bp, merge ${META.calling.merge_gap} bp, E-value cutoff α = ${META.calling.alpha ?? "–"}` : ""],
     ...Object.entries(META.versions ?? {}),
   ];
   const list = h("dl", { class: "pairs" });

@@ -64,15 +64,15 @@ function sequenceBlock(contig, o, ready) {
 
   const colEdge = column => column + Math.floor(column / 10); // the width of the bases before this one, in characters: groups of ten with a gap between
   function lineHtml(index) {
-    const first = index * per + 1, last = Math.min(length, first + per - 1), region = state.region, flags = [];
+    const first = index * per + 1, last = Math.min(length, first + per - 1), region = state.region;
     let html = "";
     for (let p = first; p <= last; p++) {
       if ((p - first) % 10 === 0) html += `<span class="g" data-p="${p}">`;
-      const letter = sequence[p - 1], safe = /^[A-Za-z]$/.test(letter) ? letter.toUpperCase() : "x";
+      const letter = sequence[p - 1], safe = /^[A-Za-z]$/.test(letter) ? letter.toUpperCase() : "x", shown = safe === "X" || safe === "x" ? "·" : letter;
       const joins = bySite.get(p);
       let cls = safe + (region && p >= region[0] && p <= region[1] ? " sel" : "") + (state.mark === p ? " mark" : "");
-      if (joins) { const best = Math.min(...joins.map(join => join.tier || 9)) % 9; html += `<a class="${cls} j j${best}" href="${insertionHref({ id: joins[0].transfer })}" title="${joins.slice(0, 6).map(join => `insertion ${join.transfer}, ${tierWord(join.tier)}, ${join.flank === "L" ? "left" : "right"} end`).join("; ")}${joins.length > 6 ? ` and ${joins.length - 6} more` : ""}">${letter}</a>`; }
-      else html += `<i class="${cls}">${safe === "X" ? "·" : letter}</i>`;
+      if (joins) { const best = Math.min(...joins.map(join => join.tier || 9)) % 9; html += `<a class="${cls} j j${best}" href="${insertionHref({ id: joins[0].transfer })}" title="${joins.slice(0, 6).map(join => `insertion ${join.transfer}, ${tierWord(join.tier)}, ${join.flank === "L" ? "left" : "right"} end`).join("; ")}${joins.length > 6 ? ` and ${joins.length - 6} more` : ""}">${shown}</a>`; }
+      else html += `<i class="${cls}">${shown}</i>`;
       if ((p - first) % 10 === 9 || p === last) html += "</span>";
     }
     let bars = "";
@@ -127,10 +127,10 @@ function sequenceBlock(contig, o, ready) {
   }
 
   // going to a base, a gene or a join; the region and the copies
-  const jump = (base, { region, keepRegion } = {}) => {
+  const jump = (base, { region } = {}) => {
     base = clamp(Math.round(base), 1, length);
     state.mark = base;
-    if (region) state.region = region; else if (!keepRegion) state.region = state.region;
+    if (region) state.region = region;
     view.scrollTop = Math.max(0, Math.floor((base - 1) / per) * lineH - Math.max(0, view.clientHeight / 2 - lineH));
     redraw();
     view.scrollIntoView({ block: "nearest", behavior: "instant" });

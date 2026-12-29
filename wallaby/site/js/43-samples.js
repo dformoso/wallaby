@@ -2,35 +2,6 @@
 
 const ofPage = filter => tidy({ tier: filter.tier, kind: filter.kind, donor: filter.donor, group: filter.group, age: filter.age, mod: filter.mod, ctx: filter.ctx }); // what a page of totals can be asked
 
-function sampleGroupBar(f, at) {
-  if (!HAS_SAMPLE_GROUPS) return null;
-  f = tidy(f); const rest = without(f, "group"), cur = curOf(f.group, "cohort", "control"), p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || cur.includes(g.key));
-  const c = (t, k, tgt, on, n, m = null, tip = null) => { const el = h("a", { class: "chip", href: at({ ...rest, group: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, m, t, h("small", null, number(n))); return tip ? tipOn(el, tip) : el; };
-  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span", { class: "label" }, "Group"), c("All", "", "", !f.group, SAMPLES.length), p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? c("Cohort only", "cohort", "cohort", f.group === "cohort", SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "cohort")).length, null, SG_TIPS.cohort) : null, f.group === "control" ? c("Controls only", "control", "", true, SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", "control")).length) : null, p.map(g => c(g.label, g.key, toggleIn(cur, g.key).join(","), cur.includes(g.key), SAMPLES.filter(s => SAMPLE_GROUP.get(s.name) === g.key).length, h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), SG_TIPS[g.key])));
-}
-function sampleAgeChips(f, at) {
-  if (!HAS_AGES) return null;
-  f = tidy(f); const rest = without(f, "age"), cur = curOf(f.age, "known"), std = [...AGE_GROUPS.map(g => g.key), ...(SAMPLES.some(s => SAMPLE_AGE.get(s.name) == null) ? ["unknown"] : [])], keys = unique([...std, ...cur]);
-  const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`), c = (t, k, tgt, on, n) => h("a", { class: "chip", href: at({ ...rest, age: tgt }), "aria-current": on ? "true" : undefined, "data-val": k }, t, h("small", null, number(n)));
-  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span", { class: "label" }, "Age"), c("All", "", "", !f.age, SAMPLES.length), f.age === "known" ? c(lbl("known"), "known", "", true, SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, "known")).length) : null, keys.map(k => { const nx = toggleIn(cur, k); return c(lbl(k), k, nx.length === std.length && std.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => ageMatches(SAMPLE_AGE.get(s.name) ?? null, k)).length); }));
-}
-function sampleFacetBar(on, label, fld, order, labels, tips, f, at, getVal, keysFn) {
-  if (!on) return null;
-  f = tidy(f); const rest = without(f, fld), cur = curOf(f[fld]);
-  const allowed = keysFn ? keysFn() : order.filter(k => SAMPLES.some(s => getVal(s) === k));
-  const present = order.filter(k => allowed.includes(k) || cur.includes(k));
-  if (present.length < 2 && !cur.length) return null;
-  const c = (t, k, tgt, act, n, tip) => {
-    const inside = [t, " ", h("small", null, number(n))];
-    const el = !n && !act
-      ? h("span", { class: "chip zero", title: tip ? undefined : "No samples yet" }, inside)
-      : h("a", { class: "chip", href: at({ ...rest, [fld]: tgt }), "aria-current": act ? "true" : undefined, "data-val": k }, inside);
-    return tip ? tipOn(el, tip) : el;
-  };
-  return h("div", { class: "choice", role: "group", "aria-label": label }, h("span", { class: "label" }, label === "Tissue context" ? "Context" : label), c("All", "", "", !f[fld], SAMPLES.length), present.map(k => { const nx = toggleIn(cur, k); return c(labels[k] ?? k, k, nx.length === present.length && present.every(x => nx.includes(x)) ? "" : nx.join(","), cur.includes(k), SAMPLES.filter(s => getVal(s) === k).length, tips?.[k]); }));
-}
-const sampleModBar = (f, at) => sampleFacetBar(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, s => SAMPLE_MOD.get(s.name) ?? "bulk", activeModKeys);
-const sampleCtxBar = (f, at) => sampleFacetBar(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, s => SAMPLE_CTX.get(s.name) ?? "other", activeCtxKeys);
 function sentinelBlock(sample) {
   const sen = sample?.sentinel, sb = sentinelBadge(sample);
   if (!sen || !sb) return null;
@@ -106,17 +77,9 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
   const topStudies = allStudies.slice(0, 5), restStudies = allStudies.slice(5);
 
   const grpHref = k => address("samples", askOf(ofPage({ ...filter, group: toggleIn(curOf(filter.group, "cohort", "control"), k).join(",") })));
-  const grpRows = h("div", { class: "reg-rows sg-rows", role: "list", "aria-label": "Sample counts by group" }, sources.map(s => {
-    const share = s.n / tot * 100;
-    const body = [
-      h("span", { class: "reg-lbl" }, h("i", { class: `sw ${s.cls}`, "aria-hidden": "true" }), s.lbl),
-      h("span", { class: "tg-track", "aria-hidden": "true" }, h("i", { class: s.cls, style: { width: `${Math.max(3, share).toFixed(1)}%` } })),
-      h("span", { class: "tg-val" }, `${number(s.n)} (${percent(s.n / tot)})`),
-    ];
-    const row = s.key ? h("a", { class: "reg-row", role: "listitem", href: grpHref(s.key) }, body)
-      : h("div", { class: "reg-row", role: "listitem" }, body);
-    return tipOn(row, () => [s.lbl, SG_TIPS[s.key] || "", `${plural(s.n, "sample")} (${percent(s.n / tot)})${s.withIns ? ` · ${number(s.withIns)} with ≥1 insertion` : ""}`].filter(Boolean));
-  }));
+  const grpRows = h("div", { class: "reg-rows sg-rows", role: "list", "aria-label": "Sample counts by group" }, sources.map(s =>
+    tipOn(barRow(s.lbl, s.cls, s.n / tot * 100, `${number(s.n)} (${percent(s.n / tot)})`, s.key ? grpHref(s.key) : null),
+      () => [s.lbl, SG_TIPS[s.key] || "", `${plural(s.n, "sample")} (${percent(s.n / tot)})${s.withIns ? ` · ${number(s.withIns)} with ≥1 insertion` : ""}`].filter(Boolean))));
   return h("section", { class: "cohort-summary", "aria-label": "Cohort composition and donor age" },
     h("div", { class: "cs-card" },
       h("h3", null, "Donor age distribution"),
@@ -183,9 +146,9 @@ function viewSamples(route) {
     h("span", { class: "label" }, "Status"),
     [["", "All", SAMPLES.length], ["done", "Processed", done], ["running", "Running", activeCnt], ["queued", "Queued", queuedCnt], ...(failed ? [["failed", "Failed", failed]] : [])].map(([k, lbl, n]) =>
       h("a", { class: "chip", href: at(filter, k), "aria-current": statusQ === k ? "true" : undefined }, lbl, " ", h("small", null, number(n)))));
-  const bars = [statusBar, sampleGroupBar(filter, at), sampleAgeChips(filter, at), sampleModBar(filter, at), sampleCtxBar(filter, at)].filter(Boolean);
+  const bars = [statusBar, sampleGroupChips(filter, at, "samples"), ageChips(filter, at, "samples"), modChips(filter, at, "samples"), ctxChips(filter, at, "samples")].filter(Boolean);
   root.append(h("div", { class: "filters" }, ...bars));
-  if (hasOrder || hasWave) root.append(h("p", { class: "small muted order-note" }, "Processing order: Wave 0 viral baselines first (HIV-1, HPV16/18, HBV, KSHV, HAdV-5/SV40) → interleaved clonal, HiFi, ONT, and matched bulk WGS waves. Outlined green rows are processed."));
+  if (hasOrder || hasWave) root.append(h("p", { class: "small muted order-note" }, "Processing order: Wave 0 controls first → interleaved clonal, HiFi, ONT, and matched bulk WGS waves. Outlined green rows are processed."));
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
   const orderOf = sample => (sample.order != null ? sample.order : SAMPLES.indexOf(sample) + 1);
@@ -198,19 +161,23 @@ function viewSamples(route) {
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => (sample.study ? hTip(sample.study, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : "–"), value: sample => sample.study || "" }] : []),
     { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
     ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
-    { key: "reach", label: SCREEN?.cells ? "Donor RPM" : "All-pair RPM", numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => (SCREEN?.cells ? (s.sequenced === undefined ? "–" : (r => r?.reads ? perMillion(r.rpm, r.reads) : "0")(sampleStrongRpm(s))) : s.viral_fraction == null ? "–" : perMillion(s.viral_fraction * 1e6)), value: s => (SCREEN?.cells ? (s.sequenced === undefined ? -1 : (sampleStrongRpm(s)?.rpm ?? 0)) : (s.viral_fraction ?? -1)) },
+    { key: "reach", label: rpmLabel(), numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => rpmPair(s)[0], value: s => rpmPair(s)[1] },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     { key: "pairs", label: "Pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => (sample.sequenced === undefined ? "–" : number(sample.sequenced)), value: sample => sample.sequenced ?? -1 },
     { key: "state", label: "State", render: sample => { const st = stageOf(sample); return [st === "done" ? h("small", { class: "dtag ok" }, "Processed") : stageMark(st), noteOf(sample) ? h("small", null, noteOf(sample)) : null]; }, value: sample => STAGES.indexOf(stageOf(sample)) },
     { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a", { class: "see", href: qualityHref(sample.name) }, "Quality")) },
   ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? SAMPLES.length : 100, rowHref: sample => sampleHref(sample.name), rowClass: sample => { const st = stageOf(sample); return st === "done" ? "processed-row" : st === "failed" ? "failed" : st === "queued" || st === "waiting" ? "queued-row" : "active-row"; }, label: "All samples" }));
   const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
-  if (doneSamples.length > 1 && TRANSFERS.length) root.append(sharedBlock(filter, at), matrixBlock(filter));
+  if (doneSamples.length > 1 && TRANSFERS.length) {
+    root.append(sharedBlock(filter));
+    const mb = matrixBlock(filter);
+    if (mb) root.append(mb);
+  }
   return finish("Samples", root, "samples");
 }
 
 // Insertions present in >=2 samples
-function sharedBlock(filter, at) {
+function sharedBlock(filter) {
   const shared = { ...filter, shared: true }, rows = select(shared), box = block("Insertions that samples share", { id: "shared" });
   if (!rows.length) {
     const more = count({ ...shared, tier: "all" });
@@ -232,7 +199,7 @@ function sharedBlock(filter, at) {
 const matrixState = { top: 40, columns: "rank", rows: "dataset" };
 function matrixBlock(filter) {
   const shown = select(filter);
-  if (!shown.length) return h("div");
+  if (!shown.length) return null;
   const sizes = [20, 40, 80, 150].filter(size_ => size_ < shown.length), effTop = sizes.length ? (sizes.includes(matrixState.top) ? matrixState.top : shown.length <= matrixState.top ? shown.length : sizes.at(-1)) : shown.length, sites = () => {
     const list = shown.slice(0, effTop);
     return matrixState.columns === "shared" ? list.sort((a, b) => b.v.nsamples - a.v.nsamples || a.v.rank - b.v.rank) : matrixState.columns === "position" ? list.sort((a, b) => a.v.position - b.v.position) : list;
@@ -311,7 +278,7 @@ function donorsHere(sample, filter) {
     { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tally({ tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
     { key: "reads", label: "Reads", numeric: true, render: row => readsCell(row.contig.name, sample.name), value: row => row.reads?.reads ?? 0 },
     { key: "rate", label: "RPM", numeric: true, tip: "Donor DNA in this sample (reads / million, depth-adjusted)", render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
-  ], rows, { id: "donors-here", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));
+  ], rows, { id: "donors-here-table", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));
 }
 
 // Steps of one sample in the run

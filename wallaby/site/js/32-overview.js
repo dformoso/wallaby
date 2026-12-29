@@ -1,6 +1,6 @@
 // 32-overview: overview tabs (Genes×Donors, Groups×Donors, Chromosomes, Hotspots).
 
-const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 0, donorMode: "auto", groupBy: "", ageMetric: "count", expanded: new Set() };
+const overviewState = { tab: "", collapsed: false, geneLimit: 20, donorLimit: 0, donorMode: "auto", groupBy: "", expanded: new Set() };
 const availW = host => Math.max(300, Math.floor((typeof host?.clientWidth === "number" && host.clientWidth > 0 ? host.clientWidth : 0) || Math.max(0, (typeof $("view")?.clientWidth === "number" ? $("view").clientWidth : 0) - 28) || 600));
 const fitDonorCols = (host, rowW = 250) => clamp(Math.floor((availW(host) - rowW) / 35), 10, 48);
 const fitGeneRows = () => clamp(Math.floor(((typeof window?.innerHeight === "number" && window.innerHeight > 0 ? window.innerHeight : 900) - 420) / 30), 6, 12);
@@ -19,11 +19,7 @@ function effDonorLimit(autoCols, total, cur) {
   return { limit: cur, sel: cur };
 }
 const rpmShade = rate => clamp(0.15 + 0.85 * (Math.log10(Math.max(rate, 1e-9)) - Math.log10(0.2)) / (Math.log10(2e5) - Math.log10(0.2)), 0.15, 1);
-const RPM_TIP = [
-  "How much donor DNA is in the sample (matching reads per million, adjusted for depth).",
-  "Orange with no outline: free virus, bacteria, or reagent — not inserted in human DNA.",
-  "Outlined with a number: putative insertions in human DNA. Almost no donor DNA beside one is a false-positive red flag.",
-];
+const RPM_TIP = GLOSSARY.rpm;
 const KIND_FILL = {
   virus: "var(--k-virus)", foreign_euk_te: "var(--k-shared)", bacterial_mge: "var(--k-bact)",
   euk_microbe_diet: "var(--k-vec)", human_te_control: "var(--ok)", negative_control: "var(--k-ctrl)",
@@ -412,15 +408,15 @@ function drawOverviewSignal(host, filter, rows) {
       else { ctx.bioOther++; if (kind === "virus") bioOtherVirus = true; else bioOtherNonVirus = true; }
     } else ctx.other++;
   }
-  const hasBio = KINDS.some(isBioKind);
+  const hasBio = KINDS.some(isBioKind), negKind = KINDS.includes("negative_control") ? "negative_control" : KINDS.includes("control") ? "control" : "";
   const bioOtherTarget = bioOtherVirus && !bioOtherNonVirus && KINDS.includes("virus") ? { ...filter, kind: "virus" } : hasBio ? { ...filter, kind: "bio" } : null;
   const ctxItems = [
-    ["Bio — outside human TE", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "filter to biological donors"],
-    ["Bio — inside/near human TE", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "filter to biological donors"],
-    ["Bio — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? `filter to ${kindName("virus").toLowerCase()}` : "filter to biological donors"],
+    ["Bio — outside human TE", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
+    ["Bio — inside/near human TE", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
+    ["Bio — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? `click to filter to ${kindName("virus").toLowerCase()}` : "click to filter to all biological donors"],
     ["Other / unclassified", ctx.other, "ctx-other", KINDS.includes("donor") ? { ...filter, kind: "donor" } : null, "filter to other sequences"],
     ["Lab vectors", ctx.vec, "ctx-vec", KINDS.includes("vector") ? { ...filter, kind: "vector" } : null, "filter to lab vectors"],
-    ["Negative controls", ctx.ctrl, "ctx-ctrl", KINDS.includes("control") ? { ...filter, kind: "control" } : null, "filter to negative controls"],
+    ["Negative controls", ctx.ctrl, "ctx-ctrl", negKind ? { ...filter, kind: negKind } : null, "filter to negative controls"],
   ].filter(([, n]) => n > 0);
   const leftPanel = h("div", { class: "stack-s signal-panel" },
     h("h3", null, "Repeat & biological context"),
@@ -535,11 +531,11 @@ function drawOverviewScatter(host, filter, rows) {
   }
 
   const tipFor = t => {
-    const studies = studyCountOf(t);
+    const studies = studyCountOf(t), kind = CONTIG.get(t.v.donor)?.kind, tv = t.te_fingerprint?.verdict;
     const status = [
-      t.is_control ? "Negative control" : "",
+      (t.is_control || kind === "control" || kind === "negative_control") ? "Negative control" : "",
       t.human_repeat?.inside ? "Known human TE site" : t.outside_known_human_te ? "Outside known human TE" : "",
-      t.te_fingerprint?.verdict === "canonical_te_insertion" ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk ? "TIR/LTR end matched" : "",
+      (tv === "canonical_transposition" || tv === "canonical_te_insertion") ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk ? "TIR/LTR end matched" : "",
       t.source === "assembled" ? "Ref-free assembled" : "",
       t.meth?.n_span ? `${t.meth.n_span} long read${t.meth.n_span === 1 ? "" : "s"}${t.meth.cgi_masked ? " · CGI-masked" : t.meth.ok === true ? " · 5mC ✓" : t.meth.ok === false ? " · 5mC ✕" : ""}` : "",
     ].filter(Boolean).join(" · ");
@@ -550,41 +546,7 @@ function drawOverviewScatter(host, filter, rows) {
       status,
     ].filter(Boolean);
   };
-  let chosen = -1;
-  const focus = svg.appendChild(s("circle", { class: "focusring", r: 9, hidden: "" }));
-  const show = (index, event) => {
-    chosen = index;
-    if (index < 0) { focus.setAttribute("hidden", ""); svg.style.cursor = ""; hideTip(); return; }
-    const mark = marks[index];
-    focus.removeAttribute("hidden");
-    focus.setAttribute("cx", mark.x);
-    focus.setAttribute("cy", mark.y);
-    focus.setAttribute("r", mark.r + 4.5);
-    svg.style.cursor = "pointer";
-    if (event) showTip(event.clientX, event.clientY, tipFor(mark.transfer));
-    else { const box = svg.getBoundingClientRect(); showTip(box.left + mark.x, box.top + mark.y + 12, tipFor(mark.transfer)); }
-  };
-  const near = event => {
-    const box = svg.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
-    let best = -1, away = 18;
-    marks.forEach((mark, at) => {
-      const gap = Math.hypot(mark.x - px, mark.y - py) - mark.r * 0.4;
-      if (gap < away || (gap === away && best >= 0 && mark.transfer.v.rank < marks[best].transfer.v.rank)) { away = gap; best = at; }
-    });
-    return best;
-  };
-  svg.addEventListener("pointermove", event => show(near(event), event));
-  svg.addEventListener("pointerleave", () => show(-1));
-  svg.addEventListener("click", event => { const at = near(event); if (at >= 0) goTo(insertionHref(marks[at].transfer)); });
-  const navOrder = marks.map((_, at) => at).sort((a, b) => marks[a].x - marks[b].x || marks[a].transfer.v.rank - marks[b].transfer.v.rank);
-  svg.addEventListener("keydown", event => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-    if (step && navOrder.length) { const now = navOrder.indexOf(chosen); show(navOrder[clamp((now < 0 ? (step > 0 ? -1 : navOrder.length) : now) + step, 0, navOrder.length - 1)]); event.preventDefault(); }
-    else if (event.key === "Enter" && chosen >= 0) goTo(insertionHref(marks[chosen].transfer));
-    else if (event.key === "Escape") show(-1);
-  });
-  svg.addEventListener("focus", () => { if (chosen < 0 && navOrder.length) show(navOrder[0]); });
-  svg.addEventListener("blur", () => show(-1));
+  attachMarks(svg, marks, { tipFor, pullOf: m => m.r * 0.4, ringOf: m => m.r + 4.5, clickChr: false });
 
   const kindsShown = unique(plotted.map(t => CONTIG.get(t.v.donor)?.kind ?? "donor"));
   const intro = h("p", { class: "small muted sc-intro" }, `Each dot is one putative insertion — right = more independent supporting read pairs/fragments, up = stronger statistical significance (−log₁₀ E), dashed line = α = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
@@ -892,7 +854,6 @@ function drawCohortCanvas(host, filter, donors) {
 
 // ---------- Tab 3: Chromosomes ----------
 
-const CANON_CHR = /^(?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M|MT)$/i;
 function drawOverviewChromosomes(host, filter, rows) {
   const stripHost = h("div");
   host.append(stripHost);
@@ -914,7 +875,7 @@ function drawOverviewChromosomes(host, filter, rows) {
   const extra = ordered.filter(([chr]) => !CANON_CHR.test(chr));
   if (main.length) host.append(h("div", { class: "chr-bars", "aria-label": "Insertions per chromosome" }, main.map(makeBar)));
   if (extra.length) {
-    const extraTotal = extra.reduce((sum, [, n]) => sum + n, 0);
+    const extraTotal = extra.reduce((acc, [, n]) => acc + n, 0);
     host.append(h("details", { class: "chr-unplaced" },
       h("summary", null, `Unplaced & alt contigs (${plural(extra.length, "contig")} · ${plural(extraTotal, "insertion")})`),
       h("div", { class: "chr-bars chr-bars-extra", "aria-label": "Insertions on unplaced and alt contigs" }, extra.map(makeBar))));
@@ -966,16 +927,6 @@ function drawOverviewHotspots(host, filter, rows) {
 
 // ---------- Tab: Age Analysis ----------
 
-const fmtP = p => (p == null ? "–" : p < 0.001 ? "< 0.001" : fixed(p, p < 0.01 ? 3 : 2));
-const fmtSigned = (v, d = 2) => (v == null || !Number.isFinite(v) ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fixed(Math.abs(v), d)}`);
-const metricFmt = (v, metric) => (v == null || !Number.isFinite(v) ? "–" : metric === "count" ? fixed(v, v >= 10 || Number.isInteger(v) ? 0 : 1) : metric === "rate" ? fixed(v, v >= 10 ? 1 : 2) : perMillion(v));
-const ageRangeOf = code => {
-  if (!code || code === "known" || code === "unknown") return null;
-  if (code.endsWith("+")) return [Number(code.slice(0, -1)), Infinity];
-  const m = /^(\d+)-(\d+)$/.exec(code);
-  return m ? [Number(m[1]), Number(m[2]) + 1] : null;
-};
-
 function drawOverviewAge(host) {
   const ag = DOC?.ageing, cta = h("a", { class: "btn", href: address("ageing") }, "Open the Ageing Verdict page →");
   if (!ag) { host.append(h("div", { class: "age-ov" }, h("div", { class: "age-ov-head" }, h("p", { class: "small muted" }, "Within-study age trends and single-cell ceilings live on the Ageing Verdict page."), cta))); return; }
@@ -991,9 +942,9 @@ function drawOverviewAge(host) {
         h("div", { class: "vc-top" }, h("span", { class: `vc-pill ${qaC}` }, `Q-A: ${qaL}`), h("span", { class: "small" }, v.qa_headline || v.headline || qaL)),
         h("div", { class: "vc-top" }, h("span", { class: `vc-pill ${qbC}` }, `Q-B: ${qbL}`), h("span", { class: "small muted" }, v.qb_headline || v.summary || qbL))), cta),
     h("div", { class: "age-ov-grid" },
-      h("div", { class: "stack-s" }, h("h3", null, "Biological sufficiency preview (age-70 load)"), ruler, h("small", { class: "muted" }, "15% cell-loss sensitivity · Bulk WGS tracked separately in Sec 3.")),
+      h("div", { class: "stack-s" }, h("h3", null, "Biological sufficiency preview (age-70 load)"), ruler, h("small", { class: "muted" }, "15% cell-loss sensitivity · Bulk WGS tracked separately in Section 3.")),
       h("div", { class: "age-ov-stats" },
         row("Single-cell progress", h("span", { class: "num small" }, `${fixed(ne, 1)} / ${number(tgt)} age-70`), h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(Math.round(ne)), "aria-valuemax": String(tgt) }, h("i", { style: { width: `${clamp(ne / tgt * 100, 0, 100).toFixed(1)}%` } })), h("small", { class: "muted" }, `Clonal ${fixed(k.n_eff_70_clonal ?? 0, 1)} · HiFi ${fixed(k.n_eff_70_hifi ?? k.n_eff_70_direct_lr ?? 0, 1)} · Age 60+: ${fixed(k.n_eff_60plus ?? 0, 1)}`)),
-        row("Assay calibration", h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending"), h("small", { class: "muted" }, `Viral ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · MEI ${cal.germline_mei_recall != null ? `${fixed(cal.germline_mei_recall * 100, 1)}%` : "scoped to LR"} · ${number(cal.neg_ctrl_raw_k ?? 0)} raw neg alarms`)),
+        row("Assay calibration", h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending"), h("small", { class: "muted" }, `Viral ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · MEI ${cal.germline_mei_recall != null ? `${fixed(cal.germline_mei_recall * 100, 1)}%` : "scoped to LR"} · ${number(cal.neg_ctrl_raw_k ?? 0)} raw negative-control hits`)),
         row("De novo signal & bulk lane", h("span", { class: "num small" }, `${number(k.foreign_k ?? 0)} single-cell · ${number(bulk.foreign_k_tier12 ?? 0)} bulk`), h("small", { class: "muted" }, `${number(k.n_samples_aged ?? 0)} aged single-cell · ${number(bulk.n_samples_aged ?? 0)} aged bulk · ${plural(k.n_studies_paired ?? 0, "paired cohort")}`))))));
 }

@@ -6,6 +6,19 @@
 const donorAsk = ask => ({ q: ask.q, kind: ask.kind, family: ask.family || "", all: ask.all, tier: tidy({ tier: ask.tier }).tier });
 const donorAskFrom = query => ({ q: query.get("q") ?? "", kind: KINDS.includes(query.get("kind")) ? query.get("kind") : "", family: query.get("family") ?? "", all: query.get("all") === "1", tier: filterFrom(query).tier });
 const isFound = contig => READS.has(contig.name) || byDonor.has(contig.name);
+function donorKindBar(ask, at, countOf, tipOf, { list = null, clearFam = false } = {}) {
+  if (KINDS.length < 2) return null;
+  const item = (lbl, kind) => {
+    const n = countOf(kind), cur = ask.kind === kind, tip = tipOf?.(kind);
+    const inside = [kind ? kindDot(kind) : null, h("span", { class: "l" }, lbl), " ", h("span", { class: "n" }, number(n))];
+    const props = { class: !n && !cur ? "chip zero" : "chip", "data-key": `kind-${kind}` };
+    const el = !n && !cur
+      ? h("span", { ...props, title: tip ? undefined : "None under these conditions" }, inside)
+      : h("a", { ...props, href: at(clearFam ? { kind, family: "" } : { kind }), "aria-current": cur ? "true" : undefined, ...(list ? { "data-count": n, "data-list": list } : {}) }, inside);
+    return tip ? tipOn(el, tip) : el;
+  };
+  return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span", { class: "label" }, "Category"), item("Any", ""), KINDS.map(kind => item(kindName(kind), kind)));
+}
 function selectDonors({ q = "", kind = "", family = "", all = false } = {}) {
   const text = q.trim().toLowerCase(), fam = family.trim().toLowerCase();
   return CONTIGS.filter(contig => (all || isFound(contig)) && (!kind || contig.kind === kind) && (!fam || donorFamily(contig.name).toLowerCase() === fam) && (!text || `${contig.label} ${contig.id} ${contig.name} ${donorFamily(contig.name)} ${Object.values(contig.info ?? {}).join(" ")}`.toLowerCase().includes(text)));
@@ -53,7 +66,7 @@ function viewDonors(route) {
     ...famList.map(item => ({ text: short(item.fam, 30), title: item.fam, href: at({ family: item.fam }), current: ask.family.toLowerCase() === item.fam.toLowerCase(), count: item.count })),
   ], { key: "donor-family", list: "donors" }) : null;
   root.append(h("div", { class: "filters" }, h("div", { class: "choice" }, h("span", { class: "label" }, "Show"), donorChip("Found", { all: false }, !ask.all, "found", "Donors with reads or calls"), donorChip("All", { all: true }, ask.all, "all", "Every sequence in the donor library")),
-      KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Category"), donorChip("Any", { kind: "", family: "" }, !ask.kind, "kind-"), KINDS.map(kind => donorChip(kindName(kind), { kind, family: "" }, ask.kind === kind, `kind-${kind}`, kindTip(kind)))) : null,
+      donorKindBar(ask, at, kind => selectDonors(choice({ kind, family: "" })).length, kind => (kind ? kindTip(kind) : null), { list: "donors", clearFam: true }),
       h("div", { class: "menus line" }, famMenu, donorSearch(ask, at))));
   root.append(rows.length ? sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { tier: ask.tier }) }, donorShortLabel(row.contig.name, 42)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
@@ -110,7 +123,7 @@ function viewMatrix(route) {
   const root = h("div", { class: "stack" });
   root.append(subtabs("Donors views", [["Donors & Library", address("donors", { tier: ask.tier }), false], ["All Donors × Samples", address("donors/samples", { tier: ask.tier }), true]]),
     pageHead("Donors × samples", `Shade = donor DNA in sample (reads / M) · badge = ${levelled({ tier: ask.tier })}`, levelMenu(tidy({ tier: ask.tier }), other => at({ tier: other.tier }))));
-  root.append(h("div", { class: "filters" }, KINDS.length > 1 ? h("div", { class: "choice" }, h("span", { class: "label" }, "Category"), [["Any", ""], ...KINDS.map(kind => [kindName(kind), kind])].map(([label, kind]) => { const n = kind ? kindCounts.get(kind) ?? 0 : kindTotal; const inside = [kind ? kindDot(kind) : null, h("span", { class: "l" }, label), " ", h("span", { class: "n" }, number(n))]; const el = !n && ask.kind !== kind ? h("span", { class: "chip zero", title: kind && KIND_TIPS[kind] ? undefined : "None under these conditions" }, inside) : h("a", { class: "chip", href: at({ kind }), "aria-current": ask.kind === kind ? "true" : undefined, "data-key": `kind-${kind}` }, inside); return kind && KIND_TIPS[kind] ? tipOn(el, KIND_TIPS[kind]) : el; })) : null,
+  root.append(h("div", { class: "filters" }, donorKindBar(ask, at, kind => (kind ? kindCounts.get(kind) ?? 0 : kindTotal), kind => (kind ? KIND_TIPS[kind] : null)),
     h("div", { class: "menus line" }, donorSearch(ask, at))));
   const square = (contig, sample) => {
     const reads = READS.get(contig.name)?.get(sample.name), found = pairCounts.get(`${contig.name}\0${sample.name}`) ?? 0;
@@ -226,7 +239,7 @@ function viewDonor(route) {
 
   root.append(h("div", { class: "folds" }, info.length ? fold("Metadata", () => facts([{ label: "Name", value: name }, ...info.map(([key, value]) => ({ label: upper(String(key).replaceAll("_", " ")), value: safeLink(value) ? h("a", { href: safeLink(value), target: "_blank", rel: "noopener noreferrer" }, String(value).replace(/^https?:\/\//, "")) : String(value) }))]), { id: "about", hint: contig.info?.Virus ?? contig.info?.Organism ?? "" }) : null,
     contig.genes.length ? fold("Genes table", () => tableFrom({ head: ["Name", "Kind", "Strand", "From", "To", "Parts"], rows: contig.genes.map(gene => [gene.name, gene.kind ?? "gene", gene.strand ?? "–", number(gene.start), number(gene.end), gene.parts?.length > 1 ? gene.parts.map(([a, b]) => `${number(a)}–${number(b)}`).join(", ") : "–"]) }), { id: "gene-table", hint: number(contig.genes.length) }) : null));
-  root.append(sequenceBlock(contig, { at: query.get("at") ? Number(query.get("at")) : null, region: query.get("region"), gene: query.get("gene"), rc: query.get("rc") === "1", junctions: joinsAlong(name, { tier: "all" }) }, made => { viewer = made; }));
+  root.append(sequenceBlock(contig, { at: query.get("at") ? Number(query.get("at")) : null, region: query.get("region"), gene: query.get("gene"), rc: query.get("rc") === "1", junctions: listed.tier === "all" ? joins : joinsAlong(name, { tier: "all" }) }, made => { viewer = made; }));
   return finish(`Donor ${shortLabel}`, root, "donors");
 }
 
