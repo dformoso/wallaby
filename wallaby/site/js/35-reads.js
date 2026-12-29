@@ -331,6 +331,38 @@ function pairLines(pair, reads) {
   else if (pair.weak) lines.push(`Weak evidence: ${pair.weak}`);
   return lines;
 }
+function pairBrief(pair, reads) {
+  const { cross } = pair, named = Boolean(cross) && !cross.unclear;
+  const line2 = named ? `Split read: ${number(cross.reach[0])} bp ${HOST()} ↔ ${number(cross.reach[1])} bp ${donorShortLabel(cross.donorChrom ?? reads.donor, 20)}` : `${GROUPS[pair.group].title} — ${GROUPS[pair.group].one}`;
+  const line3 = !pair.sure ? `Maps to multiple ${HOST()} loci (ambiguous)` : pair.weak ? `Weak: ${pair.weak}` : "Hover a coloured bar to inspect that segment.";
+  return [`${pair.name}${pair.n > 1 ? ` (×${number(pair.n)} identical copies)` : ""}`, line2, line3];
+}
+function segmentLines(hit, pair, reads) {
+  const hu = HOST(), dId = hit.part?.[5] || pair.cross?.donorChrom || reads.donor, dLbl = donorShortLabel(dId, 24);
+  const bp = hit.bases ?? (hit.part ? hit.part[1] - hit.part[0] + 1 : 0);
+  if (hit.kind === "cut-other") return [`Chimeric overhang on ${hit.otherLabel} (${number(bp)} bp)`, `Clipped part of this split read that extends past the join and maps to ${hit.otherLabel} instead of ${hit.ownLabel}.`, `Read pair ${pair.name}${pair.n > 1 ? ` (×${number(pair.n)} copies)` : ""}`];
+  if (hit.kind === "cut-rest" || hit.kind === "rest") return [`Unmapped overhang (${number(bp)} bp)`, `Clipped bases past this alignment that did not match either ${hu} or ${dLbl}.`, `Read pair ${pair.name}`];
+  if (hit.kind === "mate") return [`Paired mate on ${hit.otherLabel}`, `This read's partner from the same DNA fragment aligns on ${hit.otherLabel} instead of ${hit.ownLabel}.`, `Read pair ${pair.name}`];
+  const { cross } = pair, named = Boolean(cross) && !cross.unclear;
+  const isCrossH = named && hit.part === cross.parts[0], isCrossD = named && hit.part === cross.parts[1];
+  const genomeLabel = hit.genome === "human" ? hu : dLbl;
+  const where = hit.genome === "human" ? `${upper(hu)}, ${reads.chr}:${number(hit.part[0])}–${number(hit.part[1])}` : `${dLbl}:${number(hit.part[0])}–${number(hit.part[1])}`;
+  const dir = hit.part[4] === "-" ? "reverse ← (opposite strand)" : "forward →";
+  const otherCount = named ? pair.human.length + pair.donor.length - 2 : 0;
+  const dupTimes = (hit.genome === "human" ? pair.human : pair.donor).filter(x => x[0] === hit.part[0] && x[1] === hit.part[1] && x[4] === hit.part[4] && (x[5] ?? "") === (hit.part[5] ?? "")).length;
+  let title, desc;
+  if (isCrossH) { title = `Split read — ${hu} half (${number(bp)} bp)`; desc = `Crosses straight across the join into ${dLbl} (continues ${number(cross.reach[1])} bp on ${dLbl}).`; }
+  else if (isCrossD) { title = `Split read — ${dLbl} half (${number(bp)} bp)`; desc = `Same read as the ${number(cross.reach[0])} bp ${hu} bar; crosses straight across the join.`; }
+  else if (cross && cross.unclear) { title = `Split-read candidate — ${genomeLabel} (${number(bp)} bp)`; desc = "Part of a chimeric pair; multiple alignments fit, so exact pairing is uncertain."; }
+  else if (named && otherCount === 1) { title = `Paired mate — ${genomeLabel} (${number(bp)} bp)`; desc = `The other read from the same DNA fragment, mapped wholly on ${genomeLabel}${hit.overlaps ? " (overlaps the split read on a short fragment)" : ""}.`; }
+  else if (named) { title = `Other match in pair — ${genomeLabel} (${number(bp)} bp)`; desc = `Additional alignment from this read pair on ${genomeLabel}${dupTimes > 1 ? ` (matched ${dupTimes}× — repeat)` : ""}${hit.overlaps ? " (overlaps another segment)" : ""}.`; }
+  else if (pair.group === "hybrid" && pair.human.length === 1 && pair.donor.length === 1) { title = `Hybrid mate — ${genomeLabel} (${number(bp)} bp)`; desc = `One read of the pair maps to ${genomeLabel}; its partner maps to ${hit.genome === "human" ? dLbl : hu}.`; }
+  else { title = `Read match — ${genomeLabel} (${number(bp)} bp)`; desc = `${GROUPS[pair.group].one}${dupTimes > 1 ? ` (matched ${dupTimes}× — repeat)` : ""}${hit.overlaps ? " (overlaps its mate)" : ""}.`; }
+  const out = [hit.far ? `${title} · Off-scale` : title, desc];
+  if (hit.far) out.push(hit.otherContig ? "Aligns to another homologous donor contig." : hit.past ? `${upper(pastWords(hit))}.` : hit.genome === "human" ? `More than ${number(REACH)} bp from the join (drawn at edge).` : "Away from the join (drawn off-scale).");
+  out.push(`${where} · ${dir}`, `Read pair ${pair.name}${pair.n > 1 ? ` · ×${number(pair.n)} identical copies` : ""}${!pair.sure ? " · maps elsewhere too" : pair.weak ? ` · weak: ${pair.weak}` : ""}`);
+  return out;
+}
 
 // ---------- Drawing ----------
 
@@ -362,15 +394,30 @@ function readBar(parent, { x0, x1, y, bar, genome, fill, hollow, bases = 0 }) {
 }
 const rowHeight = rows => (rows <= 12 ? { row: 26, bar: 15 } : rows <= 30 ? { row: 21, bar: 13 } : rows <= 90 ? { row: 15, bar: 9 } : { row: 9, bar: 6 });
 
-// Rows that answer the pointer and the arrow keys: each says what it is
-function pickRows(host, svg, rows, height, lines) {
+// Rows that answer the pointer and the arrow keys: each segment (or row fallback) says what it is
+function pickRows(host, svg, rows, height, lines, { width = 0, hitsOf = null } = {}) {
   const mark = svg.insertBefore(s("rect", { x: 0, width: "100%", height, class: "rowmark", hidden: "" }), svg.firstChild);
+  const seg = svg.appendChild(s("rect", { class: "segmark", hidden: "" }));
   const pick = (at, event) => {
-    if (at == null || at < 0 || at >= rows.length) { mark.setAttribute("hidden", ""); hideTip(); return; }
+    if (at == null || at < 0 || at >= rows.length) { mark.setAttribute("hidden", ""); seg.setAttribute("hidden", ""); hideTip(); return; }
     mark.removeAttribute("hidden");
     mark.setAttribute("y", at * height);
     const box = svg.getBoundingClientRect();
-    showTip(event?.clientX ?? box.left + 40, event?.clientY ?? box.top + (at + 1) * height, lines(rows[at]));
+    let hit = null;
+    if (event && hitsOf) {
+      const px = (event.clientX - box.left) * ((width || box.width || 1) / Math.max(1, box.width));
+      const hits = hitsOf(rows[at]) ?? [];
+      for (let j = hits.length - 1; j >= 0; j--) if (px >= hits[j].x0 - 2 && px <= hits[j].x1 + 2) { hit = hits[j]; break; }
+    }
+    if (hit) {
+      seg.removeAttribute("hidden");
+      seg.setAttribute("x", hit.x0 - 1);
+      seg.setAttribute("y", at * height + (height - hit.h) / 2 - 1);
+      seg.setAttribute("width", Math.max(5, hit.x1 - hit.x0 + 2));
+      seg.setAttribute("height", hit.h + 2);
+      seg.setAttribute("rx", 3);
+    } else seg.setAttribute("hidden", "");
+    showTip(event?.clientX ?? box.left + 40, event?.clientY ?? box.top + (at + 1) * height, lines(rows[at], hit));
   };
   const at = event => Math.floor((event.clientY - svg.getBoundingClientRect().top) / height);
   svg.addEventListener("pointermove", event => pick(at(event), event));
@@ -430,6 +477,7 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
     const svg = s("svg", { class: "rrows", width: full, height: rows.length * row, viewBox: `0 0 ${full} ${rows.length * row}`, "aria-hidden": "true" }), fl = arrows(svg, row, bar);
     rows.forEach((e, i) => {
       const y = i * row + row / 2, ln = s("g", { class: e.pair.weak ? "unsure" : "" });
+      e.hits = [];
       if (e.parts.length > 1) {
         let end = e.parts[0].x1;
         for (let j = 1; j < e.parts.length; j++) { if (e.parts[j].x0 > end + 0.5) hasMates = true; end = Math.max(end, e.parts[j].x1); }
@@ -438,10 +486,14 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
       for (const p of e.parts) {
         if (p.zone === "far" || p.through) continue;
         const [, , bf, af] = p.part, [l_, r_] = p.genome === "donor" && fr.way === "-" ? [af, bf] : [bf, af], sw = Math.max(2, bar / 3.4);
-        if (l_ > 4) { hasRest = true; ln.append(s("line", { x1: Math.max(0, p.x0 - l_ * layout.k), x2: p.x0, y1: y, y2: y, class: "rest", "stroke-width": sw })); }
-        if (r_ > 4) { hasRest = true; ln.append(s("line", { x1: p.x1, x2: Math.min(W, p.x1 + r_ * layout.k), y1: y, y2: y, class: "rest", "stroke-width": sw })); }
+        if (l_ > 4) { const x0 = Math.max(0, p.x0 - l_ * layout.k); hasRest = true; ln.append(s("line", { x1: x0, x2: p.x0, y1: y, y2: y, class: "rest", "stroke-width": sw })); e.hits.push({ kind: "rest", x0, x1: p.x0, h: Math.max(6, sw + 2), bases: l_, pair: e.pair }); }
+        if (r_ > 4) { const x1 = Math.min(W, p.x1 + r_ * layout.k); hasRest = true; ln.append(s("line", { x1: p.x1, x2: x1, y1: y, y2: y, class: "rest", "stroke-width": sw })); e.hits.push({ kind: "rest", x0: p.x1, x1, h: Math.max(6, sw + 2), bases: r_, pair: e.pair }); }
       }
-      for (const p of e.parts) readBar(ln, { ...p, y, bar, fill: fl(p.right), hollow: p.zone === "far", bases: p.part[1] - p.part[0] + 1 });
+      for (const p of e.parts) {
+        const overlaps = e.parts.some(o => o !== p && p.x0 < o.x1 - 1 && o.x0 < p.x1 - 1);
+        readBar(ln, { ...p, y, bar, fill: fl(p.right), hollow: p.zone === "far", bases: p.part[1] - p.part[0] + 1 });
+        e.hits.push({ kind: "bar", x0: p.x0, x1: Math.max(p.x0 + 3, p.x1), h: bar, genome: p.genome, part: p.part, bases: p.part[1] - p.part[0] + 1, far: p.zone === "far", otherContig: p.otherContig, past: p.past, covers: p.covers, estimated: p.estimated, overlaps, pair: e.pair });
+      }
       svg.append(ln);
       if (e.pair.n > 1) {
         const { wide: w, high: hi, font: fn, down: dn } = badgeShape(row, e.pair.n), ed = full - 4;
@@ -453,10 +505,11 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
     });
     return svg;
   };
-  for (const g of gps) { const svg = rOf(g.rows); gr.append(groupHeading(g, sW), svg); pks.push({ pick: pickRows(host, svg, g.rows, row, e => pairLines(e.pair, r)), count: g.rows.length }); }
+  const rowTip = (e, hit) => (hit ? segmentLines(hit, hit.pair, r) : pairBrief(e.pair, r)), rowOpts = { width: full, hitsOf: e => e.hits };
+  for (const g of gps) { const svg = rOf(g.rows); gr.append(groupHeading(g, sW), svg); pks.push({ pick: pickRows(host, svg, g.rows, row, rowTip, rowOpts), count: g.rows.length }); }
   if (band?.open && weak.length) {
     gr.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Weak reads"), "Fits other places, <35 bp match, or off-join"), h("span", { class: "n" }, weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
-    const svg = rOf(weak); gr.append(svg); pks.push({ pick: pickRows(host, svg, weak, row, e => pairLines(e.pair, r)), count: weak.length });
+    const svg = rOf(weak); gr.append(svg); pks.push({ pick: pickRows(host, svg, weak, row, rowTip, rowOpts), count: weak.length });
   }
   appendLongReads(gr, r, W, full); stepRows(gr, pks); host.append(gr);
   layout.hasHuman = true; layout.hasDonor = true;
@@ -659,6 +712,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
     const svg = s("svg", { class: "rrows", width: W, height: ls.length * row, viewBox: `0 0 ${W} ${ls.length * row}`, "aria-hidden": "true" }), fill = arrows(svg, row, bar);
     ls.forEach((ln, n) => {
       const y = n * row + row / 2;
+      ln.hits = [];
       for (const { pair: q, parts: ps, stretch: e } of ln.items) {
         const g = s("g", { class: q.weak ? "unsure" : "" }), inS = px => clamp(px, e.x0, e.x1);
         if (ps.length > 1) {
@@ -667,22 +721,26 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
           for (let j = 1; j < sp.length; j++) { if (inS(e.x(sp[j][0])) > end + 0.5) hasMates = true; end = Math.max(end, inS(e.x(sp[j][1] + 1))); }
           g.append(s("line", { x1: inS(least(ps.map(p => e.x(p[0])))), x2: inS(top(ps.map(p => e.x(p[1] + 1)))), y1: y, y2: y, class: "mates" }));
         }
+        const ownLabel = own ? HOST() : sD, otherLabel = own ? sD : HOST();
         for (const p of ps) {
           const [a, b, bf, af, sd] = p, pt = q.cross ? (own ? q.donor : q.human).find(o => (own ? crossOf(p, o) : crossOf(o, p))) : null;
           const cB = pt && (own ? crossOf(p, pt).flank === "R" : crossDonorSide(pt, p) === "before"), cA = pt && !cB;
-          if (bf > 4) { const x0 = inS(e.x(a - bf)), w = Math.max(0, inS(e.x(a)) - x0); if (w > 0) { if (cB) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cB ? oth : "rest"}` })); } }
-          if (af > 4) { const x0 = inS(e.x(b + 1)), w = Math.max(0, inS(e.x(b + 1 + af)) - x0); if (w > 0) { if (cA) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cA ? oth : "rest"}` })); } }
-          readBar(g, { x0: inS(e.x(a)), x1: inS(e.x(b + 1)), y, bar, genome: col, fill: fill(sd !== "-"), bases: b - a + 1 });
+          if (bf > 4) { const x0 = inS(e.x(a - bf)), w = Math.max(0, inS(e.x(a)) - x0); if (w > 0) { if (cB) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cB ? oth : "rest"}` })); ln.hits.push({ kind: cB ? "cut-other" : "cut-rest", x0, x1: x0 + w, h: Math.max(6, bar / 2), bases: bf, ownLabel, otherLabel, pair: q }); } }
+          if (af > 4) { const x0 = inS(e.x(b + 1)), w = Math.max(0, inS(e.x(b + 1 + af)) - x0); if (w > 0) { if (cA) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cA ? oth : "rest"}` })); ln.hits.push({ kind: cA ? "cut-other" : "cut-rest", x0, x1: x0 + w, h: Math.max(6, bar / 2), bases: af, ownLabel, otherLabel, pair: q }); } }
+          const x0 = inS(e.x(a)), x1 = inS(e.x(b + 1));
+          const overlaps = ps.some(o => o !== p && x0 < inS(e.x(o[1] + 1)) - 1 && inS(e.x(o[0])) < x1 - 1);
+          readBar(g, { x0, x1, y, bar, genome: col, fill: fill(sd !== "-"), bases: b - a + 1 });
+          ln.hits.push({ kind: "bar", x0, x1: Math.max(x0 + 3, x1), h: bar, genome: col, part: p, bases: b - a + 1, overlaps, pair: q });
           if (q.group === "hybrid" && p === mainOf(ps)) {
             const px = sd === "-" ? e.x(a - (bf > 4 ? bf : 0)) - 8 : e.x(b + 1 + (af > 4 ? af : 0)) + 8;
-            if (px > e.x0 + 4 && px < e.x1 - 4) { hasMate = true; g.append(s("path", { d: `M${px} ${y - 4}l4 4l-4 4l-4 -4z`, class: `mark ${oth}` })); }
+            if (px > e.x0 + 4 && px < e.x1 - 4) { hasMate = true; g.append(s("path", { d: `M${px} ${y - 4}l4 4l-4 4l-4 -4z`, class: `mark ${oth}` })); ln.hits.push({ kind: "mate", x0: px - 5, x1: px + 5, h: 10, ownLabel, otherLabel, pair: q }); }
           }
         }
         svg.append(g);
       }
     });
     gr.append(groupHeading({ ...gp, name: nm, rows: mn }, whole), svg);
-    pks.push({ pick: pickRows(host, svg, ls, row, ln => ln.items.length === 1 ? pairLines(ln.items[0].pair, r) : [plural(ln.items.length, "read pair"), ...ln.items.slice(0, 4).map(i => `${i.pair.name}: ${number(i.parts[0][0])}–${number(i.parts.at(-1)[1])}`)]), count: ls.length });
+    pks.push({ pick: pickRows(host, svg, ls, row, (ln, hit) => (hit ? segmentLines(hit, hit.pair, r) : ln.items.length === 1 ? pairBrief(ln.items[0].pair, r) : [plural(ln.items.length, "read pair"), "Hover a bar to inspect an individual read."]), { width: W, hitsOf: ln => ln.hits }), count: ls.length });
   }
   appendLongReads(gr, r, W, W); stepRows(gr, pks);
   const trk = genesUnder(st, genes, W, { own });

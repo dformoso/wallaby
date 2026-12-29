@@ -5127,5 +5127,113 @@ check("adopt canonicalizes live duplicate donor aliases and shifts HIV detail/br
   });
 }
 
+// === read-segment-tooltips ===
+{
+  class N {
+    constructor(t, tx = "") { this.tag = t; this.text = tx; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(k, fn) { (this.listeners[k] ??= []).push(fn); }
+    append(...xs) { for (const x of xs) if (x != null && x !== false) this.children.push(x instanceof N ? x : new N("#text", String(x))); }
+    prepend(...xs) { const a = []; for (const x of xs) if (x != null && x !== false) a.push(x instanceof N ? x : new N("#text", String(x))); this.children.unshift(...a); }
+    appendChild(x) { this.append(x); return x; }
+    insertBefore(x, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, x); else this.children.unshift(x); return x; }
+    get firstChild() { return this.children[0] ?? null; }
+    replaceChildren(...xs) { this.children = []; this.append(...xs); }
+    get textContent() { return this.tag === "#text" ? this.text : this.children.map(c => c.textContent).join(""); }
+    set textContent(v) { this.text = String(v); this.children = []; }
+    findAll(fn, out = []) { if (fn(this)) out.push(this); for (const c of this.children) c.findAll(fn, out); return out; }
+  }
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "41-ageing", "42-insertion"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const tipEl = new N("div"); tipEl.offsetWidth = 220; tipEl.offsetHeight = 60;
+  const ctx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: N, innerWidth: 1400, innerHeight: 900, requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { querySelector: () => null, getElementById: id => (id === "tip" ? tipEl : null), createElement: t => new N(t), createElementNS: (_, t) => new N(t), createTextNode: tx => new N("#text", tx), body: new N("body"), documentElement: Object.assign(new N("html"), { dataset: {} }), addEventListener() {} },
+    window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: id => (id === "tip" ? tipEl : null), say() {}, checking: false };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__st = { adopt, readsFrom, drawAcross, drawPile, frameOf, layoutOf, weakness, segmentLines, pairBrief };`, ctx, { filename: "read-segment-tooltips.js" });
+  const st = ctx.__st;
+  const runSt = (name, fn) => { try { fn(); } catch (e) { failures.push(`read-segment-tooltips ${name}: ${e.message}`); } };
+  const fire = (svg, x, y = 10) => {
+    const w = Number(svg.attrs.width) || 900, h = Number(svg.attrs.height) || 26;
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: w, height: h });
+    for (const fn of svg.listeners.pointermove ?? []) fn({ clientX: x, clientY: y, pointerType: "mouse" });
+    return tipEl.textContent;
+  };
+  const contigs = [{ name: "K03455.1", label: "HIV-1", kind: "virus", length: 9181, circular: false }, { name: "D2", label: "Other", kind: "virus", length: 2000, circular: false }];
+  st.adopt({ ...documentOf(NEW_LEGEND, []), donor: { name: "screen_v5", length: 11181, genes: [], contigs }, recipient: { name: "hg38", chromosomes: [["chr16", 90338345]] }, samples: [{ name: "SRR592257", stage: "done" }] });
+
+  runSt("drawAcross gives distinct tooltips for 41bp host half, 50bp donor half, overlapping 96bp mate, and empty space", () => {
+    const bp = { recipient: 317155, flank: "L", orientation: "-", donor_chrom: "K03455.1", donor: 9085, split: 1, clipped: 0, fragments: 1, reach: [41, 50], microhomology: 0 };
+    const reads = st.readsFrom([{
+      chr: "chr16", start: 317000, stop: 317300, sample: "SRR592257", pairs: 1, fragments: 1, split: 1, discordant: 0, shared: 0, breakpoints: [bp],
+      detail: [[0, "SRR592257.42", [[317115, 317155, 0, 50, "+"]], [[9036, 9085, 0, 41, "-", "K03455.1"], [8980, 9075, 0, 0, "-", "K03455.1"]], 3]],
+    }], { best: bp, donor: "K03455.1" });
+    const fr = st.frameOf(reads);
+    for (const p of reads.pairs) p.weak = st.weakness(p, fr);
+    const host = new N("div"); host.clientWidth = 900;
+    const { layout } = st.drawAcross(host, reads, reads.pairs, reads.pairs);
+    const svg = host.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("rrows"))[0];
+    const seg = svg.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").includes("segmark"))[0];
+    const row = layout.placed[0];
+    const hHit = row.hits.find(h => h.kind === "bar" && h.genome === "human");
+    const d50Hit = row.hits.find(h => h.kind === "bar" && h.genome === "donor" && h.bases === 50);
+    const d96Hit = row.hits.find(h => h.kind === "bar" && h.genome === "donor" && h.bases === 96);
+    assert.ok(hHit && d50Hit && d96Hit, "all 3 bar hits recorded");
+    assert.ok(d50Hit.x0 < d96Hit.x0, `expected 50bp left edge (${d50Hit.x0}) visible before 96bp (${d96Hit.x0})`);
+
+    const tH = fire(svg, (hHit.x0 + hHit.x1) / 2);
+    assert.ok(tH.includes("Split read — human half (41 bp)") && tH.includes("50 bp") && tH.includes("HIV-1"), `human half tip: ${tH}`);
+    assert.equal(seg.getAttribute("hidden"), null, "segmark visible over human bar");
+
+    const t50 = fire(svg, d50Hit.x0 + 1);
+    assert.ok(t50.includes("Split read — HIV-1 half (50 bp)") && t50.includes("41 bp") && t50.includes("human"), `50bp donor half tip: ${t50}`);
+
+    const overlapX = (Math.max(d50Hit.x0, d96Hit.x0) + Math.min(d50Hit.x1, d96Hit.x1)) / 2;
+    const t96 = fire(svg, overlapX);
+    assert.ok(t96.includes("Paired mate — HIV-1 (96 bp)") && t96.includes("reverse") && t96.includes("overlaps") && !t96.includes("Split read —"), `96bp mate tip at overlap: ${t96}`);
+
+    const tGap = fire(svg, 5);
+    assert.ok(tGap.includes("SRR592257.42") && tGap.includes("Hover a coloured bar"), `empty gap brief tip: ${tGap}`);
+    assert.equal(seg.getAttribute("hidden"), "", "segmark hidden over empty space");
+  });
+
+  runSt("drawPile Host view gives distinct tooltips for donor overhang, unmapped overhang, and hybrid mate diamond", () => {
+    const bp = { recipient: 5050, flank: "L", orientation: "+", donor_chrom: "K03455.1", donor: 101, split: 1, clipped: 0, fragments: 1, reach: [70, 70], microhomology: 0 };
+    const reads = st.readsFrom([{
+      chr: "chr16", start: 4800, stop: 5200, sample: "SRR592257", pairs: 3, fragments: 3, split: 1, discordant: 1, shared: 0, breakpoints: [bp],
+      detail: [
+        [0, "c1", [[4980, 5050, 0, 70, "+"]], [[101, 170, 70, 0, "+", "K03455.1"]], 3],
+        [1, "m1", [[4850, 4920, 25, 0, "+"], [5100, 5170, 0, 0, "-"]], [], 3],
+        [0, "h1", [[4860, 4940, 0, 0, "+"]], [[250, 330, 0, 0, "+", "K03455.1"]], 3],
+      ],
+    }], { best: bp, donor: "K03455.1" });
+    const host = new N("div"); host.clientWidth = 900;
+    st.drawPile(host, reads, reads.pairs, "human", { whole: reads.pairs });
+    const svgs = host.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("rrows"));
+    const byKind = {};
+    for (const svg of svgs) {
+      for (const rc of svg.findAll(n => n.tag === "rect" && /^(cut (donor|rest))$/.test(n.attrs.class ?? ""))) {
+        const x = Number(rc.attrs.x) + Number(rc.attrs.width) / 2;
+        byKind[rc.attrs.class] = fire(svg, x);
+      }
+      for (const p of svg.findAll(n => n.tag === "path" && (n.attrs.class ?? "").includes("mark donor"))) {
+        const m = /^M([\d.]+)/.exec(p.attrs.d ?? "");
+        if (m) byKind.mate = fire(svg, Number(m[1]));
+      }
+    }
+    assert.ok(byKind["cut donor"]?.includes("Chimeric overhang on HIV-1 (70 bp)"), `cut donor tip: ${byKind["cut donor"]}`);
+    assert.ok(byKind["cut rest"]?.includes("Unmapped overhang (25 bp)"), `cut rest tip: ${byKind["cut rest"]}`);
+    assert.ok(byKind.mate?.includes("Paired mate on HIV-1"), `mate diamond tip: ${byKind.mate}`);
+  });
+
+  runSt("style.css defines hairline border on solid read bars and .segmark outline", () => {
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.ok(css.includes(".read:not(.hollow)"), "missing .read:not(.hollow) border rule");
+    assert.ok(css.includes(".segmark"), "missing .segmark hover outline rule");
+  });
+}
+
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
 console.log("the page's rules hold");

@@ -482,10 +482,12 @@ button.ev-chip { cursor: pointer; }
 .bar-pill.donor { fill: color-mix(in srgb, var(--donor) 76%, #000); }
 .bar-num { fill: #fff; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
 .bar-num.hollow.human { fill: light-dark(color-mix(in srgb, var(--human) 80%, #000), var(--human)); } .bar-num.hollow.donor { fill: light-dark(color-mix(in srgb, var(--donor) 68%, #000), var(--donor)); }
+.read:not(.hollow) { stroke: var(--bg); stroke-width: 1px; }
 .mates { stroke: var(--ink-3); stroke-width: 1.5; }
 .rest { stroke: var(--edge); }
 .unsure { opacity: 0.38; }
 .rowmark { fill: var(--ink); opacity: 0.1; }
+.segmark { fill: none; stroke: var(--ink); stroke-width: 1.5; pointer-events: none; }
 .depth { fill-opacity: 0.2; } .depth.human { fill: var(--human); } .depth.donor { fill: var(--donor); }
 .depthline { fill: none; stroke-width: 1.75; stroke-linejoin: round; } .depthline.human { stroke: var(--human); } .depthline.donor { stroke: var(--donor); }
 .geneline { stroke: var(--ink-3); stroke-width: 1.5; } .exon { fill: var(--ink-2); }
