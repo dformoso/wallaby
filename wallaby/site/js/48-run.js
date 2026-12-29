@@ -143,7 +143,7 @@ function jobsBlock(jobs) {
     { key: "count", label: "Count", numeric: true, render: r => number(r.count), value: r => r.count },
     { key: "total", label: "Total", numeric: true, render: r => duration(r.total), value: r => r.total },
     { key: "most", label: "Longest", numeric: true, render: r => duration(r.most), value: r => r.most },
-  ], ks, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })), ks.map(k => `${k.kind}:${k.count}:${Math.round(k.total)}`).join("|")];
+  ], ks, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })), ks.map(k => `${k.kind}:${k.count}:${duration(k.total)}:${duration(k.most)}`).join("|")];
 }
 function datasetProgressBlock() {
   const entries = liveStages.size
@@ -195,7 +195,7 @@ function addonsBlock(data) {
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
       lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} region BAMs` : "" } : null,
       { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: disk },
-      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} done`), `Background ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · Rescan ${number(ar.rescan_v4)}` : ""}`) },
+      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} archives`), `Background ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · Add-on rescan ${number(ar.rescan_v4)}` : ""}`) },
     ]));
 }
 function updateRunAddons() {
@@ -284,12 +284,13 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const elapsedSec = finite(readings?._jobOffset) && readings._jobOffset > 0 && readings.length
     ? Math.max(RUN.usage?.seconds ?? 0, readings.at(-1).t - readings._jobOffset)
     : (used.seconds || (readings.at(-1)?.t ?? 0));
-  const freshDone = doneSamples.filter(s => !s.reused);
+  const isReused = s => Boolean(liveStages.get(s.name)?.reused ?? s.reused);
+  const freshDone = doneSamples.filter(s => !isReused(s));
   const ratePerHour = elapsedSec > 60 && freshDone.length ? freshDone.length / (elapsedSec / 3600) : null;
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
   const etaCohort = target > SAMPLES.length && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
   const items = [
-    { label: "Cohort progress", value: `${number(done)} / ${number(target)} WGS`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
+    { label: "Cohort progress", value: `${number(done)} / ${number(target)} ${META.library === "rna" ? "RNA-seq" : "WGS"}`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
     ratePerHour ? { label: "Throughput", value: `${fixed(ratePerHour, 1)} samples/h`, note: `${duration(elapsedSec)} elapsed` } : null,
     meanWall != null ? { label: "Mean wall / sample", value: duration(meanWall), note: plural(walls.length, "sample") } : null,
     etaBatch != null ? { label: "Batch ETA", value: duration(etaBatch), note: `${number(remainingBatch)} left` } : null,
@@ -346,19 +347,19 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const grid = (svg, from, to) => { for (const moment of frame.axis.ticks) svg.append(s("line", { class: "grid", x1: frame.x(moment), x2: frame.x(moment), y1: from, y2: to })); };
   const draw = () => {
     const width = stack.clientWidth || 800, end = Math.max(1, readings.at(-1).t, top(jobs.map(job => job.end ?? 0))), startEpoch = runStartEpoch(readings);
-    frame = { width, end, startEpoch, axis: axisMoments(startEpoch, end, width - GUTTER - EDGE), x: moment => GUTTER + moment / end * (width - GUTTER - EDGE) };
+    frame = { width, end, startEpoch, step: seriesStep(readings), axis: axisMoments(startEpoch, end, width - GUTTER - EDGE), x: moment => GUTTER + moment / end * (width - GUTTER - EDGE) };
     drawLines(); drawGantt(); drawHeat(); drawAxis();
   };
 
   // processor, memory and graphics card, one small chart each so that none needs a scale of its own
   const drawLines = () => {
     lines.replaceChildren();
-    const { width, x } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null), hasDown = readings.some(reading => finite(reading.down_mbps));
+    const { width, x, step } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null), hasDown = readings.some(reading => finite(reading.down_mbps));
     const memory = Math.max(1, META.machine?.memory_gb ?? RUN.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
     const downMax = hasDown ? Math.max(60, Math.ceil(top(readings.map(reading => reading.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
     const panels = [
       { title: threads ? `CPU (${threads} threads)` : "CPU", unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
-      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: 50, lineLabel: "50 Mbps" }] : []),
+      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: 50, lineLabel: "50 Mbps daytime cap" }] : []),
       { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
       ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
         { title: "VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),
@@ -375,7 +376,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       }
       const valid = readings.filter(reading => panel.value(reading) != null);
       if (valid.length) {
-        const segs = [], gapCut = Math.max(180, seriesStep(readings) * 4);
+        const segs = [], gapCut = Math.max(180, step * 4);
         for (const reading of valid) {
           const prev = segs.at(-1)?.at(-1);
           if (!prev || reading.t - prev.t > gapCut) segs.push([reading]);
@@ -424,7 +425,10 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
           return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}${pctTxt ? ` · ${pctTxt}` : ""}`, JOBS[jobKind(job)]?.[2] || "", `${spanTxt}, ${wait ? "network" : plural(job.threads, "thread")}`, job.gb ? size(job.gb) : ""].filter(Boolean);
         });
         gantt.append(bar);
-        if (pctTxt && to - from >= 30) gantt.append(s("text", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: wait ? "var(--ink)" : jobKind(job) === "evidence" ? "var(--bg)" : "#191919" }, class: "strong num" }, pctTxt));
+        if (pctTxt && to - from >= 30) {
+          const jk = jobKind(job), txtFill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
+          gantt.append(s("text", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill }, class: "strong num" }, pctTxt));
+        }
       }
     });
     legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => { const item = h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind); return h("li", null, JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item); }));
@@ -457,7 +461,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     context.fillText("idle", width - EDGE - 48 - 5 * 14 - 6, 16);
     for (let thread = 0; thread < threads; thread++) if (thread === 0 || (thread + 1) % 8 === 0 || thread === threads - 1) context.fillText(String(thread + 1), GUTTER - 8, top0 + thread * cell + cell / 2 + 4);
     context.fillStyle = ink;
-    const step = seriesStep(readings), maxSpan = Math.max(180, step * 4);
+    const { step } = frame, maxSpan = Math.max(180, step * 4);
     readings.forEach((reading, index) => {
       const dt = index + 1 < readings.length ? readings[index + 1].t - reading.t : step;
       const nextT = index + 1 < readings.length ? (dt <= maxSpan ? readings[index + 1].t : reading.t + Math.min(step, dt)) : Math.min(frame.end, reading.t + step);

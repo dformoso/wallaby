@@ -127,6 +127,23 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     if (tr < b.bestTier) b.bestTier = tr;
     if (t.v.rank < b.top.v.rank) b.top = t;
   };
+  const wireChr = (el, name) => {
+    if (!dense) return el;
+    tipOn(el, () => [name, "Click to filter insertions on this chromosome"]);
+    el.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr: name })));
+    return el;
+  };
+  const labelPeaks = (list, cap, left_, right_, yOf) => {
+    const taken = [];
+    for (const mark of [...list].sort((a, b) => a.transfer.v.rank - b.transfer.v.rank)) {
+      const name = mark.transfer.v.genes[0];
+      if (!name || taken.length >= cap) continue;
+      const half = name.length * 3.4 + 4, x = clamp(mark.x, left_ + half, width - right_ - half);
+      if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
+      taken.push({ x, y: mark.y, half });
+      svg.append(s("text", { x, y: yOf(mark), "text-anchor": "middle", class: "strong halo" }, name));
+    }
+  };
   if (mode === "tracks") {
     const canon = [...CHROM.keys()].filter(name => CANON_CHR.test(name));
     const names = dense && CHROM.size > 28 && canon.length ? canon : [...CHROM.keys()].filter(name => CHROM.get(name).length > 1e6 || placed.some(transfer => transfer.chr === name));
@@ -134,12 +151,9 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     names.forEach((name, at) => {
       const y = 6 + at * row, base = y + 16, chromosome = CHROM.get(name);
-      const axis = s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", class: "chr-hit", "data-chr": name });
-      const lbl = s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name));
-      if (dense) {
-        for (const el of [axis, lbl]) { tipOn(el, () => [name, "Click to filter insertions on this chromosome"]); el.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr: name }))); }
-      }
-      svg.append(lbl, axis);
+      svg.append(
+        wireChr(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)), name),
+        wireChr(s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", class: "chr-hit", "data-chr": name }), name));
     });
     const shownSpots = dense ? [...activeSpots].sort((a, b) => (b.transfers?.length ?? 0) - (a.transfers?.length ?? 0)).slice(0, 12) : activeSpots;
     for (const spot of shownSpots) {
@@ -181,14 +195,8 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     for (const [name, chromosome] of CHROM) {
       const x = left + chromosome.offset * scale, wide = chromosome.length * scale;
-      const axis = s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", class: "chr-hit", "data-chr": name });
-      if (dense) { tipOn(axis, () => [name, "Click to filter insertions on this chromosome"]); axis.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr: name }))); }
-      svg.append(axis);
-      if (wide >= 13) {
-        const lbl = s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name));
-        if (dense) { tipOn(lbl, () => [name, "Click to filter insertions on this chromosome"]); lbl.addEventListener("click", () => goTo(listHref({ ...(filter ?? {}), chr: name }))); }
-        svg.append(lbl);
-      }
+      svg.append(wireChr(s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", class: "chr-hit", "data-chr": name }), name));
+      if (wide >= 13) svg.append(wireChr(s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)), name));
     }
     const shownSpots = dense ? [...activeSpots].sort((a, b) => (b.transfers?.length ?? 0) - (a.transfers?.length ?? 0)).slice(0, 12) : activeSpots;
     for (const spot of shownSpots) {
@@ -211,15 +219,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
         peakMarks.push({ transfer: b.top, x: x + binW / 2, y: base - h });
       }
       svg.append(s("text", { x: left, y: 12, class: "num", fill: "var(--ink-3)" }, `${plural(placed.length, "insertion")} · peak ${number(maxBin)}/bin (log)`));
-      const taken = [];
-      for (const mark of [...peakMarks].sort((a, b) => a.transfer.v.rank - b.transfer.v.rank)) {
-        const name = mark.transfer.v.genes[0];
-        if (!name || taken.length >= (narrow ? 4 : 7)) continue;
-        const half = name.length * 3.4 + 4, x = clamp(mark.x, left + half, width - right - half);
-        if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
-        taken.push({ x, y: mark.y, half });
-        svg.append(s("text", { x, y: Math.max(22, mark.y - 6), "text-anchor": "middle", class: "strong halo" }, name));
-      }
+      labelPeaks(peakMarks, narrow ? 4 : 7, left, right, m => Math.max(22, m.y - 6));
     } else {
       for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {
         const x = left + (CHROM.get(transfer.chr).offset + transfer.v.at) * scale, lift = Math.min(room, 16 + 13 * Math.min(transfer.v.nsamples - 1, 4));
@@ -227,16 +227,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
         dot(svg, x, base - lift, transfer.v.tier);
         marks.push({ transfer, x, y: base - lift });
       }
-      // names above the strongest marks, as many as fit without touching
-      const taken = [];
-      for (const mark of [...marks].sort((a, b) => a.transfer.v.rank - b.transfer.v.rank)) {
-        const name = mark.transfer.v.genes[0];
-        if (!name || taken.length >= (narrow ? 4 : 9)) continue;
-        const half = name.length * 3.4 + 4, x = clamp(mark.x, left + half, width - right - half);
-        if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
-        taken.push({ x, y: mark.y, half });
-        svg.append(s("text", { x, y: mark.y - 12, "text-anchor": "middle", class: "strong halo" }, name));
-      }
+      labelPeaks(marks, narrow ? 4 : 9, left, right, m => m.y - 12);
     }
   }
   host.append(svg);
@@ -272,7 +263,7 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   const longest = labels => top(labels.map(text => Math.min(text.length, 22)));
   const left = clamp(longest(rows.map(rowLabel)) * 6.4 + 16, 80, 190), headRoom = hideColLabels ? 8 : clamp(longest(cols.map(colLabel)) * 5.9 + 20, 40, 150);
   const rightPad = hideColLabels ? 8 : Math.max(16, Math.round(headRoom * 0.45));
-  if (fit) size = clamp(Math.floor((widthOf(host) - left - rightPad - 4) / Math.max(1, cols.length)) - 3, 10, 24);
+  if (fit) size = clamp(Math.floor((widthOf(host) - left - rightPad - 4) / Math.max(1, cols.length)) - 3, 12, 24);
   const step = size + 3, maxR = Math.max(1, Math.floor((32000 - headRoom - 8) / step)), shownRows = rows.slice(0, maxR);
   const width = left + cols.length * step + rightPad, height = headRoom + shownRows.length * step + 8;
   const holder = h("div", { class: "matrixwrap" });

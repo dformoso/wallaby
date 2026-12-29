@@ -102,7 +102,7 @@ function viewGenes(route) {
     root.append(h("div", { class: "listhead" }, h("p", { role: "status", "data-total": genes.length }, bold(number(genes.length)), ` ${genes.length === 1 ? "gene" : "genes"} hit by ${levelled(filter)}`)));
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([
       { key: "gene", label: "Gene", render: row => tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },
-      { key: "found", label: "Calls", numeric: true, render: row => tally({ ...filter, gene: row.gene }), value: row => row.rows.length },
+      { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, gene: row.gene }), value: row => row.rows.length },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
       ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => donorNameList(row.donorIds, 3), value: row => row.donors.join() }] : []),
       { key: "best", label: "Best", render: row => evidence(row.best % 9), value: row => row.best },
@@ -114,7 +114,7 @@ function viewGenes(route) {
       : ["None in this run. ", !TRANSFERS.length ? null : tally(count(filter) ? filter : { tier: "all" }, n => `Show ${plural(n, "insertion")}`)]) : sortableTable([
       { key: "area", label: "Stretch", render: row => h("a", { class: "main", href: listHref({ ...filter, region: row.area }) }, region(row.spot.chr, row.spot.start, row.spot.stop)), value: row => genomePosition(row.spot.chr, row.spot.start) ?? 0 },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
-      { key: "found", label: "Calls", numeric: true, render: row => tally({ ...filter, region: row.area }), value: row => row.rows.length },
+      { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, region: row.area }), value: row => row.rows.length },
       { key: "span", label: "Length", numeric: true, render: row => distance(row.spot.stop - row.spot.start), value: row => row.spot.stop - row.spot.start },
       { key: "genes", label: "Genes", wrap: true, render: row => (unique(row.rows.flatMap(transfer => transfer.v.genes)).length ? geneListTips(unique(row.rows.flatMap(transfer => transfer.v.genes)), 5, filter) : ANNOTATED ? "none" : "–"), value: row => row.spot.genes ?? "" },
       { key: "best", label: "Best", render: row => evidence(least(row.rows.map(transfer => transfer.v.tier || 9)) % 9), value: row => least(row.rows.map(transfer => transfer.v.tier || 9)) },
@@ -138,13 +138,14 @@ function viewGene(route) {
   const sym = all[0].v.genes.find(gene => gene.toUpperCase() === name.toUpperCase()) ?? name;
   const gInfo = geneInfoOf(sym);
   const idParts = [gInfo?.ncbi ? `NCBI Gene ${gInfo.ncbi}` : "", gInfo?.ensembl ? `Ensembl ${gInfo.ensembl}` : ""].filter(Boolean);
+  const shown = select(filter), maxS = Math.max(1, top(shown.map(t => t.v.nsamples)));
   root.append(h("div", { class: "stepper" }, h("a", { class: "back", href: address("genes", { tier: askOf(filter).tier }) }, icon("left"), "All genes hit")),
     h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Gene ", hTip(sym, () => geneHoverLines(sym, { link: false }))),
       h("p", { class: "sub" }, [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p", { class: "sub small" }, gInfo.group) : null,
       idParts.length ? h("p", { class: "sub small" }, idParts.join(" · ")) : null),
     h("div", { class: "filters" }, levelChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),
-    select(filter).length ? chart("gene-map", `Insertions along ${sym}`, { draw: host => geneLollipop(host, sym, select(filter)), legend: levelLegend(h("span", null, "height = samples")) }) : null,
+    shown.length ? chart("gene-map", `Insertions along ${sym}`, { draw: host => geneLollipop(host, sym, shown), legend: levelLegend(h("span", null, `height = samples (1–${number(maxS)})`)) }) : null,
     listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_ }));
   return finish(`Gene ${name}`, root, "genes");
 }

@@ -152,7 +152,7 @@ main { display: block; padding-block: var(--s-3) var(--s-6); min-height: 70vh; }
 .finder .fold .menu > span { position: static; width: auto; height: auto; clip-path: none; }
 .choice .menu > span { display: none; }
 .choice .menu select { height: 28px; padding: 0 10px; font-size: var(--f-1); border-radius: 999px; }
-.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--tint-2); }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 2px; padding: 2px; border-radius: 8px; background: var(--tint-2); }
 .seg button { min-height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--bg); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.14); }
 .pill { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 9px; border: 0; border-radius: 999px; background: var(--tint-2); color: var(--ink); font-size: 12.5px; text-decoration: none; cursor: pointer; }
@@ -265,7 +265,7 @@ tr:hover .copy-locus, tr:focus-within .copy-locus, .copy-locus:focus-visible { o
 .src-bar a{display:block;height:100%}
 .sg-ctl-cell{--sg:var(--sg-ctl-cell)}.sg-ctl-prim{--sg:var(--sg-ctl-prim)}.sg-blood{--sg:var(--sg-blood)}.sg-solid{--sg:var(--sg-solid)}.sg-tumor{--sg:var(--sg-tumor)}
 i.sg-ctl-cell,i.sg-ctl-prim,i.sg-blood,i.sg-solid,i.sg-tumor,.src-bar a{background:var(--sg)}
-.dtag:is(.sg-ctl-cell,.sg-ctl-prim,.sg-blood,.sg-solid,.sg-tumor){background:color-mix(in srgb,var(--sg) 15%,transparent);color:light-dark(color-mix(in srgb,var(--sg) 72%,#000),var(--sg))}
+.dtag:is(.sg-ctl-cell,.sg-ctl-prim,.sg-blood,.sg-solid,.sg-tumor){background:color-mix(in srgb,var(--sg) 15%,transparent);color:light-dark(color-mix(in srgb,var(--sg) 72%,#000),color-mix(in srgb,var(--sg) 72%,#fff))}
 .src-unknown { background: var(--line-2); }
 .src-total { background: var(--line-2); }
 .cs-studies { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -444,6 +444,7 @@ button.ev-chip { cursor: pointer; }
 .rgraph { position: relative; }
 .rgraph:focus-visible { box-shadow: 0 0 0 4px var(--bg), 0 0 0 6px var(--link); }
 .rgraph > svg { position: relative; z-index: 2; display: block; overflow: visible; }
+.rgraph > svg.lr-rows { background: var(--bg); }
 .ground { position: absolute; inset-block: 0; }
 .ground.human { background: var(--human-ground); } .ground.donor { background: var(--donor-ground); }
 .joinline { position: absolute; z-index: 1; inset-block: 22px 0; width: 0; margin-left: -1px; border-left: 2px dashed var(--ink-3); }
@@ -667,6 +668,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 /* ---------- Overview heatmaps & cohort matrix ---------- */
 .overview { padding: var(--s-3); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .overview-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
+.overview-head > * { max-width: 100%; }
 .overview-head h2 { margin-right: var(--s-1); }
 .overview-head .actions { margin-left: auto; }
 .overview-body { display: grid; gap: var(--s-2); grid-template-columns: minmax(0, 1fr); }
@@ -682,7 +684,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .heatmap tbody th.hm-row, .cohort-matrix tbody th.cm-row { position: sticky; left: 0; z-index: 1; min-width: 148px; max-width: 280px; padding: 2px 10px 2px 4px; background: var(--bg); text-align: left; }
 .hm-r { display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
 .hm-r > a, .hm-r > button, .hm-r > span { overflow: hidden; text-overflow: ellipsis; }
-.hm-pill { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--tint); color: var(--ink-2); font-size: 11px; font-weight: 500; line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-pill { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--tint); color: var(--ink-2); font-size: 11px; font-weight: 500; line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; text-decoration: none; }
 .hm-rot { display: block; max-height: 108px; line-height: 1.2; overflow: hidden; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; color: var(--ink-2); white-space: nowrap; text-overflow: ellipsis; }
 .hm-tot { display: block; font-size: 11px; line-height: 1.1; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .hm-col a { display: inline-flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; color: inherit; text-decoration: none; }

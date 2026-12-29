@@ -221,7 +221,7 @@ function sequenceBlock(contig, o, ready) {
   const debounced = debounce(layout, 80);
 
   box.append(tools, status, view, preview,
-    h("p", { class: "note small" }, "Click a base to mark · Shift-click to select a range · colored underline = join · tinted = repeat", contig.circular ? ` · circular (${number(length)} → 1)` : ""));
+    h("p", { class: "note small" }, "Click a base to mark · Shift-click to select a range · colored underline = join · gray N = masked", contig.circular ? ` · circular (${number(length)} → 1)` : ""));
   ready({ jump, setRegion });
   later(() => {
     layout();

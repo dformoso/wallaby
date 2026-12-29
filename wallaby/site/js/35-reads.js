@@ -351,7 +351,21 @@ function arrows(svg, row, bar) {
     defs.append(s("pattern", { id: `${id}${name}`, width: step, height: row, patternUnits: "userSpaceOnUse" }, s("path", { d: path, class: "arrow" })));
   return right => `url(#${id}${right ? "r" : "l"})`;
 }
-function readBar(parent, { x0, x1, y, bar, genome, fill, hollow, bases = 0 }) {
+function drawBarLabel(it) {
+  if (!it.hollow) it.parent.append(s("rect", { x: it.cx - it.pw / 2, y: it.y - it.ph / 2, width: it.pw, height: it.ph, rx: 2, class: `bar-pill ${it.genome}` }));
+  it.parent.append(s("text", { x: it.cx, y: it.cy, "text-anchor": "middle", class: it.hollow ? `bar-num hollow ${it.genome}` : "bar-num", style: { fontSize: `${it.font}px` } }, it.label));
+}
+function flushBarLabels(labels) {
+  if (!labels.length) return;
+  const placed = [];
+  for (const it of [...labels].sort((a, b) => b.wide - a.wide)) {
+    const x0 = it.cx - it.pw / 2, x1 = it.cx + it.pw / 2;
+    if (placed.some(([a, b]) => x0 < b + 2 && a < x1 + 2)) continue;
+    placed.push([x0, x1]);
+    drawBarLabel(it);
+  }
+}
+function readBar(parent, { x0, x1, y, bar, genome, fill, hollow, bases = 0 }, labels = null) {
   const wide = Math.max(3, x1 - x0), box = { x: x0, y: y - bar / 2, width: wide, height: bar, rx: Math.min(2.5, bar / 3) };
   parent.append(s("rect", { ...box, class: `read ${genome}${hollow ? " hollow" : ""}` }));
   if (!hollow && wide > 7) parent.append(s("rect", { ...box, fill }));
@@ -360,12 +374,8 @@ function readBar(parent, { x0, x1, y, bar, genome, fill, hollow, bases = 0 }) {
     const longTxt = `${bases} bp`, shortTxt = String(bases), tw = str => str.length * font * 0.62 + 6;
     const label = wide >= tw(longTxt) + 4 ? longTxt : wide >= tw(shortTxt) + 2 ? shortTxt : "";
     if (label) {
-      const cx = x0 + wide / 2, cy = y + font * 0.34;
-      if (!hollow) {
-        const pw = Math.min(wide - 2, tw(label)), ph = Math.min(bar - 1, font + 2.5);
-        parent.append(s("rect", { x: cx - pw / 2, y: y - ph / 2, width: pw, height: ph, rx: 2, class: `bar-pill ${genome}` }));
-      }
-      parent.append(s("text", { x: cx, y: cy, "text-anchor": "middle", class: hollow ? `bar-num hollow ${genome}` : "bar-num", style: { fontSize: `${font}px` } }, label));
+      const it = { parent, cx: x0 + wide / 2, cy: y + font * 0.34, y, pw: Math.min(wide - 2, tw(label)), ph: Math.min(bar - 1, font + 2.5), font, wide, genome, hollow, label };
+      if (labels) labels.push(it); else drawBarLabel(it);
     }
   }
 }
@@ -466,11 +476,13 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
         if (l_ > 4) { const x0 = Math.max(0, p.x0 - l_ * layout.k); hasRest = true; ln.append(s("line", { x1: x0, x2: p.x0, y1: y, y2: y, class: "rest", "stroke-width": sw })); e.hits.push({ kind: "rest", x0, x1: p.x0, h: Math.max(6, sw + 2), bases: l_, pair: e.pair }); }
         if (r_ > 4) { const x1 = Math.min(W, p.x1 + r_ * layout.k); hasRest = true; ln.append(s("line", { x1: p.x1, x2: x1, y1: y, y2: y, class: "rest", "stroke-width": sw })); e.hits.push({ kind: "rest", x0: p.x1, x1, h: Math.max(6, sw + 2), bases: r_, pair: e.pair }); }
       }
+      const rowLabels = [];
       for (const p of e.parts) {
         const overlaps = e.parts.some(o => o !== p && p.x0 < o.x1 - 1 && o.x0 < p.x1 - 1);
-        readBar(ln, { ...p, y, bar, fill: fl(p.right), hollow: p.zone === "far", bases: p.part[1] - p.part[0] + 1 });
+        readBar(ln, { ...p, y, bar, fill: fl(p.right), hollow: p.zone === "far", bases: p.part[1] - p.part[0] + 1 }, rowLabels);
         e.hits.push({ kind: "bar", x0: p.x0, x1: Math.max(p.x0 + 3, p.x1), h: bar, genome: p.genome, part: p.part, bases: p.part[1] - p.part[0] + 1, far: p.zone === "far", otherContig: p.otherContig, past: p.past, covers: p.covers, estimated: p.estimated, overlaps, pair: e.pair });
       }
+      flushBarLabels(rowLabels);
       svg.append(ln);
       if (e.pair.n > 1) {
         const { wide: w, high: hi, font: fn, down: dn } = badgeShape(row, e.pair.n), ed = full - 4;
@@ -485,7 +497,7 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
   const rowTip = (e, hit) => (hit ? segmentLines(hit, hit.pair, r) : pairBrief(e.pair, r)), rowOpts = { width: full, hitsOf: e => e.hits };
   for (const g of gps) { const svg = rOf(g.rows); gr.append(groupHeading(g, sW), svg); pks.push({ pick: pickRows(host, svg, g.rows, row, rowTip, rowOpts), count: g.rows.length }); }
   if (band?.open && weak.length) {
-    gr.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Weak reads"), "Fits other places, <35 bp match, or off-join"), h("span", { class: "n" }, weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
+    gr.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Weak reads"), "Ambiguous locus, <35 bp match, or outside join window"), h("span", { class: "n" }, weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
     const svg = rOf(weak); gr.append(svg); pks.push({ pick: pickRows(host, svg, weak, row, rowTip, rowOpts), count: weak.length });
   }
   appendLongReads(gr, r, W, full); stepRows(gr, pks); host.append(gr);
@@ -500,7 +512,7 @@ function appendLongReads(graph, reads, width, full) {
   if (!list?.length) return;
   const lrH = 22, lrSvg = s("svg", { class: "rrows lr-rows", width: full, height: list.length * lrH, viewBox: `0 0 ${full} ${list.length * lrH}`, role: "img", "aria-label": `${plural(list.length, "single-molecule long read")}` }), lrFill = arrows(lrSvg, lrH, 12);
   const fmtBp = bp => (bp >= 1000 ? `${fixed(bp / 1000, 1)} kb` : `${number(Math.round(bp))} bp`);
-  const medIns = median(list.map(lr => Math.max(0, lr[3][1] - lr[3][0]))), medL = median(list.map(lr => Math.max(0, lr[2][1] - lr[2][0]))), medR = median(list.map(lr => Math.max(0, lr[4][1] - lr[4][0]))), nDx = list.filter(lr => lr[5]).length, inW = width - 12 - (nDx && full === width ? 20 : 0);
+  const medIns = median(list.map(lr => Math.max(0, lr[3][1] - lr[3][0]))), medL = median(list.map(lr => Math.max(0, lr[2][1] - lr[2][0]))), medR = median(list.map(lr => Math.max(0, lr[4][1] - lr[4][0]))), nDx = list.filter(lr => lr[5]).length, inW = full - 12 - (nDx ? 44 : 0);
   list.forEach((lr, idx) => {
     const [name, rLen, hL, dSpan, hR, dx, bins = ""] = lr, y = idx * lrH + lrH / 2, len = Math.max(1, rLen || 1), px = q => 6 + (q / len) * inW;
     const g = s("g");
@@ -513,8 +525,8 @@ function appendLongReads(graph, reads, width, full) {
       const lv = Number(ch) / 9;
       g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * inW).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
     }
-    if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "dx"));
-    tipOn(g, [name, `${number(len)} bp · ins ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex (dx:i:1)" : "Q20+ single-molecule"}`, bins ? `5mC CpG bins: ${bins}` : "no CpG bins"]);
+    if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "duplex"));
+    tipOn(g, [name, `${number(len)} bp · ins ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex (dx:i:1)" : "Q20+ single-molecule"}`, bins ? `5mC CpG deciles (0=0%, 9=100%, .=none): ${bins}` : "no CpG bins"]);
     lrSvg.append(g);
   });
   const sumTxt = `median ${fmtBp(medIns)} insert · flanks ${fmtBp(medL)} / ${fmtBp(medR)}${nDx ? ` · ${number(nDx)} duplex` : ""}`;
@@ -660,7 +672,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
     dh.addEventListener("pointerleave", () => { dc.setAttribute("hidden", ""); hideTip(); });
     hd.append(dc, dh);
   });
-  hd.append(s("text", { x: W, y: 14, "text-anchor": "end" }, `max ${number(dm)}×${r.kept < r.crossing ? ` (${number(ev.length)} kept)` : ""}`));
+  hd.append(s("text", { x: W, y: 14, "text-anchor": "end" }, `max ${number(dm)}×${r.kept < r.crossing || ev.length < r.kept ? ` (${number(ev.length)}/${number(r.crossing)} shown)` : ""}`));
   const pT = own ? tsdOf(fr, r) : null;
   let drawnTsd = null, hasMates = false, hasCutOther = false, hasRest = false, hasMate = false;
   if (pT) {
@@ -698,7 +710,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
           for (let j = 1; j < sp.length; j++) { if (inS(e.x(sp[j][0])) > end + 0.5) hasMates = true; end = Math.max(end, inS(e.x(sp[j][1] + 1))); }
           g.append(s("line", { x1: inS(least(ps.map(p => e.x(p[0])))), x2: inS(top(ps.map(p => e.x(p[1] + 1)))), y1: y, y2: y, class: "mates" }));
         }
-        const ownLabel = own ? HOST() : sD, otherLabel = own ? sD : HOST();
+        const ownLabel = own ? HOST() : sD, otherLabel = own ? sD : HOST(), gLabels = [];
         for (const p of ps) {
           const [a, b, bf, af, sd] = p, pt = q.cross ? (own ? q.donor : q.human).find(o => (own ? crossOf(p, o) : crossOf(o, p))) : null;
           const cB = pt && (own ? crossOf(p, pt).flank === "R" : crossDonorSide(pt, p) === "before"), cA = pt && !cB;
@@ -706,13 +718,14 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
           if (af > 4) { const x0 = inS(e.x(b + 1)), w = Math.max(0, inS(e.x(b + 1 + af)) - x0); if (w > 0) { if (cA) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cA ? oth : "rest"}` })); ln.hits.push({ kind: cA ? "cut-other" : "cut-rest", x0, x1: x0 + w, h: Math.max(6, bar / 2), bases: af, ownLabel, otherLabel, pair: q }); } }
           const x0 = inS(e.x(a)), x1 = inS(e.x(b + 1));
           const overlaps = ps.some(o => o !== p && x0 < inS(e.x(o[1] + 1)) - 1 && inS(e.x(o[0])) < x1 - 1);
-          readBar(g, { x0, x1, y, bar, genome: col, fill: fill(sd !== "-"), bases: b - a + 1 });
+          readBar(g, { x0, x1, y, bar, genome: col, fill: fill(sd !== "-"), bases: b - a + 1 }, gLabels);
           ln.hits.push({ kind: "bar", x0, x1: Math.max(x0 + 3, x1), h: bar, genome: col, part: p, bases: b - a + 1, overlaps, pair: q });
           if (q.group === "hybrid" && p === mainOf(ps)) {
             const px = sd === "-" ? e.x(a - (bf > 4 ? bf : 0)) - 8 : e.x(b + 1 + (af > 4 ? af : 0)) + 8;
             if (px > e.x0 + 4 && px < e.x1 - 4) { hasMate = true; g.append(s("path", { d: `M${px} ${y - 4}l4 4l-4 4l-4 -4z`, class: `mark ${oth}` })); ln.hits.push({ kind: "mate", x0: px - 5, x1: px + 5, h: 10, ownLabel, otherLabel, pair: q }); }
           }
         }
+        flushBarLabels(gLabels);
         svg.append(g);
       }
     });
@@ -781,7 +794,7 @@ function pairTable(reads, pairs) {
     { key: "donor", label: hasContig ? "Matches donor at" : `Matches ${donorShortLabel(reads.best?.donor_chrom ?? reads.donor, 22)} at`, wrap: true, render: pair => spans(pair.donor), value: pair => pair.donor[0]?.[0] ?? 0 },
     { key: "reach", label: "Reach (H / D)", numeric: true, render: reachPair, value: pair => reachOf(pair) ?? 0 },
     { key: "copies", label: "Copies", render: pair => number(pair.n ?? 1), value: pair => pair.n ?? 1 },
-    { key: "sure", label: "Unique", render: pair => (pair.sure ? "yes" : "no"), value: pair => (pair.sure ? 0 : 1) },
+    { key: "sure", label: "Unique", tip: "Maps to one host locus (MAPQ ≥ 20)", render: pair => (pair.sure ? "yes" : "no"), value: pair => (pair.sure ? 0 : 1) },
     { key: "weak", label: "Weak reason", wrap: true, render: pair => pair.weak || "", value: pair => pair.weak || "" },
   ], pairs, { id: "pairs", limit: 50, label: "The read pairs, one row each" });
 }

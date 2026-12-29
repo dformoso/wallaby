@@ -104,7 +104,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
         restStudies.length ? tipOn(h("span", { class: "muted small tipq", tabindex: "0" }, `+${number(restStudies.length)} more`), () => [...restStudies.slice(0, 15).map(st => `${st.study} (${number(st.count)})`), ...(restStudies.length > 15 ? [`…and ${number(restStudies.length - 15)} more`] : [])]) : null) : null,
       HAS_MODALITIES || HAS_SENTINEL ? h("div", { class: "mod-strip small" },
         HAS_MODALITIES ? MOD_ORDER.map(k => [k, SAMPLES.filter(s => (SAMPLE_MOD.get(s.name) ?? "bulk") === k).length]).filter(([, n]) => n > 0).map(([k, n]) => h("a", { class: "study-badge", href: address("samples", askOf(ofPage({ ...filter, mod: k }))) }, `${MOD_LABEL[k]} (${number(n)})`)) : null,
-        HAS_SENTINEL ? h("span", { class: "muted" }, `Background: ${number(SAMPLES.filter(s => s.sentinel).length)}/${number(SAMPLES.length)}`) : null) : null));
+        HAS_SENTINEL ? tipOn(h("span", { class: "muted tipq", tabindex: "0" }, `Background: ${number(SAMPLES.filter(s => s.sentinel).length)}/${number(SAMPLES.length)}`), "Samples screened for kitome / background species k-mers") : null) : null));
 }
 
 function viewSamples(route) {
@@ -148,10 +148,11 @@ function viewSamples(route) {
       h("a", { class: "chip", href: at(filter, k), "aria-current": statusQ === k ? "true" : undefined }, lbl, " ", h("small", null, number(n)))));
   const bars = [statusBar, sampleGroupChips(filter, at, "samples"), ageChips(filter, at, "samples"), modChips(filter, at, "samples"), ctxChips(filter, at, "samples")].filter(Boolean);
   root.append(h("div", { class: "filters" }, ...bars));
-  if (hasOrder || hasWave) root.append(h("p", { class: "small muted order-note" }, "Processing order: Wave 0 controls first → interleaved clonal, HiFi, ONT, and matched bulk WGS waves. Outlined green rows are processed."));
+  if (hasOrder || hasWave) root.append(h("p", { class: "small muted order-note" }, "Order: positive controls (Wave 0) → clonal, HiFi, ONT & matched bulk WGS waves."));
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
-  const orderOf = sample => (sample.order != null ? sample.order : SAMPLES.indexOf(sample) + 1);
+  const sampleIdx = new Map(SAMPLES.map((s, i) => [s, i]));
+  const orderOf = sample => (sample.order != null ? sample.order : (sampleIdx.get(sample) ?? 0) + 1);
   root.append(sortableTable([
     ...(hasOrder ? [{ key: "order", label: "#", numeric: true, render: sample => number(orderOf(sample)), value: sample => orderOf(sample) }] : []),
     ...(hasWave ? [{ key: "wave", label: "Wave", render: sample => (sample.wave ? h("small", { class: "dtag info" }, sample.wave) : "–"), value: sample => String(sample.wave || "~") }] : []),
@@ -159,7 +160,7 @@ function viewSamples(route) {
     ...(HAS_SAMPLE_GROUPS ? [{ key: "group", label: "Group", render: sample => sampleGroupTag(sample) ?? "–", value: sample => SAMPLE_GROUPS.findIndex(g => g.key === SAMPLE_GROUP.get(sample.name)) }] : []),
     ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: sample => formatAgeShort(SAMPLE_AGE.get(sample.name) ?? null), value: sample => SAMPLE_AGE.get(sample.name) ?? -1 }] : []),
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => (sample.study ? hTip(sample.study, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : "–"), value: sample => sample.study || "" }] : []),
-    { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: sample => (sample.sequenced === undefined ? "–" : tally({ ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
+    { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: sample => (sample.sequenced === undefined ? "–" : tallyLink(bySampleFiltered.get(sample.name)?.length ?? 0, { ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
     ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
     { key: "reach", label: rpmLabel(), numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => rpmPair(s)[0], value: s => rpmPair(s)[1] },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
@@ -279,7 +280,7 @@ function donorsHere(sample, filter) {
   rows.sort((a, b) => b.found - a.found || (b.reads?.per_million ?? 0) - (a.reads?.per_million ?? 0));
   return block("Donors in sample", { id: "donors-here" }, sortableTable([
     { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, { sample: sample.name }) }, donorShortLabel(row.contig.name, 36)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
-    { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tally({ tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
+    { key: "found", label: "Calls", numeric: true, tip: `Reads with no calls mean the donor is in the DNA without a ${HOST()} junction (episome, vector, or contamination).`, render: row => tallyLink(row.found, { tier: filter.tier, sample: sample.name, donor: [row.contig.name] }), value: row => row.found },
     { key: "reads", label: "Reads", numeric: true, render: row => readsCell(row.contig.name, sample.name), value: row => row.reads?.reads ?? 0 },
     { key: "rate", label: "RPM", numeric: true, tip: "Donor DNA in this sample (reads / million, depth-adjusted)", render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
   ], rows, { id: "donors-here-table", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));
@@ -306,7 +307,7 @@ function sampleTimeline(host, jobs) {
   const svg = s("svg", { class: "chart", width, height: 56, viewBox: `0 0 ${width} 56`, role: "img", "aria-label": `The steps of this sample in the run: ${jobs.map(job => `${job.job} took ${clock(job.end - job.start)}`).join(", ")}.` });
   for (const job of jobs) {
     const [name, fill, desc] = JOBS[jobKind(job)] ?? [job.job, "var(--quiet)", ""], from = x(job.start), bar = s("rect", { x: from, y: 8, width: Math.max(3, x(job.end) - from - 1), height: 20, rx: 3, fill, "fill-opacity": job.threads === 0 ? 0.5 : 1 });
-    tipOn(bar, () => [name, desc, `${clock(job.start)} to ${clock(job.end)}, took ${clock(job.end - job.start)}`, job.threads === 0 ? "uses no threads: it waits on the line" : plural(job.threads, "thread"), job.gb ? size(job.gb) : ""].filter(Boolean));
+    tipOn(bar, () => [name, desc, `${clock(job.start)} to ${clock(job.end)}, took ${clock(job.end - job.start)}`, job.threads === 0 ? "network I/O (0 CPU threads)" : plural(job.threads, "thread"), job.gb ? size(job.gb) : ""].filter(Boolean));
     svg.append(bar);
   }
   svg.append(s("line", { class: "axis", x1: 2, x2: width - 2, y1: 36, y2: 36 }));

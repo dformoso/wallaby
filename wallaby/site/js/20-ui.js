@@ -36,11 +36,13 @@ const LISTS = {
 const sizeOf = (list, filter) => LISTS[list].rows(filter).length; // the rows of any of these lists under a filter
 // A number of rows as a link to those rows. `words` is what stands beside the number, or a function that makes the whole text from it.
 // `at` keeps the reader on a page that shows the same list; `none` is what stands there when there is nothing, which is never a link.
-function tally(filter, words = "", { list = "insertions", at, none = "none", ...props } = {}) {
-  const found = sizeOf(list, filter);
+function tallyLink(found, filter, words = "", { list = "insertions", at, none = "none", ...props } = {}) {
   if (!found) return h("span", { class: "none" }, none);
   const text = typeof words === "function" ? words(found) : [bold(number(found)), words ? ` ${words}` : ""];
   return h("a", { href: (at ?? LISTS[list].href)(filter), "data-count": found, "data-list": list, ...props }, text);
+}
+function tally(filter, words = "", opts = {}) {
+  return tallyLink(sizeOf(opts.list ?? "insertions", filter), filter, words, opts);
 }
 const insertionWord = count => (count === 1 ? "putative insertion" : "putative insertions");
 const insertionTally = (filter, props) => tally(filter, found => [bold(number(found)), ` ${insertionWord(found)}`], props);

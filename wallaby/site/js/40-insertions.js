@@ -196,12 +196,12 @@ function t5Chips(filter, at = listHref) {
   if (!base.length && !f.t5) return null;
   const cur = curOf(f.t5), allKeys = T5_BUCKETS.map(b => b[0]), counts = new Map(allKeys.map(k => [k, 0]));
   for (const t of base) counts.set(t.v.t5Bucket, (counts.get(t.v.t5Bucket) ?? 0) + 1);
-  const heldCnt = base.filter(t => t.v.held > 0).length;
   const only5 = ts?.length === 1 && ts[0] === 5, rest5 = { ...rest, tier: "5" };
+  const heldCnt = f.caution && f.caution !== "held" ? count({ ...rest5, caution: "held" }) : base.filter(t => t.v.held > 0).length;
   return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Block reason" },
     h("span", { class: "label" }, "Block reason"),
     chip("All blocked", { href: at(rest5), count: base.length, current: only5 && !f.t5 && f.caution !== "held", key: "t5-", val: "", exactCount: true }),
-    T5_BUCKETS.map(([k, lbl, tip]) => mChip(lbl, "t5", k, cur, rest, at, counts.get(k) ?? 0, { tip }, allKeys)),
+    T5_BUCKETS.map(([k, lbl, tip]) => mChip(lbl, "t5", k, cur, rest5, at, counts.get(k) ?? 0, { tip }, allKeys)),
     heldCnt ? chip("Held (T1–2)", { href: at({ ...rest5, caution: f.caution === "held" ? "" : "held" }), count: heldCnt, current: only5 && f.caution === "held", key: "t5-held", val: "held", tip: "Pre-gate Tier 1–2 calls lowered to Tier 5 (reads kept)", exactCount: f.caution !== "held" }) : null);
 }
 function kindChips(filter, at = listHref, list = "insertions") {

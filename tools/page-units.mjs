@@ -2932,11 +2932,11 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(teSvg.findAll(n => n.attrs.class === "strong te-body-lbl")[0].textContent.length <= 36);
     assert.equal(dom.methCard({ n_span: 2, n_cpg: 10, host_pct: 60, ins_pct: 55, ok: true }).findAll(n => n.attrs.class === "meth-row").length, 2);
     assert.ok(dom.assemblyCard({ id: 1, chr: "chr1", start: 100, source: "assembled", assembly: { tsd_bp: -25 } }).textContent.includes("25 bp del"));
-    // [V8] appendLongReads reserves 20px for dx label when full === width
+    // [V8 / L2-11] appendLongReads reserves 44px for duplex label regardless of copiesColumn (width vs full)
     const lrG = new FakeNode("div");
-    dom.appendLongReads(lrG, { longReads: [["lr1", 1000, [0, 300, "+"], [300, 700, "+", 0], [700, 1000, "+"], 1, "5555"]] }, 400, 400);
-    const dxText = lrG.findAll(n => n.tag === "text" && n.textContent === "dx")[0];
-    assert.ok(dxText && lrG.findAll(n => n.tag === "rect").every(r => Number(r.attrs.x) + Number(r.attrs.width) <= 375), "hR bar must not collide with dx");
+    dom.appendLongReads(lrG, { longReads: [["lr1", 1000, [0, 300, "+"], [300, 700, "+", 0], [700, 1000, "+"], 1, "5555"]] }, 360, 400);
+    const dxText = lrG.findAll(n => n.tag === "text" && n.textContent === "duplex")[0];
+    assert.ok(dxText && lrG.findAll(n => n.tag === "rect").every(r => Number(r.attrs.x) + Number(r.attrs.width) <= 355), "hR bar must not collide with duplex");
     // [V10] genesUnder sees wrapped circular gene piece
     const wrapSvg = dom.genesUnder([{ from: 1, to: 100, x0: 0, x1: 200, x: b => (b - 1) * 2 }], [{ name: "LMP-2A", start: 160000, end: 170000, pieces: [[160000, 165000], [1, 50]] }], 200, { own: false });
     assert.ok(wrapSvg && wrapSvg.textContent.includes("LMP-2A"));
@@ -5316,7 +5316,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, mechBadge, resolveTeFp, viewAgeing, viewInsertions, viewDonor, viewRun, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5438,6 +5438,75 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.redrawAll();
     const pctText = rc.findAll(n => n.tag === "text" && n.textContent === "100%")[0];
     assert.equal(pctText?.style?.fill, "var(--bg)", "evidence Gantt % text uses var(--bg) contrast");
+  });
+
+  runL1("Loop 2 UI/check/reads/methods/clarity regressions (L2-5, L2-7..L2-12, L2-19..L2-20)", () => {
+    const checkSrc = readFileSync(join(root, "wallaby/site/js/90-check.js"), "utf8");
+    assert.ok(checkSrc.includes("t5: transfer.v?.t5Bucket") && checkSrc.includes("csvMatches(raw.t5, f.t5)"), "L2-5: 90-check.js filters t5 bucket");
+    const cssSrc = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.match(cssSrc, /\.seg\s*\{[^}]*flex-wrap:\s*wrap/, "L2-8: .seg wraps on narrow screens");
+    assert.match(cssSrc, /\.rgraph\s*>\s*svg\.lr-rows\s*\{\s*background:\s*var\(--bg\)/, "L2-11: .lr-rows masks short-read backdrop");
+    assert.match(cssSrc, /\.dtag:is\(\.sg-ctl-cell[^}]*color-mix\(in srgb,var\(--sg\) 72%,#fff\)/, "L2-9: dark .dtag.sg-* lightened for WCAG AA");
+    const seqSrc = readFileSync(join(root, "wallaby/site/js/47-sequence.js"), "utf8");
+    assert.ok(seqSrc.includes("gray N = masked") && !seqSrc.includes("tinted = repeat"), "L2-20: sequence footer says gray N = masked");
+    const chSrc = readFileSync(join(root, "wallaby/site/js/30-charts.js"), "utf8");
+    assert.ok(chSrc.includes(", 12, 24)"), "L2-19: matrixChart fit clamps square >= 12px");
+
+    const contigs = [
+      { name: "hiv1", label: "HIV-1", kind: "virus", length: 9719 },
+      { name: "fe1", label: "DF000006774", kind: "foreign_euk_te", length: 2000 },
+    ];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "hiv1", genes: "TP53", where: "intron", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 4 }), virus: "hiv1", fragments: 1, split: 0, discordant: 1, breakpoint: null, joins: [], samples: ["S1"], n_samples: 1 },
+        { ...engineCall(3, { tier: 5, held: 1, flags: [flag("short_overhang", "short")] }), virus: "fe1", samples: ["S1"], n_samples: 1 },
+        { ...engineCall(4, { tier: 5, held: 2, flags: [flag("donor_absent", "no donor")] }), virus: "fe1", samples: ["S1"], n_samples: 1 },
+      ]),
+      meta: { tier_schema: 5, annotated: true, finished: true },
+      donor: { name: "screen_v5", length: 12000, genes: [], contigs },
+      samples: [{ name: "S1", stage: "done", sequenced: 1e6 }],
+    });
+    // L2-5: drawGeneDonorHeatmap puts data-count on .hm-pill link, NOT on donor label link ("HIV-1")
+    const hmHost = new StrictN("div");
+    l1.drawGeneDonorHeatmap(hmHost, l1.tidy({ tier: "all" }), l1.TRANSFERS, () => {}, { preview: false, state: { donorMode: "donor", donorLimit: 10, geneLimit: "20" } });
+    const hivMain = hmHost.findAll(n => n.tag === "a" && n.attrs.class === "main" && n.textContent.includes("HIV-1"))[0];
+    const hivPill = hmHost.findAll(n => n.tag === "a" && n.attrs.class === "hm-pill" && n.attrs["data-count"] === "2")[0];
+    assert.ok(hivMain && hivMain.attrs["data-count"] == null, "L2-5: donor label link omits data-count");
+    assert.ok(hivPill && hivPill.textContent === "2", "L2-5: .hm-pill carries numeric data-count");
+
+    // L2-7: t5Chips Held count matches destination under caution=short_overhang, and bucket links set tier=5 under tier=all
+    const bcFilt = l1.t5Chips({ tier: "5", caution: "short_overhang" });
+    const heldChip = bcFilt.findAll(n => n.tag === "a" && n.attrs["data-key"] === "t5-held")[0];
+    assert.equal(heldChip?.attrs?.["data-count"], "2", "L2-7: Held (T1-2) count matches tier=5&caution=held destination (2), not filtered 1");
+    const bcAll = l1.t5Chips({ tier: "all" });
+    for (const k of ["decoy", "compartment", "artifact", "proof"]) {
+      const a = bcAll.findAll(n => n.tag === "a" && n.attrs["data-key"] === `t5-${k}`)[0];
+      if (a) assert.match(a.attrs.href, /tier=5(?=&|$)/, `L2-7: t5-${k} links to tier=5 under tier=all`);
+    }
+
+    // L2-9: Gantt archive/recipient use light-dark(#fff,#191919) and index uses light-dark(#191919,#fff)
+    const rc = l1.runCharts(
+      [{ t: 0, cpu: 50 }, { t: 1000, cpu: 50 }],
+      [
+        { job: "archive", sample: "S1", start: 0, end: 500, threads: 4 },
+        { job: "index", sample: "", start: 500, end: 1000, threads: 4 },
+      ],
+    );
+    for (const n of rc.findAll(() => true)) n.isConnected = true;
+    l1.redrawAll();
+    const ganttFills = rc.findAll(n => n.tag === "text" && n.textContent === "100%").map(n => n.style?.fill);
+    assert.ok(ganttFills.includes("light-dark(#fff,#191919)") && ganttFills.includes("light-dark(#191919,#fff)"), `L2-9: unexpected Gantt fills: ${JSON.stringify(ganttFills)}`);
+
+    // L2-20: Tier 4 pluralization ("1 pair", not "1 pairs")
+    const t4 = l1.TRANSFERS.find(t => t.id === 2);
+    const why4 = l1.verdictWhy(t4);
+    assert.ok(why4.includes("1 pair;") && !why4.includes("1 pairs"), `L2-20: Tier 4 plural bug: ${why4}`);
+
+    // L2-12: #/methods updated screen_v5, 29.29%, index_hop_veto, no A1/B1/PRJNA1206464 dev leaks
+    const helpTxt = l1.viewHelp({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(helpTxt.includes("3-layer non-viral firewall (screen_v5)") && helpTxt.includes("29.29% intergenic"), "L2-12: updated Methods content");
+    assert.ok(!helpTxt.includes("A1 Score") && !helpTxt.includes("PRJNA1206464") && !helpTxt.includes("29.30%"), "L2-12: removed dev IDs and rounding error");
   });
 }
 

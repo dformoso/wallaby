@@ -46,7 +46,7 @@ function donorTrack(host, o = {}) {
       });
       if (two) svg.append(s("text", { x: left + 2, y: direction < 0 ? y + 11 : mid + half - 2 }, names[group]));
     }
-    svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: mid, y2: mid }), two ? "" : s("text", { x: left + 2, y: y - 8 }, "joins"));
+    svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: mid, y2: mid }), two ? "" : s("text", { x: left + 2, y: y - 8 }, `joins / ${distance(size)} bin`));
     for (const value of unique([0, peak])) {
       if (!two || value) {
         svg.append(s("text", { x: left - 6, y: mid - value * scale + 4, "text-anchor": "end", class: "num" }, String(value)));
@@ -92,7 +92,7 @@ function donorTrack(host, o = {}) {
     svg.append(s("path", { d: `M${x(bin / 2)} ${y + tall}L${line}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y + tall}Z`, fill: "var(--donor)", "fill-opacity": 0.18 }),
       s("path", { d: `M${line}`, fill: "none", stroke: "var(--donor)", "stroke-width": 1.75, "stroke-linejoin": "round" }),
       s("line", { class: "axis", x1: left, x2: width - right, y1: y + tall, y2: y + tall }),
-      s("text", { x: left - 6, y: y + 10, "text-anchor": "end", class: "num" }, compact(peak)), s("text", { x: left - 6, y: y + tall + 3, "text-anchor": "end", class: "num" }, "0"));
+      s("text", { x: left - 6, y: y + 10, "text-anchor": "end", class: "num" }, `${compact(peak)}×`), s("text", { x: left - 6, y: y + tall + 3, "text-anchor": "end", class: "num" }, "0"));
     svg.append(s("text", { x: left + 2, y: y + 10 }, o.depthLabel ?? "depth"));
     const dCursor = s("line", { class: "depth-cursor", x1: left, x2: left, y1: y, y2: y + tall, hidden: "" });
     const dHit = s("rect", { class: "depth-hit", x: left, y, width: Math.max(1, plot), height: tall, fill: "transparent" });
@@ -196,6 +196,24 @@ function donorTable(junctions) {
 
 // ---------- The genes round one insertion ----------
 
+function drawGeneModel(parent, model, x, y, { low = -Infinity, high = Infinity, stroke = 1.5, first = 14, step = 26, pad = 8, exonCls = "" } = {}) {
+  const inside = base => clamp(base, low, high), x0 = x(inside(model.start)), x1 = x(inside(model.end));
+  parent.append(s("line", { x1: x0, x2: x1, y1: y, y2: y, stroke: "var(--ink-3)", "stroke-width": stroke }));
+  const arrow = model.strand === "-" ? -1 : model.strand === "+" ? 1 : 0;
+  if (arrow) {
+    let path = "";
+    for (let at2 = x0 + first; at2 < x1 - pad; at2 += step) path += `M${at2 - arrow * 3} ${y - 3.5}L${at2 + arrow * 2} ${y}L${at2 - arrow * 3} ${y + 3.5}`;
+    if (path) parent.append(s("path", { d: path, fill: "none", stroke: "var(--ink-3)", "stroke-width": 1.3 }));
+  }
+  const ex = exonCls ? { class: exonCls } : {};
+  for (const [a, b] of model.exons ?? []) {
+    if (b < low || a > high) continue;
+    parent.append(s("rect", { ...ex, x: x(inside(a)), y: y - 7, width: Math.max(2, x(inside(b)) - x(inside(a))), height: 14, rx: 2, fill: "var(--ink-2)" }));
+  }
+  if (!model.exons?.length) parent.append(s("rect", { ...ex, x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
+  return { x0, x1, arrow };
+}
+
 function geneStrip(host, transfer, zoomed = false) {
   host.replaceChildren();
   const models = transfer.gene_models ?? [], at = transfer.v.at;
@@ -219,21 +237,9 @@ function geneStrip(host, transfer, zoomed = false) {
   svg.append(s("line", { x1: px, x2: px, y1: top0 - 14, y2: baseline, stroke: "var(--ink)", "stroke-width": 2 }));
   models.forEach((model, lane) => {
     const y = top0 + lane * laneHeight + 22, startsIn = model.start >= low, endsIn = model.end <= high;
-    const x0 = x(inside(model.start)), x1 = x(inside(model.end));
     const link = s("a", { class: "gene-link", href: geneHref(model.name, { tier: MAIN?.includes(transfer.v.tier) ? "" : "all" }) });
-    link.append(s("rect", { x: x0, y: y - 24, width: Math.max(24, x1 - x0), height: 34, fill: "transparent" }));
-    link.append(s("line", { x1: x0, x2: x1, y1: y, y2: y, stroke: "var(--ink-3)", "stroke-width": 1.5 }));
-    const arrow = model.strand === "-" ? -1 : model.strand === "+" ? 1 : 0;
-    if (arrow) {
-      let path = "";
-      for (let at2 = x0 + 14; at2 < x1 - 8; at2 += 26) path += `M${at2 - arrow * 3} ${y - 3.5}L${at2 + arrow * 2} ${y}L${at2 - arrow * 3} ${y + 3.5}`;
-      link.append(s("path", { d: path, fill: "none", stroke: "var(--ink-3)", "stroke-width": 1.3 }));
-    }
-    for (const [a, b] of model.exons ?? []) {
-      if (b < low || a > high) continue;
-      link.append(s("rect", { x: x(inside(a)), y: y - 7, width: Math.max(2, x(inside(b)) - x(inside(a))), height: 14, rx: 2, fill: "var(--ink-2)" }));
-    }
-    if (!model.exons?.length) link.append(s("rect", { x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
+    link.append(s("rect", { x: x(inside(model.start)), y: y - 24, width: Math.max(24, x(inside(model.end)) - x(inside(model.start))), height: 34, fill: "transparent" }));
+    const { x0, arrow } = drawGeneModel(link, model, x, y, { low, high });
     const label = `${model.name} ${arrow < 0 ? "←" : arrow > 0 ? "→" : ""}${!startsIn || !endsIn ? " …" : ""}`;
     link.append(s("text", { x: clamp(x0, left, Math.max(left, width - right - label.length * 6.4)), y: y - 14, class: "strong halo" }, label));
     tipOn(link, () => geneHoverLines(model.name));
@@ -282,22 +288,8 @@ function geneLollipop(host, sym, transfers) {
   const svg = s("svg", { class: "chart gene-lollipop", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": `${plural(transfers.length, "insertion")} along ${sym} on ${chr}. Arrow keys step between marks, Enter opens one.` });
 
   // Gene backbone + strand + exons
-  if (model) {
-    const x0 = x(model.start), x1 = x(model.end);
-    svg.append(s("line", { x1: x0, x2: x1, y1: baseY, y2: baseY, stroke: "var(--ink-3)", "stroke-width": 2 }));
-    const arrow = model.strand === "-" ? -1 : model.strand === "+" ? 1 : 0;
-    if (arrow) {
-      let path = "";
-      for (let at2 = x0 + 18; at2 < x1 - 10; at2 += 28) path += `M${at2 - arrow * 3} ${baseY - 3.5}L${at2 + arrow * 2} ${baseY}L${at2 - arrow * 3} ${baseY + 3.5}`;
-      if (path) svg.append(s("path", { d: path, fill: "none", stroke: "var(--ink-3)", "stroke-width": 1.3 }));
-    }
-    for (const [a, b] of model.exons ?? []) {
-      svg.append(s("rect", { class: "lp-exon", x: x(a), y: baseY - 7, width: Math.max(2, x(b) - x(a)), height: 14, rx: 2, fill: "var(--ink-2)" }));
-    }
-    if (!model.exons?.length) svg.append(s("rect", { class: "lp-exon", x: x0, y: baseY - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
-  } else {
-    svg.append(s("line", { x1: left, x2: width - right, y1: baseY, y2: baseY, stroke: "var(--line-2)", "stroke-width": 4 }));
-  }
+  if (model) drawGeneModel(svg, model, x, baseY, { stroke: 2, first: 18, step: 28, pad: 10, exonCls: "lp-exon" });
+  else svg.append(s("line", { x1: left, x2: width - right, y1: baseY, y2: baseY, stroke: "var(--line-2)", "stroke-width": 4 }));
 
   // Lollipop stems & dots (draw weaker tiers first so Tier 1–2 sit on top)
   const maxS = Math.max(1, top(transfers.map(t => t.v.nsamples)));

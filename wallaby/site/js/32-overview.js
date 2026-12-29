@@ -262,14 +262,14 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
   ] : [h("th", { scope: "col", class: "hm-col", "data-col": 0 }, h("span", { class: "hm-rot" }, "All insertions"), h("small", { class: "hm-tot" }, number(rows.length)))];
 
   const bodyRows = shownRows.map(row => {
-    const rf = rfOf(filter, row), tot = count(rf), rm = matrix.get(row.key);
-    const rLink = tipOn(h("a", { class: "main", href: listHref(rf), "data-count": tot, "data-list": "insertions" }, short(row.label, 20)), () => (row.isFamily ? familyHoverLines(row.label, "", [...row.members], [plural(tot, "insertion")]) : [...donorHoverLines(row.contig.name), plural(tot, "insertion")]));
+    const rf = rfOf(filter, row), tot = count(rf), rm = matrix.get(row.key), href = listHref(rf);
+    const rLink = tipOn(h("a", { class: "main", href }, short(row.label, 20)), () => (row.isFamily ? familyHoverLines(row.label, "", [...row.members], [plural(tot, "insertion")]) : [...donorHoverLines(row.contig.name), plural(tot, "insertion")]));
     const cells = ANNOTATED ? [
       ...shownGenes.map((g, ci) => tdCell(ci, rm?.get(g.gene), rfOf({ ...filter, gene: g.gene }, row), row, g.gene)),
       ...(interN ? [tdCell(shownGenes.length, interByRow.get(row.key), rfOf(interFilter, row), row, "Between genes", " hm-inter-col")] : []),
       ...(restGenes.length ? [tdMuted(shownGenes.length + (interN ? 1 : 0), restGeneByRow.get(row.key) ?? 0, `${plural(restGeneByRow.get(row.key) ?? 0, "insertion")} in the other ${number(restGenes.length)} genes`, " hm-rollup-col")] : []),
-    ] : [h("td", { class: "hm-td", "data-col": 0 }, h("a", { class: "hm-cell", href: listHref(rf), "data-count": tot, "data-list": "insertions", style: { "--hm-bg": geneHeatFill(tot, 2, Math.max(1, rows.length)).bg, "--hm-fg": geneHeatFill(tot, 2, Math.max(1, rows.length)).fg } }, number(tot)))];
-    return h("tr", null, h("th", { scope: "row", class: "hm-row" }, h("span", { class: "hm-r" }, kindDot(row.kind), rLink, " ", h("small", { class: "hm-pill" }, number(tot)))), cells);
+    ] : [h("td", { class: "hm-td", "data-col": 0 }, h("a", { class: "hm-cell", href, "data-count": tot, "data-list": "insertions", style: { "--hm-bg": geneHeatFill(tot, 2, Math.max(1, rows.length)).bg, "--hm-fg": geneHeatFill(tot, 2, Math.max(1, rows.length)).fg } }, number(tot)))];
+    return h("tr", null, h("th", { scope: "row", class: "hm-row" }, h("span", { class: "hm-r" }, kindDot(row.kind), rLink, " ", h("a", { class: "hm-pill", href, "data-count": tot, "data-list": "insertions" }, number(tot)))), cells);
   });
 
   if (restRows.length) {

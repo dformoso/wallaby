@@ -31,9 +31,7 @@ function readsStatusTag(tr) {
 
 function verdict(transfer) {
   const v = transfer.v, { point } = v, host = HOST(), label = donorLabel(point?.donor_chrom ?? v.donor), spot = spotText(transfer), where = spot ? ` (${spot})` : "", say_ = [];
-  const countsText = point?.donor != null
-    ? ([v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`)
-    : `${number(v.chimeric)} split, ${number(v.hybrid)} hybrid`;
+  const countsText = [v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`;
   const rEnds = resolvedEndsOf(v.joins, point);
   const endsText = point?.donor != null ? (rEnds.count === 2 || transfer.both_flanks ? " · 2 ends" : " · 1 end") : "";
   const samplesText = SAMPLES.length > 1 && v.nsamples > 1 ? ` · ${number(v.nsamples)} samples` : "";
@@ -67,7 +65,7 @@ function verdictWhy(t) {
   if (v.tier === 1) return t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning long reads` : t.both_flanks ? `Both ends (${number(f)} frags, ${plural(p, "pair")}) + TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`} ✓` : `1 end (${number(f)} frags, ${plural(p, "pair")})`;
   if (v.tier === 2) return t.meth?.n_span === 1 ? "1-mol verified HiFi/duplex long read (6-gate)" : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — needs long reads to confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — no split join` : t.both_flanks ? `Both ends (${number(f)} frags, ${plural(p, "pair")}) — needs TSD + ends or ≥2 long reads for Tier 1` : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")}) — needs both ends + TSD or ≥2 long reads for Tier 1`;
   if (v.tier === 3) return v.held > 0 ? `Lowered from ${tierInfo(v.held).label} by gate below` : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — caps at Tier 3 until long reads confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — needs a proven split join for Tier 2` : `Incomplete (${number(f)} frags, ${number(sp)} split, ${number(p)} pairs) — needs ≥${number(hi)} frags + ≥2 pairs or both ends for Tier 2`;
-  if (v.tier === 4) return !v.significant ? `Clean call within random noise (E ≥ ${ALPHA})` : `Clean low support (${number(f)} frags, ${number(p)} pairs; needs ≥${number(lo)} frags or ≥${number(lo + 2)} pairs for Tier 3)`;
+  if (v.tier === 4) return !v.significant ? `Clean call within random noise (E ≥ ${ALPHA})` : `Clean low support (${number(f)} frags, ${plural(p, "pair")}; needs ≥${number(lo)} frags or ≥${number(lo + 2)} pairs for Tier 3)`;
   const cs = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([code]) => cautionWord(code));
   const bkt = T5_BUCKETS.find(b => b[0] === v.t5Bucket)?.[1] ?? "Blocked";
   return `${bkt}${v.held > 0 ? ` (lowered from ${tierInfo(v.held).label})` : ""}${cs.length ? ` — ${listOf(cs, 3)}` : ""}`;
@@ -160,12 +158,12 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     const segs = cT ? [["strong chimeric", sCh, "rs-chim"], ["strong hybrid/other", sO, "rs-hyb"], ["PCR copies", sD, "rs-dup"], ["weak pairs", fP, "rs-weak"]].filter(([, n]) => n > 0) : [];
     const rsBar = segs.length ? tipOn(h("div", { class: "rs-bar", "aria-hidden": "true" }, segs.map(([, n, c]) => h("i", { class: c, style: { width: `${(n / cT * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...segs.map(([l, n]) => `${l}: ${number(n)} (${percent(n / cT)})`)]) : null;
     const cP = [
-      tipOn(h("span", { tabindex: "0" }, bold(mrg > 0 || r.pairs.length > 1 ? `${number(dist)} distinct` : plural(dist, "read pair"))), [plural(r.pairs.length, "stored pair"), mrg > 0 ? `${plural(mrg, "identical PCR copy", "identical PCR copies")} ${cN}` : "All stored pairs are distinct"]),
+      tipOn(h("span", { tabindex: "0" }, bold(mrg > 0 || r.pairs.length > 1 ? `${number(dist)} distinct pairs` : plural(dist, "read pair"))), [plural(r.pairs.length, "stored pair"), mrg > 0 ? `${plural(mrg, "identical PCR copy", "identical PCR copies")} ${cN}` : "All stored pairs are distinct"]),
       mrg > 0 ? tipQ(`${plural(mrg, "copy", "copies")}${!stl ? " (expanded)" : stl < mrg ? ` (${number(stl)} merged)` : ""}`, `Identical PCR copies ${cN}. ${stl ? "Click ×N or Expand copies to show each." : "Click Merge copies to collapse."}`) : null,
       !str.length ? "0 strong" : null,
       fP ? (tbl ? tipQ(plural(fP, "weak read"), "Marked in the Weak reason column below.")
         : tipOn(h("a", { class: `weak-toggle${open ? " on" : ""}`, href: href({ weak: open ? "hide" : "show" }), "aria-expanded": String(open), "data-key": "weak" },
-          `${plural(fP, "weak read")} ${open ? "shown · Hide" : "hidden · Show"}`), "Fits other places, <35 bp match, or off-join. Click to toggle.")) : null,
+          `${plural(fP, "weak read")} ${open ? "shown · Hide" : "hidden · Show"}`), "Ambiguous locus, <35 bp match, or outside join window. Click to toggle.")) : null,
     ].filter(Boolean);
     host.prepend(...[h("p", { class: "rcount" }, cP.flatMap((p, i) => (i ? ["·", p] : [p]))), rsBar].filter(Boolean));
     const btns = [], dr = new Set(pairs), lf = ranked.filter(i => !dr.has(i));
@@ -313,9 +311,10 @@ function teFingerprintDiagram(fp, ctx) {
 
 function methCard(meth) {
   if (!meth) return null;
-  const tag = meth.cgi_masked ? ["CGI-masked", "muted"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : ["Insufficient CpG", "muted"];
+  const tag = meth.cgi_masked ? ["CGI-masked", "muted", "Overlaps CpG island (normally unmethylated)"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : ["Insufficient CpG", "muted"];
+  const tagEl = h("small", { class: `dtag ${tag[1]}`, ...(tag[2] ? { tabindex: "0" } : {}) }, tag[0]);
   const bar = (lbl, pct, cls) => h("div", { class: "meth-row" }, h("span", { class: "meth-lbl" }, lbl), h("span", { class: "meth-track", "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span", { class: "meth-val" }, pct != null ? `${fixed(pct, 1)}%` : "n/a"));
-  return block("Long-read 5mC methylation", { id: "meth-card", hint: [h("small", { class: `dtag ${tag[1]}` }, tag[0]), ` · ${number(meth.n_cpg ?? 0)} CpG · ${number(meth.n_span ?? 0)} spanning (${number(meth.n_duplex ?? 0)} duplex, ${number(meth.n_simplex_q20 ?? 0)} Q20+)`] },
+  return block("Long-read 5mC methylation", { id: "meth-card", hint: [tag[2] ? tipOn(tagEl, tag[2]) : tagEl, ` · ${number(meth.n_cpg ?? 0)} CpG · ${number(meth.n_span ?? 0)} spanning (${number(meth.n_duplex ?? 0)} duplex, ${number(meth.n_simplex_q20 ?? 0)} Q20+ simplex)`] },
     h("div", { class: "meth-bars", role: "img", "aria-label": `5mC methylation: host ${meth.host_pct ?? "n/a"}%, insert ${meth.ins_pct ?? "n/a"}%` },
       bar("Host flanks", meth.host_pct, "human"), bar("Inserted DNA", meth.ins_pct, "donor")));
 }
@@ -323,14 +322,15 @@ function assemblyCard(transfer) {
   const asm = transfer.assembly;
   if (transfer.source !== "assembled" && !asm) return null;
   const cls = asm?.classification, seq = asm?.contig_seq || "", fasta = seq ? `>wallaby_${transfer.id}_${transfer.chr}_${transfer.start}\n${seq}` : "";
+  const modeLbl = ({ two_flank_stubs: "Flank stubs", mate_bridged: "Mate-bridged", merged: "Merged" })[asm?.assembly_mode] ?? String(asm?.assembly_mode ?? "").replaceAll("_", " ");
   return block("Ref-free assembled contig", { id: "assembly-card", hint: cls?.top_hit ? `MMseqs2: ${cls.top_hit}` : "Unclassified overhang contig", actions: fasta ? h("button", { class: "btn quiet", type: "button", onclick: () => copyText(fasta, "Contig FASTA copied") }, icon("copy"), "Copy FASTA") : null },
     facts([
-      asm?.assembly_mode ? { label: "Assembly mode", value: String(asm.assembly_mode).replaceAll("_", " "), note: asm.merged ? "merged" : "flank stubs" } : null,
+      asm?.assembly_mode ? { label: "Assembly mode", value: modeLbl, note: asm.merged ? "merged" : "flank stubs" } : null,
       asm?.contig_len ? { label: "Contig length", value: `${number(asm.contig_len)} bp` } : null,
       asm?.tsd_bp != null ? { label: "TSD / overhang", value: asm.tsd_bp < 0 ? `${number(-asm.tsd_bp)} bp del` : `${number(asm.tsd_bp)} bp` } : null,
       asm?.max_depth ? { label: "Depth / consensus", value: `${number(asm.max_depth)}×`, note: [asm.mean_agreement != null ? `${Math.round(asm.mean_agreement * 100)}% agreement` : "", asm.low_complexity ? "low complexity" : ""].filter(Boolean).join(" · ") } : null,
-      cls?.top_hit ? { label: "Top match", value: cls.top_hit, note: `${cls.source ?? "mmseqs2"}${cls.pident != null ? ` · ${fixed(cls.pident, 1)}% id` : ""}${cls.tstart != null && cls.tend != null ? ` · ${number(cls.tstart)}–${number(cls.tend)}` : ""}` } : { label: "Classification", value: "Novel / unclassified" },
-      cls?.evalue != null ? { label: "E-value / bits", value: Number(cls.evalue).toExponential(1), note: cls.bits != null ? `${number(cls.bits)} bits` : "" } : null,
+      cls?.top_hit ? { label: "Top match", value: cls.top_hit, note: `${cls.source ?? "mmseqs2"}${cls.pident != null ? ` · ${fixed(cls.pident, 1)}% identity` : ""}${cls.tstart != null && cls.tend != null ? ` · pos ${number(cls.tstart)}–${number(cls.tend)}` : ""}` } : { label: "Classification", value: "Novel / unclassified" },
+      cls?.evalue != null ? { label: "E-value / bitscore", value: Number(cls.evalue).toExponential(1), note: cls.bits != null ? `${number(cls.bits)} bits` : "" } : null,
     ]),
     seq ? h("pre", { class: "asm-seq" }, seq) : null);
 }
@@ -380,7 +380,7 @@ function viewInsertion(route) {
     { label: "Support", value: plural(v.fragments, "distinct fragment"), note: sup },
     tr.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
       : tr.human_repeat ? { label: "Repeat context", value: `${tr.human_repeat.inside ? "Inside" : `${number(tr.human_repeat.distance)} bp from`} ${tr.human_repeat.family}`, note: tr.human_repeat.name } : null,
-    (ch || nr) ? { label: "Chance & noise", value: ch || `${nr} stray`, note: ch ? [v.significant ? `below α = ${ALPHA}` : `within chance (α = ${ALPHA})`, nr ? `sample noise: ${nr} stray` : ""].filter(Boolean).join(" · ") : "sample noise (stray donor fragments)" } : null,
+    (ch || nr) ? { label: "Chance & noise", value: ch || `${nr} stray fragments`, note: ch ? [v.significant ? `below α = ${ALPHA}` : `within chance (α = ${ALPHA})`, nr ? `${nr} stray fragments` : ""].filter(Boolean).join(" · ") : "sample noise (stray donor fragments)" } : null,
     fL.length ? { label: "Also matches", value: h("span", null, fL.slice(0, 2).map(([k, n]) => (n > 1 ? `${k} (×${number(n)})` : k)).join(", "), " ", h("button", { class: "link", type: "button", onclick: () => showFold("donors-here") }, fMore ? `+${number(fMore)} ↓` : "↓")) } : null,
     tr.hic?.cis_confirmed ? { label: "Orthogonal proof", value: "cis Hi-C confirmed", note: `cis ${number(tr.hic.cis_contacts)} vs trans ${number(tr.hic.trans_contacts)} (${tr.hic.ratio}×)` } : null,
   ]);
@@ -397,6 +397,7 @@ function viewInsertion(route) {
   const tP = fp?.termini_ok === false && fp.left_at_end != null && fp.right_at_end != null && fp.left_at_end !== fp.right_at_end;
   const exN = (fp?.notes ?? []).map(n => (fp?.terminal === "polyA" ? n.replace(/TIR\/LTR terminus/g, "5'/3' end") : n)).filter(n => !/^Join lies inside/.test(n));
   const oF = (t, fn, o) => fold(t, fn, { ...o, open: true });
+  const fpLbl = ({ canonical_transposition: "TSD + ends", canonical_vector: "Vector + TSD", terminus_matched: "End matched", vector_end: "Vector end", internal_fragment: "Internal", viral_integration: "Viral integration", non_terminal: "No TE ends", unresolved: "Unresolved" })[fp?.verdict] ?? String(fp?.verdict || "").replaceAll("_", " ");
   const teFold = sT ? oF("Insertion scar (TSD & termini)", () => {
     const lO = fp.left_at_end, rO = fp.right_at_end, ob2 = fp.observed_tsd_bp, un = lO == null || rO == null, t = fp.terminal;
     const [lc, lt, lm] = /^canonical_/.test(fp.verdict ?? "") ? ["ok", "Full scar", "Both tips + TSD matched."] : fp.termini_ok ? ["ok", "End matched", `≤15 bp of tip${ob2 == null ? "; need other end for TSD." : "."}`] : tP ? ["warn", "1 end, 1 internal", "One tip; other >15 bp inside."] : lO === false || rO === false ? ["warn", "Internal break", `>15 bp inside body${un ? "; unresolved = no split read yet, no TSD." : "."}`] : ["muted", "Unresolved", "No split read yet; TSD unknown."];
@@ -406,7 +407,7 @@ function viewInsertion(route) {
       teFingerprintDiagram(fp, { left: l, right: r, length: tL, chr: tr.chr, orientation: l?.orientation ?? r?.orientation ?? v.orientation }),
       h("div", { class: "tablewrap" }, h("table", { class: "te-rows" }, h("tbody", null, rw("Left (L)", br(lO, "left", l)), rw("Right (R)", br(rO, "right", r)), exN.length ? rw("Notes", exN.join(" ")) : null))),
       !sD ? h("p", { class: "note" }, h("a", { href: donorHref(cg?.name ?? v.donor, { at: l?.donor ?? r?.donor, site: tr.id }) }, `All ${cg?.label ?? sL} joins & sequence →`)) : null);
-  }, { id: "te-fp", hint: tP ? "1 end matched, 1 internal" : String(fp.verdict || "").replaceAll("_", " ") }) : null;
+  }, { id: "te-fp", hint: tP ? "1 end matched, 1 internal" : fpLbl }) : null;
   const lT = sG && sD ? "Host & donor location" : sG ? "Host location" : sD ? "Donor location" : "Nearby insertions";
   const lH = [sG ? spotText(tr) : "", sD ? (v.joinText ? `${sL} ${v.joinText.split(":").at(-1)}` : sL) : "", near.length ? `${number(near.length)} nearby` : ""].filter(Boolean).join(" · ");
   const locFold = sG || sD || near.length ? oF(lT, () => h("div", { class: "stack-s" },

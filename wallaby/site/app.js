@@ -264,7 +264,20 @@ function poll(first, every, use, { ask = false, instead = "" } = {}) {
 }
 
 function paintStatus(status) {
-  const entries = Object.entries(status.samples ?? {}), total = entries.length, count_ = stage => entries.filter(([, each]) => each.stage === stage).length, done = count_("done"), failed = count_("failed");
+  const entries = Object.entries(status.samples ?? {}), total = entries.length;
+  let done = 0, failed = 0, different = false, pctMoved = false;
+  const workingEntries = [], failedEntries = [], effCounts = new Map(), nextStages = new Map();
+  for (const pair of entries) {
+    const [name, each] = pair, st = each.stage, qd = isQueuedDownload(each), eff = qd ? "waiting" : st;
+    effCounts.set(eff, (effCounts.get(eff) ?? 0) + 1);
+    if (st === "done") done++;
+    else if (st === "failed") { failed++; failedEntries.push(pair); }
+    else if (st !== "queued" && st !== "waiting" && !qd) workingEntries.push(pair);
+    const prev = liveStages.get(name), pct = finite(each.pct) ? each.pct : null;
+    if (prev?.stage !== st) different = true;
+    if (prev?.pct !== each.pct) pctMoved = true;
+    nextStages.set(name, { stage: st, since: each.since, message: each.message, note: each.note, pct, reused: Boolean(each.reused) });
+  }
   if (status.time !== lastTime) { moving = lastTime != null; [lastTime, changed] = [status.time, performance.now()]; }
   const silent = silence(status), was = stalled;
   stalled = silent > SKEW;
@@ -273,8 +286,7 @@ function paintStatus(status) {
   const target = status.cohort_target || META.cohort_target || 0;
   const batchText = `${number(done)} of ${plural(total, "sample")} done`;
   say($("live-count"), target > total ? `${number(done)} of ${number(target)} WGS done (${batchText} in batch).` : `${batchText}.`);
-  const workingFn = ([, each]) => !["queued", "waiting", "done", "failed"].includes(each.stage) && !isQueuedDownload(each);
-  const workingEntries = entries.filter(workingFn), activeCount = workingEntries.length;
+  const activeCount = workingEntries.length;
   const queuedCount = Math.max(0, total - done - failed - activeCount);
   const denom = Math.max(target, total);
   const bar = $("live-bar");
@@ -314,7 +326,6 @@ function paintStatus(status) {
     cohort.hidden = true;
   }
   const stagePri = { evidence: 0, aligning: 1, archiving: 2, scanning: 3, reading: 4 };
-  const failedEntries = entries.filter(([, each]) => each.stage === "failed");
   const items = [];
   if (failed > 0 && failed <= 3) {
     for (const [name, each] of failedEntries) {
@@ -361,16 +372,11 @@ function paintStatus(status) {
     el.lastElementChild.textContent = it.label;
     if (el.dataset) el.dataset.tip = it.tip;
   });
-  const stageOfEntry = each => (isQueuedDownload(each) ? "waiting" : each.stage);
-  const effCount = stage => entries.filter(([, each]) => stageOfEntry(each) === stage).length;
-  bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${effCount(stage)} ${stageWord(stage)}`).join(", ")}.`);
+  bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${effCounts.get(stage) ?? 0} ${stageWord(stage)}`).join(", ")}.`);
   const readings = status.telemetry ?? [], quiet = performance.now() - changed > 8000, open = total - done - failed;
   const activeSummary = [failed ? `${number(failed)} failed` : "", activeCount ? `${number(activeCount)} active` : "", queuedCount ? `${number(queuedCount)} queued` : ""].filter(Boolean).join(" · ") || (done + failed === total && total ? "Finishing up." : "Starting.");
   say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : activeSummary);
-  // the status file is newer than the results, so what it says of a sample goes into the page at once; the bar shows the seconds, the page only what changed
-  const different = entries.some(([name, each]) => liveStages.get(name)?.stage !== each.stage);
-  const pctMoved = entries.some(([name, each]) => liveStages.get(name)?.pct !== each.pct);
-  liveStages = new Map(entries.map(([name, each]) => [name, { stage: each.stage, since: each.since, message: each.message, note: each.note, pct: finite(each.pct) ? each.pct : null }]));
+  liveStages = nextStages;
   const hi = Array.isArray(status.history) ? status.history : [];
   if (hi.length) liveHistory = hi;
   if (readings.length) {

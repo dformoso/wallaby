@@ -21,7 +21,7 @@ const isOdd = (sample, key) => qcReport()[key].odd.has(sample.name);
 const QC_COLUMNS = () => [
   { key: "sequenced", label: "Total pairs", tip: "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
   { key: "gc", label: "GC", tip: "GC base fraction (~41% in human DNA)", format: percent }, { key: "insert_peak", label: "Insert", term: "insert", tip: GLOSSARY.insert, format: value => (value == null ? "–" : `${number(value)} bp`) },
-  { key: "viral_fraction", label: rpmLabel(), term: "viral", tip: GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray hits", term: "alone", tip: GLOSSARY.alone, format: number },
+  { key: "viral_fraction", label: rpmLabel(), term: "viral", tip: SCREEN?.cells ? ["Donor DNA in sample (≥30 bp reads / M sequenced pairs)", "Outlier check uses all-pair donor fraction (incl. 20–29 bp)."] : GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray hits", term: "alone", tip: GLOSSARY.alone, format: number },
 ];
 
 function qcSummaryFacts(known, odd) {
@@ -34,14 +34,14 @@ function qcSummaryFacts(known, odd) {
     finite(medDepth) && medDepth > 0 ? { label: "Median depth", value: formatDepthX({ x: medDepth, exact: dxs.every(d => d?.exact) }) } : null,
     { label: "Median Q30", value: percent(rep.q30.median) },
     { label: "Median duplication", value: percent(rep.duplication.median) },
-    finite(fragMed) && fragMed > 0 ? { label: "Median fragment", value: `${number(Math.round(fragMed))} bases` } : null,
+    finite(fragMed) && fragMed > 0 ? { label: "Median fragment", value: `${number(Math.round(fragMed))} bp` } : null,
     { label: "Outlier samples", value: `${number(odd.length)} of ${number(known.length)}`, odd: odd.length > 0, note: odd.length ? "flagged below" : "within typical spread" },
   ]);
 }
 
 function viewQuality(route) {
   if (route.args[0]) return viewQualityOf(route);
-  const known = SAMPLES.filter(sample => sample.sequenced !== undefined), odd = known.filter(sample => QC_COLUMNS().some(column => isOdd(sample, column.key))), root = h("div", { class: "stack" });
+  const cols = QC_COLUMNS(), known = SAMPLES.filter(sample => sample.sequenced !== undefined), odd = known.filter(sample => cols.some(column => isOdd(sample, column.key))), root = h("div", { class: "stack" });
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples"), false], ["Quality Control", qualityHref(), true]]),
     pageHead("Quality control", known.length ? `${plural(known.length, "sample")}${known.length < 6 ? "" : odd.length ? ` · ${plural(odd.length, "outlier")} flagged` : " · no outliers"}` : "No samples read yet."));
   if (!known.length) return finish("Quality control", root, "samples");
@@ -50,8 +50,8 @@ function viewQuality(route) {
     { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     ...(HAS_SENTINEL ? [{ key: "sentinel", label: "Background", tip: "Background species & kitome screen", render: sample => { const sb = sentinelBadge(sample); return sb ? tipOn(h("small", { class: `dtag ${sb.cls}`, tabindex: "0" }, sb.label), sb.tip) : "–"; }, value: sample => ({ kitome_high: 3, kitome_mod: 2, flora: 1, clean: 0 })[sample.sentinel?.status] ?? -1 }] : []),
-    ...QC_COLUMNS().map(column => { const isR = column.key === "viral_fraction", sr = isR && SCREEN?.cells, show = column.cell ?? column.format, txt = s => (isR ? rpmPair(s)[0] : show(s[column.key])); return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: s => (isR ? rpmPair(s)[1] : s[column.key] ?? -1),
-      render: s => (isOdd(s, column.key) ? h("span", { class: "oddone", title: `Unlike most samples, whose ${sr ? "all-pair " : ""}median is ${show(qcReport()[column.key].median)}` }, icon("warn"), txt(s)) : txt(s)) }; }),
+    ...cols.map(column => { const isR = column.key === "viral_fraction", sr = isR && SCREEN?.cells, show = column.cell ?? column.format, txt = s => (isR ? rpmPair(s)[0] : show(s[column.key])); return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: s => (isR ? rpmPair(s)[1] : s[column.key] ?? -1),
+      render: s => (isOdd(s, column.key) ? h("span", { class: "oddone", title: `${sr ? "Strong RPM shown; unlike" : "Unlike"} most samples, whose ${sr ? "all-pair " : ""}median is ${show(qcReport()[column.key].median)}` }, icon("warn"), txt(s)) : txt(s)) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
   if (known.length >= 6) root.append(chart("qc", "The samples side by side", { hint: tipQ("colored = outlier", "One bar per sample; highlighted bars lie >4 MAD from the median."), draw: host => qcStrip(host, known), table: () => qcTable(known) }));
   root.append(h("div", { class: "folds" }, fold("What these figures mean", () => h("dl", { class: "words" }, ["q30", "duplication", "insert", "viral", "alone"].flatMap(key => [h("dt", null, GLOSSARY[key][0]), h("dd", null, GLOSSARY[key][1])])), { id: "qc-words" })));
@@ -61,7 +61,7 @@ function viewQuality(route) {
 function viewQualityOf(route) {
   const sample = BY_SAMPLE.get(route.args[0]);
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0]} in these results.`, h("a", { href: qualityHref() }, "Quality of all samples"), "samples");
-  const name = sample.name, root = h("div", { class: "stack" }), fact = (key, note) => { const column = QC_COLUMNS().find(each => each.key === key); return { label: column.label, term: column.term, value: sample[key] == null ? null : column.format(sample[key]), odd: isOdd(sample, key), note: isOdd(sample, key) ? `unlike most samples (median ${column.format(qcReport()[key].median)})` : note }; };
+  const name = sample.name, cols = QC_COLUMNS(), root = h("div", { class: "stack" }), fact = (key, note) => { const column = cols.find(each => each.key === key); return { label: column.label, term: column.term, value: sample[key] == null ? null : column.format(sample[key]), odd: isOdd(sample, key), note: isOdd(sample, key) ? `unlike most samples (median ${column.format(qcReport()[key].median)})` : note }; };
   fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div", { class: "title" }, h("h1", { id: "view-title", tabindex: "-1" }, "Quality control of ", hTip(name, () => sampleHoverLines(sample))), h("p", { class: "sub" }, formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "Sample overview"))), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "samples");
 
@@ -125,7 +125,7 @@ function drawCurve(host, mate, lines, trimmed) {
   const width = widthOf(host), left = 26, right = width - 6, last = top(lines.flatMap(line => line.points.map(point => point[0]))), lowest = Math.min(20, least(lines.flatMap(line => line.points.map(point => point[1]))));
   const x = position => left + (position - 1) / Math.max(1, last - 1) * (right - left), y = quality => 164 - (quality - lowest) / (41 - lowest) * 130;
   const svg = s("svg", { class: "chart", width, height: 196, viewBox: `0 0 ${width} 196`, role: "img", "aria-label": `Mean quality of R${mate} along its ${last} bases.` });
-  svg.append(s("text", { x: left, y: 14, class: "strong" }, `R${mate}`));
+  svg.append(s("text", { x: left, y: 14, class: "strong" }, `R${mate}`), s("text", { x: right, y: 14, "text-anchor": "end", class: "num", style: { fill: "var(--ink-3)" } }, "Phred Q"));
   for (const tick of [20, 30, 40]) svg.append(s("line", { class: "grid", x1: left, x2: right, y1: y(tick), y2: y(tick) }), s("text", { x: left - 6, y: y(tick) + 4, "text-anchor": "end", class: "num" }, String(tick)));
   for (const { trimmed: after, points } of [...lines].sort((a, b) => a.trimmed - b.trimmed)) svg.append(s("path", { d: `M${points.map(([position, quality]) => `${x(position)} ${y(quality)}`).join("L")}`, fill: "none", stroke: after || !trimmed ? "var(--ink)" : "var(--edge)", "stroke-width": 2, "stroke-linejoin": "round" }));
   svg.append(s("text", { x: left, y: 188 }, "base 1"), s("text", { x: right, y: 188, "text-anchor": "end" }, `base ${number(last)}`));
