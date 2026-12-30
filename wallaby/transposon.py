@@ -177,12 +177,29 @@ def family_of(name, label="", info=None, kind=""):
     return None
 
 
-# Canonical LTR boundaries for retroviruses whose GFF may omit LTR records
+# Canonical LTR boundaries (U3 5' proviral start, U5 3' proviral end, genome length) for retroviruses
 _KNOWN_LTR_EDGES = {
-    "K03455.1": (1, 634, 9086, 9719),      # HIV-1 HXB2 provirus (5' LTR 1..634, 3' LTR 9086..9719)
-    "AF033819.3": (1, 180, 8632, 9181),    # HIV-1 RefSeq RNA form (R-U5 1..180, U3-R 8632..9181)
-    "NC_001436.1": (1, 404, 7927, 8507),   # HTLV-1 RefSeq RNA form (R-U5 1..404, U3-R 7927..8507)
+    "K03455.1": {"u3": (1, 9086), "u5": (634, 9719), "len": 9719},      # HIV-1 HXB2 provirus (5' LTR 1..634, 3' LTR 9086..9719)
+    "AF033819.3": {"u3": (8632,), "u5": (180,), "len": 9181},           # HIV-1 RefSeq RNA form (R-U5 1..180, U3-R 8632..9181)
+    "NC_001436.1": {"u3": (7927,), "u5": (404,), "len": 8507},          # HTLV-1 RefSeq RNA form (R-U5 1..404, U3-R 7927..8507)
 }
+
+
+def _known_ltr_spec(contig):
+    name = (contig or {}).get("name") or ""
+    if not name:
+        return None
+    length = (contig or {}).get("length") or 0
+    spec = _KNOWN_LTR_EDGES.get(name)
+    if spec and length and abs(length - spec["len"]) > 50:
+        spec = None
+    if not spec:
+        base = name.split(".", 1)[0].upper()
+        for acc, entry in _KNOWN_LTR_EDGES.items():
+            if acc.split(".", 1)[0].upper() == base and (not length or abs(length - entry["len"]) <= 50):
+                spec = entry
+                break
+    return spec
 
 
 _PLASMID_BACKBONE_RE = re.compile(
@@ -218,18 +235,10 @@ def _ltr_edges(contig):
                 if isinstance(coord, int) and coord > 0:
                     edges.add(coord)
     if not has_ltr:
-        name = (contig or {}).get("name") or ""
-        known = _KNOWN_LTR_EDGES.get(name)
-        if known and length and abs(length - known[-1]) > 50:
-            known = None
-        if not known and name:
-            base = name.split(".", 1)[0].upper()
-            for acc, coords in _KNOWN_LTR_EDGES.items():
-                if acc.split(".", 1)[0].upper() == base and (not length or abs(length - coords[-1]) <= 50):
-                    known = coords
-                    break
-        if known:
-            edges.update(c for c in known if not length or c <= length)
+        spec = _known_ltr_spec(contig)
+        if spec:
+            coords = (*spec["u3"], *spec["u5"])
+            edges.update(c for c in coords if not length or c <= length)
     return sorted(edges)
 
 
@@ -263,6 +272,26 @@ def _pos_mh(join):
 
 def _near_edge(pos, edges, tol=END_TOLERANCE):
     return pos is not None and bool(edges) and any(abs(pos - e) <= tol for e in edges)
+
+
+def _join_near_known_ltr(join, spec, tol=END_TOLERANCE, out_slack=2):
+    """Polarity-aware, inward-only LTR boundary match for known retroviruses.
+
+    Integrase cleaves at U3 5' start (inward [e - out_slack, e + tol]) and U5 3' end
+    (inward [e - tol, e + out_slack]):
+      - (L, +) or (R, -) must hit a U3 start edge
+      - (R, +) or (L, -) must hit a U5 end edge
+    """
+    pos = join.get("donor") if join else None
+    if pos is None or not spec:
+        return False
+    flank, ori = join.get("flank"), join.get("orientation")
+    u3, u5 = spec["u3"], spec["u5"]
+    if (flank == "L" and ori == "+") or (flank == "R" and ori == "-"):
+        return any(e - out_slack <= pos <= e + tol for e in u3)
+    if (flank == "R" and ori == "+") or (flank == "L" and ori == "-"):
+        return any(e - tol <= pos <= e + out_slack for e in u5)
+    return any(e - out_slack <= pos <= e + tol for e in u3) or any(e - tol <= pos <= e + out_slack for e in u5)
 
 
 def _terminal_word(terminal):
@@ -326,12 +355,17 @@ def fingerprint_transfer(transfer, contig=None, host_seq=None, tolerance=END_TOL
     )
     length = (contig or {}).get("length") or 0
     edges = _ltr_edges(contig) if (has_terminal or is_zero_tsd_te) else []
+    ltr_spec = _known_ltr_spec(contig) if terminal == "LTR" else None
     left_res = bool(left and left.get("donor") is not None and (left.get("split") or 0) > 0)
     right_res = bool(right and right.get("donor") is not None and (right.get("split") or 0) > 0)
     five_prime_truncated = False
     if has_terminal:
-        left_at_end = _near_edge(left["donor"], edges, tolerance) if left_res else None
-        right_at_end = _near_edge(right["donor"], edges, tolerance) if right_res else None
+        if ltr_spec:
+            left_at_end = _join_near_known_ltr(left, ltr_spec, tolerance) if left_res else None
+            right_at_end = _join_near_known_ltr(right, ltr_spec, tolerance) if right_res else None
+        else:
+            left_at_end = _near_edge(left["donor"], edges, tolerance) if left_res else None
+            right_at_end = _near_edge(right["donor"], edges, tolerance) if right_res else None
         if left_res and right_res:
             if terminal == "polyA":
                 ori = left.get("orientation") or right.get("orientation")

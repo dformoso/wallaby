@@ -14,6 +14,7 @@ const MOVED = {
   screen: ({ query }) => address("donors/samples", { q: query.get("q") }),
   how: () => address("help"),
   methods: () => address("help"),
+  search: ({ query }) => listHref({ q: query.get("q") ?? "", tier: "all" }),
   donor: ({ args, query }) => { const name = query.get("show") && donorFromKey(query.get("show")); return args[0] ? null : name ? donorHref(name) : CONTIGS.length === 1 ? donorHref(CONTIGS[0].name) : address("donors"); },
 };
 let route = { name: "", args: [], query: new URLSearchParams() };
@@ -157,7 +158,7 @@ function wireSearch() {
     input.setAttribute("aria-expanded", "true");
     box.replaceChildren(...found.map((each, at) => h("a", { href: each.href, id: `match-${at}`, role: "option", "aria-selected": String(at === active), "data-count": each.count, "data-list": each.count != null ? "insertions" : undefined, onclick: () => { input.value = ""; close(); } },
       h("span.kind", each.kind), h("span", each.label, h("small", each.sub)))));
-    if (!found.length) box.append(h("p", "Nothing by that name."));
+    if (!found.length) box.append(h("p", "Nothing by that name — press Enter to search all calls."));
     if (found.length) input.setAttribute("aria-activedescendant", `match-${active}`); else input.removeAttribute("aria-activedescendant");
   };
   let lastQuery = "";
@@ -505,11 +506,11 @@ function paintRunControls() {
   const s = (e, d, t, l) => { e.disabled = d; e.title = on ? t : off; if (l != null) say(e, l); };
   bar.classList.toggle("offline", !on); bar.title = on ? "" : off;
   say(note, ctrlBusy ? "Working…" : on ? "" : "Controls offline");
-  s(pb, dis || st !== "running", "Pause work");
-  s(sb, dis || st === "stopped", "Stop daemons & containers");
-  s(rb, dis || st === "running", st === "stopped" ? "Restart daemons" : "Resume work", st === "stopped" ? "Restart" : "Resume");
+  s(pb, dis || st !== "running", "Freeze running containers in place (RAM preserved; instant Resume)");
+  s(sb, dis || st === "stopped", "Stop daemons & containers cleanly (frees RAM; Restart resumes saved progress)");
+  s(rb, dis || st === "running", st === "stopped" ? "Start daemons and resume run from last completed sample" : "Unfreeze paused containers", st === "stopped" ? "Restart" : "Resume");
   bb.classList.toggle("on", b24); bb.setAttribute("aria-pressed", String(b24));
-  s(bb, dis, b24 ? "Full 24/7 (click for 10pm–7am)" : "10pm–7am full, 50 Mbps day (click for 24/7)", b24 ? "Full 24/7" : "Full 10pm–7am");
+  s(bb, dis, b24 ? "Full speed 24/7 (click to restore 50 Mbps daytime cap 7am–10pm)" : "50 Mbps daytime cap 7am–10pm, full speed 10pm–7am (click for 24/7 full speed)", b24 ? "Full 24/7" : "Full 10pm–7am");
 }
 async function sendControl(a, body) {
   if (!CTRL_BASE || ctrlBusy) return;

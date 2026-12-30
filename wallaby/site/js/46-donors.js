@@ -197,7 +197,7 @@ function viewDonor(route) {
   const listed = tidy({ ...filter, sample: "" }); // "sample" says here whose reads come first; it does not narrow the list
   if (MULTI) root.append(h("div.stepper", h("a.back", { href: address("donors") }, icon("left"), "All donors"), site ? h("a.back", { href: insertionHref(site) }, `Back to insertion ${site.id}`) : null));
   const cassetteCnt = contig.genes.filter(g => g.kind === "IS" || g.kind === "phage").length;
-  root.append(h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, "Donor ", hTip(shortLabel, () => donorHoverLines(name))), h("p.sub", [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), contig.length ? plural(contig.length, "base") : "", contig.circular ? "circular" : "linear", cassetteCnt ? `${cassetteCnt} bacterial IS/phage feature${cassetteCnt === 1 ? "" : "s"}` : "", name !== label ? name : ""].filter(Boolean).join(" · "))));
+  root.append(h("div.title", viewTitle("Donor ", hTip(shortLabel, () => donorHoverLines(name))), h("p.sub", [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), contig.length ? plural(contig.length, "base") : "", contig.circular ? "circular" : "linear", cassetteCnt ? `${cassetteCnt} bacterial IS/phage feature${cassetteCnt === 1 ? "" : "s"}` : "", name !== label ? name : ""].filter(Boolean).join(" · "))));
   const all = count({ ...fixed_, tier: "all" }), mainOnes = count(fixed_), doneN = SAMPLES.filter(s => stageOf(s) === "done").length;
   const partial = doneN > 0 && doneN < SAMPLES.length, denom = partial ? doneN : SAMPLES.length, sWord = partial ? "processed sample" : "sample";
   root.append(h("p.sentence", reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(denom, sWord)}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? ` — unjoined DNA only (${unjoinedNote(contig)}).` : "."));
@@ -255,11 +255,11 @@ function depthStrips(host, contig, rows, chosen) {
   rows.forEach((row, at) => {
     const { mean, bin } = depthOfDonor(contig.name, row.sample), peak = top(mean) || 1, y0 = at * line + 4, tall = line - 10, link = s("a", { href: sampleHref(row.sample) }), points = mean.map((value, i) => `${x(i * bin + bin / 2)} ${y0 + tall - clamp(value / peak, 0, 1) * (tall - 2)}`);
     if (row.sample === chosen) link.append(s("rect", { x: 0, y: y0 - 3, width, height: line - 4, rx: 4, fill: "var(--tint-2)" }));
-    link.append(s("text", { x: 4, y: y0 + 15, class: "strong" }, short(row.sample, width < 560 ? 11 : 16)), s("path", { d: `M${x(bin / 2)} ${y0 + tall}L${points.join("L")}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y0 + tall}Z`, class: "depth donor" }), s("path", { d: `M${points.join("L")}`, class: "depthline donor" }),
-      s("line", { class: "axis", x1: left, x2: width - right, y1: y0 + tall, y2: y0 + tall }), s("text", { x: width - right, y: y0 + 9, "text-anchor": "end", class: "num halo" }, `${compact(peak)}×`));
+    link.append(s("text.strong", { x: 4, y: y0 + 15 }, short(row.sample, width < 560 ? 11 : 16)), s("path.depth.donor", { d: `M${x(bin / 2)} ${y0 + tall}L${points.join("L")}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y0 + tall}Z` }), s("path.depthline.donor", { d: `M${points.join("L")}` }),
+      s("line.axis", { x1: left, x2: width - right, y1: y0 + tall, y2: y0 + tall }), s("text.num.halo", { x: width - right, y: y0 + 9, "text-anchor": "end" }, `${compact(peak)}×`));
     tipOn(link, () => [...sampleHoverLines(row.sample), `Peak depth on ${contig.label}: ${compact(peak)}×`]);
     svg.append(link);
   });
-  for (const tick of ticks(0, length, plot, 90)) svg.append(s("line", { class: "axis", x1: x(tick || 1), x2: x(tick || 1), y1: height - 20, y2: height - 16 }), s("text", { x: x(tick || 1), y: height - 6, "text-anchor": tick ? "middle" : "start", class: "num" }, tick ? number(tick) : "1"));
+  for (const tick of ticks(0, length, plot, 90)) svg.append(s("line.axis", { x1: x(tick || 1), x2: x(tick || 1), y1: height - 20, y2: height - 16 }), s("text.num", { x: x(tick || 1), y: height - 6, "text-anchor": tick ? "middle" : "start" }, tick ? number(tick) : "1"));
   host.append(svg);
 }

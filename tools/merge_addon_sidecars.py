@@ -9,6 +9,7 @@ Scans:
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,9 +20,17 @@ from wallaby import denovo  # noqa: E402
 
 def _write_json_atomic(path: Path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
     tmp.replace(path)
+
+
+def _read_json_safe(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"merge_addon_sidecars: skipping unreadable/corrupt {path}: {exc}", file=sys.stderr)
+        return None
 
 
 def _refresh_site_quality(sites):
@@ -54,42 +63,44 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
         sample = sdir.name
         sent_fp = sdir / "sentinel.json"
         if sent_fp.exists():
-            data = json.loads(sent_fp.read_text(encoding="utf-8"))
+            data = _read_json_safe(sent_fp)
             if isinstance(data, dict):
                 merged_sentinel.update(data)
 
         dn_fp = sdir / "denovo.json"
         if dn_fp.exists():
-            dn = json.loads(dn_fp.read_text(encoding="utf-8"))
-            sites = dn.get("sites") or []
-            denovo_total_sites += len(sites)
-            _refresh_site_quality(sites)
-            tsv_fp = sdir / "mmseqs.tsv"
-            if tsv_fp.exists() and tsv_fp.stat().st_size > 0:
-                hits = denovo.parse_mmseqs_tsv(tsv_fp)
-                denovo.attach_external_hits(sites, hits)
-            dn_class = {**dn, "sites": sites, "loci": denovo.sites_to_loci(sample, sites)}
-            _write_json_atomic(sdir / "denovo.classified.json", dn_class)
-            for loc in dn_class["loci"]:
-                asm = loc.get("assembly") or {}
-                if not asm.get("consensus_ok"):
-                    continue
-                cls_status = (asm.get("classification") or {}).get("status")
-                if cls_status != "known_match":
-                    continue
-                viruses = loc.get("viruses") or {}
-                foreign = {k: v for k, v in viruses.items() if k and k != "assembled_unknown" and not str(k).startswith("HUMAN_SELF|")}
-                if foreign:
-                    loc["viruses"] = foreign
-                    extra_loci.append(loc)
-                    denovo_foreign_loci += 1
+            dn = _read_json_safe(dn_fp)
+            if isinstance(dn, dict):
+                sites = dn.get("sites") or []
+                denovo_total_sites += len(sites)
+                _refresh_site_quality(sites)
+                tsv_fp = sdir / "mmseqs.tsv"
+                if tsv_fp.exists() and tsv_fp.stat().st_size > 0:
+                    hits = denovo.parse_mmseqs_tsv(tsv_fp)
+                    denovo.attach_external_hits(sites, hits)
+                dn_class = {**dn, "sites": sites, "loci": denovo.sites_to_loci(sample, sites)}
+                _write_json_atomic(sdir / "denovo.classified.json", dn_class)
+                for loc in dn_class["loci"]:
+                    asm = loc.get("assembly") or {}
+                    if not asm.get("consensus_ok"):
+                        continue
+                    cls_status = (asm.get("classification") or {}).get("status")
+                    if cls_status != "known_match":
+                        continue
+                    viruses = loc.get("viruses") or {}
+                    foreign = {k: v for k, v in viruses.items() if k and k != "assembled_unknown" and not str(k).startswith("HUMAN_SELF|")}
+                    if foreign:
+                        loc["viruses"] = foreign
+                        extra_loci.append(loc)
+                        denovo_foreign_loci += 1
 
         rs_fp = sdir / "rescan_v4.json"
         if rs_fp.exists():
-            rs = json.loads(rs_fp.read_text(encoding="utf-8"))
-            for loc in rs.get("loci") or []:
-                extra_loci.append(loc)
-                rescan_v4_loci += 1
+            rs = _read_json_safe(rs_fp)
+            if isinstance(rs, dict):
+                for loc in rs.get("loci") or []:
+                    extra_loci.append(loc)
+                    rescan_v4_loci += 1
 
     merged_longread = {}
     longread_summaries = {}
@@ -100,7 +111,9 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
             lr_fp = ldir / "longread.json"
             if not lr_fp.exists():
                 continue
-            lr = json.loads(lr_fp.read_text(encoding="utf-8"))
+            lr = _read_json_safe(lr_fp)
+            if not isinstance(lr, dict):
+                continue
             longread_calls += len(lr.get("calls") or [])
             by_t = lr.get("by_transfer") or {}
             if isinstance(by_t, dict):

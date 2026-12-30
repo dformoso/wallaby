@@ -6,6 +6,8 @@ const LABELS = TIER_LABELS;
 const EV_ORDER = ["P1", "P2", "P3", "P4"], EV_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
 const EV_DEF = {
   P1: ["P1 · Complete", "Both ends + TE/LTR scar or NHEJ, or ≥2 spanning long reads", "Gold-standard proof; non-viral Pass counts in Ageing v2."],
+  P1a: ["P1a · Complete (TE/LTR scar)", "Both ends at element termini + matching TSD, or ≥2 spanning long reads", "Canonical transposition or long-read spanned integration."],
+  P1b: ["P1b · Complete (NHEJ)", "Both ends resolved with clean end-joining (NHEJ) & spanning pairs", "Clean break-capture integration without TE/LTR termini."],
   P2: ["P2 · Strong", "Both ends, ≥5 frags + ≥2 pairs, or 1 HiFi/duplex read", "Strong proof; non-viral Pass counts in Ageing v2."],
   P3: ["P3 · Moderate", "≥3 frags (≥2 split), 2 split + 1 pair, ≥5 pairs, or verified contig", "Enters Pass if clean; inspect reads for flank reach & geometry."],
   P4: ["P4 · Low", "Below proof floor (<35 bp reach, <2 split, or <5 pairs)", "Never enters Pass; Sub-threshold if clean, else excluded."],
@@ -1092,12 +1094,12 @@ function csvField(value) {
 const checksText = checks => checks.states.map(state => ({ pass: "P", fail: "F", na: "." }[state])).join("") + (checks.bonus ? "*" : "");
 // `sample`: when the list is of one sample, what its reads alone would make of each insertion goes into a column of its own.
 function insertionsCsv(list, sample = "") {
-  const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "ev_grade", "ev_sub", "disposition", "disp_reasons", "origin_tag", "log10_e_cohort", "evidence", "tier", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
+  const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "ev_grade", "ev_sub", "disposition", "disp_reasons", "origin_tag", "log10_e", "log10_e_cohort", "evidence", "tier", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
     "chimeric", "hybrid", "significant", "chance", "cautions", "why", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...activeChecks().map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
   const rows = list.map(transfer => {
     const v = transfer.v;
     return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor),
-      v.evGrade || "", v.evSub || "", v.disp || "", (v.dispReasons ?? []).join("|"), v.originTag || "", v.log10ECohort ?? "",
+      v.evGrade || "", v.evSub || "", v.disp || "", (v.dispReasons ?? []).join("|"), v.originTag || "", transfer.log10_e ?? "", v.log10ECohort ?? "",
       v.tier ? tierInfo(v.tier).label : "", v.tier || "",
       v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, checksText(v.checks),
       ...v.checks.states.map(state => ({ pass: "yes", fail: "no", na: "" }[state])), v.checks.bonus ? "yes" : "", ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
@@ -1106,7 +1108,7 @@ function insertionsCsv(list, sample = "") {
 }
 function insertionsBed(list, name = "Wallaby") {
   const cleanName = String(name || "Wallaby").replace(/["\r\n]+/g, " ").trim();
-  const header = `track name="${cleanName}" description="Wallaby putative insertions" useScore=1`;
+  const header = `track name="${cleanName}" description="Wallaby putative insertions (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)" useScore=1`;
   const scores = { P1: 1000, P2: 750, P3: 500, P4: 250 };
   const dCode = { pass: "PA", sub_threshold: "ST", ambiguous: "AM", compartment: "CP", control: "CT", artifact: "AR" };
   const rows = list.map(transfer => {

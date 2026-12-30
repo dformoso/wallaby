@@ -36,3 +36,23 @@ def test_build_status_uses_decimal_gb(tmp_path, monkeypatch):
     if archive.drive:
         assert st["archive"]["disk_total_gb"] == 4001
         assert st["archive"]["disk_free_gb"] == 3991
+
+
+def test_l8_17_pid_alive_checks_cmdline_match(tmp_path, monkeypatch):
+    import os
+    mod = _load_module()
+    pid_file = tmp_path / "daemon.pid"
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
+
+    if os.name == "nt":
+        monkeypatch.setattr(
+            mod.subprocess, "run",
+            lambda *a, **kw: SimpleNamespace(returncode=0, stdout="powershell.exe -File tools/watch_archive.ps1\n"),
+        )
+        assert mod._pid_alive(pid_file, match="watch_archive.ps1") is True
+        assert mod._pid_alive(pid_file, match="run_longread_cohort.ps1") is False
+    else:
+        # On Linux, /proc/<pid>/cmdline holds pytest/python, not unrelated_daemon.ps1
+        assert mod._pid_alive(pid_file, match="python") is True
+        assert mod._pid_alive(pid_file, match="unrelated_daemon.ps1") is False
+

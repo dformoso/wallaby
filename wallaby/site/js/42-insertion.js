@@ -43,7 +43,7 @@ function verdict(transfer) {
   } else {
     say_.push(`Crossing pairs at `, tipOn(bold(region(transfer.chr, transfer.start, transfer.stop)), () => chrHoverLines(transfer.chr)), `${where} · ${countsText} · join not resolved${samplesText}`);
   }
-  const brief = s => s.replace(/\s*\([^)]*(?:need|expect|position|embedded|verify|under|or <30|for example)[^)]*\)|\s*—\s*(?:join not|check shared).*/g, "").trim();
+  const brief = s => s.replace(/\s*\([^)]*(?:need|expect|position|embedded|verify|under|<30|for example)[^)]*\)|\s*—\s*(?:join not|check shared).*/g, "").trim();
   const bal = evidenceBalance(transfer), agItems = bal.againstItems;
   const neutRow = !agItems.length ? bal.rows.find(r => !r.forText && !r.againstText && r.note) : null;
   const chips = agItems.length
@@ -53,15 +53,15 @@ function verdict(transfer) {
       neutRow?.id === "structure" && /Only one end/.test(neutRow.note) ? tipOn(h("span.ev-chip.neut", { tabindex: "0" }, "1 end only · neutral"), () => [neutRow.label, neutRow.note]) : null];
   const nDone = SAMPLES.filter(s => stageOf(s) === "done").length || SAMPLES.length;
   const ec = (c, tx, tp) => { const n = h("span", { class: `ev-chip ${c}`, ...(tp ? { tabindex: "0" } : {}) }, tx); return tp ? tipOn(n, tp) : n; };
-  const v4Rail = V4_SCHEMA ? h("div.ev-rail",
-    v.disp !== "pass" && v.dispReasons?.length ? ec(v.disp === "sub_threshold" ? "neut" : v.disp === "ambiguous" ? "warn" : "bad", `Why not Pass: ${v.dispReasons.map(r => REASON_LABEL[r] ?? r).join(" + ")}${v.dispReasons.includes("within_chance") && finite(transfer.log10_e) ? ` (Sample E=${Math.pow(10, transfer.log10_e).toPrecision(2)} ≥ α=${ALPHA})` : ""}`) : null,
-    v.log10ECohort != null ? ec(v.cohSig ? "ok" : "neut", `Cohort E (N=${nDone}): ${v.log10ECohort < -3 ? `10⁻${superscript(Math.round(-v.log10ECohort))}` : Math.pow(10, v.log10ECohort).toPrecision(2)}`, `Bonferroni-adjusted across ${plural(nDone, "tested sample")} (Ageing v2 FWER ${v.cohSig ? "<" : "≥"} α=${ALPHA})`) : null,
+  const v4Chips = V4_SCHEMA ? [
+    v.log10ECohort != null ? ec(v.cohSig ? "ok" : "neut", `Cohort E (N=${nDone}): ${v.log10ECohort < -3 ? `10⁻${superscript(Math.round(-v.log10ECohort))}` : Math.pow(10, v.log10ECohort).toPrecision(2)}`, `Cohort-wide Bonferroni E-value across ${plural(nDone, "tested sample")} (Ageing v2 FWER, not single-sample Pass; ${v.cohSig ? "<" : "≥"} α=${ALPHA})`) : null,
     v.originTag ? ec("neut", `Origin: ${ORIGIN_LABEL[v.originTag] ?? v.originTag}`, "Non-blocking donor origin / viral copy-number tag") : null,
     transfer.clipped_unverified ? ec("warn", "⚠ Clipped stats unverified (legacy)") : null,
     transfer.weak_unverified ? ec("warn", "⚠ Local weak-donor depth absent") : null,
-  ) : null;
+  ].filter(Boolean) : [];
+  const v4Rail = v4Chips.length ? h("div.ev-rail", ...v4Chips) : null;
   const v4Lbl = V4_SCHEMA ? evTag(v) : "";
-  return h("div", { class: `verdict ${V4_SCHEMA ? `d-${v.disp}` : `t${v.tier}`}` }, tipOn(h("p.level", V4_SCHEMA ? dispMark(v.disp) : strength(v.tier), h("b", V4_SCHEMA ? v4Lbl : v.tier ? tierInfo(v.tier).label : "Not graded"), mechBadge(transfer)), () => (V4_SCHEMA ? [EV_DEF[v.evSub]?.[0] ?? EV_DEF[v.evGrade]?.[0] ?? v.evGrade, EV_DEF[v.evGrade]?.[1] || "", DISP_DEF[v.disp]?.[1] || ""] : tierTip(v.tier))),
+  return h("div", { class: `verdict ${V4_SCHEMA ? `d-${v.disp}` : `t${v.tier}`}` }, tipOn(h("p.level", V4_SCHEMA ? dispMark(v.disp) : strength(v.tier), h("b", V4_SCHEMA ? v4Lbl : v.tier ? tierInfo(v.tier).label : "Not graded"), mechBadge(transfer)), () => (V4_SCHEMA ? [EV_DEF[v.evSub]?.[0] ?? EV_DEF[v.evGrade]?.[0] ?? v.evGrade, EV_DEF[v.evSub]?.[1] ?? EV_DEF[v.evGrade]?.[1] ?? "", DISP_DEF[v.disp]?.[1] || ""] : tierTip(v.tier))),
     h("div", h("p.sentence", say_),
       v.tier ? h("p.ev-why", bold(V4_SCHEMA ? `Why ${v4Lbl}: ` : `Why ${tierInfo(v.tier).label}: `), verdictWhy(transfer)) : null,
       v4Rail,
@@ -76,13 +76,14 @@ function verdictWhy(t) {
   if (V4_SCHEMA) {
     const gLbl = EV_DEF[v.evSub]?.[0] ?? EV_DEF[v.evGrade]?.[0] ?? v.evGrade;
     if (v.disp === "pass") {
-      const w = v.evGrade === "P1" ? (t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning long reads` : `${both} + ${v.evSub === "P1b" ? "clean NHEJ" : `TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`}`} ✓`)
+      const w = v.evGrade === "P1" ? (t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning long reads` : `${both} + ${v.evSub === "P1b" ? "clean end-joining (NHEJ)" : `TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`}`} ✓`)
         : v.evGrade === "P2" ? (t.meth?.n_span === 1 ? "1-mol HiFi/duplex read" : t.both_flanks ? both : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")})`)
           : t.source === "assembled" ? "Verified assembled contig" : !v.checks.resolved ? `Pairs only (${number(p)} spanning)` : `${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")}`;
       return `${gLbl} — ${w}`;
     }
     const rs = (v.dispReasons ?? []).map(r => REASON_LABEL[r] ?? r.replaceAll("_", " "));
-    return `${rs.length ? listOf(rs, 4) : (DISP_DEF[v.disp]?.[1] ?? v.disp)}${v.proofGap ? ` (${proofGapText(v.proofGap)})` : ""} · physical grade ${gLbl}`;
+    const eNote = v.dispReasons?.includes("within_chance") && finite(t.log10_e) ? ` (Sample E=${Math.pow(10, t.log10_e).toPrecision(2)} ≥ α=${ALPHA})` : "";
+    return `${rs.length ? listOf(rs, 4) : (DISP_DEF[v.disp]?.[1] ?? v.disp)}${eNote}${v.proofGap ? ` (${proofGapText(v.proofGap)})` : ""}${v.evGrade && v.evGrade !== "P4" ? ` · physical grade ${gLbl}` : ""}`;
   }
   if (v.tier === 1) return t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning long reads` : t.both_flanks ? `${both} + TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`} ✓` : `1 end (${number(f)} frags, ${plural(p, "pair")})`;
   if (v.tier === 2) return t.meth?.n_span === 1 ? "1-mol verified HiFi/duplex long read (6-gate)" : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — needs long reads to confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — no split join` : t.both_flanks ? `${both} — needs TSD + ends or ≥2 long reads for Tier 1` : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")}) — needs both ends + TSD or ≥2 long reads for Tier 1`;
@@ -204,14 +205,14 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
 }
 function readsLegend(r, view, { hasHuman = true, hasDonor = view !== "human", hasMates = false, hasRest = false, hasCutOther = false, hasMate = false, hasHollow = false, hasJoin = true, joinDonor = null, weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null, terms = null } = {}) {
   const pile = view === "human" || view === "donor", sk = view === "sketch", hu = HOST(), dId = joinDonor ?? r.donor, lbl = donorLabel(dId), dLbl = donorShortLabel(dId, 18), dShort = donorShortLabel(dId, 14);
-  const it = (mk, tx, tp) => h("li", mk, tp ? tipOn(h("span.tipq", { tabindex: "0" }, tx), tp) : h("span", tx)), sm = nm => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
+  const it = (mk, tx, tp) => h("li", mk, tp ? tipOn(h("span.tipq", { tabindex: "0" }, tx), tp) : h("span", tx)), sm = nm => { const svg = s("svg.key", { width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
   const tl = [terms?.left, terms?.right].filter(Boolean), tOk = tl.find(t => t.atEnd), oth = view === "human" ? "donor" : "human";
   return h("ul.legend.keys", { "aria-label": "Key to the graph" },
     hasHuman ? it(sm("human"), hu) : null, hasDonor ? it(sm("donor"), dLbl) : null,
-    pile && hasCutOther ? it(h("i", { class: `k cut-${oth}` }), view === "human" ? `overhang on ${dShort}` : `overhang on ${hu}`, view === "human" ? `Soft-clipped part of a chimeric read that extends past the join and maps to ${lbl} instead of ${hu}` : `Soft-clipped part of a chimeric read that extends past the join and maps to ${hu} instead of ${lbl}`) : null,
+    pile && hasCutOther ? it(h("i", { class: `k cut-${oth}` }), view === "human" ? `overhang on ${dShort}` : `overhang on ${hu}`, view === "human" ? `Soft-clipped part of a chimeric read extending past the join onto ${lbl}` : `Soft-clipped part of a chimeric read extending past the join onto ${hu}`) : null,
     hasRest ? it(h("i", { class: pile ? "k cut-rest" : "k rest" }), "unmapped overhang", "Soft-clipped read bases extending past the match that did not align to either genome") : null,
     hasMates ? it(h("i.k.mates"), "pair link") : null, hasJoin ? it(h("i.k.join"), "join") : null,
-    pile && hasMate ? it(h("i", { class: `k mate ${oth}` }), `mate on ${view === "human" ? dShort : hu}`, view === "human" ? `This read's paired mate aligns on ${lbl} instead of ${hu}` : `This read's paired mate aligns on ${hu} instead of ${lbl}`) : null,
+    pile && hasMate ? it(h("i", { class: `k mate ${oth}` }), `mate on ${view === "human" ? dShort : hu}`, view === "human" ? `This read's paired mate aligns on ${lbl} across the join` : `This read's paired mate aligns on ${hu} across the join`) : null,
     sk && hasHollow ? it(h("i.k.far"), r.hybrid ? "hybrid (positions not stored)" : "crossing pairs (positions not stored)", `${r.hybrid ? "One mate on each genome" : "Summary crossing count"}; read positions not stored for counts-only loci`) : null,
     tsd ? it(h("i", { class: `k tsd${tsd.match === false ? " warn" : ""}` }), `TSD (${number(tsd.bp)} bp)`, () => tsdTip(tsd, r.chr)) : null,
     tOk ? it(h("i.k.term-ok"), termLbl(tOk.terminal), "Join hits within 15 bp of outer terminus") : null,
@@ -314,14 +315,14 @@ function teFingerprintDiagram(fp, ctx) {
   const R=(x,y,w,h_,c,rx=0,f)=>s("rect",{x:Math.round(x),y,width:Math.round(w),height:h_,...(c?{class:c}:{}),...(rx?{rx}:{}),...(f?{fill:f}:{})});
   const T=(x,y,tx,c,a="middle",f)=>s("text",{x:Math.round(x),y,"text-anchor":a,class:c,...(f?{style:{fill:f}}:{})},tx);
   const wOf=(k,ok,j)=>`${k}: ${ok===true?termLbl(t,j?.donor,len):ok===false?"internal break":t==="none"?"n/a":"unresolved"}${ok!=null&&j?.donor!=null?` (${number(j.donor)})`:""}`;
-  const svg=s("svg",{class:"chart te-diagram",viewBox:"0 0 740 150",role:"img","aria-label":`TE: ${wOf("L",fp.left_at_end,l)}, ${wOf("R",fp.right_at_end,r)}`}),mx=p=>156+((rev?len-p:p-1)/Math.max(1,len-1))*428,sc=len>0&&(l?.donor!=null||r?.donor!=null);
+  const svg=s("svg.chart.te-diagram", { viewBox:"0 0 740 150", role:"img", "aria-label":`TE: ${wOf("L",fp.left_at_end,l)}, ${wOf("R",fp.right_at_end,r)}` }),mx=p=>156+((rev?len-p:p-1)/Math.max(1,len-1))*428,sc=len>0&&(l?.donor!=null||r?.donor!=null);
   svg.append(R(14,49,134,18,"te-h",3),R(592,49,134,18,"te-h",3),T(64,38,upper(HOST()),"te-lbl"),T(676,38,upper(HOST()),"te-lbl"),T(370,18,short(`${fp.family||"Element"} (${fp.class||"TE"})`,36),"strong te-body-lbl"),R(156,46,428,24,sc?"te-d sc":"te-d",4));
-  if(obs>0)for(const cx of[122,592])svg.append(tipOn(s("g",{class:"te-tsd-cap"},T(cx+13,44,"TSD","te-cap-lbl","middle",tC),R(cx,49,26,18,"",2,tC),T(cx+13,61,fp.tsd_seq&&fp.tsd_seq.length<=6?fp.tsd_seq:`${obs}bp`,"te-cap-num")),`${number(obs)} bp duplicated on both flanks`));
+  if(obs>0)for(const cx of[122,592])svg.append(tipOn(s("g.te-tsd-cap",T(cx+13,44,"TSD","te-cap-lbl","middle",tC),R(cx,49,26,18,"",2,tC),T(cx+13,61,fp.tsd_seq&&fp.tsd_seq.length<=6?fp.tsd_seq:`${obs}bp`,"te-cap-num")),`${number(obs)} bp duplicated on both flanks`));
   else if(obs<0)for(const cx of[144,592])svg.append(R(cx,49,4,18,"",0,"var(--warn)"));
   if(sc){const xL=l?.donor!=null?clamp(mx(l.donor),156,584):null,xR=r?.donor!=null?clamp(mx(r.donor),156,584):null,a=xL!=null&&xR!=null?Math.min(xL,xR):(xL??156),sw=Math.max(6,(xL!=null&&xR!=null?Math.max(xL,xR):(xR??584))-a);svg.append(tipOn(R(Math.min(a,584-sw),47,sw,22,"te-ins",3),`${l?.donor!=null?`L ${number(l.donor)}`:"L –"} · ${r?.donor!=null?`R ${number(r.donor)}`:"R –"} / ${number(len)} bp`));}
   if(t!=="none"){const c5=t==="LTR"||t==="TIR"?`5' ${t}`:t==="polyA"||t==="rolling-circle"?"5'":"end",c3=t==="LTR"||t==="TIR"?`3' ${t}`:t==="polyA"?"3' pA":t==="rolling-circle"?"3'":"end";for(const[cx,tx]of[[156,rev?c3:c5],[550,rev?c5:c3]])svg.append(R(cx,46,34,24,tx.includes("pA")?"te-cap pa":"te-cap",3),T(cx+17,61.5,tx,"te-cap-lbl"));}
   const pxL=sc&&l?.donor!=null?clamp(mx(l.donor),156,584):156,pxR=sc&&r?.donor!=null?clamp(mx(r.donor),156,584):584,cl=pxR-pxL<185;
-  for(const[px,ok,k,j]of[[pxL,fp.left_at_end,"L",l],[pxR,fp.right_at_end,"R",r]]){const col=ok===true?"var(--ok)":ok===false?"var(--warn)":"var(--ink-3)",x_=Math.round(px),lx=Math.round(cl?(k==="L"?clamp(px-10,155,545):clamp(px+10,195,585)):clamp(px,78,662));svg.append(tipOn(s("g",{class:"te-pin-g"},s("line",{x1:x_,x2:x_,y1:28,y2:84,stroke:col,class:ok==null?"te-pin u":"te-pin"}),s("circle",{cx:x_,cy:28,r:5,fill:ok==null?"var(--bg)":col,stroke:col,class:"te-pin"}),cl?s("line",{x1:x_,x2:k==="L"?lx+4:lx-4,y1:84,y2:93,stroke:col}):null,T(lx,97,wOf(k,ok,j),"te-end-lbl",cl?(k==="L"?"end":"start"):"middle",col)),()=>teWhy(ok,k==="L"?"left":"right",t,j,len).join(" — ")));}
+  for(const[px,ok,k,j]of[[pxL,fp.left_at_end,"L",l],[pxR,fp.right_at_end,"R",r]]){const col=ok===true?"var(--ok)":ok===false?"var(--warn)":"var(--ink-3)",x_=Math.round(px),lx=Math.round(cl?(k==="L"?clamp(px-10,155,545):clamp(px+10,195,585)):clamp(px,78,662));svg.append(tipOn(s("g.te-pin-g",s("line",{x1:x_,x2:x_,y1:28,y2:84,stroke:col,class:ok==null?"te-pin u":"te-pin"}),s("circle.te-pin", { cx:x_, cy:28, r:5, fill:ok==null?"var(--bg)":col, stroke:col }),cl?s("line",{x1:x_,x2:k==="L"?lx+4:lx-4,y1:84,y2:93,stroke:col}):null,T(lx,97,wOf(k,ok,j),"te-end-lbl",cl?(k==="L"?"end":"start"):"middle",col)),()=>teWhy(ok,k==="L"?"left":"right",t,j,len).join(" — ")));}
   if(len>0)svg.append(T(163,81,rev?`${number(len)} bp ←`:"1","te-scale halo","start"),T(577,81,rev?"1":`${number(len)} bp`,"te-scale halo","end"));
   const ex=expBp(fp.expected_tsd),sp=obs>0&&l?.recipient!=null&&r?.recipient!=null?` · ${chr?`${chr}:`:""}${number(Math.min(l.recipient,r.recipient))}–${number(Math.max(l.recipient,r.recipient))}`:"";
   svg.append(T(370,118,`${obs!=null?`TSD: ${obs<0?`${number(-obs)} bp del`:`${obs} bp`}${fp.tsd_seq?` (${fp.tsd_seq})`:""}${fp.tsd_match?" ✓":fp.tsd_match===false?" (outside)":""}`:"TSD: needs both ends"}${ex?` · expected ${ex} bp${fp.expected_motif?` ${fp.expected_motif}`:""}`:""}${sp}`,"te-tsd-lbl"));
@@ -334,9 +335,9 @@ function methCard(meth) {
   if (!meth) return null;
   const tag = meth.cgi_masked ? ["CGI-masked", "muted", "Overlaps CpG island (normally unmethylated)"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : ["Insufficient CpG", "muted"];
   const tagEl = h("small", { class: `dtag ${tag[1]}`, ...(tag[2] ? { tabindex: "0" } : {}) }, tag[0]);
-  const bar = (lbl, pct, cls) => h("div.meth-row", h("span.meth-lbl", lbl), h("span", { class: "meth-track", "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span.meth-val", pct != null ? `${fixed(pct, 1)}%` : "n/a"));
+  const bar = (lbl, pct, cls) => h("div.meth-row", h("span.meth-lbl", lbl), h("span.meth-track", { "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span.meth-val", pct != null ? `${fixed(pct, 1)}%` : "n/a"));
   return block("Long-read 5mC methylation", { id: "meth-card", hint: [tag[2] ? tipOn(tagEl, tag[2]) : tagEl, ` · ${number(meth.n_cpg ?? 0)} CpG · ${number(meth.n_span ?? 0)} spanning (${number(meth.n_duplex ?? 0)} duplex, ${number(meth.n_simplex_q20 ?? 0)} Q20+ simplex)`] },
-    h("div", { class: "meth-bars", role: "img", "aria-label": `5mC methylation: host ${meth.host_pct ?? "n/a"}%, insert ${meth.ins_pct ?? "n/a"}%` },
+    h("div.meth-bars", { role: "img", "aria-label": `5mC methylation: host ${meth.host_pct ?? "n/a"}%, insert ${meth.ins_pct ?? "n/a"}%` },
       bar("Host flanks", meth.host_pct, "human"), bar("Inserted DNA", meth.ins_pct, "donor")));
 }
 function assemblyCard(transfer) {
@@ -344,7 +345,7 @@ function assemblyCard(transfer) {
   if (transfer.source !== "assembled" && !asm) return null;
   const cls = asm?.classification, seq = asm?.contig_seq || "", fasta = seq ? `>wallaby_${transfer.id}_${transfer.chr}_${transfer.start}\n${seq}` : "";
   const modeLbl = ({ two_flank_stubs: "Flank stubs", mate_bridged: "Mate-bridged", merged: "Merged" })[asm?.assembly_mode] ?? String(asm?.assembly_mode ?? "").replaceAll("_", " ");
-  return block("Ref-free assembled contig", { id: "assembly-card", hint: cls?.top_hit ? `MMseqs2: ${cls.top_hit}` : "Unclassified overhang contig", actions: fasta ? h("button", { class: "btn quiet", type: "button", onclick: () => copyText(fasta, "Contig FASTA copied") }, icon("copy"), "Copy FASTA") : null },
+  return block("Ref-free assembled contig", { id: "assembly-card", hint: cls?.top_hit ? `MMseqs2: ${cls.top_hit}` : "Unclassified overhang contig", actions: fasta ? h("button.btn.quiet", { type: "button", onclick: () => copyText(fasta, "Contig FASTA copied") }, icon("copy"), "Copy FASTA") : null },
     facts([
       asm?.assembly_mode ? { label: "Assembly mode", value: modeLbl, note: asm.merged ? "merged" : "flank stubs" } : null,
       asm?.contig_len ? { label: "Contig length", value: `${number(asm.contig_len)} bp` } : null,
@@ -378,8 +379,8 @@ function viewInsertion(route) {
   lastInsertion = tr.id;
   const tag = readsStatusTag(tr), exT = extraTags(tr), sDx = sm ? formatDepthX(sm) : "";
   root.append(stepper(tr),
-    h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, hTip(sL, () => donorHoverLines(v.donor)), " in ", v.genes.length ? [tipOn(h("a", { class: "h-tip", href: geneHref(v.genes[0], { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, v.genes[0]), () => geneHoverLines(v.genes[0])), ", "] : null, hTip(tr.chr, () => chrHoverLines(tr.chr)), watch.has(tr) ? h("span", { class: "star", title: "On your watchlist" }, icon("star")) : null),
-      h("p.sub", [donorCommonName(v.donor) !== sL ? hTip(donorCommonName(v.donor), () => donorHoverLines(v.donor)) : null, `Putative insertion ${tr.id}`, sm ? [tipOn(h("a", { class: "h-tip", href: sampleHref(sm) }, sm), () => sampleHoverLines(sm)), sDx ? ` (${sDx})` : ""] : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), HAS_SAMPLE_GROUPS && sm ? [" ", sampleGroupTag(BY_SAMPLE.get(sm))] : null, sm ? [" ", sampleModalityTag(sm, { showBulk: true })] : null, tag || exT.length ? [" ", tag, ...exT] : null)),
+    h("div.title", viewTitle(MULTI ? kindDot(CONTIG.get(v.donor)?.kind) : null, hTip(sL, () => donorHoverLines(v.donor)), " in ", v.genes.length ? [tipOn(h("a.h-tip", { href: geneHref(v.genes[0], { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, v.genes[0]), () => geneHoverLines(v.genes[0])), ", "] : null, hTip(tr.chr, () => chrHoverLines(tr.chr)), watch.has(tr) ? h("span.star", { title: "On your watchlist" }, icon("star")) : null),
+      h("p.sub", [donorCommonName(v.donor) !== sL ? hTip(donorCommonName(v.donor), () => donorHoverLines(v.donor)) : null, `Putative insertion ${tr.id}`, sm ? [tipOn(h("a.h-tip", { href: sampleHref(sm) }, sm), () => sampleHoverLines(sm)), sDx ? ` (${sDx})` : ""] : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), HAS_SAMPLE_GROUPS && sm ? [" ", sampleGroupTag(BY_SAMPLE.get(sm))] : null, sm ? [" ", sampleModalityTag(sm, { showBulk: true })] : null, tag || exT.length ? [" ", tag, ...exT] : null)),
     verdict(tr));
   if (META.note) root.append(notice("warn", h("p", META.note)));
 
@@ -402,7 +403,7 @@ function viewInsertion(route) {
     tr.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
       : tr.human_repeat ? { label: "Repeat context", value: `${tr.human_repeat.inside ? "Inside" : `${number(tr.human_repeat.distance)} bp from`} ${tr.human_repeat.family}`, note: tr.human_repeat.name } : null,
     (ch || nr) ? { label: "Chance & noise", value: ch || `${nr} stray fragments`, note: ch ? [v.significant ? `below α = ${ALPHA}` : `within chance (α = ${ALPHA})`, nr ? `${nr} stray fragments` : ""].filter(Boolean).join(" · ") : "sample noise (stray donor fragments)" } : null,
-    fL.length ? { label: "Also matches", value: h("span", fL.slice(0, 2).map(([k, n]) => (n > 1 ? `${k} (×${number(n)})` : k)).join(", "), " ", h("button", { class: "link", type: "button", onclick: () => showFold("donors-here") }, fMore ? `+${number(fMore)} ↓` : "↓")) } : null,
+    fL.length ? { label: "Also matches", value: h("span", fL.slice(0, 2).map(([k, n]) => (n > 1 ? `${k} (×${number(n)})` : k)).join(", "), " ", h("button.link", { type: "button", onclick: () => showFold("donors-here") }, fMore ? `+${number(fMore)} ↓` : "↓")) } : null,
     tr.hic?.cis_confirmed ? { label: "Orthogonal proof", value: "cis Hi-C confirmed", note: `cis ${number(tr.hic.cis_contacts)} vs trans ${number(tr.hic.trans_contacts)} (${tr.hic.ratio}×)` } : null,
   ]);
   nf.setAttribute("id", "numbers");
@@ -411,7 +412,7 @@ function viewInsertion(route) {
   const jk = j => `${j.flank ?? ""}|${j.recipient ?? ""}|${j.donor ?? ""}|${j.donor_chrom ?? v.donor ?? ""}`, mk = new Set(v.joins.map(jk));
   const exJ = reads.joins.filter(j => !mk.has(jk(j)));
   const exF = exJ.length ? fold(`More breakpoints in ${sm} (+${number(exJ.length)})`, () => h("div.stack-s", joinsTable(exJ.slice(0, 9), tr.chr, v.donor, tr), exJ.length > 9 ? h("p.note", `Showing 9 best supported of ${number(exJ.length)} extra breakpoints.`) : null), { id: "joins-extra", open: false }) : null;
-  for (const el of [block(v.joins.length ? "Summary & joins" : "Summary", { id: "details", actions: h("button", { class: "btn quiet", type: "button", title: `Copy ${igvLocus(tr)} for IGV`, onclick: () => copyText(igvLocus(tr), "Copied for IGV") }, icon("copy"), "Copy IGV") }, nf, h("div", { id: "joins" }, joinsTable(v.joins, tr.chr, v.donor, tr), sN, exF)), methCard(tr.meth), assemblyCard(tr)]) if (el) root.append(el);
+  for (const el of [block(v.joins.length ? "Summary & joins" : "Summary", { id: "details", actions: h("button.btn.quiet", { type: "button", title: `Copy ${igvLocus(tr)} for IGV`, onclick: () => copyText(igvLocus(tr), "Copied for IGV") }, icon("copy"), "Copy IGV") }, nf, h("div", { id: "joins" }, joinsTable(v.joins, tr.chr, v.donor, tr), sN, exF)), methCard(tr.meth), assemblyCard(tr)]) if (el) root.append(el);
 
   const near = (BY_CHR.get(tr.chr) ?? []).filter(o => o !== tr && Math.abs(o.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   const tL = cg?.length || 0, sD = CONTIGS.length > 0 && !(sT && !(cg?.genes?.length) && !cg?.circular), sG = Boolean(ANNOTATED || tr.gene_models?.length);
@@ -451,9 +452,9 @@ function viewPlace(route) {
   if (!lc) return notFound("There is no such place", "", h("a", { href: placesHref({}) }, "All excluded sites"), "insertions");
   const tr = BY_LOCUS_KEY.get(lc.key), root = h("div.stack"), q = route.query, vw = READ_VIEWS.some(([n]) => n === q.get("view")) ? q.get("view") : "";
   const reads = readsFrom([lc], { donor: tr?.v.donor ?? donorOfLocus(lc) }), sL = donorShortLabel(reads.donor, 40), pHref = m => address(`place/${encodeURIComponent(lc.key)}`, { view: vw, copies: q.get("copies"), weak: q.get("weak"), ...m });
-  root.append(h("div.stepper", h("a", { class: "back", href: placesHref({}) }, icon("left"), "All excluded sites")),
-    h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, hTip(sL, () => donorHoverLines(reads.donor)), " reads at ", hTip(region(lc.chr, lc.start, lc.stop), () => chrHoverLines(lc.chr))),
-      h("p.sub", "In ", tipOn(h("a", { class: "h-tip", href: sampleHref(lc.sample) }, lc.sample), () => sampleHoverLines(lc.sample)), lc.genes ? [", in ", geneListTips(geneNames(lc.genes), 4)] : lc.nearest ? [", near ", hTip(lc.nearest, () => geneHoverLines(lc.nearest, { link: false }))] : null)),
+  root.append(h("div.stepper", h("a.back", { href: placesHref({}) }, icon("left"), "All excluded sites")),
+    h("div.title", viewTitle(hTip(sL, () => donorHoverLines(reads.donor)), " reads at ", hTip(region(lc.chr, lc.start, lc.stop), () => chrHoverLines(lc.chr))),
+      h("p.sub", "In ", tipOn(h("a.h-tip", { href: sampleHref(lc.sample) }, lc.sample), () => sampleHoverLines(lc.sample)), lc.genes ? [", in ", geneListTips(geneNames(lc.genes), 4)] : lc.nearest ? [", near ", hTip(lc.nearest, () => geneHoverLines(lc.nearest, { link: false }))] : null)),
     tr ? h("p", h("a", { href: insertionHref(tr) }, `This place is part of insertion ${tr.id}`)) : h("p.sentence", `Excluded: reads align to multiple ${HOST()} loci.`),
     readsBlock(reads, { view: vw, at: n => pHref({ view: n }), href: pHref, copies: q.get("copies") === "1", weak: q.get("weak") ?? "", key: lc.key, title: ["The reads in ", hTip(lc.sample, () => sampleHoverLines(lc.sample))] }),
     block("Numbers", { id: "numbers" }, facts([

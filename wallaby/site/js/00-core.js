@@ -24,8 +24,15 @@ function setProps(node, props) {
     else node.setAttribute(name, value === true && !name.startsWith("aria-") ? "" : String(value));
   }
 }
-const h = (tag, props, ...kids) => { const [t, ...cls] = tag.split("."), node = document.createElement(t); if (cls.length) node.setAttribute("class", cls.join(" ")); if (props && typeof props === "object" && !Array.isArray(props) && !(props instanceof Node)) setProps(node, props); else if (props != null) kids.unshift(props); return fillNode(node, kids); };
-const s = (tag, props, ...kids) => { const node = document.createElementNS(SVGNS, tag); setProps(node, props); return fillNode(node, kids); };
+const dom = (ns, tag, props, kids) => {
+  const [t, ...cls] = tag.split("."), node = ns ? document.createElementNS(ns, t) : document.createElement(t);
+  if (cls.length) node.setAttribute("class", cls.join(" "));
+  if (props && typeof props === "object" && !Array.isArray(props) && !(props instanceof Node)) setProps(node, props);
+  else if (props != null) kids.unshift(props);
+  return fillNode(node, kids);
+};
+const h = (tag, props, ...kids) => dom(0, tag, props, kids);
+const s = (tag, props, ...kids) => dom(SVGNS, tag, props, kids);
 const chartSvg = (w, hh, props = {}, ...kids) => s("svg", { class: "chart", width: w, height: hh, viewBox: `0 0 ${w} ${hh}`, ...props }, ...kids);
 const say = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 const bold = text => h("b", text);

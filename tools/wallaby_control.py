@@ -261,6 +261,7 @@ class ControlEngine:
         self.now_fn = now_fn or _dt.datetime.now
         self.log_file = log_file or (self.outputs / "queue" / "wallaby-control.log")
         self._lock = threading.Lock()
+        self._spawns_lock = threading.Lock()
         self._recent_spawns: dict[str, tuple[int, float]] = {}
 
     @property
@@ -337,12 +338,15 @@ class ControlEngine:
         pids_to_query: list[int] = []
         for name, spec in DAEMON_SPECS.items():
             pid = self._read_pid_file(spec["pid_file"])
-            if pid is None and name in self._recent_spawns:
-                sp_pid, sp_ts = self._recent_spawns[name]
-                if now_mono - sp_ts <= 15.0:
-                    pid = sp_pid
-                else:
-                    self._recent_spawns.pop(name, None)
+            if pid is None:
+                with self._spawns_lock:
+                    sp = self._recent_spawns.get(name)
+                    if sp is not None:
+                        sp_pid, sp_ts = sp
+                        if now_mono - sp_ts <= 15.0:
+                            pid = sp_pid
+                        else:
+                            self._recent_spawns.pop(name, None)
             pid_map[name] = pid
             if pid is not None:
                 pids_to_query.append(pid)
@@ -461,7 +465,8 @@ class ControlEngine:
                         errors.append(f"stop daemon {name} pid {info['pid']} failed")
                 if not info["alive"] or stop_ok:
                     safe_unlink(self.repo / DAEMON_SPECS[name]["pid_file"])
-                    self._recent_spawns.pop(name, None)
+                    with self._spawns_lock:
+                        self._recent_spawns.pop(name, None)
 
             stopped_containers: list[str] = []
             for c in self._stoppable_containers():
@@ -511,7 +516,8 @@ class ControlEngine:
                     pid = self.bridge.spawn_daemon(DAEMON_SPECS[name]["args"])
                     if pid is not None:
                         started_daemons[name] = pid
-                        self._recent_spawns[name] = (pid, time.monotonic())
+                        with self._spawns_lock:
+                            self._recent_spawns[name] = (pid, time.monotonic())
                     else:
                         errors.append(f"failed to launch {name}")
 

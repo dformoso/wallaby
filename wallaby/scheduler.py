@@ -130,7 +130,14 @@ class Space:
         than the whole budget waits until it can have the disk to itself."""
         need = min(gigabytes, self.total)
         async with self.condition:
-            await self.condition.wait_for(lambda: self.turn == turn and self.holding < self.most and self.free + EPSILON >= need)
+            try:
+                await self.condition.wait_for(lambda: self.turn == turn and self.holding < self.most and self.free + EPSILON >= need)
+            except BaseException:
+                if turn >= self.turn:
+                    self.skipped.add(turn)
+                    self._advance()
+                    self.condition.notify_all()
+                raise
             self.free -= need
             self.holding += 1
             self.turn += 1

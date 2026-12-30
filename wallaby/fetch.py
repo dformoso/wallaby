@@ -121,11 +121,43 @@ def aria_command(url, folder, connections=8):
             *_download_limit_args(), "-d", str(folder), "-o", url.rsplit("/", 1)[1], url]
 
 
+async def _reap_process(process, comm=None):
+    """Ensure a child process is terminated and reaped on cancellation or error."""
+    if process.returncode is None:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            if comm is not None:
+                await asyncio.wait_for(asyncio.shield(comm), timeout=5.0)
+            else:
+                await asyncio.wait_for(process.wait(), timeout=5.0)
+        except BaseException:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            try:
+                await (comm if comm is not None else process.wait())
+            except BaseException:
+                pass
+    elif comm is not None and not comm.done():
+        try:
+            await comm
+        except BaseException:
+            pass
+
+
 async def run(command, folder):
     if command[0] != "aria2c":
         process = await asyncio.create_subprocess_exec(*command, cwd=folder, stdout=asyncio.subprocess.PIPE,
                                                        stderr=asyncio.subprocess.STDOUT)
-        output, _ = await process.communicate()
+        try:
+            output, _ = await process.communicate()
+        except BaseException:
+            await _reap_process(process)
+            raise
         if process.returncode:
             raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
         return
@@ -138,17 +170,21 @@ async def run(command, folder):
                                                        stderr=asyncio.subprocess.STDOUT)
         comm = asyncio.create_task(process.communicate())
         restarted = False
-        while not comm.done():
-            await asyncio.wait({comm}, timeout=DOWNLOAD_LIMIT_POLL_S)
-            if not comm.done() and _download_limit_kbps() != cur:
-                process.terminate()
-                try:
-                    await asyncio.wait_for(asyncio.shield(comm), timeout=10.0)
-                except asyncio.TimeoutError:
-                    process.kill()
-                    await comm
-                restarted = True
-                break
+        try:
+            while not comm.done():
+                await asyncio.wait({comm}, timeout=DOWNLOAD_LIMIT_POLL_S)
+                if not comm.done() and _download_limit_kbps() != cur:
+                    process.terminate()
+                    try:
+                        await asyncio.wait_for(asyncio.shield(comm), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        process.kill()
+                        await comm
+                    restarted = True
+                    break
+        except BaseException:
+            await _reap_process(process, comm)
+            raise
         if restarted:
             continue
         output, _ = await comm
@@ -174,9 +210,13 @@ def transient(error):
 
 async def file_report(accession, attempts=4):
     """The paired FASTQ files that ENA holds for a run, [(url, md5, bytes)] for mates 1 and 2, or [] if it holds none."""
+    def _read_ena():
+        with urllib.request.urlopen(ENA.format(accession), timeout=60) as response:
+            return response.read().decode()
+
     for attempt in range(attempts):
         try:
-            text = await asyncio.to_thread(lambda: urllib.request.urlopen(ENA.format(accession), timeout=60).read().decode())
+            text = await asyncio.to_thread(_read_ena)
             return parse_report(text, accession)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             if attempt == attempts - 1 or not transient(error):

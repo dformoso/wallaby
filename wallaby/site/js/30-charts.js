@@ -38,7 +38,7 @@ let genomeMode = store.get("genome-mode", "band");
 const CANON_CHR = /^(?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M|MT)$/i;
 function attachMarks(svg, marks, { ring = 5, filter = null, tipFor = insertionTip, pullOf = m => m.pull ?? 0, ringOf = () => ring + 5, clickChr = Boolean(filter) } = {}) {
   let chosen = -1;
-  const focus = svg.appendChild(s("circle", { class: "focusring", r: ring + 5, hidden: "" }));
+  const focus = svg.appendChild(s("circle.focusring", { r: ring + 5, hidden: "" }));
   const chrOf = event => (clickChr ? event?.target?.getAttribute?.("data-chr") || "" : "");
   const show = (index, event) => {
     chosen = index;
@@ -141,7 +141,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
       const half = name.length * 3.4 + 4, x = clamp(mark.x, left_ + half, width - right_ - half);
       if (taken.some(each => Math.abs(each.x - x) < each.half + half + 4 && Math.abs(each.y - mark.y) < 16)) continue;
       taken.push({ x, y: mark.y, half });
-      svg.append(s("text", { x, y: yOf(mark), "text-anchor": "middle", class: "strong halo" }, name));
+      svg.append(s("text.strong.halo", { x, y: yOf(mark), "text-anchor": "middle" }, name));
     }
   };
   if (mode === "tracks") {
@@ -152,15 +152,15 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     names.forEach((name, at) => {
       const y = 6 + at * row, base = y + 16, chromosome = CHROM.get(name);
       svg.append(
-        wireChr(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, lbl(name)), name),
-        wireChr(s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", class: "chr-hit", "data-chr": name }), name));
+        wireChr(s("text.num.chr-hit", { x: label - 8, y: base - 1, "text-anchor": "end", "data-chr": name }, lbl(name)), name),
+        wireChr(s("rect.chr-hit", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", "data-chr": name }), name));
     });
     const shownSpots = dense ? [...activeSpots].sort((a, b) => (b.transfers?.length ?? 0) - (a.transfers?.length ?? 0)).slice(0, 12) : activeSpots;
     for (const spot of shownSpots) {
       const at = names.indexOf(spot.chr);
       if (at < 0) continue;
       const base = 6 + at * row + 16, cx = label + (spot.start + spot.stop) / 2 * scale, w = Math.max(4, (spot.stop - spot.start) * scale);
-      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - 9, width: w, height: 14, rx: 3, fill: "var(--warn)", "fill-opacity": dense ? 0.14 : 0.18, "pointer-events": "none" }));
+      svg.append(s("rect.hotspot-band", { x: cx - w / 2, y: base - 9, width: w, height: 14, rx: 3, fill: "var(--warn)", "fill-opacity": dense ? 0.14 : 0.18, "pointer-events": "none" }));
     }
     if (dense) {
       const binW = 3, byChr = new Map();
@@ -195,13 +195,13 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     svg = chartSvg(width, height, { tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     for (const [name, chromosome] of CHROM) {
       const x = left + chromosome.offset * scale, wide = chromosome.length * scale;
-      svg.append(wireChr(s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", class: "chr-hit", "data-chr": name }), name));
-      if (wide >= 13) svg.append(wireChr(s("text", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)), name));
+      svg.append(wireChr(s("rect.chr-hit", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", "data-chr": name }), name));
+      if (wide >= 13) svg.append(wireChr(s("text.num.chr-hit", { x: x + wide / 2, y: base + 24, "text-anchor": "middle", "data-chr": name }, chromosomeLabel(name)), name));
     }
     const shownSpots = dense ? [...activeSpots].sort((a, b) => (b.transfers?.length ?? 0) - (a.transfers?.length ?? 0)).slice(0, 12) : activeSpots;
     for (const spot of shownSpots) {
       const offset = CHROM.get(spot.chr).offset, cx = left + (offset + (spot.start + spot.stop) / 2) * scale, w = Math.max(4, (spot.stop - spot.start) * scale);
-      svg.append(s("rect", { class: "hotspot-band", x: cx - w / 2, y: base - room - 8, width: w, height: room + 16, rx: 2, fill: "var(--warn)", "fill-opacity": dense ? 0.14 : 0.16, "pointer-events": "none" }));
+      svg.append(s("rect.hotspot-band", { x: cx - w / 2, y: base - room - 8, width: w, height: room + 16, rx: 2, fill: "var(--warn)", "fill-opacity": dense ? 0.14 : 0.16, "pointer-events": "none" }));
     }
     if (dense) {
       const binW = 3, nBins = Math.max(40, Math.floor((width - left - right) / binW)), bins = new Map();
@@ -218,7 +218,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
         svg.append(makeBin(x, base - h, binW - 0.5, h, b.chr, b));
         peakMarks.push({ transfer: b.top, x: x + binW / 2, y: base - h });
       }
-      svg.append(s("text", { x: left, y: 12, class: "num", fill: "var(--ink-3)" }, `${plural(placed.length, "insertion")} · peak ${number(maxBin)}/bin (log)`));
+      svg.append(s("text.num", { x: left, y: 12, fill: "var(--ink-3)" }, `${plural(placed.length, "insertion")} · peak ${number(maxBin)}/bin (log)`));
       labelPeaks(peakMarks, narrow ? 4 : 7, left, right, m => Math.max(22, m.y - 6));
     } else {
       for (const transfer of [...placed].sort((a, b) => b.v.tier - a.v.tier || a.v.nsamples - b.v.nsamples)) {
@@ -274,14 +274,14 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   const band = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" })), band2 = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" }));
   shownRows.forEach((row, at) => {
     const label = rowLabel(row), clipped = label.length > 22 ? `${label.slice(0, 21)}…` : label;
-    const text = s("text", { x: left - 8, y: headRoom + at * step + size - 3, "text-anchor": "end", class: "num" }, clipped);
+    const text = s("text.num", { x: left - 8, y: headRoom + at * step + size - 3, "text-anchor": "end" }, clipped);
     svg.append(rowHref ? s("a", { href: rowHref(row) }, text) : text);
   });
   if (!hideColLabels) {
     cols.forEach((col, at) => {
       const label = colLabel(col), clipped = label.length > 20 ? `${label.slice(0, 19)}…` : label;
       const x = left + at * step + size / 2;
-      const text = s("text", { x, y: headRoom - 6, transform: `rotate(-55 ${x} ${headRoom - 6})`, "text-anchor": "start", class: "num", style: { fill: "var(--ink-2)" } }, clipped);
+      const text = s("text.num", { x, y: headRoom - 6, transform: `rotate(-55 ${x} ${headRoom - 6})`, "text-anchor": "start", style: { fill: "var(--ink-2)" } }, clipped);
       svg.append(colHref ? s("a", { href: colHref(col) }, text) : text);
     });
   }
@@ -293,7 +293,7 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
     filled.push({ r, c, value });
     svg.append(s("rect", { x, y, width: size, height: size, rx: 4, fill: tierFill(value.tier), stroke: value.weak ? "var(--ink-3)" : "none", "stroke-dasharray": value.weak ? "2 2" : "none" }));
   }));
-  const ring = svg.appendChild(s("rect", { class: "focusring", rx: 5, hidden: "" }));
+  const ring = svg.appendChild(s("rect.focusring", { rx: 5, hidden: "" }));
   let at = null;
   const mark = (r, c, event) => {
     at = r == null ? null : { r, c };
@@ -351,9 +351,9 @@ function qcStrip(host, samples) {
       scale: value => (value > 0 && minS < Infinity ? (Math.log10(value) - lowS) / spanS : 0) },
   ];
   for (const panel of panels) {
-    const titleEl = s("text", { x: left, y: panel.y - 8, class: "strong" }, panel.title);
+    const titleEl = s("text.strong", { x: left, y: panel.y - 8 }, panel.title);
     if (panel.tip) tipOn(titleEl, panel.tip);
-    svg.append(titleEl, s("line", { class: "axis", x1: left, x2: width - right, y1: panel.y + panelHeight, y2: panel.y + panelHeight }));
+    svg.append(titleEl, s("line.axis", { x1: left, x2: width - right, y1: panel.y + panelHeight, y2: panel.y + panelHeight }));
     samples.forEach((sample, at) => {
       const value = panel.values[at], x = left + at * column + (column - barWidth) / 2;
       const link = s("a", { href: qualityHref(sample.name) });
@@ -362,7 +362,7 @@ function qcStrip(host, samples) {
       link.append(s("rect", { x: left + at * column, y: panel.y, width: column, height: panelHeight, fill: "transparent" }));
       tipOn(link, () => [sample.name, sampleDonorFacts(sample), `${plural(sample.sequenced ?? 0, "pair")} sequenced`, `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, "pair")})`, panel.odd.has(at) ? "unlike most samples" : ""].filter(Boolean));
       svg.append(link);
-      if (panel.odd.has(at) && tall) svg.append(s("text", { x: clamp(x + barWidth / 2, 40, width - 40), y: panel.y + panelHeight - tall - 6, "text-anchor": "middle", class: "strong halo" }, sample.name.length > 14 ? `${sample.name.slice(0, 13)}…` : sample.name));
+      if (panel.odd.has(at) && tall) svg.append(s("text.strong.halo", { x: clamp(x + barWidth / 2, 40, width - 40), y: panel.y + panelHeight - tall - 6, "text-anchor": "middle" }, sample.name.length > 14 ? `${sample.name.slice(0, 13)}…` : sample.name));
     });
   }
   host.append(svg);

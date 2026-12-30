@@ -3,9 +3,9 @@
 // ---------- How sure: the evidence level in a word, with a mark like the bars of a signal ----------
 
 function strength(tier) {
-  const mark = s("svg", { class: "strength", viewBox: "0 0 19 12", "aria-hidden": "true" });
+  const mark = s("svg.strength", { viewBox: "0 0 19 12", "aria-hidden": "true" });
   if (tier === 5) {
-    mark.append(s("circle", { cx: 9.5, cy: 6, r: 4.8, class: "blk" }), s("line", { x1: 6.2, y1: 9.3, x2: 12.8, y2: 2.7, class: "blk" }));
+    mark.append(s("circle.blk", { cx: 9.5, cy: 6, r: 4.8 }), s("line.blk", { x1: 6.2, y1: 9.3, x2: 12.8, y2: 2.7 }));
     return mark;
   }
   for (let bar = 0; bar < 4; bar++) mark.append(s("rect", { x: bar * 5, y: 12 - (3 + bar * 3), width: 3.4, height: 3 + bar * 3, rx: 0.8, class: bar < 5 - tier && tier ? `on t${tier}` : "off" }));
@@ -179,8 +179,9 @@ function fold(title, inside, { id, hint, open = false, remember, counted = false
 }
 const openFolds = new Map(); // the folds that the reader opened or closed, kept while the page is redrawn
 
+const viewTitle = (...kids) => h("h1", { id: "view-title", tabindex: "-1" }, ...kids);
 function pageHead(title, sub, ...actions) {
-  return h("div.pagehead", h("div", h("h1", { id: "view-title", tabindex: "-1" }, title), sub ? h("p.sub", sub) : null), actions.length ? h("div.actions", ...actions) : null);
+  return h("div.pagehead", h("div", viewTitle(title), sub ? h("p.sub", sub) : null), actions.length ? h("div.actions", ...actions) : null);
 }
 function facts(items) {
   const box = h("dl.facts");
@@ -240,13 +241,15 @@ function redrawAll() { for (const [key, work] of [...drawers]) if (!(key instanc
 // columns: [{key, label, numeric?, render(row), value(row), wrap?, title?}]; `list` names the list it is, for the numbers that lead to it; `rowHref(row)` makes the
 // whole row a way to its page
 const tableStates = new Map(); // how each table is sorted and how much of it is drawn, kept across a redraw
-function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass, rowHref, nothing = "Nothing to show.", label, class: name = "" } = {}) {
+function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass, rowHref, nothing = "Nothing to show.", label, class: name = "", pin } = {}) {
   const state = (id && tableStates.get(id)) || { key: initial?.key ?? null, descending: initial?.descending ?? false, limit };
   if (id) tableStates.set(id, state);
   const wrap = h("div", { class: `sheet ${name}`.trim(), "data-list": list, "data-rows": list ? rows.length : undefined });
+  const pinFn = typeof pin === "function" ? pin : null;
   const draw = () => {
     const column = columns.find(each => each.key === state.key), value = column?.value;
-    const ordered = value ? rows.map((row, at) => [value(row), at, row]).sort(([x, i], [y, j]) => {
+    const ordered = value ? rows.map((row, at) => [value(row), at, row, pinFn ? (pinFn(row) ? 0 : 1) : 0]).sort(([x, i, , px], [y, j, , py]) => {
+      if (px !== py) return px - py;
       const order = typeof x === "string" || typeof y === "string" ? String(x ?? "").localeCompare(String(y ?? ""), "en", { numeric: true }) : (x ?? -Infinity) - (y ?? -Infinity);
       return (state.descending ? -order : order) || i - j; // rows that are equal keep the order they came in
     }).map(each => each[2]) : rows;

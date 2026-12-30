@@ -1396,3 +1396,68 @@ def test_l7_3_locus_max_dmatch_per_contig_and_legacy_cap_after_detail_pruned():
     assert locus_max_dmatch([m_legacy[1]], "IS1221A") == (0, False)
 
 
+def test_l8_2_l8_3_l8_4_chimeric_vector_poly_by_sample_and_all_resolved_index_hop():
+    contigs = [
+        {"name": "K03455.1", "label": "HIV-1", "kind": "virus", "length": 9719, "genes": [], "info": {}},
+        {"name": "L09137.2", "label": "pUC19", "kind": "negative_control", "length": 2686, "genes": [], "info": {"sub_kind": "lab_vector"}},
+        {"name": "U55762.1", "label": "pEGFP-N1", "kind": "negative_control", "length": 4733, "genes": [], "info": {"sub_kind": "lab_vector"}},
+        {"name": "HAdV5", "label": "hadv5", "kind": "virus", "length": 35938, "genes": [], "info": {}},
+    ]
+
+    # L8-2A: Secondary resolved split>=2 join hits vector (pUC19) -> is_vector=True + swaps virus to L09137.2
+    bp_hiv = {**point(1000, 10, donor=9085, split=3, flank="L"), "donor_chrom": "K03455.1", "reach": [80, 80]}
+    bp_puc = {**point(1020, 6, donor=308, split=3, flank="R"), "donor_chrom": "L09137.2", "reach": [80, 80]}
+    m1 = [locus("s1", 1, [bp_hiv, bp_puc], chr="chr1", start=800, stop=1200, fragments=20, unique=20, split=6, discordant=4,
+                viruses={"K03455.1": 15, "L09137.2": 5})]
+    r1 = rank_transfers([transfer(m1, chr="chr1", virus="K03455.1", discordant=4, split=6, breakpoint=bp_hiv, joins=[bp_hiv, bp_puc])],
+                        m1, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r1["is_vector"] is True and r1["disposition"] == "control" and r1["tier"] == 5 and r1["virus"] == "L09137.2"
+
+    # L8-2B: >=35% vector votes & >=5 even when non_vec_top > vec_votes (e.g. 15/38 = 39.5%) -> is_vector=True
+    bp_h3 = {**point(2000, 5, donor=634, split=2, flank="R"), "donor_chrom": "K03455.1", "reach": [80, 80]}
+    m2 = [locus("s1", 2, [bp_h3], chr="chr2", start=1800, stop=2200, fragments=38, unique=38, split=2, discordant=6,
+                viruses={"K03455.1": 23, "U55762.1": 15})]
+    r2 = rank_transfers([transfer(m2, chr="chr2", virus="K03455.1", discordant=6, split=2)], m2, CALLING, 1, "panel", contigs=contigs)[0]
+    assert r2["is_vector"] is True and r2["tier"] == 5 and r2["virus"] == "U55762.1"
+
+    # L8-2C: Clean HIV-1 with 1/11 (9.1%) incidental vector vote stays Pass (no FP)
+    bp_clean = {**point(3000, 8, donor=1, split=6, flank="L"), "donor_chrom": "K03455.1", "reach": [80, 80]}
+    m3 = [locus("s1", 3, [bp_clean], chr="chr3", start=2800, stop=3200, fragments=11, unique=11, split=6, discordant=3,
+                viruses={"K03455.1": 10, "U55762.1": 1})]
+    r3 = rank_transfers([transfer(m3, chr="chr3", virus="K03455.1", discordant=3, split=6)], m3, CALLING, 1, "panel", contigs=contigs)[0]
+    assert not r3.get("is_vector") and r3["disposition"] == "pass" and r3["tier"] < 5
+
+    # L8-3: cross_study_poly propagates Tier 5 into every by_sample row (no non-T5 leak)
+    bp_p = {**point(5000, 6, donor=50, split=6), "donor_chrom": "HAdV5", "reach": [80, 80]}
+    mp = [locus(f"p{i}", i, [bp_p], chr="chr10", fragments=8, unique=8, split=6, discordant=2, viruses={"HAdV5": 8}) for i in range(3)]
+    tp = transfer(mp, chr="chr10", virus="HAdV5", discordant=6, split=18)
+    r_poly = rank_transfers([tp], mp, CALLING, 3, "panel", contigs=contigs, sample_studies={"p0": "ST1", "p1": "ST2", "p2": "ST3"})[0]
+    assert r_poly["tier"] == 5 and all(row["tier"] == 5 for row in r_poly["by_sample"])
+
+    # L8-4: Donor whose best_join is unresolved still indexes its secondary resolved point into study_joins
+    # and vetoes a >=10x lower hopped sample in the same study (even with missing instrument on one side),
+    # while NOT vetoing a sample sequenced on a different explicit instrument.
+    unres_hi = {"recipient": 8000, "donor": None, "flank": "L", "orientation": None, "reads": 200, "split": 0, "clipped": 200, "fragments": 200, "reach": None}
+    sec_res = {**point(8050, 1, donor=500, split=1, flank="R"), "donor_chrom": "HAdV5", "reach": [80, 80]}
+    hop_pt = {**point(8052, 4, donor=500, split=4, flank="R"), "donor_chrom": "HAdV5", "reach": [80, 80]}
+    loc_hi = locus("s_hi", 10, [unres_hi, sec_res], chr="chr8", start=7900, stop=8200, fragments=200, unique=200, split=1, discordant=50, viruses={"HAdV5": 200})
+    loc_hop = locus("s_hop", 11, [hop_pt], chr="chr8", start=7900, stop=8200, fragments=5, unique=5, split=4, discordant=2, viruses={"HAdV5": 5})
+    loc_diff_inst = locus("s_other", 12, [hop_pt], chr="chr8", start=7900, stop=8200, fragments=5, unique=5, split=4, discordant=2, viruses={"HAdV5": 5})
+    t_hi = transfer([loc_hi], chr="chr8", start=7900, stop=8200, virus="HAdV5", discordant=50, split=1, breakpoint=unres_hi, joins=[unres_hi, sec_res])
+    t_hop = transfer([loc_hop], chr="chr8", start=7900, stop=8200, virus="HAdV5", discordant=2, split=4, breakpoint=hop_pt, joins=[hop_pt])
+    t_diff = transfer([loc_diff_inst], chr="chr8", start=7900, stop=8200, virus="HAdV5", discordant=2, split=4, breakpoint=hop_pt, joins=[hop_pt])
+    ranked = rank_transfers(
+        [t_hi, t_hop, t_diff], [loc_hi, loc_hop, loc_diff_inst], CALLING, 3, "panel", contigs=contigs,
+        sample_studies={"s_hi": "ST_A", "s_hop": "ST_A", "s_other": "ST_A"},
+        sample_meta={
+            "s_hi": {"donor_id": "D1", "instrument": "NovaSeq 6000"},
+            "s_hop": {"donor_id": "D2", "instrument": ""},  # missing instrument falls back to study-wide match
+            "s_other": {"donor_id": "D3", "instrument": "HiSeq 2500"},  # different explicit instrument: NOT hopped
+        },
+    )
+    by_s = {r["samples"][0]: r for r in ranked}
+    assert by_s["s_hop"].get("index_hop_veto") is True and by_s["s_hop"]["tier"] == 5
+    assert not by_s["s_other"].get("index_hop_veto") and by_s["s_other"]["tier"] < 5
+
+
+

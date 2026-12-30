@@ -335,3 +335,35 @@ def test_option2a_gpu_gate_releases_host_sieve_and_table_and_matches_cpu(tmp_pat
     for key in ("pairs", "passed", "bases", "mean_length", "gc", "q30", "k", "donor_kmers", "expected_by_chance"):
         assert stats_gpu[key] == stats_cpu[key], key
 
+
+def test_l8_1_cached_donor_uses_readonly_memmap_and_closes_cleanly(tmp_path, monkeypatch):
+    piece = DONOR[200:215]
+    donor_fa = tmp_path / "donor.fa"
+    donor_fa.write_text(f">donor\n{DONOR[150:260]}\n", encoding="utf-8")
+
+    # Force cache save even for small synthetic donor
+    d0 = g.Donor(donor_fa, 15, cache=False)
+    st = donor_fa.stat()
+    bits = max(8, int(g.np.ceil(g.np.log2(d0.n_kmers))))
+    d0._save_cache(
+        donor_fa, st, bits,
+        tmp_path / "donor.fa.k15.meta.json",
+        tmp_path / "donor.fa.k15.sieve.bin",
+        tmp_path / "donor.fa.k15.table.bin",
+    )
+
+    d1 = g.Donor(donor_fa, 15, cache=True)
+    assert isinstance(d1.sieve, g.np.memmap) and d1.sieve.mode == "r"
+    assert isinstance(d1.table, g.np.memmap) and d1.table.mode == "r"
+    assert g.np.array_equal(d1.sieve, d0.sieve) and g.np.array_equal(d1.table, d0.table)
+    d1.close()
+    assert d1.sieve is None and d1.table is None
+
+    # CPU gate() succeeds reading from read-only memmap and closes cleanly
+    mates = put(tmp_path, fastq([some(40) + piece + some(45)], 1), fastq([some(100)], 2))
+    monkeypatch.setenv("WALLABY_GPU_GATE", "off")
+    out = io.BytesIO()
+    stats = g.gate(mates, donor_fa, out, k=15, threads=2)
+    assert stats["pairs"] == 1 and stats["passed"] == 1 and stats["gpu"] is False
+
+

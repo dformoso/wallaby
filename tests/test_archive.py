@@ -649,8 +649,8 @@ def test_option2c_high_mem_caps_arch_most_to_24_and_leaves_scan_threads(tmp_path
     mm2_cmd = seen["commands"][1]
     sort_cmd = seen["commands"][3]
     assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 20
-    assert mm2_cmd[mm2_cmd.index("-K") + 1] == "500M"
-    assert sort_cmd[sort_cmd.index("-m") + 1] == "512M"
+    assert mm2_cmd[mm2_cmd.index("-K") + 1] == "250M"
+    assert sort_cmd[sort_cmd.index("-m") + 1] == "256M"
 
 
 def test_option2d_fused_cached_depth_kernel_exact_parity_and_retry_safety(tmp_path: Path):

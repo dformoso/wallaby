@@ -317,9 +317,9 @@ function pairBrief(pair, reads) {
 function segmentLines(hit, pair, reads) {
   const hu = HOST(), dId = hit.part?.[5] || pair.cross?.donorChrom || reads.donor, dLbl = donorShortLabel(dId, 24);
   const bp = hit.bases ?? (hit.part ? hit.part[1] - hit.part[0] + 1 : 0);
-  if (hit.kind === "cut-other") return [`Chimeric overhang on ${hit.otherLabel} (${number(bp)} bp)`, `Clipped part of this split read that extends past the join and maps to ${hit.otherLabel} instead of ${hit.ownLabel}.`, `Read pair ${pair.name}${pair.n > 1 ? ` (×${number(pair.n)} copies)` : ""}`];
+  if (hit.kind === "cut-other") return [`Chimeric overhang on ${hit.otherLabel} (${number(bp)} bp)`, `Clipped part of this split read that extends past the join onto ${hit.otherLabel} (joined to ${hit.ownLabel}).`, `Read pair ${pair.name}${pair.n > 1 ? ` (×${number(pair.n)} copies)` : ""}`];
   if (hit.kind === "cut-rest" || hit.kind === "rest") return [`Unmapped overhang (${number(bp)} bp)`, `Clipped bases past this alignment that did not match either ${hu} or ${dLbl}.`, `Read pair ${pair.name}`];
-  if (hit.kind === "mate") return [`Paired mate on ${hit.otherLabel}`, `This read's partner from the same DNA fragment aligns on ${hit.otherLabel} instead of ${hit.ownLabel}.`, `Read pair ${pair.name}`];
+  if (hit.kind === "mate") return [`Paired mate on ${hit.otherLabel}`, `This read's partner from the same DNA fragment aligns on ${hit.otherLabel} across the join from ${hit.ownLabel}.`, `Read pair ${pair.name}`];
   const { cross } = pair, named = Boolean(cross) && !cross.unclear;
   const isCrossH = named && hit.part === cross.parts[0], isCrossD = named && hit.part === cross.parts[1];
   const genomeLabel = hit.genome === "human" ? hu : dLbl;
@@ -348,7 +348,7 @@ let drawing = 0; // each drawing names its own patterns
 function arrows(svg, row, bar) {
   const id = `ar${++drawing}`, defs = svg.appendChild(s("defs")), high = Math.max(2, bar / 2 - 1.8), step = Math.max(6, bar * 0.72);
   for (const [name, path] of [["r", `M${step / 2 - high / 2} ${row / 2 - high}l${high} ${high}l${-high} ${high}`], ["l", `M${step / 2 + high / 2} ${row / 2 - high}l${-high} ${high}l${high} ${high}`]])
-    defs.append(s("pattern", { id: `${id}${name}`, width: step, height: row, patternUnits: "userSpaceOnUse" }, s("path", { d: path, class: "arrow" })));
+    defs.append(s("pattern", { id: `${id}${name}`, width: step, height: row, patternUnits: "userSpaceOnUse" }, s("path.arrow", { d: path })));
   return right => `url(#${id}${right ? "r" : "l"})`;
 }
 function drawBarLabel(it) {
@@ -383,8 +383,8 @@ const rowHeight = rows => (rows <= 12 ? { row: 26, bar: 15 } : rows <= 30 ? { ro
 
 // Rows that answer the pointer and the arrow keys: each segment (or row fallback) says what it is
 function pickRows(host, svg, rows, height, lines, { width = 0, hitsOf = null } = {}) {
-  const mark = svg.insertBefore(s("rect", { x: 0, width: "100%", height, class: "rowmark", hidden: "" }), svg.firstChild);
-  const seg = svg.appendChild(s("rect", { class: "segmark", hidden: "" }));
+  const mark = svg.insertBefore(s("rect.rowmark", { x: 0, width: "100%", height, hidden: "" }), svg.firstChild);
+  const seg = svg.appendChild(s("rect.segmark", { hidden: "" }));
   const pick = (at, event) => {
     if (at == null || at < 0 || at >= rows.length) { mark.setAttribute("hidden", ""); seg.setAttribute("hidden", ""); hideTip(); return; }
     mark.removeAttribute("hidden");
@@ -432,9 +432,9 @@ function stepRows(host, pickers) {
 function groupHeading(group, whole) {
   const all = whole.filter(pair => pair.group === group.name), pairs = sum(all, "n"), drawn = group.rows.length, distinct = new Set(all.map(pair => pair.key)).size, copies = pairs - distinct; // opened copy rows still count as copies
   return h("h3.rgroup",
-    tipOn(h("span", { class: "t tipq", tabindex: "0" }, group.title), [group.title, group.one]),
+    tipOn(h("span.t.tipq", { tabindex: "0" }, group.title), [group.title, group.one]),
     h("span.n", drawn < all.length ? `${number(drawn)} / ${number(all.length)}` : number(drawn)),
-    copies > 0 ? tipOn(h("span", { class: "d tipq", tabindex: "0" }, `· ${plural(copies, "copy", "copies")}`), [`${plural(pairs, "pair")} · ${number(distinct)} distinct`, `${plural(copies, "identical copy", "identical copies")}`]) : null);
+    copies > 0 ? tipOn(h("span.d.tipq", { tabindex: "0" }, `· ${plural(copies, "copy", "copies")}`), [`${plural(pairs, "pair")} · ${number(distinct)} distinct`, `${plural(copies, "identical copy", "identical copies")}`]) : null);
 }
 
 // The ×N badge of a row of identical copies: its width, from the number of characters
@@ -457,24 +457,24 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
   layout.tsd = tsdOf(fr, r); layout.terms = frameTerms(fr, r);
   const str = layout.placed.filter(e => !e.pair.weak), weak = layout.placed.filter(each => each.pair.weak).sort((a, b) => byStrength(a.pair, b.pair) || a.parts[0].x0 - b.parts[0].x0);
   const gps = groupedRows({ placed: str }), sW = whole.filter(p => !p.weak), pks = [];
-  const gr = h("div", { class: "rgraph", tabindex: "0", role: "group", "aria-label": `The read pairs of ${r.sample} at this place, one row each: ${gps.map(g => `${g.rows.length} ${GROUPS[g.name].many}`).join(", ")}${band?.count ? `; ${plural(band.count, "weak pair")} ${band.open ? "below" : "not drawn"}` : ""}. Arrow keys go through them. The table view lists the same.` });
+  const gr = h("div.rgraph", { tabindex: "0", role: "group", "aria-label": `The read pairs of ${r.sample} at this place, one row each: ${gps.map(g => `${g.rows.length} ${GROUPS[g.name].many}`).join(", ")}${band?.count ? `; ${plural(band.count, "weak pair")} ${band.open ? "below" : "not drawn"}` : ""}. Arrow keys go through them. The table view lists the same.` });
   backdrop(gr, layout, fr); gr.append(genomeHead(layout, fr, r));
   let hasMates = false, hasRest = false;
   const rOf = rows => {
-    const svg = s("svg", { class: "rrows", width: full, height: rows.length * row, viewBox: `0 0 ${full} ${rows.length * row}`, "aria-hidden": "true" }), fl = arrows(svg, row, bar);
+    const svg = s("svg.rrows", { width: full, height: rows.length * row, viewBox: `0 0 ${full} ${rows.length * row}`, "aria-hidden": "true" }), fl = arrows(svg, row, bar);
     rows.forEach((e, i) => {
       const y = i * row + row / 2, ln = s("g", { class: e.pair.weak ? "unsure" : "" });
       e.hits = [];
       if (e.parts.length > 1) {
         let end = e.parts[0].x1;
         for (let j = 1; j < e.parts.length; j++) { if (e.parts[j].x0 > end + 0.5) hasMates = true; end = Math.max(end, e.parts[j].x1); }
-        ln.append(s("line", { x1: e.parts[0].x0, x2: top(e.parts.map(p => p.x1)), y1: y, y2: y, class: "mates" }));
+        ln.append(s("line.mates", { x1: e.parts[0].x0, x2: top(e.parts.map(p => p.x1)), y1: y, y2: y }));
       }
       for (const p of e.parts) {
         if (p.zone === "far" || p.through) continue;
         const [, , bf, af] = p.part, [l_, r_] = p.genome === "donor" && fr.way === "-" ? [af, bf] : [bf, af], sw = Math.max(2, bar / 3.4);
-        if (l_ > 4) { const x0 = Math.max(0, p.x0 - l_ * layout.k); hasRest = true; ln.append(s("line", { x1: x0, x2: p.x0, y1: y, y2: y, class: "rest", "stroke-width": sw })); e.hits.push({ kind: "rest", x0, x1: p.x0, h: Math.max(6, sw + 2), bases: l_, pair: e.pair }); }
-        if (r_ > 4) { const x1 = Math.min(W, p.x1 + r_ * layout.k); hasRest = true; ln.append(s("line", { x1: p.x1, x2: x1, y1: y, y2: y, class: "rest", "stroke-width": sw })); e.hits.push({ kind: "rest", x0: p.x1, x1, h: Math.max(6, sw + 2), bases: r_, pair: e.pair }); }
+        if (l_ > 4) { const x0 = Math.max(0, p.x0 - l_ * layout.k); hasRest = true; ln.append(s("line.rest", { x1: x0, x2: p.x0, y1: y, y2: y, "stroke-width": sw })); e.hits.push({ kind: "rest", x0, x1: p.x0, h: Math.max(6, sw + 2), bases: l_, pair: e.pair }); }
+        if (r_ > 4) { const x1 = Math.min(W, p.x1 + r_ * layout.k); hasRest = true; ln.append(s("line.rest", { x1: p.x1, x2: x1, y1: y, y2: y, "stroke-width": sw })); e.hits.push({ kind: "rest", x0: p.x1, x1, h: Math.max(6, sw + 2), bases: r_, pair: e.pair }); }
       }
       const rowLabels = [];
       for (const p of e.parts) {
@@ -486,9 +486,10 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
       svg.append(ln);
       if (e.pair.n > 1) {
         const { wide: w, high: hi, font: fn, down: dn } = badgeShape(row, e.pair.n), ed = full - 4;
-        const bg = s("g", { class: "copies", role: "button" }, s("title", null, `${plural(e.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
+        const bg = s("g.copies", { role: "button", tabindex: "0" }, s("title", null, `${plural(e.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
           s("rect", { x: ed - w, y: y - hi / 2, width: w, height: hi, rx: hi / 2 }), s("text", { x: ed - w / 2, y: y + dn, "text-anchor": "middle", style: fn < 12 ? { fontSize: `${fn}px` } : undefined }, `×${e.pair.n}`));
         bg.addEventListener("click", ev => { ev.stopPropagation(); onSpread?.(e.pair.key); });
+        bg.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); onSpread?.(e.pair.key); } });
         svg.append(bg);
       }
     });
@@ -497,7 +498,7 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
   const rowTip = (e, hit) => (hit ? segmentLines(hit, hit.pair, r) : pairBrief(e.pair, r)), rowOpts = { width: full, hitsOf: e => e.hits };
   for (const g of gps) { const svg = rOf(g.rows); gr.append(groupHeading(g, sW), svg); pks.push({ pick: pickRows(host, svg, g.rows, row, rowTip, rowOpts), count: g.rows.length }); }
   if (band?.open && weak.length) {
-    gr.append(h("h3.rgroup", tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Weak reads"), "Ambiguous locus, <35 bp match, or outside join window"), h("span.n", weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
+    gr.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, "Weak reads"), "Ambiguous locus, <35 bp match, or outside join window"), h("span.n", weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
     const svg = rOf(weak); gr.append(svg); pks.push({ pick: pickRows(host, svg, weak, row, rowTip, rowOpts), count: weak.length });
   }
   appendLongReads(gr, r, W, full); stepRows(gr, pks); host.append(gr);
@@ -510,7 +511,7 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
 function appendLongReads(graph, reads, width, full) {
   const list = reads.longReads;
   if (!list?.length) return;
-  const lrH = 22, lrSvg = s("svg", { class: "rrows lr-rows", width: full, height: list.length * lrH, viewBox: `0 0 ${full} ${list.length * lrH}`, role: "img", "aria-label": `${plural(list.length, "single-molecule long read")}` }), lrFill = arrows(lrSvg, lrH, 12);
+  const lrH = 22, lrSvg = s("svg.rrows.lr-rows", { width: full, height: list.length * lrH, viewBox: `0 0 ${full} ${list.length * lrH}`, role: "img", "aria-label": `${plural(list.length, "single-molecule long read")}` }), lrFill = arrows(lrSvg, lrH, 12);
   const fmtBp = bp => (bp >= 1000 ? `${fixed(bp / 1000, 1)} kb` : `${number(Math.round(bp))} bp`);
   const medIns = median(list.map(lr => Math.max(0, lr[3][1] - lr[3][0]))), medL = median(list.map(lr => Math.max(0, lr[2][1] - lr[2][0]))), medR = median(list.map(lr => Math.max(0, lr[4][1] - lr[4][0]))), nDx = list.filter(lr => lr[5]).length, inW = full - 12 - (nDx ? 44 : 0);
   list.forEach((lr, idx) => {
@@ -523,14 +524,14 @@ function appendLongReads(graph, reads, width, full) {
       const ch = bins[bi];
       if (ch === ".") continue;
       const lv = Number(ch) / 9;
-      g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * inW).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
+      g.append(s("circle.lr-cpg", { cx: (6 + ((bi + 0.5) / bins.length) * inW).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
     }
-    if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "duplex"));
-    tipOn(g, [name, `${number(len)} bp · ins ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex" : "Q20+ single-molecule"}`, bins ? "5mC CpG ticks (green = methylated, gray = unmethylated)" : "no CpG ticks"]);
+    if (dx) g.append(s("text.m-sm", { x: full - 6, y: y + 4, "text-anchor": "end" }, "duplex"));
+    tipOn(g, [name, `${number(len)} bp · insert ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex" : "Q20+ single-molecule"}`, bins ? "5mC CpG methylation ticks (green = methylated, gray = unmethylated; confirms native human DNA)" : "no CpG ticks"]);
     lrSvg.append(g);
   });
   const sumTxt = `median ${fmtBp(medIns)} insert · flanks ${fmtBp(medL)} / ${fmtBp(medR)}${nDx ? ` · ${number(nDx)} duplex` : ""}`;
-  graph.append(h("h3.rgroup", tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Single-molecule long reads"), "Continuous host→donor→host spanning reads with mammalian 5mC CpG ticks"), h("span.n", `${number(list.length)} · ${sumTxt}`)), lrSvg);
+  graph.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, "Single-molecule long reads"), "Continuous host→donor→host spanning reads with mammalian 5mC CpG ticks"), h("span.n", `${number(list.length)} · ${sumTxt}`)), lrSvg);
 }
 // The ground that the rows lie on: a tint for each genome, and a line at each join
 function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
@@ -538,7 +539,7 @@ function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
   strip(has.hl ? "human" : "blank", 0, humanL);
   strip("donor", x.left, x.right);
   strip(has.hr ? "human" : "blank", humanR, width);
-  for (const [end, at] of [[frame.left, x.left], [frame.right, x.right]]) if (end && end.state !== "near") graph.append(h("i", { class: "joinline", style: { left: `${at}px` } }));
+  for (const [end, at] of [[frame.left, x.left], [frame.right, x.right]]) if (end && end.state !== "near") graph.append(h("i.joinline", { style: { left: `${at}px` } }));
 }
 // The two genomes above the rows, with the bases where they meet
 function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, farL, farR, zone, tsd: pT, terms: pM }, fr, r) {
@@ -557,7 +558,7 @@ function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, f
   });
   const two = Boolean((tight && fr.right) || jl.some(j => j.meet)), rY = two ? 70 : 57, stT = Boolean(tsd && hasT && lw + pw + rw + 24 > W);
   const H = Math.max(tsd && !inl ? (two ? 96 : 82) : two ? 72 : 66, hasT ? rY + (stT ? 41 : 21) : 0);
-  const svg = s("svg", { class: "rhead", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": headWords(fr, r) });
+  const svg = s("svg.rhead", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": headWords(fr, r) });
   const tx = (a, hy, w, an, c = "") => svg.append(s("text", { x: ins(a, an, w), y: hy, "text-anchor": an, class: c }, w));
   const hTip = () => chrHoverLines(r.chr), dTip = () => donorHoverLines(fr.joinDonor ?? r.donor);
   for (const [on, a, b] of [[has.hl, f0, hL], [has.hr, hR, t0]]) {
@@ -577,7 +578,7 @@ function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, f
   const cW = Math.min(5, Math.max(3, (x.donorR - x.donorL) / 6));
   for (const [m, cx] of [[tm.left, x.donorL], [tm.right, x.donorR - cW]]) if (m && x.donorR > x.donorL) svg.append(tipOn(s("rect", { x: cx, y, width: cW, height: bar, rx: 1, class: `genome ${m.atEnd ? "term-ok" : "term-warn"}` }), () => termTip(m)));
   tipOn(tx((x.left + x.right) / 2, 15, lbl, "middle", "strong"), dTip);
-  const nt = (a, w, rm) => { for (let i = 100; i < rm; i += 100) svg.append(s("line", { x1: a + w * i * k, x2: a + w * i * k, y1: 32, y2: 36, class: "notch" })); };
+  const nt = (a, w, rm) => { for (let i = 100; i < rm; i += 100) svg.append(s("line.notch", { x1: a + w * i * k, x2: a + w * i * k, y1: 32, y2: 36 })); };
   if (has.hl) nt(hL, -1, (hL - f0) / k); if (has.hr) nt(hR, 1, (t0 - hR) / k);
   if (fr.whole) nt(x.donorL, 1, fr.whole); else { if (fr.left) nt(x.donorL, 1, (x.middle0 - x.donorL) / k); if (fr.right) nt(x.donorR, -1, (x.donorR - x.middle1) / k); }
   for (const j of jl) { tx(j.hm - j.w * 5, low, j.mine, j.w > 0 ? "end" : "start", "num"); tx(j.dn + j.w * 5, (tight && j.w < 0) || j.meet ? 65 : low, j.oth, j.w > 0 ? "start" : "end", "num"); }
@@ -646,24 +647,24 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   let at = 0;
   for (const e of st) { e.x0 = at; e.x1 = at + (e.to - e.from + 1) * k; e.x = b => e.x0 + (b - e.from) * k; at = e.x1 + 18; }
   const pOf = q => (own ? q.human : q.donor.filter(p => !p[5] || p[5] === pD)), col = own ? "human" : "donor", oth = own ? "donor" : "human", sD = donorShortLabel(pD, 26), ttl = own ? `${upper(HOST())}, ${r.chr}` : sD;
-  const gr = h("div", { class: "rgraph pile", tabindex: "0", role: "group", "aria-label": `The same ${plural(pairs.length, "read pair")} on ${ttl} alone, with the read depth above them. Arrow keys go through them. The table view lists the same.` });
+  const gr = h("div.rgraph.pile", { tabindex: "0", role: "group", "aria-label": `The same ${plural(pairs.length, "read pair")} on ${ttl} alone, with the read depth above them. Arrow keys go through them. The table view lists the same.` });
   const mks = [fr.left, fr.right].filter(e => e && e.state !== "near" && (own || e.donor != null)).map(e => {
     const b = own ? e.at : e.donor, on = st.find(s_ => b >= s_.from && b <= s_.to);
     return on && { b, px: on.x(b + (e.side === "left" ? 1 : 0)) };
   }).filter(Boolean).sort((a, c) => a.px - c.px);
   const nms = mks.map(({ b, px }, i) => { const w = `join ${number(b)}`, hf = w.length * 3.7 + 4; return { w, px, hf, x: clamp(px, hf, W - hf), y: i && px - mks[i - 1].px < 2 * hf ? 36 : 18 }; });
   const nr = W < 560 || (st.length > 1 && st.at(-1).x0 > W - 260), dp = st.map(e => depthOf(ev.flatMap(pOf), e.from, e.to)), dm = Math.max(1, ...dp.map(top)), fl = nr ? 88 : 76, hi = fl + (mks.length > 1 ? 44 : 26), topY = nr ? 34 : 24;
-  const hd = s("svg", { class: "rhead", width: W, height: hi, viewBox: `0 0 ${W} ${hi}`, role: "img", "aria-label": `${ttl}: ${st.map(e => `bases ${number(e.from)} to ${number(e.to)}`).join("; ")}. Up to ${plural(dm, "read")} deep.` });
+  const hd = s("svg.rhead", { width: W, height: hi, viewBox: `0 0 ${W} ${hi}`, role: "img", "aria-label": `${ttl}: ${st.map(e => `bases ${number(e.from)} to ${number(e.to)}`).join("; ")}. Up to ${plural(dm, "read")} deep.` });
   st.forEach((e, i) => {
     const path = depthPath(dp[i], e.x0, e.x1, v => fl - v / dm * 44), sLbl = i ? `${number(e.from)}–${number(e.to)}` : `${W < 560 ? (own ? r.chr : short(sD, 16)) : ttl}: ${number(e.from)}–${number(e.to)}`;
-    hd.append(s("text", { x: e.x0, y: nr ? 28 : 14, class: "strong" }, sLbl),
-      s("path", { d: `M${e.x0} ${fl}L${path}L${e.x1} ${fl}Z`, class: `depth ${col}` }), s("path", { d: `M${path}`, class: `depthline ${col}` }), s("line", { class: "axis", x1: e.x0, x2: e.x1, y1: fl, y2: fl }));
+    hd.append(s("text.strong", { x: e.x0, y: nr ? 28 : 14 }, sLbl),
+      s("path", { d: `M${e.x0} ${fl}L${path}L${e.x1} ${fl}Z`, class: `depth ${col}` }), s("path", { d: `M${path}`, class: `depthline ${col}` }), s("line.axis", { x1: e.x0, x2: e.x1, y1: fl, y2: fl }));
     for (const tk of ticks(e.from, e.to, e.x1 - e.x0, 105)) {
       const px = e.x(tk + 0.5);
       if (px < e.x0 + 30 || px > e.x1 - 30 || nms.some(n => Math.abs(n.x - px) < n.hf + 34)) continue;
-      hd.append(s("line", { class: "axis", x1: px, x2: px, y1: fl, y2: fl + 5 }), s("text", { x: px, y: fl + 18, "text-anchor": "middle", class: "num" }, number(tk)));
+      hd.append(s("line.axis", { x1: px, x2: px, y1: fl, y2: fl + 5 }), s("text.num", { x: px, y: fl + 18, "text-anchor": "middle" }, number(tk)));
     }
-    const dc = s("line", { class: "depth-cursor", x1: e.x0, x2: e.x0, y1: topY, y2: fl, hidden: "" }), dh = s("rect", { class: "depth-hit", x: e.x0, y: topY, width: Math.max(1, e.x1 - e.x0), height: fl - topY, fill: "transparent" });
+    const dc = s("line.depth-cursor", { x1: e.x0, x2: e.x0, y1: topY, y2: fl, hidden: "" }), dh = s("rect.depth-hit", { x: e.x0, y: topY, width: Math.max(1, e.x1 - e.x0), height: fl - topY, fill: "transparent" });
     dh.addEventListener("pointermove", ev_ => {
       const bx = hd.getBoundingClientRect(), px = clamp((ev_.clientX - bx.left) * (W / Math.max(1, bx.width)), e.x0, e.x1), b = clamp(Math.round(e.from + (px - e.x0) / Math.max(1e-6, k)), e.from, e.to);
       dc.removeAttribute("hidden"); dc.setAttribute("x1", px); dc.setAttribute("x2", px);
@@ -680,11 +681,11 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
     if (on) {
       drawnTsd = pT;
       const x0 = on.x(pT.start), x1 = on.x(pT.end + 1), bw = Math.max(4, x1 - x0), cx = (x0 + x1) / 2;
-      hd.append(tipOn(s("rect", { x: (cx - bw / 2).toFixed(1), y: topY - 2, width: bw.toFixed(1), height: fl - (topY - 2), class: "tsd-band" }), () => tsdTip(pT, r.chr)),
-        tipOn(s("text", { x: clamp(cx, 28, W - 28).toFixed(1), y: topY + 2, "text-anchor": "middle", class: "tsd-lbl" }, `TSD ${number(pT.bp)} bp`), () => tsdTip(pT, r.chr)));
+      hd.append(tipOn(s("rect.tsd-band", { x: (cx - bw / 2).toFixed(1), y: topY - 2, width: bw.toFixed(1), height: fl - (topY - 2) }), () => tsdTip(pT, r.chr)),
+        tipOn(s("text.tsd-lbl", { x: clamp(cx, 28, W - 28).toFixed(1), y: topY + 2, "text-anchor": "middle" }, `TSD ${number(pT.bp)} bp`), () => tsdTip(pT, r.chr)));
     }
   }
-  for (const { w, px, hf, x, y } of nms) { gr.append(h("i", { class: "joinline", style: { left: `${px}px` } })); hd.append(s("rect", { x: x - hf, y: fl + y - 13, width: 2 * hf, height: 18, class: "plate" }), s("text", { x, y: fl + y, "text-anchor": "middle", class: "strong num" }, w)); }
+  for (const { w, px, hf, x, y } of nms) { gr.append(h("i.joinline", { style: { left: `${px}px` } })); hd.append(s("rect.plate", { x: x - hf, y: fl + y - 13, width: 2 * hf, height: 18 }), s("text.strong.num", { x, y: fl + y, "text-anchor": "middle" }, w)); }
   gr.append(hd);
   const pks = [];
   for (const [nm, gp] of Object.entries(GROUPS)) {
@@ -698,7 +699,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
       if (!ln) ls.push(ln = { start: Infinity, end: -Infinity, items: [], free: (a, b) => ln.items.every(i => i.to + 12 < a || i.from > b + 12) });
       ln.items.push({ pair: q, parts: ps, stretch: e, from: f0, to: t0 }); ln.start = Math.min(ln.start, f0); ln.end = Math.max(ln.end, t0);
     }
-    const svg = s("svg", { class: "rrows", width: W, height: ls.length * row, viewBox: `0 0 ${W} ${ls.length * row}`, "aria-hidden": "true" }), fill = arrows(svg, row, bar);
+    const svg = s("svg.rrows", { width: W, height: ls.length * row, viewBox: `0 0 ${W} ${ls.length * row}`, "aria-hidden": "true" }), fill = arrows(svg, row, bar);
     ls.forEach((ln, n) => {
       const y = n * row + row / 2;
       ln.hits = [];
@@ -708,7 +709,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
           const sp = [...ps].sort((u, v) => u[0] - v[0]);
           let end = inS(e.x(sp[0][1] + 1));
           for (let j = 1; j < sp.length; j++) { if (inS(e.x(sp[j][0])) > end + 0.5) hasMates = true; end = Math.max(end, inS(e.x(sp[j][1] + 1))); }
-          g.append(s("line", { x1: inS(least(ps.map(p => e.x(p[0])))), x2: inS(top(ps.map(p => e.x(p[1] + 1)))), y1: y, y2: y, class: "mates" }));
+          g.append(s("line.mates", { x1: inS(least(ps.map(p => e.x(p[0])))), x2: inS(top(ps.map(p => e.x(p[1] + 1)))), y1: y, y2: y }));
         }
         const ownLabel = own ? HOST() : sD, otherLabel = own ? sD : HOST(), gLabels = [];
         for (const p of ps) {
@@ -758,16 +759,16 @@ function genesUnder(stretches, genes, width, { own = true } = {}) {
     lane.end = x0 + long;
   }
   if (!lanes.length) return null;
-  const row = 34, svg = s("svg", { class: "rrows", width, height: lanes.length * row, viewBox: `0 0 ${width} ${lanes.length * row}`, role: "img", "aria-label": `Genes here: ${unique(lanes.flatMap(lane => lane.items.map(item => item.gene.name))).join(", ")}.` });
+  const row = 34, svg = s("svg.rrows", { width, height: lanes.length * row, viewBox: `0 0 ${width} ${lanes.length * row}`, role: "img", "aria-label": `Genes here: ${unique(lanes.flatMap(lane => lane.items.map(item => item.gene.name))).join(", ")}.` });
   lanes.forEach((lane, n) => {
     for (const { gene, each, x0, x1 } of lane.items) {
       const y = n * row + 8;
-      const target = own ? s("a", { class: "gene-link", href: geneHref(gene.name, { tier: "all" }) }) : s("g");
+      const target = own ? s("a.gene-link", { href: geneHref(gene.name, { tier: "all" }) }) : s("g");
       if (own) target.append(s("rect", { x: x0, y: y - 7, width: Math.max(24, x1 - x0), height: 32, fill: "transparent" }));
-      target.append(s("line", { x1: x0, x2: x1, y1: y, y2: y, class: "geneline" }));
+      target.append(s("line.geneline", { x1: x0, x2: x1, y1: y, y2: y }));
       let boxes = 0;
-      for (const [a, b] of gene.exons ?? gene.pieces ?? [[gene.start, gene.end]]) if (b >= each.from && a <= each.to) { boxes++; target.append(s("rect", { x: Math.max(each.x0, each.x(a)), y: y - 5, width: Math.max(2, Math.min(each.x1, each.x(b + 1)) - Math.max(each.x0, each.x(a))), height: 10, rx: 1.5, class: "exon" })); }
-      target.append(s("text", { x: x0, y: y + 19, class: "strong" }, `${gene.name}${gene.strand === "-" ? " ←" : gene.strand === "+" ? " →" : ""}${gene.exons && !boxes ? " (intron)" : ""}`));
+      for (const [a, b] of gene.exons ?? gene.pieces ?? [[gene.start, gene.end]]) if (b >= each.from && a <= each.to) { boxes++; target.append(s("rect.exon", { x: Math.max(each.x0, each.x(a)), y: y - 5, width: Math.max(2, Math.min(each.x1, each.x(b + 1)) - Math.max(each.x0, each.x(a))), height: 10, rx: 1.5 })); }
+      target.append(s("text.strong", { x: x0, y: y + 19 }, `${gene.name}${gene.strand === "-" ? " ←" : gene.strand === "+" ? " →" : ""}${gene.exons && !boxes ? " (intron)" : ""}`));
       if (own) tipOn(target, () => geneHoverLines(gene.name));
       svg.append(target);
     }
@@ -821,11 +822,11 @@ function drawSketch(host, r) {
   const gr = h("div.rgraph", { role: "group", "aria-label": `${headWords(fr, r)} ${rows.map(q => `${q.title}: ${q.n} ${q.words}`).join(". ")}.` });
   lo.tsd = tsdOf(fr, r); lo.terms = frameTerms(fr, r); backdrop(gr, lo, fr); gr.append(genomeHead(lo, fr, r));
   for (const { end, human: hu, donor: dn, pair, hR, title, n, words } of rows) {
-    const rt = end.side === "right", y = 17, svg = s("svg", { class: "rrows", width: W, height: hi, viewBox: `0 0 ${W} ${hi}`, "aria-hidden": "true" }), fl = arrows(svg, hi, bar);
+    const rt = end.side === "right", y = 17, svg = s("svg.rrows", { width: W, height: hi, viewBox: `0 0 ${W} ${hi}`, "aria-hidden": "true" }), fl = arrows(svg, hi, bar);
     const [h0, h1] = rt ? [lo.humanR + hu[0] * k, lo.humanR + hu[1] * k] : [lo.humanL - hu[1] * k, lo.humanL - hu[0] * k];
     const [d0, d1] = !dn ? [] : rt ? [lo.x.donorR - dn[1] * k, lo.x.donorR - dn[0] * k] : [lo.x.donorL + dn[0] * k, lo.x.donorL + dn[1] * k];
-    if (pair) svg.append(s("line", { x1: Math.min(h0, d0), x2: Math.max(h1, d1), y1: y, y2: y, class: "mates" }));
-    if (!dn) svg.append(s("line", { x1: rt ? h0 - 60 * k : h1, x2: rt ? h0 : h1 + 60 * k, y1: y, y2: y, class: "rest", "stroke-width": 5 }));
+    if (pair) svg.append(s("line.mates", { x1: Math.min(h0, d0), x2: Math.max(h1, d1), y1: y, y2: y }));
+    if (!dn) svg.append(s("line.rest", { x1: rt ? h0 - 60 * k : h1, x2: rt ? h0 : h1 + 60 * k, y1: y, y2: y, "stroke-width": 5 }));
     readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fl(!rt), hollow: pair, bases: pair || !hR ? 0 : hu[1] - hu[0] });
     if (dn) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fl(!rt), hollow: pair, bases: pair || !hR ? 0 : dn[1] - dn[0] });
     gr.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, title), [title, words]), h("span.n", number(n))), svg);

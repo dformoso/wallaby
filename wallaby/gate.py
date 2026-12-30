@@ -111,6 +111,13 @@ def words(sequences, k):
     return distinct(np.concatenate([stretches(each, k) for each in [*sequences, " ".join(spelled)]]))
 
 
+def _close_memmap(arr):
+    mm = getattr(arr, "_mmap", None) if isinstance(arr, np.memmap) else None
+    if mm is not None:
+        with suppress(Exception):
+            mm.close()
+
+
 class Donor:
     """What the scan looks up: a filter of the donor's stretches of k - 3 bases, and a hash table of its k-mers."""
 
@@ -120,6 +127,8 @@ class Donor:
         p = Path(path)
         st = p.stat()
         self.k = k
+        self.sieve = None
+        self.table = None
         meta_p = Path(f"{p}.k{k}.meta.json")
         sieve_p = Path(f"{p}.k{k}.sieve.bin")
         table_p = Path(f"{p}.k{k}.table.bin")
@@ -133,13 +142,16 @@ class Donor:
                     self.n_kmers = int(meta["n_kmers"])
                     self.kmers = np.empty(0, dtype=np.uint64)
                     self.mask = np.uint64((1 << 2 * (k - 3)) - 1)
-                    self.sieve = np.fromfile(sieve_p, dtype=np.uint64)
-                    self.table = np.fromfile(table_p, dtype=np.uint64)
+                    self.sieve = np.memmap(sieve_p, dtype=np.uint64, mode="r")
+                    self.table = np.memmap(table_p, dtype=np.uint64, mode="r")
                     if self.sieve.size == (1 << bits) and self.table.size == (2 << bits):
                         self.place = np.uint64(64 - bits)
                         self.shift = np.uint64(63 - bits)
                         loaded = True
+                    else:
+                        self.close()
             except (OSError, ValueError, KeyError, TypeError):
+                self.close()
                 loaded = False
         if not loaded:
             self.kmers = words(read_fasta(p), k)
@@ -154,6 +166,13 @@ class Donor:
             fill(self.table, self.kmers, self.shift)
             if cache and self.n_kmers >= 100_000:
                 self._save_cache(p, st, bits, meta_p, sieve_p, table_p)
+
+    def close(self):
+        """Release read-only memmap file handles once arrays are no longer needed (e.g. after GPU upload or scan exit)."""
+        _close_memmap(self.sieve)
+        _close_memmap(self.table)
+        self.sieve = None
+        self.table = None
 
     def _save_cache(self, path, st, bits, meta_p, sieve_p, table_p):
         try:
@@ -551,7 +570,8 @@ def ahead(items):
             except Exception as error:
                 ready.put((None, error))
 
-    threading.Thread(target=run, daemon=True).start()
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
     try:
         while True:
             each, end = ready.get()
@@ -562,6 +582,7 @@ def ahead(items):
             yield each
     finally:
         ready.shutdown(immediate=True)
+        worker.join(timeout=5.0)
 
 
 # --- the whole of it -----------------------------------------------------------------------------------------------
@@ -573,43 +594,49 @@ def gate(mates, donor_fasta, out, k=15, threads=2):
     gzip file has to be unpacked from start to end.
     """
     began, donor = time.monotonic(), Donor(donor_fasta, k)
-    gpu, gpu_lock = maybe_gpu_gate(donor)
-    if gpu is not None:
-        donor.sieve = None
-        donor.table = None
-        donor.kmers = np.empty(0, dtype=np.uint64)
-    totals, quality = np.zeros((2, 5), dtype=np.int64), np.zeros((2, 2, CYCLES), dtype=np.int64)
-    streams, spares = [], [queue.SimpleQueue(), queue.SimpleQueue()]
-    for number, path in enumerate(mates):
-        texts = blocks(path, spares[number])
-        reads = scanned(path, ahead(texts) if threads >= 4 else texts, donor, totals[number], quality[number], gpu, gpu_lock)
-        streams.append(ahead(reads) if threads >= 2 else reads)
-    result, molecules, noted = np.empty(2 * (HEAD + BLOCK), dtype=np.uint8), np.empty(HEAD + BLOCK, dtype=np.uint64), []
-    pairs = passed = 0
-    held, at = [None, None], [0, 0]
-    while True:
-        for each in (0, 1):
-            while held[each] is None or at[each] == held[each][-1]:
-                if held[each] is not None:
-                    spares[each].put(held[each][0])
-                held[each], at[each] = next(streams[each], None), 0
-                if held[each] is None:
-                    break
-        if held[0] is None or held[1] is None:
-            break
-        (*first, one), (*second, two) = held
-        count = min(one - at[0], two - at[1])
-        used, kept, found, unlike = join(*first, at[0], *second, at[1], count, result, molecules)
-        if unlike >= 0:
-            raise GateError(f"pair {pairs + unlike + 1:,} has two different names, so {mates[0]} and {mates[1]} are not in step")
-        out.write(memoryview(result)[:used])
-        noted.append(molecules[:found].copy())
-        pairs, passed, at = pairs + count, passed + kept, [at[0] + count, at[1] + count]
-    if held[0] is not held[1]:
-        longer, shorter = (mates[0], mates[1]) if held[0] is not None else (mates[1], mates[0])
-        raise GateError(f"{longer} has more reads than {shorter}, which has {pairs:,}: they are not two halves of the same pairs")
-    out.flush()
-    return summary(pairs, passed, totals, quality, np.concatenate([*noted, molecules[:0]]), donor, time.monotonic() - began, gpu is not None)
+    streams = []
+    try:
+        gpu, gpu_lock = maybe_gpu_gate(donor)
+        if gpu is not None:
+            donor.close()
+            donor.kmers = np.empty(0, dtype=np.uint64)
+        totals, quality = np.zeros((2, 5), dtype=np.int64), np.zeros((2, 2, CYCLES), dtype=np.int64)
+        spares = [queue.SimpleQueue(), queue.SimpleQueue()]
+        for number, path in enumerate(mates):
+            texts = blocks(path, spares[number])
+            reads = scanned(path, ahead(texts) if threads >= 4 else texts, donor, totals[number], quality[number], gpu, gpu_lock)
+            streams.append(ahead(reads) if threads >= 2 else reads)
+        result, molecules, noted = np.empty(2 * (HEAD + BLOCK), dtype=np.uint8), np.empty(HEAD + BLOCK, dtype=np.uint64), []
+        pairs = passed = 0
+        held, at = [None, None], [0, 0]
+        while True:
+            for each in (0, 1):
+                while held[each] is None or at[each] == held[each][-1]:
+                    if held[each] is not None:
+                        spares[each].put(held[each][0])
+                    held[each], at[each] = next(streams[each], None), 0
+                    if held[each] is None:
+                        break
+            if held[0] is None or held[1] is None:
+                break
+            (*first, one), (*second, two) = held
+            count = min(one - at[0], two - at[1])
+            used, kept, found, unlike = join(*first, at[0], *second, at[1], count, result, molecules)
+            if unlike >= 0:
+                raise GateError(f"pair {pairs + unlike + 1:,} has two different names, so {mates[0]} and {mates[1]} are not in step")
+            out.write(memoryview(result)[:used])
+            noted.append(molecules[:found].copy())
+            pairs, passed, at = pairs + count, passed + kept, [at[0] + count, at[1] + count]
+        if held[0] is not held[1]:
+            longer, shorter = (mates[0], mates[1]) if held[0] is not None else (mates[1], mates[0])
+            raise GateError(f"{longer} has more reads than {shorter}, which has {pairs:,}: they are not two halves of the same pairs")
+        out.flush()
+        return summary(pairs, passed, totals, quality, np.concatenate([*noted, molecules[:0]]), donor, time.monotonic() - began, gpu is not None)
+    finally:
+        for stream in streams:
+            with suppress(Exception):
+                stream.close()
+        donor.close()
 
 
 def summary(pairs, passed, totals, quality, molecules, donor, seconds, gpu=False):

@@ -403,3 +403,42 @@ def test_l2_13_natural_bacterial_plasmids_not_vector_and_adapter_is_vector():
     # Engineered lab vector with ColE1/AmpR still flagged
     eng = {"name": "pUC19_custom", "label": "pUC19", "kind": "bacterial_mge", "info": {"Description": "pUC19 cloning vector AmpR"}}
     assert has_plasmid_backbone_markers(eng) is True
+
+
+def test_l8_5_known_ltr_edges_polarity_and_inward_bounds():
+    hiv_p = {"name": "K03455.1", "label": "HIV-1", "kind": "virus", "length": 9719, "genes": [], "info": {}}
+    # Valid provirus (tr#254 pattern): L,+,1 (U3 start) & R,+,635 (+1 past U5 end) -> canonical_transposition
+    tr_ok = {
+        "virus": "K03455.1",
+        "breakpoint": {"recipient": 211274643, "donor": 635, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "split": 12},
+        "joins": [
+            {"recipient": 211274643, "donor": 635, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "split": 12},
+            {"recipient": 211274647, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "K03455.1", "split": 7},
+        ],
+    }
+    assert fingerprint_transfer(tr_ok, hiv_p)["termini_ok"] is True
+
+    # Valid minus-strand single flank (tr#3046 pattern): R,-,1 (exiting U3 start) -> termini_ok=True
+    tr_rm1 = {"virus": "K03455.1", "breakpoint": {"recipient": 1000, "donor": 1, "flank": "R", "orientation": "-", "donor_chrom": "K03455.1", "split": 4}, "joins": []}
+    assert fingerprint_transfer(tr_rm1, hiv_p)["termini_ok"] is True
+
+    # Internal PPT break upstream of 3' LTR (tr#3149 pattern: R,-,9079 is 7 bp outside U3 9086) -> rejected!
+    tr_ppt = {"virus": "K03455.1", "breakpoint": {"recipient": 1000, "donor": 9079, "flank": "R", "orientation": "-", "donor_chrom": "K03455.1", "split": 2}, "joins": []}
+    fp_ppt = fingerprint_transfer(tr_ppt, hiv_p)
+    assert fp_ppt["termini_ok"] is False and fp_ppt["verdict"] == "internal_fragment"
+
+    # Backwards flank/orientation polarity (L,-,1 enters U3 instead of U5; R,+,1 exits U3 instead of U5) -> rejected!
+    tr_back1 = {"virus": "K03455.1", "breakpoint": {"recipient": 1000, "donor": 1, "flank": "L", "orientation": "-", "donor_chrom": "K03455.1", "split": 4}, "joins": []}
+    tr_back2 = {"virus": "K03455.1", "breakpoint": {"recipient": 1000, "donor": 1, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "split": 4}, "joins": []}
+    assert fingerprint_transfer(tr_back1, hiv_p)["termini_ok"] is False
+    assert fingerprint_transfer(tr_back2, hiv_p)["termini_ok"] is False
+
+    # Outward past U5 end (R,+,640 is +6 past 634, beyond +2 slack) -> rejected!
+    tr_out = {"virus": "K03455.1", "breakpoint": {"recipient": 1000, "donor": 640, "flank": "R", "orientation": "+", "donor_chrom": "K03455.1", "split": 4}, "joins": []}
+    assert fingerprint_transfer(tr_out, hiv_p)["termini_ok"] is False
+
+    # RNA-form HIV-1 AF033819.3 rejects R-region coord 1 (not U3/U5) and backwards L,+,180
+    hiv_rna = {"name": "AF033819.3", "label": "HIV-1", "kind": "virus", "length": 9181, "genes": [], "info": {}}
+    assert fingerprint_transfer({"virus": "AF033819.3", "breakpoint": {"recipient": 1000, "donor": 1, "flank": "L", "orientation": "+", "donor_chrom": "AF033819.3", "split": 4}, "joins": []}, hiv_rna)["termini_ok"] is False
+    assert fingerprint_transfer({"virus": "AF033819.3", "breakpoint": {"recipient": 1000, "donor": 180, "flank": "L", "orientation": "+", "donor_chrom": "AF033819.3", "split": 4}, "joins": []}, hiv_rna)["termini_ok"] is False
+

@@ -5,7 +5,7 @@ function badge(svg, x, y, letter, kind = "solid") {
   const solid = kind === "solid";
   svg.append(s("circle", solid ? { cx: x, cy: y, r: 11, fill: "var(--ink)" }
     : { cx: x, cy: y, r: 10, fill: "var(--bg)", stroke: "var(--ink)", "stroke-width": 2, "stroke-dasharray": kind === "none" ? "3 2.5" : "none" }));
-  svg.append(s("text", { x, y: y + 4.5, "text-anchor": "middle", class: "strong", style: solid ? { fill: "var(--bg)", fontWeight: 700 } : null }, letter));
+  svg.append(s("text.strong", { x, y: y + 4.5, "text-anchor": "middle", style: solid ? { fill: "var(--bg)", fontWeight: 700 } : null }, letter));
 }
 
 // ---------- The donor genome: its genes, the joins found on it, and how deep the reads lie ----------
@@ -19,7 +19,7 @@ function donorTrack(host, o = {}) {
   const dMax = o.depth?.mean?.length ? `${compact(o.depthMax ?? (top(o.depth.mean) || 1))}×` : "";
   const width = widthOf(host), left = o.junctions || o.depth ? Math.max(42, Math.ceil(dMax.length * 7.5 + 12)) : o.pins ? 34 : 10, right = o.pins ? 34 : 12, plot = width - left - right;
   const x = base => left + (base - 0.5) / length * plot;
-  const svg = s("svg", { class: "chart", width, role: "img", "aria-label": o.aria ?? `${label} (${plural(length, "base")}) with genes. See Table view for rows.` });
+  const svg = s("svg.chart", { width, role: "img", "aria-label": o.aria ?? `${label} (${plural(length, "base")}) with genes. See Table view for rows.` });
   const behind = svg.appendChild(s("g")), over = svg.appendChild(s("g")), pinLines = [];
   let y = 6, shadeTop = null;
 
@@ -47,11 +47,11 @@ function donorTrack(host, o = {}) {
       });
       if (two) svg.append(s("text", { x: left + 2, y: direction < 0 ? y + 11 : mid + half - 2 }, names[group]));
     }
-    svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: mid, y2: mid }), two ? "" : s("text", { x: left + 2, y: y - 8 }, `joins / ${distance(size)} bin`));
+    svg.append(s("line.axis", { x1: left, x2: width - right, y1: mid, y2: mid }), two ? "" : s("text", { x: left + 2, y: y - 8 }, `joins / ${distance(size)} bin`));
     for (const value of unique([0, peak])) {
       if (!two || value) {
-        svg.append(s("text", { x: left - 6, y: mid - value * scale + 4, "text-anchor": "end", class: "num" }, String(value)));
-        if (two) svg.append(s("text", { x: left - 6, y: mid + value * scale + 4, "text-anchor": "end", class: "num" }, String(value)));
+        svg.append(s("text.num", { x: left - 6, y: mid - value * scale + 4, "text-anchor": "end" }, String(value)));
+        if (two) svg.append(s("text.num", { x: left - 6, y: mid + value * scale + 4, "text-anchor": "end" }, String(value)));
       }
     }
     // a pointer area for each bin, so that one can read what lies in it
@@ -84,7 +84,7 @@ function donorTrack(host, o = {}) {
       const text = pin.label ?? number(pin.pos), estW = text.length * 7 + 22;
       if (labelSide > 0 && px + estW > width - right) labelSide = -1;
       else if (labelSide < 0 && px - estW < left) labelSide = 1;
-      over.append(s("text", { x: px + labelSide * 18, y: cy + 4.5, "text-anchor": labelSide > 0 ? "start" : "end", class: "strong halo num" }, text));
+      over.append(s("text.strong.halo.num", { x: px + labelSide * 18, y: cy + 4.5, "text-anchor": labelSide > 0 ? "start" : "end" }, text));
     }
     y = top0 + 14 + 26 * row + 24;
   }
@@ -95,11 +95,11 @@ function donorTrack(host, o = {}) {
     const line = points.join("L");
     svg.append(s("path", { d: `M${x(bin / 2)} ${y + tall}L${line}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y + tall}Z`, fill: "var(--donor)", "fill-opacity": 0.18 }),
       s("path", { d: `M${line}`, fill: "none", stroke: "var(--donor)", "stroke-width": 1.75, "stroke-linejoin": "round" }),
-      s("line", { class: "axis", x1: left, x2: width - right, y1: y + tall, y2: y + tall }),
-      s("text", { x: left - 6, y: y + 10, "text-anchor": "end", class: "num" }, dMax), s("text", { x: left - 6, y: y + tall + 3, "text-anchor": "end", class: "num" }, "0"));
+      s("line.axis", { x1: left, x2: width - right, y1: y + tall, y2: y + tall }),
+      s("text.num", { x: left - 6, y: y + 10, "text-anchor": "end" }, dMax), s("text.num", { x: left - 6, y: y + tall + 3, "text-anchor": "end" }, "0"));
     svg.append(s("text", { x: left + 2, y: y + 10 }, o.depthLabel ?? "depth"));
-    const dCursor = s("line", { class: "depth-cursor", x1: left, x2: left, y1: y, y2: y + tall, hidden: "" });
-    const dHit = s("rect", { class: "depth-hit", x: left, y, width: Math.max(1, plot), height: tall, fill: "transparent" });
+    const dCursor = s("line.depth-cursor", { x1: left, x2: left, y1: y, y2: y + tall, hidden: "" });
+    const dHit = s("rect.depth-hit", { x: left, y, width: Math.max(1, plot), height: tall, fill: "transparent" });
     dHit.addEventListener("pointermove", event => {
       const box = svg.getBoundingClientRect();
       const px = clamp((event.clientX - box.left) * (width / Math.max(1, box.width)), left, width - right);
@@ -153,7 +153,7 @@ function donorTrack(host, o = {}) {
       const plus = gene.strand !== "-", tip = plus ? x1 - 1 : x0 + 1, dir = plus ? -1 : 1;
       svg.append(s("path", { d: `M${tip} ${top1 + 9}L${tip + dir * 7} ${top1 + 3}L${tip + dir * 7} ${top1 + 15}Z`, fill: "var(--ink-2)", opacity: 0.8 }));
     }
-    if (pIn) svg.append(s("text", { x: centre, y: top1 + 13, "text-anchor": "middle", class: "strong" }, text));
+    if (pIn) svg.append(s("text.strong", { x: centre, y: top1 + 13, "text-anchor": "middle" }, text));
     else if (pR) svg.append(s("text", { x: x1 + 4, y: top1 + 13 }, text));
     else if (pL) svg.append(s("text", { x: x0 - 4, y: top1 + 13, "text-anchor": "end" }, text));
     const area = s("rect", { x: x0, y: top1, width: span, height: 18, fill: "transparent" });
@@ -161,9 +161,9 @@ function donorTrack(host, o = {}) {
     over.append(area);
   }
   y = geneTop + Math.max(1, taken.length) * 22 + 6;
-  svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: y, y2: y }));
+  svg.append(s("line.axis", { x1: left, x2: width - right, y1: y, y2: y }));
   for (const tick of ticks(0, length, plot, 90)) {
-    svg.append(s("line", { class: "axis", x1: x(tick || 1), x2: x(tick || 1), y1: y, y2: y + 4 }), s("text", { x: x(tick || 1), y: y + 17, "text-anchor": tick ? "middle" : "start", class: "num" }, tick ? number(tick) : "1"));
+    svg.append(s("line.axis", { x1: x(tick || 1), x2: x(tick || 1), y1: y, y2: y + 4 }), s("text.num", { x: x(tick || 1), y: y + 17, "text-anchor": tick ? "middle" : "start" }, tick ? number(tick) : "1"));
   }
   if (hidden) svg.append(s("text", { x: left, y: y + 36 }, `+${hidden} more`));
   if (contig?.circular && o.circular !== false) { // the two ends are one place: say so, and draw the ends as a join
@@ -242,11 +242,11 @@ function geneStrip(host, transfer, zoomed = false) {
   svg.append(s("line", { x1: px, x2: px, y1: top0 - 14, y2: baseline, stroke: "var(--ink)", "stroke-width": 2 }));
   models.forEach((model, lane) => {
     const y = top0 + lane * laneHeight + 22, startsIn = model.start >= low, endsIn = model.end <= high;
-    const link = s("a", { class: "gene-link", href: geneHref(model.name, { tier: MAIN?.includes(transfer.v.tier) ? "" : "all" }) });
+    const link = s("a.gene-link", { href: geneHref(model.name, { tier: MAIN?.includes(transfer.v.tier) ? "" : "all" }) });
     link.append(s("rect", { x: x(inside(model.start)), y: y - 24, width: Math.max(24, x(inside(model.end)) - x(inside(model.start))), height: 34, fill: "transparent" }));
     const { x0, arrow } = drawGeneModel(link, model, x, y, { low, high });
     const label = `${model.name} ${arrow < 0 ? "←" : arrow > 0 ? "→" : ""}${!startsIn || !endsIn ? " …" : ""}`;
-    link.append(s("text", { x: clamp(x0, left, Math.max(left, width - right - label.length * 6.4)), y: y - 14, class: "strong halo" }, label));
+    link.append(s("text.strong.halo", { x: clamp(x0, left, Math.max(left, width - right - label.length * 6.4)), y: y - 14 }, label));
     tipOn(link, () => geneHoverLines(model.name));
     svg.append(link);
   });
@@ -254,11 +254,11 @@ function geneStrip(host, transfer, zoomed = false) {
   const words = `${transfer.v.point ? "" : "~"}${transfer.v.locusText}`, est = words.length * 7.4 + 14;
   const anchor = px + est <= width - 4 ? "start" : px - est >= 4 ? "end" : "middle";
   const tx = anchor === "start" ? px + 12 : anchor === "end" ? px - 12 : clamp(px, est / 2 + 4, Math.max(est / 2 + 4, width - est / 2 - 4));
-  svg.append(s("text", { x: tx, y: top0 - 14, "text-anchor": anchor, class: "strong halo" }, words));
-  svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: baseline, y2: baseline }));
+  svg.append(s("text.strong.halo", { x: tx, y: top0 - 14, "text-anchor": anchor }, words));
+  svg.append(s("line.axis", { x1: left, x2: width - right, y1: baseline, y2: baseline }));
   for (const tick of ticks(low, high, plot, 120)) {
     const tx = x(tick);
-    svg.append(s("line", { class: "axis", x1: tx, x2: tx, y1: baseline, y2: baseline + 4 }), s("text", { x: clamp(tx, left + 22, width - right - 22), y: baseline + 18, "text-anchor": "middle", class: "num" }, number(tick)));
+    svg.append(s("line.axis", { x1: tx, x2: tx, y1: baseline, y2: baseline + 4 }), s("text.num", { x: clamp(tx, left + 22, width - right - 22), y: baseline + 18, "text-anchor": "middle" }, number(tick)));
   }
   svg.append(s("text", { x: left, y: baseline + 38 }, `${transfer.chr} · ${distance(high - low)}`));
   host.append(svg);
@@ -317,15 +317,15 @@ function geneLollipop(host, sym, transfers) {
     const half = text.length * 3.4 + 4, lx = clamp(mark.x, left + half, width - right - half);
     if (taken.some(each => Math.abs(each.x - lx) < each.half + half + 6 && Math.abs(each.y - mark.y) < 15)) continue;
     taken.push({ x: lx, y: mark.y, half });
-    svg.append(s("text", { x: lx, y: mark.y - 10, "text-anchor": "middle", class: "strong halo" }, text));
+    svg.append(s("text.strong.halo", { x: lx, y: mark.y - 10, "text-anchor": "middle" }, text));
   }
 
   // Ruler & caption
-  svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: baseY + 14, y2: baseY + 14 }));
+  svg.append(s("line.axis", { x1: left, x2: width - right, y1: baseY + 14, y2: baseY + 14 }));
   for (const tick of ticks(low, high, plot, 120)) {
     const tx = x(tick);
-    svg.append(s("line", { class: "axis", x1: tx, x2: tx, y1: baseY + 14, y2: baseY + 18 }),
-      s("text", { x: clamp(tx, left + 22, width - right - 22), y: baseY + 31, "text-anchor": "middle", class: "num" }, number(tick)));
+    svg.append(s("line.axis", { x1: tx, x2: tx, y1: baseY + 14, y2: baseY + 18 }),
+      s("text.num", { x: clamp(tx, left + 22, width - right - 22), y: baseY + 31, "text-anchor": "middle" }, number(tick)));
   }
   svg.append(s("text", { x: left, y: height - 2 }, `${chr} · ${distance(high - low)}${model?.strand && model.strand !== "." ? ` · ${model.strand === "-" ? "−" : "+"} strand` : ""}`));
   host.append(svg);

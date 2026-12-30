@@ -1206,7 +1206,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       donor: { name: "screen_v3", length: 7857, genes: [], contigs },
     });
     const bed = dom.insertionsBed(dom.TRANSFERS, "TestRun").trim().split("\n");
-    assert.equal(bed[0], 'track name="TestRun" description="Wallaby putative insertions" useScore=1');
+    assert.equal(bed[0], 'track name="TestRun" description="Wallaby putative insertions (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)" useScore=1');
     assert.equal(bed[1], "chr8\t1000\t1200\tL1|HPV18|MYC|T1\t1000\t+");
     assert.equal(bed[2], "chr1\t499\t500\tL2|HPV18|intergenic|T3\t500\t.");
     assert.equal(dom.gcPercent("GGCCAAATTTNN"), 40);
@@ -3624,7 +3624,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(dom.stageWord("reading"), "downloading");
     assert.equal(dom.stageWord("waiting"), "queued");
     assert.equal(dom.stageMark("reading").textContent, "downloading");
-    assert.equal(dom.jobLabel({ job: "archive", live: true }), "Saving Profile B archive · running now");
+    assert.equal(dom.jobLabel({ job: "archive", live: true }), "Saving informative reads (CRAM) · running now");
     dom.adopt({
       ...documentOf(NEW_LEGEND, []),
       samples: [{ name: "SRR13805670", stage: "archiving" }, { name: "SRR13823320", stage: "reading" }],
@@ -5374,7 +5374,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { s, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5573,7 +5573,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.match(cssSrc, /\.has-sc \.s-dx,\s*\.sheet\.cards \.c-sample\.has-sc\s*\{\s*color:\s*var\(--ink-2\)/, "L3-8: light card/depth WCAG AA rule");
     assert.doesNotMatch(cssSrc, /\.st-pill b\s*\{[^}]*opacity:\s*\.85/, "L3-8: .st-pill b drops opacity .85");
     assert.ok(!cssSrc.includes(".preset-sep"), "U2: dead .preset-sep removed");
-    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.ag-mbar \.choice\s*\{[^}]*flex-wrap:\s*wrap/, "L3-12: mobile wraps .ag-mbar .choice");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.ag-mbar \.choice,\s*\.ag-bar \.choice,\s*\.choice-sub > \.choice\s*\{[^}]*flex-wrap:\s*wrap/, "L3-12/L8-9: mobile wraps .ag-mbar/.ag-bar/.choice-sub .choice");
     assert.match(cssSrc, /\.ctrl-btn\.bw\.on\{[^}]*color:var\(--link\)/, "L4-7: .ctrl-btn.bw.on uses WCAG AA var(--link)");
     assert.doesNotMatch(cssSrc, /tr\.queued-row\{opacity:/, "L4-7: tr.queued-row avoids failing opacity 0.72");
 
@@ -5609,7 +5609,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const wArt = l1.verdictWhy(tArt);
     assert.ok(wArt.includes("Cross-study repeat (≥3)") && wArt.includes("physical grade P1") && !wArt.includes("Unproven junction") && !wArt.includes("Tier 5"), `L3-6: verdictWhy V4 artifact: ${wArt}`);
     const vNode = l1.verdict(tArt);
-    assert.ok(vNode.textContent.includes("Why not Pass:") && vNode.textContent.includes("Cohort E (N=1):") && !vNode.textContent.includes("10^-") && vNode.textContent.includes("Dietary mtDNA"), `L3-6/7: V4 rail copy: ${vNode.textContent}`);
+    assert.ok(vNode.textContent.includes("Cross-study repeat (≥3)") && !vNode.textContent.includes("Why not Pass:") && vNode.textContent.includes("Cohort E (N=1):") && !vNode.textContent.includes("10^-") && vNode.textContent.includes("Dietary mtDNA"), `L3-6/7/L8-13: V4 rail copy: ${vNode.textContent}`);
     const tSub = l1.TRANSFERS.find(t => t.id === 4);
     const wSub = l1.verdictWhy(tSub);
     assert.ok(wSub.includes("No split join (1/5 pairs)") && !wSub.includes("unresolved_ep"), `L3-7: proofGapText: ${wSub}`);
@@ -5936,6 +5936,105 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("200k-read probe") && l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("2-Axis"), "L7-13 Methods copy polish");
 
     l1.setLiveStages(new Map());
+  });
+  runL1("Loop 8 UI, budget, mobile, filter, watchlist, accessibility & clarity regressions (L8-7..L8-16)", () => {
+    const cssSrc = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
+
+    // L8-7: unified dom() supports class shorthand on s() and h(), viewTitle helper, merged overview CSS
+    const ln = l1.s("line.grid.axis", { x1: 0, x2: 10 });
+    assert.equal(ln.tag, "line");
+    assert.equal(ln.attrs.class, "grid axis");
+    const vt = l1.viewTitle("Hello");
+    assert.equal(vt.tag, "h1");
+    assert.equal(vt.attrs.id, "view-title");
+    assert.equal(vt.attrs.tabindex, "-1");
+    assert.match(cssSrc, /\.overview-head,\s*\.overview-tools\s*\{/, "L8-7: merged .overview-head, .overview-tools");
+
+    // L8-8, L8-9, L8-10, L8-14 CSS & app.js guards
+    assert.match(cssSrc, /@media \(max-width: 860px\)[\s\S]*\.suggest\s*\{\s*position:\s*fixed;\s*left:\s*16px;\s*right:\s*16px;\s*top:\s*52px;\s*width:\s*auto;/, "L8-8: mobile fixed .suggest");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.rcount\s*\{[^}]*flex-wrap:\s*wrap/, "L8-10: mobile .rcount wraps");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.ev-bal tbody th\s*\{\s*width:\s*92px;\s*white-space:\s*normal;/, "L8-10: mobile .ev-bal tbody th");
+    assert.match(cssSrc, /\.te-cap-num\{[^}]*font-size:11px/, "L8-10: .te-diagram 11px labels");
+    assert.match(cssSrc, /svg :focus-visible\s*\{\s*outline:\s*2px solid var\(--link\)/, "L8-14: svg :focus-visible");
+    assert.ok(appSrc.includes('search: ({ query }) => listHref({ q: query.get("q") ?? "", tier: "all" })'), "L8-8: MOVED search alias");
+    assert.ok(appSrc.includes("press Enter to search all calls"), "L8-15: autocomplete Enter hint");
+    assert.ok(appSrc.includes("Freeze running containers in place"), "L8-16: Pause tooltip");
+
+    // L8-8, L8-11, L8-12, L8-13, L8-15, L8-16 model/filter/search/views
+    const contigs = [
+      { name: "chr1_yeast", label: "chr1 yeast", kind: "euk_microbe_diet", length: 5000, genes: [], info: {} },
+      { name: "HAdV5", label: "HAdV-5", kind: "virus", length: 35000, genes: [], info: {} },
+    ];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), id: 1, chr: "chr1", start: 1000, stop: 1200, virus: "HAdV5", genes: "TP53", where: "exon", samples: ["S1"], n_samples: 1, fragments: 10, ev_grade: "P1", ev_sub: "P1b", disposition: "pass", disp_reasons: [], log10_e: -18.5, log10_e_cohort: -16.2, coh_sig: true, both_flanks: true },
+        { ...engineCall(2, { tier: 5 }), id: 2, chr: "chr2", start: 2000, stop: 2200, virus: "HAdV5", genes: "MYC", where: "intron", samples: ["S1"], n_samples: 1, fragments: 25, ev_grade: "P4", ev_sub: "P4", disposition: "artifact", disp_reasons: ["donor_weak_only"], proof_gap: "reach_lt_35", log10_e: -0.4, log10_e_cohort: 0.2, coh_sig: false },
+        { ...engineCall(3, { tier: 5 }), id: 3, chr: "chr3", start: 3000, stop: 3200, virus: "HAdV5", genes: "BRCA1", where: "intron", samples: ["S1"], n_samples: 1, fragments: 50, ev_grade: "P2", ev_sub: "P2", disposition: "ambiguous", disp_reasons: ["known_human_te_site"], log10_e: -9.1, log10_e_cohort: -7.1, coh_sig: true },
+      ]),
+      meta: { tier_schema: 5, v4_schema: true, annotated: true, finished: false, graded: true },
+      recipient: { name: "hg38", chromosomes: [["chr1", 248956422], ["chr2", 242193529], ["chr3", 198295559]] },
+      donor: { name: "screen_v5", length: 40000, contigs },
+      samples: [
+        { name: "S1", stage: "done", modality: "bulk", sequenced: 1000000, donor_pairs: 100 },
+        { name: "LR1", stage: "queued", modality: "hifi" },
+      ],
+    });
+
+    // L8-8 + L8-15 search: bare chr1 matches human Chromosome first; region includes stop coord
+    const chrRes = l1.searchAll("chr1");
+    assert.equal(chrRes[0].kind, "Chromosome");
+    assert.equal(chrRes[0].label, "chr1");
+    const regRes = l1.searchAll("chr1:50000-60000");
+    assert.ok(regRes.some(x => x.kind === "Place" && x.label.includes("50,000") && x.label.includes("60,000")), `L8-15 stop coord: ${JSON.stringify(regRes)}`);
+
+    // L8-11: tidy clears reason when disp only selects pass; without(f, "disp") clears reason
+    assert.equal(l1.tidy({ disp: "pass", reason: "donor_weak_only" }).reason, "", "L8-11: tidy clears reason on disp=pass");
+    assert.equal(l1.tidy({ disp: "", reason: "donor_weak_only" }).reason, "", "L8-11: tidy clears reason on default pass");
+    assert.equal(l1.tidy({ disp: "artifact", reason: "donor_weak_only" }).reason, "donor_weak_only", "L8-11: keeps reason on artifact");
+    assert.equal(l1.without(l1.tidy({ disp: "artifact", reason: "donor_weak_only" }), "disp").reason, "", "L8-11: without(disp) clears reason");
+
+    // L8-12: watchlist sort pinning + Watching N pill
+    l1.watch.names = ["TP53"];
+    const tbl = l1.insertionsTable({ disp: "all", ev: "all" });
+    const fragBtn = tbl.findAll(n => n.tag === "button" && n.attrs["data-key"] === "insertions-sort-pairs")[0];
+    assert.ok(fragBtn, "L8-12 sort button exists");
+    fragBtn.attrs.onclick?.();
+    let bodyIds = tbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").map(tr => Number(tr.attrs["data-id"]));
+    assert.equal(bodyIds[0], 1, `L8-12 watched TP53 stays pinned on descending sort: ${bodyIds}`);
+    fragBtn.attrs.onclick?.();
+    bodyIds = tbl.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr").map(tr => Number(tr.attrs["data-id"]));
+    assert.equal(bodyIds[0], 1, `L8-12 watched TP53 stays pinned on ascending sort: ${bodyIds}`);
+    const lh = l1.listHead({ disp: "all" });
+    assert.ok(lh.textContent.includes("Watching 1"), `L8-12 Watching pill shown: ${lh.textContent}`);
+    l1.watch.names = [];
+
+    // L8-13: EV_DEF.P1a/P1b, clean end-joining (NHEJ), no duplicate P4 / Why not Pass repetition
+    assert.ok(l1.EV_DEF.P1 && l1.EV_DEF.P1a && l1.EV_DEF.P1b, "L8-13 EV_DEF has P1/P1a/P1b");
+    assert.ok(l1.verdictWhy(l1.TRANSFERS[0]).includes("clean end-joining (NHEJ)"), `L8-13 P1b NHEJ: ${l1.verdictWhy(l1.TRANSFERS[0])}`);
+    const v2Why = l1.verdictWhy(l1.TRANSFERS[1]);
+    assert.ok(!v2Why.includes("physical grade P4"), `L8-13 no duplicate physical grade P4: ${v2Why}`);
+    const v2Node = l1.verdict(l1.TRANSFERS[1]);
+    assert.ok(!v2Node.textContent.includes("Why not Pass:"), `L8-13 no duplicate Why not Pass rail chip: ${v2Node.textContent}`);
+
+    // L8-15: noInsertions grammar "0 Pass calls for ..."
+    const empty0 = l1.noInsertions({ disp: "pass", gene: "NONEXISTENT" });
+    assert.ok(empty0.textContent.includes("0 Pass calls for gene NONEXISTENT"), `L8-15 empty grammar: ${empty0.textContent}`);
+
+    // L8-16: CSV includes log10_e & keeps fit_only_here; runSub shows WGS + LR; ageSensCard maps ulms -> ULMS (sarcoma)
+    const csvLines = l1.insertionsCsv(l1.TRANSFERS).trim().split("\n");
+    const hdr = csvLines[0].split(",");
+    assert.ok(hdr.includes("log10_e") && hdr.includes("fit_only_here"), `L8-16 CSV columns: ${csvLines[0]}`);
+    assert.equal(csvLines[1].split(",")[hdr.indexOf("log10_e")], "-18.5");
+    assert.ok(l1.runSub({}, false).includes("1 WGS + 1 LR"), `L8-16 runSub: ${l1.runSub({}, false)}`);
+    const sc = l1.ageSensCard({
+      sensitivity: {
+        quarantined_samples_plan: 10, quarantined_samples_done: 2,
+        non_normal_arms: [{ disease_arm: "ulms", study: "PRJNA1", modality: "clonal", n_donors: 2, n_samples_done: 2, n_samples_plan: 10, n_eff_70: 1.5, foreign_k: 0, ub95_70_lethal_adj: 2.0 }],
+        all_arms_kpis: { n_eff_70: 5.0, foreign_k: 0, ub95_70_lethal_adj: 0.7 },
+      },
+    });
+    assert.ok(sc.textContent.includes("ULMS (sarcoma)") && sc.textContent.includes("primary healthy results") && sc.textContent.includes("combined healthy + quarantined"), `L8-16 ageSensCard: ${sc.textContent}`);
   });
 }
 

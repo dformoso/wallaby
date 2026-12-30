@@ -62,7 +62,7 @@ function viewQualityOf(route) {
   const sample = BY_SAMPLE.get(route.args[0]);
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0]} in these results.`, h("a", { href: qualityHref() }, "Quality of all samples"), "samples");
   const name = sample.name, cols = QC_COLUMNS(), root = h("div.stack"), fact = (key, note) => { const column = cols.find(each => each.key === key); return { label: column.label, term: column.term, value: sample[key] == null ? null : column.format(sample[key]), odd: isOdd(sample, key), note: isOdd(sample, key) ? `unlike most samples (median ${column.format(qcReport()[key].median)})` : note }; };
-  fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, "Quality control of ", hTip(name, () => sampleHoverLines(sample))), h("p.sub", formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "Sample overview"))), stageNotice(sample)]);
+  fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div.title", viewTitle("Quality control of ", hTip(name, () => sampleHoverLines(sample))), h("p.sub", formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "Sample overview"))), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "samples");
 
   const lr = isLrSample(sample), u = lr ? "read" : "pair", kept = sample.trimmed != null && sample.sequenced ? `${number(sample.trimmed)} after trimming (${percent(sample.trimmed / sample.sequenced)})` : "";
@@ -128,8 +128,8 @@ function drawCurve(host, mate, lines, trimmed) {
   const width = widthOf(host), left = 26, right = width - 6, last = top(lines.flatMap(line => line.points.map(point => point[0]))), lowest = Math.min(20, least(lines.flatMap(line => line.points.map(point => point[1]))));
   const x = position => left + (position - 1) / Math.max(1, last - 1) * (right - left), y = quality => 164 - (quality - lowest) / (41 - lowest) * 130;
   const svg = chartSvg(width, 196, { role: "img", "aria-label": `Mean quality of R${mate} along its ${last} bases.` });
-  svg.append(s("text", { x: left, y: 14, class: "strong" }, `R${mate}`), s("text", { x: right, y: 14, "text-anchor": "end", class: "num", style: { fill: "var(--ink-3)" } }, "Phred Q"));
-  for (const tick of [20, 30, 40]) svg.append(s("line", { class: "grid", x1: left, x2: right, y1: y(tick), y2: y(tick) }), s("text", { x: left - 6, y: y(tick) + 4, "text-anchor": "end", class: "num" }, String(tick)));
+  svg.append(s("text.strong", { x: left, y: 14 }, `R${mate}`), s("text.num", { x: right, y: 14, "text-anchor": "end", style: { fill: "var(--ink-3)" } }, "Phred Q"));
+  for (const tick of [20, 30, 40]) svg.append(s("line.grid", { x1: left, x2: right, y1: y(tick), y2: y(tick) }), s("text.num", { x: left - 6, y: y(tick) + 4, "text-anchor": "end" }, String(tick)));
   for (const { trimmed: after, points } of [...lines].sort((a, b) => a.trimmed - b.trimmed)) svg.append(s("path", { d: `M${points.map(([position, quality]) => `${x(position)} ${y(quality)}`).join("L")}`, fill: "none", stroke: after || !trimmed ? "var(--ink)" : "var(--edge)", "stroke-width": 2, "stroke-linejoin": "round" }));
   svg.append(s("text", { x: left, y: 188 }, "base 1"), s("text", { x: right, y: 188, "text-anchor": "end" }, `base ${number(last)}`));
   svg.addEventListener("pointermove", event => {

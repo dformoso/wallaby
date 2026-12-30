@@ -258,7 +258,7 @@ function viewSample(route) {
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("samples") }, "All samples"), "samples");
   const name = sample.name, fixed_ = { sample: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`sample/${encodeURIComponent(name)}`, { ...askOf(other), sample: "" }), root = h("div.stack");
   fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
-    h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, hTip(name, () => sampleHoverLines(sample))), h("p.sub", sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, sampleModalityTag(sample, { showBulk: true }) ? [sampleModalityTag(sample, { showBulk: true }), " · "] : null, [sample.study ? hTip(`Study ${sample.study}`, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : null, sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : null, formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : null, sample.sequenced ? `${number(sample.sequenced)} pairs` : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "QC →")] : null), sampleDonorFacts(sample, { showMod: false }) ? h("p.sub.small", sampleDonorFacts(sample, { showMod: false })) : null, sample.description ? h("p.sub.small", sample.description) : null), stageNotice(sample)]);
+    h("div.title", viewTitle(hTip(name, () => sampleHoverLines(sample))), h("p.sub", sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, sampleModalityTag(sample, { showBulk: true }) ? [sampleModalityTag(sample, { showBulk: true }), " · "] : null, [sample.study ? hTip(`Study ${sample.study}`, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : null, sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : null, formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : null, sample.sequenced ? `${number(sample.sequenced)} pairs` : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "QC →")] : null), sampleDonorFacts(sample, { showMod: false }) ? h("p.sub.small", sampleDonorFacts(sample, { showMod: false })) : null, sample.description ? h("p.sub.small", sample.description) : null), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section.stack-s", { "aria-label": "Its putative insertions" }, h("h2", "Putative insertions"), h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4, 5].filter(tier => own[tier]);
@@ -301,7 +301,7 @@ const JOBS = {
   download: ["Downloading", "var(--line-2)", "Fetching raw sequencing reads from the archive"],
   unpack: ["Unpacking", "var(--quiet)", "Extracting compressed read files"],
   scan: ["Scanning for foreign DNA", "var(--donor)", "Checking all reads against the donor library and keeping matches"],
-  archive: ["Saving Profile B archive", "var(--ok)", "Saving unusual/non-human reads to a lossless Profile B archive before deleting the raw download, so we can re-screen later without re-downloading"],
+  archive: ["Saving informative reads (CRAM)", "var(--ok)", "Saving unusual/non-human reads to a lossless CRAM archive before deleting the raw download, so we can re-screen later without re-downloading"],
   "mm2-index": ["Building backup index", "var(--edge)", "One-time human genome index used to create compact backups"],
   recipient: ["Mapping to human genome", "var(--human)", "Placing donor-matching reads on human chromosomes"],
   evidence: ["Finding insertion sites", "var(--ink)", "Checking split reads, read pairs, and confidence scores"],
@@ -319,8 +319,8 @@ function sampleTimeline(host, jobs) {
     tipOn(bar, () => [name, desc, `${clock(job.start)} to ${clock(job.end)}, took ${clock(job.end - job.start)}`, job.threads === 0 ? "network I/O (0 CPU threads)" : plural(job.threads, "thread"), job.gb ? size(job.gb) : ""].filter(Boolean));
     svg.append(bar);
   }
-  svg.append(s("line", { class: "axis", x1: 2, x2: width - 2, y1: 36, y2: 36 }));
-  for (const tick of ticks(first, last, width, 120)) svg.append(s("line", { class: "axis", x1: x(tick), x2: x(tick), y1: 36, y2: 40 }), s("text", { x: clamp(x(tick), 16, width - 20), y: 53, "text-anchor": "middle", class: "num" }, clock(tick)));
+  svg.append(s("line.axis", { x1: 2, x2: width - 2, y1: 36, y2: 36 }));
+  for (const tick of ticks(first, last, width, 120)) svg.append(s("line.axis", { x1: x(tick), x2: x(tick), y1: 36, y2: 40 }), s("text.num", { x: clamp(x(tick), 16, width - 20), y: 53, "text-anchor": "middle" }, clock(tick)));
   host.append(svg, h("div.legend", unique(jobs.map(jobKind)).map(kind => { const item = h("span", h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)" } }), JOBS[kind]?.[0] ?? kind); return JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item; })));
 }
 const jobsTable = jobs => ({ head: ["Step", "Threads", "Start", "End", "Took"], rows: jobs.map(job => [JOBS[jobKind(job)]?.[0] ?? job.job, job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) });

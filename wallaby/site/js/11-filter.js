@@ -86,6 +86,7 @@ function tidy(filter = {}) {
       f.ev = !es.length || sameDef ? "" : es.length === EV_ORDER.length ? (!f.disp && MAIN_EV ? "all" : "") : es.join(",");
     }
     f.reason = String(f.reason ?? "").split(",").filter(Boolean).sort().join(",");
+    if (f.reason) { const ds = dispOf(f); if (ds && ds.every(d => d === "pass")) f.reason = ""; }
     f.tier = ""; f.t5 = "";
   } else {
     const asked = String(f.tier ?? "");
@@ -129,7 +130,7 @@ const scopeOf = f => { const t = tidy(f); return V4_SCHEMA ? { disp: t.disp, ev:
 const sameFilter = (a, b) => address("", askOf(a)) === address("", askOf(b));
 const listHref = filter => address("insertions", askOf(filter));
 const placesHref = filter => address("places", askOf({ ...filter, tier: "", disp: "", ev: "", reason: "" }));
-const without = (filter, field) => ({ ...filter, [field]: field === "tier" || field === "disp" || field === "ev" ? "all" : NO_FILTER[field] });
+const without = (filter, field) => ({ ...filter, [field]: field === "tier" || field === "disp" || field === "ev" ? "all" : NO_FILTER[field], ...(field === "disp" ? { reason: "" } : {}) });
 const tiersOf = filter => (V4_SCHEMA ? null : (filter.tier === "all" ? null : filter.tier ? filter.tier.split(",").map(Number) : MAIN)); // null: every level
 
 // ---------- What passes it ----------
@@ -354,7 +355,7 @@ function waysOut(filter, fixed = {}) {
     if (ways.length) return ways; // the same question has an answer at another level: that is the nearest
   }
   for (const { field, text } of loose) put(without(f, field), found => `${number(found)} without the condition ${text}`);
-  if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), ...(V4_SCHEMA ? { disp: "all", ev: "all" } : { tier: "all" }) }, found => `${number(found)} of any verdict without the condition ${text}`);
+  if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), ...(V4_SCHEMA ? { disp: "all", ev: "all", reason: "" } : { tier: "all" }) }, found => `${number(found)} of any verdict without the condition ${text}`);
   put(fixed, found => `all ${number(found)} ${tierWords({})}`);
   return ways;
 }

@@ -133,7 +133,11 @@ function effectiveRunJobs(readings) {
 
 let runLive = null;
 const kids = n => n.childNodes ?? n.children ?? [];
-const runSub = (u, live) => `${SAMPLES.length ? plural(SAMPLES.length, "sample") : "No samples"}${u.seconds != null ? ` · ${duration(u.seconds)}` : ""}${RUN.threads ? ` · ${RUN.threads} threads` : ""}${live ? " · live" : ""}`;
+const runSub = (u, live) => {
+  const srN = SAMPLES.filter(s => !isLrSample(s)).length, lrN = SAMPLES.length - srN;
+  const cnt = !SAMPLES.length ? "No samples" : lrN > 0 ? `${plural(SAMPLES.length, "sample")} (${number(srN)} WGS + ${number(lrN)} LR)` : plural(SAMPLES.length, "sample");
+  return `${cnt}${u.seconds != null ? ` · ${duration(u.seconds)}` : ""}${RUN.threads ? ` · ${RUN.threads} threads` : ""}${live ? " · live" : ""}`;
+};
 function patchFacts(o, n) {
   const a = o.children ?? [], b = n.children ?? [];
   if (a.length === b.length && [...a].every((r, i) => r.children?.[0]?.textContent === b[i].children?.[0]?.textContent)) {
@@ -359,7 +363,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   holder.append(readout, stack);
   let frame = null, cursorAt = 0;
 
-  const grid = (svg, from, to) => { for (const moment of frame.axis.ticks) svg.append(s("line", { class: "grid", x1: frame.x(moment), x2: frame.x(moment), y1: from, y2: to })); };
+  const grid = (svg, from, to) => { for (const moment of frame.axis.ticks) svg.append(s("line.grid", { x1: frame.x(moment), x2: frame.x(moment), y1: from, y2: to })); };
   const draw = () => {
     const width = stack.clientWidth || 800, end = Math.max(1, readings.at(-1).t, top(jobs.map(job => job.end ?? 0))), startEpoch = runStartEpoch(readings);
     frame = { width, end, startEpoch, step: seriesStep(readings), axis: axisMoments(startEpoch, end, width - GUTTER - EDGE), x: moment => GUTTER + moment / end * (width - GUTTER - EDGE) };
@@ -385,9 +389,9 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     let at = 0;
     for (const panel of panels) {
       const base = at + panel.height - 4, ceiling = at + 26, y = value => base - clamp(value / panel.max, 0, 1) * (base - ceiling);
-      lines.append(s("text", { x: GUTTER, y: at + 16, class: "strong" }, `${panel.title} (${panel.unit})`));
+      lines.append(s("text.strong", { x: GUTTER, y: at + 16 }, `${panel.title} (${panel.unit})`));
       for (const tick of [0, panel.max / 2, panel.max]) {
-        lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(tick), y2: y(tick), stroke: tick ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": tick ? "2 4" : "none" }), s("text", { x: GUTTER - 8, y: y(tick) + 4, "text-anchor": "end", class: "num" }, number(Number(fixed(tick)))));
+        lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(tick), y2: y(tick), stroke: tick ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": tick ? "2 4" : "none" }), s("text.num", { x: GUTTER - 8, y: y(tick) + 4, "text-anchor": "end" }, number(Number(fixed(tick)))));
       }
       const valid = readings.filter(reading => panel.value(reading) != null);
       if (valid.length) {
@@ -403,7 +407,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
           lines.append(s("path", { d: `M${x(seg[0].t)} ${base}L${line}L${x(seg.at(-1).t)} ${base}Z`, fill: "var(--ink)", "fill-opacity": 0.1 }), s("path", { d: `M${line}`, fill: "none", stroke: "var(--ink)", "stroke-width": 1.75, "stroke-linejoin": "round" }));
         }
       }
-      if (panel.line) lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(panel.line), y2: y(panel.line), stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end", class: "halo" }, panel.lineLabel ?? `${panel.line}${panel.unit}`));
+      if (panel.line) lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(panel.line), y2: y(panel.line), stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text.halo", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end" }, panel.lineLabel ?? `${panel.line}${panel.unit}`));
       at += panel.height + 8;
     }
   };
@@ -428,7 +432,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     }
     gantt.setAttribute("height", 28 + rows.length * 22);
     grid(gantt, 0, 28 + rows.length * 22);
-    gantt.append(s("text", { x: GUTTER, y: 18, class: "strong" }, `Jobs (${plural(rows.length, "row")})`));
+    gantt.append(s("text.strong", { x: GUTTER, y: 18 }, `Jobs (${plural(rows.length, "row")})`));
     rows.forEach((row, index) => {
       for (const job of row.jobs) {
         const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), wait = job.threads === 0;
@@ -442,7 +446,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
         gantt.append(bar);
         if (pctTxt && to - from >= 30) {
           const jk = jobKind(job), txtFill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
-          gantt.append(s("text", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill }, class: "strong num" }, pctTxt));
+          gantt.append(s("text.strong.num", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill } }, pctTxt));
         }
       }
     });
@@ -496,7 +500,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const { startEpoch, end, width, x, axis: ax } = frame;
     if (startEpoch == null) {
       for (const moment of ax.ticks) {
-        axis.append(s("line", { class: "axis", x1: x(moment), x2: x(moment), y1: 0, y2: 6 }), s("text", { x: Math.min(x(moment), width - 14), y: 22, "text-anchor": moment ? "middle" : "start", class: "num" }, clock(moment)));
+        axis.append(s("line.axis", { x1: x(moment), x2: x(moment), y1: 0, y2: 6 }), s("text.num", { x: Math.min(x(moment), width - 14), y: 22, "text-anchor": moment ? "middle" : "start" }, clock(moment)));
       }
       axis.append(s("text", { x: GUTTER, y: 40 }, `Elapsed time (${end >= 3600 ? "h:mm:ss" : "mm:ss"})`));
       return;
@@ -513,7 +517,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       if (lx < prevR + 6) continue;
       prevDay = day;
       prevR = rx;
-      axis.append(s("line", { class: "axis", x1: px, x2: px, y1: 0, y2: 6 }), s("text", { x: tx, y: 22, "text-anchor": anchor, class: "num" }, txt));
+      axis.append(s("line.axis", { x1: px, x2: px, y1: 0, y2: 6 }), s("text.num", { x: tx, y: 22, "text-anchor": anchor }, txt));
     }
     axis.append(s("text", { x: GUTTER, y: 40 }, `Time (${tzLabel(startEpoch + end)})`));
   };

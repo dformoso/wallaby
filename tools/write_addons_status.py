@@ -20,7 +20,7 @@ ADDONS_DIR = OUT_ROOT / "addons"
 ENRICHED_HTML = OUT_ROOT / "out_enriched" / "index.html"
 
 
-def _pid_alive(pid_file: pathlib.Path) -> bool:
+def _pid_alive(pid_file: pathlib.Path, match: str = "") -> bool:
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
     except Exception:
@@ -29,15 +29,29 @@ def _pid_alive(pid_file: pathlib.Path) -> bool:
         return False
     if os.name == "nt":
         try:
+            if match:
+                r = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"],
+                    capture_output=True, text=True, timeout=5,
+                )
+                return r.returncode == 0 and match.lower() in (r.stdout or "").lower()
             r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=5)
             return str(pid) in r.stdout and "No tasks" not in r.stdout
         except Exception:
             return False
     try:
         os.kill(pid, 0)
-        return True
     except OSError:
         return False
+    if match:
+        cmdline_p = pathlib.Path(f"/proc/{pid}/cmdline")
+        if cmdline_p.exists():
+            try:
+                cmd = cmdline_p.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+                return match.lower() in cmd.lower()
+            except OSError:
+                return False
+    return True
 
 
 def _tail_line(path: pathlib.Path, max_len: int = 160) -> str:
@@ -72,7 +86,7 @@ def build_status() -> dict:
     target, hifi, ont = _parse_manifest()
     lr_done = _count_glob(LR_ROOT, "*/longread.json")
     roi_bams = _count_glob(ROI_DIR, "*.roi.bam")
-    lr_running = _pid_alive(LR_ROOT / "longread-runner.pid")
+    lr_running = _pid_alive(LR_ROOT / "longread-runner.pid", match="run_longread_cohort.ps1")
     lr_note = _tail_line(LR_ROOT / "longread-runner.log")
     if LR_ROOT.exists():
         active_dl = sorted(LR_ROOT.glob("*/download.log"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -113,7 +127,7 @@ def build_status() -> dict:
             "cram_gb": cram_gb,
             "disk_total_gb": disk_total_gb,
             "disk_free_gb": disk_free_gb,
-            "watcher_running": _pid_alive(ADDONS_DIR / "watch-archive.pid"),
+            "watcher_running": _pid_alive(ADDONS_DIR / "watch-archive.pid", match="watch_archive.ps1"),
             "sentinel": _count_glob(ADDONS_DIR, "*/sentinel.json"),
             "denovo": _count_glob(ADDONS_DIR, "*/denovo.json"),
             "mmseqs": _count_glob(ADDONS_DIR, "*/mmseqs.tsv"),

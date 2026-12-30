@@ -82,14 +82,14 @@ function ageNorm(ag, mod = "all") {
 const aVT = () => (V4_SCHEMA ? "Pass · P1–2" : "Tier 1–2"), aVA = () => (V4_SCHEMA ? "all verdicts" : "Tiers 1–5");
 function ageRoadmap(v, cal, k, fn) {
   const [qaL, qaC] = QA_B[v.qa_status] ?? ["Pending", "m"], [qbL, qbC] = QB_B[v.qb_status] ?? ["Pending", "m"];
-  const svg = s("svg", { class: "ag-rsvg", viewBox: "0 0 960 64", role: "navigation", "aria-label": "Four-step ageing roadmap" });
+  const svg = s("svg.ag-rsvg", { viewBox: "0 0 960 64", role: "navigation", "aria-label": "Four-step ageing roadmap" });
   [["ageing-cal", "1", "1. Assay Ready & Funnel", cal.passed ? `Calibrated ✓ · ${aN(fn[4])} de novo` : "Calibration pending", cal.passed ? "ok" : "warn"],
    ["ageing-qa", "2", "2. Q-A: Rise with Age?", `${qaL} · ${aF(k.n_eff_70 ?? 0, 1)} eff. cells`, qaC],
    ["ageing-qb", "3", "3. Q-B: Speed Up Ageing?", qbL, qbC],
    ["ageing-audit", "4", "4. Full Audit", `${aN(fn[0])} calls · ${aVA()}`, "m"]].forEach(([id, n, t, sub, tn], i) => {
     const x = 4 + i * 246, w = 214, subTn = tn === "m" ? "ink-2" : tn, dotTn = tn === "m" ? "ink-2" : tn;
     const go = () => { if (id === "ageing-audit") { const f = $("ageing-audit-fold"); if (f) f.open = true; if (typeof openFolds !== "undefined") openFolds.set("ageing-audit-fold", true); } $(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" }); };
-    svg.append(s("g", { class: "ag-rn", role: "button", tabindex: "0", "data-target": id, "aria-label": `Jump to ${t}`, onclick: go, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } } },
+    svg.append(s("g.ag-rn", { role: "button", tabindex: "0", "data-target": id, "aria-label": `Jump to ${t}`, onclick: go, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } } },
       aR(x, 5, w, 54, "tint", tn, 9, null, 1.4), aC(x + 19, 23, 9, dotTn), aT(x + 19, 27, n, "ag-rnum", "m"), aT(x + 34, 27, t, "ag-rtit"), aT(x + 14, 48, short(sub, 28), "ag-rsub", null, subTn)));
     if (i < 3) svg.append(s("path", { d: `M${x + w + 3},32 H${x + 239} M${x + 236},28 L${x + 244},32 L${x + 236},36 Z`, stroke: "var(--edge)", fill: "var(--edge)", "stroke-width": 1.6 }));
   });
@@ -161,18 +161,18 @@ function ageSwimAndForest(ag, k, sc) {
     ho.append(svg);
     if (sc.length > sh.length) ho.append(aPm(`+${aN(sc.length - sh.length)} more in Section 4.`));
     const qP = ag.sensitivity?.quarantined_samples_plan ?? 0, qD = ag.sensitivity?.quarantined_samples_done ?? 0;
-    if (qP > 0) ho.append(aPm(aTag(`${aN(qD)}/${aN(qP)} quarantined`, "warn"), " Post-chemo/disease arms excluded from primary KPIs — ", h("a", { href: location.hash || "#/ageing", onclick: e => { e?.preventDefault?.(); const f = $("ageing-audit-fold"); if (f) f.open = true; if (typeof openFolds !== "undefined") openFolds.set("ageing-audit-fold", true); $("ageing-sens")?.scrollIntoView?.({ behavior: "smooth", block: "start" }); } }, "Section 4 sensitivity →")));
+    if (qP > 0) ho.append(aPm(aTag(`${aN(qD)}/${aN(qP)} quarantined`, "warn"), " Post-chemo/disease arms excluded from primary healthy results — ", h("a", { href: location.hash || "#/ageing", onclick: e => { e?.preventDefault?.(); const f = $("ageing-audit-fold"); if (f) f.open = true; if (typeof openFolds !== "undefined") openFolds.set("ageing-audit-fold", true); $("ageing-sens")?.scrollIntoView?.({ behavior: "smooth", block: "start" }); } }, "Section 4 sensitivity →")));
   });
   const forest = pr.length ? aChrt("ageing-strata", "Within-study slope forest plot (95% CI)", "Net (foreign − neg-control) change per +10 yr.", ho => {
-    const w = widthOf(ho), rH = 30, l = aCl(Math.round(w * 0.32), 174, 236), pW = Math.max(120, w - l - 106), tP = 12, hh = tP + pr.length * rH + 24;
+    const w = widthOf(ho), narrow = w < 520, rH = narrow ? 36 : 30, l = narrow ? aCl(Math.round(w * 0.34), 100, 140) : aCl(Math.round(w * 0.32), 174, 236), rPad = narrow ? 86 : 106, pW = Math.max(80, w - l - rPad), tP = 12, hh = tP + pr.length * rH + 24;
     const mx = Math.max(0.05, ...pr.flatMap(x => [x.foreign?.slope_per_10y ?? 0, ...(x.foreign?.ci95 ?? [])]).map(Math.abs)) * 1.15, xO = v => l + ((aCl(v, -mx, mx) + mx) / (2 * mx)) * pW;
     const svg = aSvg(w, hh, "chart", "Within-study slope forest plot", aL(xO(0), tP - 4, xO(0), tP + pr.length * rH, 0, 0, "4 3", "grid"));
     pr.forEach((x, i) => {
-      const y = tP + i * rH + rH / 2, f = x.foreign ?? {}, sl = f.slope_per_10y ?? 0, ci = f.ci95;
-      svg.append(tipOn(s("g", null, aT(l - 10, y + 4, short(x.study_label || x.study, 30), "fb-label", "e"), ci ? aL(xO(ci[0]), y, xO(ci[1]), y, "t1", 2.2) : null, aC(xO(sl), y, 5, sl > 0 && f.p != null && f.p < 0.05 ? "bad" : "ok", "bg", 1.2), aT(l + pW + 10, y + 4, `${aS0(sl)} (p=${aP0(f.p)})${x.confounds?.length ? " *" : ""}`, "num fb-val")),
+      const y = tP + i * rH + rH / 2, f = x.foreign ?? {}, sl = f.slope_per_10y ?? 0, ci = f.ci95, cf = x.confounds?.length ? " *" : "";
+      svg.append(tipOn(s("g", null, aT(l - 8, y + 4, short(x.study_label || x.study, narrow ? 16 : 30), "fb-label", "e"), ci ? aL(xO(ci[0]), y, xO(ci[1]), y, "t1", 2.2) : null, aC(xO(sl), y, 5, sl > 0 && f.p != null && f.p < 0.05 ? "bad" : "ok", "bg", 1.2), narrow ? aT(l + pW + 8, y - 1, `${aS0(sl)}${cf}`, "num fb-val") : aT(l + pW + 10, y + 4, `${aS0(sl)} (p=${aP0(f.p)})${cf}`, "num fb-val"), narrow ? aT(l + pW + 8, y + 11, `p=${aP0(f.p)}`, "num age-ax") : null),
         [x.study_label, `${plural(x.n_donors, "donor")} · N_eff,70=${aF(x.n_eff_70, 1)}`, ci ? `95% CI: [${aS0(ci[0])}, ${aS0(ci[1])}]` : ""].filter(Boolean)));
     });
-    svg.append(aT(l + pW / 2, hh - 6, "Foreign insertions / cell per +10 yr (95% CI) · * = study confounds (hover)", 0, "m"));
+    svg.append(aT(l + pW / 2, hh - 6, narrow ? "Insertions/cell per +10 yr (95% CI)" : "Foreign insertions / cell per +10 yr (95% CI) · * = study confounds (hover)", 0, "m"));
     ho.append(svg);
   }) : null;
   return [bar, swim, forest];
@@ -257,11 +257,12 @@ function ageSensCard(ag) {
   const sn = ag.sensitivity, arms = sn?.non_normal_arms ?? [], ak = sn?.all_arms_kpis;
   if (!sn || (!sn.quarantined_samples_plan && !arms.length)) return null;
   const ub = x => (x?.ub95_70_lethal_adj != null ? `≤ ${aR0(x.ub95_70_lethal_adj)}/cell` : "–");
+  const armLbl = raw => ({ ulms: "ULMS (sarcoma)" })[String(raw || "").toLowerCase()] ?? upper(String(raw || "").replaceAll("_", " "));
   return aBox("ageing-sens", "Quarantined non-normal & disease arms (sensitivity)", `${aN(sn.quarantined_samples_done ?? 0)}/${aN(sn.quarantined_samples_plan ?? 0)} done`, "warn",
-    ["Excluded from primary healthy KPIs; all-arms sensitivity: ", ak ? `${aF(ak.n_eff_70 ?? 0, 1)} age-70 cells · ${aN(ak.foreign_k ?? 0)} de novo · ${ub(ak)}` : "pending", "."],
+    ["Excluded from primary healthy results; combined healthy + quarantined sensitivity: ", ak ? `${aF(ak.n_eff_70 ?? 0, 1)} age-70 cells · ${aN(ak.foreign_k ?? 0)} de novo · ${ub(ak)}` : "pending", "."],
     arms.length ? tableFrom({
-      head: ["Arm", "Study", "Modality", "Donors", "Done/plan", "Age-70 N_eff", "k", "95% ceiling"],
-      rows: arms.map(x => [upper(String(x.disease_arm || "").replaceAll("_", " ")), x.study, MOD_LABEL[x.modality] ?? x.modality, aN(x.n_donors), `${aN(x.n_samples_done)}/${aN(x.n_samples_plan)}`, aF(x.n_eff_70 ?? 0, 2), aN(x.foreign_k ?? 0), ub(x)]),
+      head: ["Arm", "Study", "Modality", "Donors", "Done/plan", tipQ("Age-70 N_eff", "Effective age-70 diploid cell-genomes contributed"), tipQ("k", "De novo foreign single-cell hits"), "95% ceiling"],
+      rows: arms.map(x => [armLbl(x.disease_arm), x.study, MOD_LABEL[x.modality] ?? x.modality, aN(x.n_donors), `${aN(x.n_samples_done)}/${aN(x.n_samples_plan)}`, aF(x.n_eff_70 ?? 0, 2), aN(x.foreign_k ?? 0), ub(x)]),
     }) : null);
 }
 

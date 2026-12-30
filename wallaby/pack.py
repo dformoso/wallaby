@@ -10,6 +10,8 @@ page builds the objects of a row only when the row is looked at. It is lossless 
 """
 import json
 import re
+import threading
+import weakref
 from collections import Counter
 
 FORMAT = 1
@@ -398,7 +400,7 @@ class Packer:
         at = keys.index(entry["locus"])
         locus = loci[place[entry["locus"]]]
         same = (set(entry) <= SAMPLE_KEYS and "tier" in entry and entry.get("sample") == locus.get("sample") and ("log10_e" in entry) == ("log10_e" in locus)
-                and all(entry.get(key) == locus.get(key) for key in SAME_AS_LOCUS))
+                and all((key in entry) == (key in locus) and entry.get(key) == locus.get(key) for key in SAME_AS_LOCUS))
         if same and entry.get("breakpoint") is None and "breakpoint" in entry:
             return [at, entry["tier"], -1, None]
         if same and isinstance(entry.get("breakpoint"), dict) and set(entry["breakpoint"]) == {"recipient", "donor"}:
@@ -530,26 +532,61 @@ def grown(sample):
             "donor_depth": {**depth, "mean": [value for each in depth["contigs"] for value in each.get("mean") or []]}}
 
 
-_last = [None, None]  # the document that was packed last (not for reuse) and its packed form
+class _Packed(dict):
+    """Weak-referenceable dict returned by pack() so reuse cache never pins documents in memory."""
+    __slots__ = ("__weakref__",)
+
+
+_last_lock = threading.Lock()
+_last = [None, None]  # (doc_fingerprint, weakref.ref(_Packed)) — zero strong references kept
+
+
+def _doc_fp(results):
+    transfers = results.get("transfers")
+    loci = results.get("loci")
+    meta = results.get("meta") if isinstance(results.get("meta"), dict) else None
+    return (
+        id(results),
+        id(transfers),
+        len(transfers) if isinstance(transfers, list) else -1,
+        id(loci),
+        len(loci) if isinstance(loci, list) else -1,
+        meta.get("dataset") if meta else None,
+        meta.get("finished") if meta else None,
+    )
+
+
+def _clear_last_ref(ref):
+    with _last_lock:
+        if _last[1] is ref:
+            _last[0] = _last[1] = None
 
 
 def pack(results, reuse=False):
     """The document in its packed form, or as it is when it cannot be packed.
 
-    A run packs one document twice at once, for results.page.json and for its page. The first call packs and keeps the form; the second says `reuse` and is given that form,
-    once, if it is the very document that was packed (a document that was changed in between is not what was packed: pack it anew). Without `reuse` the document is always packed anew."""
-    if reuse and results is not None and _last[0] is results:
-        packed = _last[1]
-        _last[0] = _last[1] = None
-        return packed
+    A run packs one document twice at once, for results.page.json and for its page. The first call packs and keeps a weak
+    reference to the packed form; the second says `reuse` and is given that form once while it is still alive and matches
+    the same document (without holding strong references to either document). Without `reuse` the document is always packed anew."""
+    if reuse and isinstance(results, dict):
+        fp = _doc_fp(results)
+        with _last_lock:
+            ref = _last[1] if _last[0] == fp else None
+            _last[0] = _last[1] = None
+        packed = ref() if ref is not None else None
+        if packed is not None:
+            return packed
     try:
         if not isinstance(results, dict) or "pack" in results or not isinstance(results.get("transfers"), list) or not isinstance(results.get("loci") or [], list):
             return results
-        packed = Packer(results).run()
+        packed = _Packed(Packer(results).run())
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         return results
     if not reuse:
-        _last[0], _last[1] = results, packed
+        fp = _doc_fp(results)
+        with _last_lock:
+            _last[0] = fp
+            _last[1] = weakref.ref(packed, _clear_last_ref)
     return packed
 
 

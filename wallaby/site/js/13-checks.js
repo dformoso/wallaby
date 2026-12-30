@@ -247,7 +247,7 @@ const EVIDENCE_FACTORS = [
     eval(t, v, c) {
       const a = [], f = [], p = v.point, { has: H } = c;
       if (!c.res || H("unresolved")) a.push(B(`No split read crosses the join (position known only within ${number(Math.max(1, (t.stop ?? 0) - (t.start ?? 0) + 1))} bp)`));
-      if (H("contig_unverified")) a.push(B("Assembled contig lacks full support (≥5 frags, 2 flanks, ≥0.90 consensus, MMseqs2/BLAST hit)"));
+      if (H("contig_unverified")) a.push(B("Assembled contig lacks full support (≥5 frags, 2 flanks, ≥0.90 consensus, sequence hit)"));
       if (H("long_homology_cap")) a.push(B(V4_SCHEMA ? "Shared microhomology >20 bp blocks Pass (Artifact)" : "Shared microhomology >20 bp blocks call (Tier 5)"));
       if (H("single_fragment") || (c.res && (p?.split ?? 0) === 1)) a.push("Only 1 split fragment crosses the best join");
       if (H("short_overhang")) a.push(B("Split reach stops short of 35 bp (<30 unique bp past shared bases)"));

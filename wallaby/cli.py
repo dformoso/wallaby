@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -238,39 +239,39 @@ class TelemetryHistory:
         """Flushes new Telemetry samples in time-bounded buckets to the rolling 24h store. Returns count added."""
         if telemetry.begun_epoch is None:
             return 0
-        raw = list(telemetry.samples)
-        if len(raw) <= self._last_idx:
-            return 0
-        pending = raw[self._last_idx:]
-        span = (pending[-1]["t"] - pending[0]["t"]) if len(pending) >= 2 else 0.0
-        if not force and span < self.bucket_s and len(pending) < int(self.bucket_s):
-            return 0
-        merged = telemetry.merged(pending)
-        if not merged:
-            return 0
-        begun = float(telemetry.begun_epoch)
-        # Split into wall-clock buckets of self.bucket_s so stalls never create oversized buckets
-        groups = []
-        cur = []
-        bucket_t0 = merged[0]["t"]
-        for sample in merged:
-            if cur and (sample["t"] - bucket_t0) >= self.bucket_s:
-                groups.append(cur)
-                cur = []
-                bucket_t0 = sample["t"]
-            cur.append(sample)
-        if cur:
-            if force or (cur[-1]["t"] - bucket_t0) >= self.bucket_s * 0.8 or len(cur) >= int(self.bucket_s):
-                groups.append(cur)
-                consumed = len(merged)
-            else:
-                consumed = len(merged) - len(cur)
-        else:
-            consumed = len(merged)
-        if not groups:
-            return 0
-        added = []
         with self._lock:
+            raw = list(telemetry.samples)
+            if len(raw) <= self._last_idx:
+                return 0
+            pending = raw[self._last_idx:]
+            span = (pending[-1]["t"] - pending[0]["t"]) if len(pending) >= 2 else 0.0
+            if not force and span < self.bucket_s and len(pending) < int(self.bucket_s):
+                return 0
+            merged = telemetry.merged(pending)
+            if not merged:
+                return 0
+            begun = float(telemetry.begun_epoch)
+            # Split into wall-clock buckets of self.bucket_s so stalls never create oversized buckets
+            groups = []
+            cur = []
+            bucket_t0 = merged[0]["t"]
+            for sample in merged:
+                if cur and (sample["t"] - bucket_t0) >= self.bucket_s:
+                    groups.append(cur)
+                    cur = []
+                    bucket_t0 = sample["t"]
+                cur.append(sample)
+            if cur:
+                if force or (cur[-1]["t"] - bucket_t0) >= self.bucket_s * 0.8 or len(cur) >= int(self.bucket_s):
+                    groups.append(cur)
+                    consumed = len(merged)
+                else:
+                    consumed = len(merged) - len(cur)
+            else:
+                consumed = len(merged)
+            if not groups:
+                return 0
+            added = []
             prev_rec = self.records[-1] if self.records else None
             for grp in groups:
                 ep = round(begun + grp[-1]["t"], 1)
@@ -292,9 +293,9 @@ class TelemetryHistory:
                 self.records = [r for r in self.records if r["ep"] >= cutoff]
                 self._last_prune = now_ep
                 self._rewrite_locked()
-        if added and not need_prune:
-            self._append_lines(added)
-        return len(added)
+            elif added:
+                self._append_lines(added)
+            return len(added)
 
     def export(self, telemetry=None, max_points=HISTORY_EXPORT_POINTS):
         """Returns up to `max_points` epoch-stamped readings covering up to the last 24 hours."""
@@ -457,8 +458,7 @@ async def execute(dataset, settings, port=0, quiet=False):
     run = Run(dataset, settings, budget, None, genes, repeats=repeats)
     run.pool = make_pool(run.settings.threads, run.settings.samples_in_flight)
     versions, where = await asyncio.to_thread(tool_versions), machine(telemetry)
-    if port:
-        serve(settings.out, port)
+    server = serve(settings.out, port) if port else None
     say = (lambda *words, **more: None) if quiet else print
 
     def write(findings):
@@ -549,14 +549,23 @@ async def execute(dataset, settings, port=0, quiet=False):
     try:
         seconds = await run.go(on_change=changed)
         closing[0] = True
+        beat.cancel()
+        await asyncio.gather(beat, return_exceptions=True)
         telemetry.stop()
         await asyncio.sleep(1.5)  # the Windows sampler writes once a second, so let its last reading land
         telemetry.attach_host(HOST_FILE)
         history.record(telemetry, force=True)
         found = await publisher.close()
     finally:
-        beat.cancel()
+        if not beat.done():
+            beat.cancel()
+            with suppress(BaseException):
+                await asyncio.gather(beat, return_exceptions=True)
         telemetry.stop()
+        if server is not None:
+            with suppress(Exception):
+                server.shutdown()
+                server.server_close()
         if run.pool is not None:
             run.pool.shutdown(wait=False, cancel_futures=True)
     if found is None:

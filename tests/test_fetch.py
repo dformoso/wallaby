@@ -300,6 +300,99 @@ def test_run_steps_down_aria2c_connections_on_retries(tmp_path, monkeypatch):
     assert pairs == [("16", "64"), ("16", "64"), ("2", "2"), ("2", "2"), ("1", "1"), ("1", "1")]
 
 
+def test_l8_6_space_hold_cancellation_fetch_reap_and_urlopen_context(tmp_path, monkeypatch):
+    from wallaby.scheduler import Space
+
+    # 1. Cancelling a waiter inside Space.hold() auto-skips its turn so later turns never deadlock
+    async def check_space():
+        space = Space(gigabytes=10, samples=1)
+        got_turn2 = asyncio.Event()
+
+        async def waiter(turn):
+            async with space.hold(turn, 5):
+                if turn == 2:
+                    got_turn2.set()
+
+        t1 = asyncio.create_task(waiter(1))
+        t2 = asyncio.create_task(waiter(2))
+        await REAL_SLEEP(0.02)
+        t1.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t1
+        await space.skip(0)
+        await asyncio.wait_for(t2, timeout=2.0)
+        assert got_turn2.is_set()
+
+    asyncio.run(check_space())
+
+    # 2. Cancelling fetch.run() terminates and reaps the child process cleanly (both non-aria2c and aria2c)
+    monkeypatch.setattr(fetch, "DOWNLOAD_LIMIT_FILES", (tmp_path / "missing_limit",))
+    monkeypatch.setattr(fetch, "DOWNLOAD_LIMIT_POLL_S", 0.05)
+
+    for cmd in (["fasterq-dump", "SRR1"], ["aria2c", "-x", "4", "-s", "4", "-d", str(tmp_path), "-o", "a.sra", "https://x/a.sra"]):
+        procs = []
+
+        class HangingProc:
+            def __init__(self):
+                self.returncode = None
+                self.terminated = False
+                self.waited = False
+                self._done = asyncio.Event()
+
+            async def communicate(self):
+                await self._done.wait()
+                return b"", None
+
+            async def wait(self):
+                await self._done.wait()
+                self.waited = True
+                return self.returncode
+
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+                self._done.set()
+
+            def kill(self):
+                self.returncode = -9
+                self._done.set()
+
+        async def fake_exec(*_c, cwd=None, stdout=None, stderr=None):
+            p = HangingProc()
+            procs.append(p)
+            return p
+
+        monkeypatch.setattr(fetch.asyncio, "create_subprocess_exec", fake_exec)
+
+        async def cancel_run():
+            task = asyncio.create_task(fetch.run(cmd, tmp_path))
+            await REAL_SLEEP(0.03)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        asyncio.run(cancel_run())
+        assert len(procs) == 1 and procs[0].terminated and procs[0].returncode == -15
+
+    # 3. file_report closes urlopen via context manager
+    closed = []
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            closed.append(True)
+
+        def read(self):
+            return b"run_accession\tfastq_ftp\tfastq_md5\tfastq_bytes\nSRR1\tftp.x/SRR1_1.fastq.gz;ftp.x/SRR1_2.fastq.gz\tm1;m2\t10;20\n"
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", lambda *a, **kw: FakeResp())
+    got = asyncio.run(fetch.file_report("SRR1"))
+    assert len(got) == 2 and closed == [True]
+
+
+
 def test_fetch_run_downloads_ena_mates_sequentially(tmp_path, monkeypatch):
     active = 0
     max_active = 0

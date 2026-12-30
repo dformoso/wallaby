@@ -83,7 +83,7 @@ function mD(w, hh, lbl, ops, cls = "", arrow = "") {
     else if (k === "l") kids.push(s("line", { x1: a, y1: b, x2: c, y2: d, stroke: V(f || "e"), ...(st ? st : {}) }));
     else if (k === "c") kids.push(s("circle", { cx: a, cy: b, r: c, fill: V(d), ...f }));
     else if (k === "bt") { kids.push(s("rect", { x: a, y: b, width: Math.max(0, c), height: Math.max(0, d), rx: ex?.rx ?? 3, fill: V(f), ...(st ? { stroke: V(st) } : {}), ...ex }), s("text", { x: a + c / 2, y: b + d * 0.66, class: C_MAP[ex?.tc] ?? ex?.tc ?? "m-sb", "text-anchor": "middle" }, ex?.tx ?? "")); }
-    else if (k === "pl") { kids.push(s("rect", { x: a - c / 2, y: b, width: c, height: d, rx: 2, fill: DK(f) }), s("text", { x: a, y: b + d * 0.72, class: "m-pt", "text-anchor": "middle" }, st)); }
+    else if (k === "pl") { kids.push(s("rect", { x: a - c / 2, y: b, width: c, height: d, rx: 2, fill: DK(f) }), s("text.m-pt", { x: a, y: b + d * 0.72, "text-anchor": "middle" }, st)); }
   }
   return s("svg", { class: `m-svg ${cls}`.trim(), viewBox: `0 0 ${w} ${hh}`, style: { maxWidth: `${Math.round(w * 1.08)}px` }, role: "img", "aria-label": lbl }, kids);
 }
@@ -238,7 +238,7 @@ function mChance(m) {
   for (let i = 0; i <= 150; i++) { const n = Math.round(10 ** (1 + i / 30)), k = sigNeeded(n, G, r, a), x = xOf(n); if (prev != null && k !== prev) pts.push(`${fixed(x, 1)},${fixed(yOf(prev), 1)}`); pts.push(`${fixed(x, 1)},${fixed(yOf(k), 1)}`); prev = k; }
   const cross = []; let last = sigNeeded(1, G, r, a);
   for (let e = 1; e < 6; e += 0.02) { const n = Math.round(10 ** e), k = sigNeeded(n, G, r, a); if (k > last && k <= 6) { let lo = Math.max(1, Math.round(10 ** (e - 0.02))), hi = n; while (lo < hi) { const mid = (lo + hi) >> 1; if (sigNeeded(mid, G, r, a) >= k) hi = mid; else lo = mid + 1; } cross.push([lo, k]); last = k; } }
-  const dots = m.done.filter(sp => finite(sp.alone) && sp.alone >= 0).map((sp, i) => { const k = sigNeeded(sp.alone, G, r, a); return tipOn(s("circle", { cx: fixed(xOf(sp.alone), 1), cy: fixed(yOf(k) + ((i % 3) - 1) * 4, 1), r: 4.5, fill: "var(--donor)", stroke: "var(--bg)", "stroke-width": 1.4, class: "m-dot-h" }), () => [sp.name, `${number(sp.alone)} stray fragments`, `needs ≥${k} for E < ${a}`]); });
+  const dots = m.done.filter(sp => finite(sp.alone) && sp.alone >= 0).map((sp, i) => { const k = sigNeeded(sp.alone, G, r, a); return tipOn(s("circle.m-dot-h", { cx: fixed(xOf(sp.alone), 1), cy: fixed(yOf(k) + ((i % 3) - 1) * 4, 1), r: 4.5, fill: "var(--donor)", stroke: "var(--bg)", "stroke-width": 1.4 }), () => [sp.name, `${number(sp.alone)} stray fragments`, `needs ≥${k} for E < ${a}`]); });
   const ys = Array.from({ length: Math.floor((yMax - 2) / (yMax > 12 ? 2 : 1)) + 1 }, (_, i) => 2 + i * (yMax > 12 ? 2 : 1));
   const svg = mD(760, 256, `Minimum fragments for E < ${a} vs sample noise`, [
     s("polygon", { points: `${px},${py} ${pts.join(" ")} ${px + pw},${py}`, fill: "var(--ok)", opacity: 0.1 }),

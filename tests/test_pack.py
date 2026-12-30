@@ -248,3 +248,29 @@ def test_l1_12b_five_tier_and_legacy_four_tier_both_elide_tier_label():
     p4 = pack.pack(doc4)
     assert "tier_label" in p4["pack"]["transfers"]["follows"]
     assert pack.unpack(json.loads(json.dumps(p4))) == as_packed(doc4)
+
+
+def test_l8_17_same_as_locus_key_presence_and_weakref_cache_releases_memory():
+    import gc
+
+    # 1. Key absent on locus (default None) vs explicitly present as None on by_sample entry must NOT be conflated
+    doc = {
+        "version": 3, "meta": {}, "samples": [{"name": "S1"}],
+        "loci": [{"key": "S1:1", "sample": "S1", "id": 1, "chr": "chr1", "start": 100, "stop": 200,
+                  "reads": 5, "fragments": 5, "split": 3, "discordant": 2, "score": 10.0, "breakpoints": []}],
+        "transfers": [{"id": 1, "chr": "chr1", "start": 100, "stop": 200, "samples": ["S1"], "loci": ["S1:1"],
+                       "breakpoint": None,
+                       "by_sample": [{"sample": "S1", "locus": "S1:1", "tier": 2, "reads": 5, "fragments": 5,
+                                      "split": 3, "discordant": 2, "score": 10.0, "confidence": None, "breakpoint": None}]}],
+    }
+    packed = pack.pack(doc)
+    assert pack.unpack(json.loads(json.dumps(packed))) == doc
+
+    # 2. _last holds zero strong references once caller drops packed dict
+    doc2 = json.loads(REAL.read_text(encoding="utf-8"))
+    p2 = pack.pack(doc2)
+    assert pack._last[1] is not None and pack._last[1]() is p2
+    del p2
+    gc.collect()
+    assert pack._last[1] is None
+

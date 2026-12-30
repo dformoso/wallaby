@@ -1477,13 +1477,13 @@ async def archive_sample(
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2
             mm2_t = min(14, max(4, granted - 4)) if low_mem else max(4, granted - 4)
-            mm2_k = "150M" if low_mem else "500M"
-            sort_mem = "256M" if low_mem else "512M"
+            mm2_k = "150M" if low_mem else "250M"
+            sort_mem = "256M"
             if isinstance(raw_source, fetch.Streamed):
                 feed_dir = (tmp / "feed") if low_mem else stream.slices_folder(work_dir)
                 feed_dir.mkdir(parents=True, exist_ok=True)
                 archive_feed = await stream.Feed.open(raw_source.sra, feed_dir)
-                max_dec = 6 if low_mem else 12
+                max_dec = 6
                 first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
                 if trim:
                     if auto_trim is not None:

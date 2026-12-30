@@ -403,3 +403,47 @@ def test_l3_9_control_handles_archive_and_longread_scan_containers(tmp_path):
         assert ("stop", cid) in bridge.docker_calls
     assert {c["id"] for c in bridge.containers} == {"bbb222", "ccc333"}
 
+
+def test_l8_6_and_l8_17_telemetry_lock_and_corrupt_sidecar_resilience(tmp_path):
+    import importlib.util
+    import threading
+    from wallaby import cli
+
+    # L8-6: concurrent TelemetryHistory.record() calls never duplicate or lose _last_idx
+    out_dir = tmp_path / "hist"
+    out_dir.mkdir()
+    h = cli.TelemetryHistory(out_dir, dataset_name="lgt_ageing")
+    now = 1_800_000_000.0
+    tel = SimpleNamespace(
+        begun_epoch=now,
+        samples=[{"t": float(i), "cpu": 50.0, "memory_gb": 10.0} for i in range(1, 120)],
+        host=[],
+    )
+    tel.merged = lambda rows=None: list(tel.samples if rows is None else rows)
+    counts = []
+    threads = [threading.Thread(target=lambda: counts.append(h.record(tel, force=True))) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(counts) == len(h.records) and h._last_idx == len(tel.samples)
+
+    # L8-17: merge_addon_sidecars skips corrupt JSON without aborting valid siblings
+    spec = importlib.util.spec_from_file_location("merge_addon_sidecars", Path(__file__).resolve().parents[1] / "tools" / "merge_addon_sidecars.py")
+    mas = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mas)
+    out_root = tmp_path / "out_root"
+    s1 = out_root / "addons" / "S1"
+    s1.mkdir(parents=True)
+    (s1 / "sentinel.json").write_text("{bad json", encoding="utf-8")
+    (s1 / "rescan_v4.json").write_text(json.dumps({"loci": [{"key": "S1:1"}]}), encoding="utf-8")
+    s2 = out_root / "addons" / "S2"
+    s2.mkdir(parents=True)
+    (s2 / "sentinel.json").write_text(json.dumps({"S2": {"ok": True}}), encoding="utf-8")
+    lr_root = tmp_path / "lr_root"
+    (lr_root / "S_BAD").mkdir(parents=True)
+    (lr_root / "S_BAD" / "longread.json").write_text("truncated", encoding="utf-8")
+    res = mas.merge_sidecars(out_root, lr_root)
+    assert res["samples_sentinel"] == 1 and res["rescan_v4_loci"] == 1
+
+

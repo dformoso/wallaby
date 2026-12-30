@@ -122,7 +122,7 @@ function insertionsTable(filter, { at = listHref, fixed = {}, limit = 100 } = {}
   const found = select(filter), rows = watch.names.length ? [...found.filter(watch.has), ...found.filter(transfer => !watch.has(transfer))] : found;
   lastList = { filter: tidy(filter), href: at(filter) };
   if (!rows.length) { shownOrder.set("insertions", []); return h("div", { "data-list": "insertions", "data-rows": 0 }, noInsertions(filter, { at, fixed })); }
-  return sortableTable(insertionColumns(fixed), rows, { id: "insertions", list: "insertions", limit, rowHref: insertionHref, class: "cards", label: `Putative insertions, ${tierWords(filter)}` });
+  return sortableTable(insertionColumns(fixed), rows, { id: "insertions", list: "insertions", limit, rowHref: insertionHref, class: "cards", label: `Putative insertions, ${tierWords(filter)}`, pin: watch.names.length ? watch.has : null });
 }
 // An empty list says why it is empty, and leads to what there is
 function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
@@ -139,7 +139,7 @@ function noInsertions(filter, { at = listHref, fixed = {} } = {}) {
     text.push("There is none at any evidence level.");
     ways.push({ filter: all, count: count(all), text: `the ${number(count(all))} of the whole run`, href: listHref(all) });
   }
-  return empty(`0 ${GRADED ? tierWords(f) : "found"}${asked.length ? ` for ${listOf(asked)}` : ""}`, ...text,
+  return empty(`0 ${GRADED ? `${tierWords(f)}${V4_SCHEMA ? " calls" : ""}` : "found"}${asked.length ? ` for ${listOf(asked)}` : ""}`, ...text,
     ways.length ? h("p.ways", "There are: ", ways.slice(0, 5).map(way => h("a.btn", { href: way.href ?? at(way.filter), "data-count": way.count, "data-list": "insertions" }, `Show ${way.text}`))) : "");
 }
 
@@ -164,8 +164,9 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
       return tipFn && typeof pill?.addEventListener === "function" ? tipOn(pill, tipFn) : pill;
     }),
     loose.length > 1 ? h("a.small", { href: at({ ...fixed, ...scopeOf(f) }) }, "Clear") : null,
+    watch.names.length > 0 && !fixed.gene ? tipOn(h("button.pill", { type: "button", onclick: () => showFold("more-filters") }, icon("star"), `Watching ${number(watch.names.length)}`), () => [`Watchlist (${watch.names.length})`, watch.names.join(", "), "Pinned to top across all sorts — click to edit"]) : null,
     found ? h("div.row.end",
-      tipOn(h("button.btn.quiet", { type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track"),
+      tipOn(h("button.btn.quiet", { type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)"),
       tipOn(h("button.btn.quiet", { type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
 }
 

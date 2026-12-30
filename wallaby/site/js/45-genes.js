@@ -143,7 +143,7 @@ function viewGene(route) {
   const idParts = [gInfo?.ncbi ? `NCBI Gene ${gInfo.ncbi}` : "", gInfo?.ensembl ? `Ensembl ${gInfo.ensembl}` : ""].filter(Boolean);
   const shown = select(filter), maxS = Math.max(1, top(shown.map(t => t.v.nsamples)));
   root.append(h("div.stepper", h("a.back", { href: address("genes", scopeOf(filter)) }, icon("left"), "All genes hit")),
-    h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, "Gene ", hTip(sym, () => geneHoverLines(sym, { link: false }))),
+    h("div.title", viewTitle("Gene ", hTip(sym, () => geneHoverLines(sym, { link: false }))),
       h("p.sub", [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location ? `band ${gInfo.location}` : ""].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p.sub.small", gInfo.group) : null,
       idParts.length ? h("p.sub.small", idParts.join(" · ")) : null),

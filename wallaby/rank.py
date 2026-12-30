@@ -872,30 +872,46 @@ def _bio_donor_for(sname, sample_meta=None):
     return sname
 
 
-def _is_sample_index_hopped(sname, point, frags, chrom, default_donor, calling, study_joins, sample_studies=None, sample_meta=None):
-    if not (study_joins and resolved(point)):
+def _is_sample_index_hopped(sname, point, frags, chrom, default_donor, calling, study_joins, sample_studies=None, sample_meta=None, points=None):
+    if not study_joins:
+        return False
+    if points is not None:
+        candidates = [p for p in points if resolved(p)]
+    elif isinstance(point, (list, tuple)):
+        candidates = [p for p in point if resolved(p)]
+    elif resolved(point):
+        candidates = [point]
+    else:
+        return False
+    if not candidates:
         return False
     st = (sample_studies or {}).get(sname) or sname
     inst = ((sample_meta or {}).get(sname) or {}).get("instrument") or ((sample_meta or {}).get(sname) or {}).get("sequencer") or ""
-    dc = point.get("donor_chrom") or default_donor or ""
-    entries = study_joins.get((st, inst, dc, chrom)) if inst else study_joins.get((st, "", dc, chrom))
-    if not entries:
-        return False
-    pos = point["recipient"]
     tol = calling.tolerance
-    near = [e for e in entries if abs(e[0] - pos) <= tol]
-    if not near:
-        return False
-    max_cnt = max(e[3] for e in near)
     thresh = max(10, 10 * max(1, frags))
-    if max_cnt < thresh:
-        return False
     bd = _bio_donor_for(sname, sample_meta)
-    # Distinct biological donors independently showing high support (not >=10x below max)
-    high_donors = {e[2] for e in near if e[3] >= 10 and e[3] * 10 > max_cnt}
-    if len(high_donors) != 1:
-        return False
-    return any(e[2] != bd and e[3] >= thresh for e in near)
+    for cand in candidates:
+        dc = cand.get("donor_chrom") or default_donor or ""
+        if inst:
+            exact = study_joins.get((st, inst, dc, chrom))
+            unk = study_joins.get((st, "", dc, chrom))
+            entries = (exact + unk) if (exact and unk) else (exact or unk)
+        else:
+            entries = study_joins.get((st, "*", dc, chrom)) or study_joins.get((st, "", dc, chrom))
+        if not entries:
+            continue
+        pos = cand["recipient"]
+        near = [e for e in entries if abs(e[0] - pos) <= tol]
+        if not near:
+            continue
+        max_cnt = max(e[3] for e in near)
+        if max_cnt < thresh:
+            continue
+        # Distinct biological donors independently showing high support (not >=10x below max)
+        high_donors = {e[2] for e in near if e[3] >= 10 and e[3] * 10 > max_cnt}
+        if len(high_donors) == 1 and any(e[2] != bd and e[3] >= thresh for e in near):
+            return True
+    return False
 
 
 def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, contig=None,
@@ -941,6 +957,7 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
             chrom or sample_loci[0].get("chr") or "",
             default_donor or (contig or {}).get("name") or "",
             calling, study_joins, sample_studies=sample_studies, sample_meta=sample_meta,
+            points=points,
         )
         if sample_hopped:
             row["index_hop_veto"] = True
@@ -1416,17 +1433,21 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         t_by_s = {}
         for m in t_members:
             t_by_s.setdefault(m["sample"], []).append(m)
+        t_chr = each.get("chr") or ""
         for sname, sl in t_by_s.items():
             pts = pool_breakpoints(sl, calling.tolerance)
-            bp_s = best_join(pts, calling)
-            if not resolved(bp_s):
+            res_pts = [p for p in pts if resolved(p)]
+            if not res_pts:
                 continue
-            dc = bp_s.get("donor_chrom") or each.get("virus") or ""
             st = (sample_studies or {}).get(sname) or sname
             inst = ((sample_meta or {}).get(sname) or {}).get("instrument") or ((sample_meta or {}).get(sname) or {}).get("sequencer") or ""
             bd = _bio_donor_for(sname, sample_meta)
             cnt = dedup_sample_counts(sl, saved_dedup=each.get("detail_dedup"))["fragments"]
-            study_joins.setdefault((st, inst, dc, each.get("chr") or ""), []).append((bp_s["recipient"], sname, bd, cnt))
+            for p in res_pts:
+                dc = p.get("donor_chrom") or each.get("virus") or ""
+                entry = (p["recipient"], sname, bd, cnt)
+                study_joins.setdefault((st, inst, dc, t_chr), []).append(entry)
+                study_joins.setdefault((st, "*", dc, t_chr), []).append(entry)
     poly_idxs = _cross_study_poly_set(transfers, sample_studies=sample_studies, sample_meta=sample_meta, tol=10)
     for t_idx, transfer in enumerate(transfers):
         was_clipped_mates = bool(transfer.get("clipped_mates"))
@@ -1469,23 +1490,39 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             bp_chrom = point.get("donor_chrom") if resolved(point) else None
             bp_contig, bp_kind = _contig_kind(by_contig, bp_chrom)
             contig_is_vec = _is_vector_contig(contig, contig_kind)
-            bp_is_vec = _is_vector_contig(bp_contig, bp_kind)
+            bp_is_vec = _is_vector_contig(bp_contig, bp_kind) or has_plasmid_backbone_markers(bp_contig)
+            vec_joins = []
+            for j in (transfer.get("joins") or []):
+                if resolved(j) and (j.get("split") or 0) >= 2:
+                    j_contig, j_kind = _contig_kind(by_contig, j.get("donor_chrom"))
+                    if _is_vector_contig(j_contig, j_kind) or has_plasmid_backbone_markers(j_contig):
+                        vec_joins.append(j)
+            vec_join = max(
+                vec_joins,
+                key=lambda j: (j.get("donor_chrom") in viruses, j.get("split") or 0, j.get("fragments") or 0),
+                default=None,
+            )
             tot_votes = sum(viruses.values())
             vec_entries = [(name, cnt) for name, cnt in viruses.items() if _is_vector_contig(*_contig_kind(by_contig, name)) and cnt > 0]
             vec_votes = sum(cnt for _, cnt in vec_entries)
-            non_vec_top = max((cnt for name, cnt in viruses.items() if not _is_vector_contig(*_contig_kind(by_contig, name))), default=0)
             is_vector = (
                 contig_is_vec
                 or has_plasmid_backbone_markers(contig)
                 or (bp_is_vec and (point.get("split") or 0) >= 2)
-                or (tot_votes > 0 and vec_votes >= 0.4 * tot_votes and vec_votes > non_vec_top)
+                or (vec_join is not None)
+                or (tot_votes > 0 and vec_votes >= 0.35 * tot_votes and vec_votes >= 5)
                 or (bool((fp or {}).get("vector_risk")) and contig_kind != "foreign_euk_te" and (fp or {}).get("termini_ok") is False)
             )
             if is_vector:
                 transfer["is_vector"] = True
                 if not contig_is_vec:
+                    vj_chrom = vec_join.get("donor_chrom") if vec_join else None
                     if bp_chrom and bp_is_vec and bp_chrom in viruses:
                         best_vec = bp_chrom
+                    elif vj_chrom and vj_chrom in viruses:
+                        best_vec = vj_chrom
+                    elif vj_chrom:
+                        best_vec = vj_chrom
                     elif vec_entries:
                         best_vec = max(vec_entries, key=lambda kv: kv[1])[0]
                     else:
@@ -1661,6 +1698,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         sample_hard_blocked = bool(
             transfer.get("is_vector") or transfer.get("is_control") or numt_paralog or is_mito or is_unplaced or is_chrebv
             or shared_te_inside or long_mh_cap or contig_unverified or chimera_dup or bool(kitome_hits) or short_n_donor
+            or t_idx in poly_idxs
         )
         transfer["by_sample"] = per_sample(
             members, calling, noise, {each[0] for each in control},

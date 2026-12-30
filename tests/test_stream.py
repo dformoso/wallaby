@@ -268,3 +268,18 @@ def test_a_file_that_sra_stat_cannot_read_is_refused_before_anything_starts(tool
     sra = fake_sra.make_sra(tools / "reads", ACCESSION, spots=40, stat_fails=True)
     with pytest.raises(StageError, match="sra-stat could not say"):
         asyncio.run(stream.Feed.open(sra, tools / "feed"))
+
+
+def test_l8_17_dispatch_releases_permits_on_failed_early_return(tmp_path):
+    async def check():
+        feed = stream.Feed(tmp_path / "dummy.sra", 100, 10000, tmp_path / "feed")
+        feed.ranges = [(1, 50), (51, 100)]
+        feed._permits = asyncio.Semaphore(1)
+        feed._workers = asyncio.Semaphore(1)
+        feed._failed.set()
+        await feed._dispatch()
+        assert feed._permits._value == 1 and feed._workers._value == 1
+        feed.close()
+
+    asyncio.run(check())
+

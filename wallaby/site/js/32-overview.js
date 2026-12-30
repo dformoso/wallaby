@@ -227,10 +227,11 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
 
   const matrix = new Map(), interByRow = new Map(), restGeneByRow = new Map(), rowTotals = new Map();
   let maxCell = 1;
-  const bump = (map, k, tier) => { const cur = map.get(k) ?? { n: 0, best: 9 }; cur.n++; cur.best = Math.min(cur.best, tier || 9); map.set(k, cur); if (cur.n > maxCell) maxCell = cur.n; };
+  const betterT = (a, b) => !a || (b.v.tier || 9) < (a.v.tier || 9) || ((b.v.tier || 9) === (a.v.tier || 9) && ((EV_RANK[b.v.evGrade] ?? 9) < (EV_RANK[a.v.evGrade] ?? 9) || (b.v.fragments || 0) > (a.v.fragments || 0)));
+  const bump = (map, k, t) => { const cur = map.get(k) ?? { n: 0, best: 9, bestT: null }; cur.n++; cur.best = Math.min(cur.best, t.v.tier || 9); if (betterT(cur.bestT, t)) cur.bestT = t; map.set(k, cur); if (cur.n > maxCell) maxCell = cur.n; };
   for (const t of rows) { const rk = rkOf(t); rowTotals.set(rk, (rowTotals.get(rk) ?? 0) + 1); }
-  for (const g of shownGenes) for (const t of g.rows) { const rk = rkOf(t); let rm = matrix.get(rk); if (!rm) matrix.set(rk, rm = new Map()); bump(rm, g.gene, t.v.tier); }
-  if (interN) for (const t of select(interFilter)) bump(interByRow, rkOf(t), t.v.tier);
+  for (const g of shownGenes) for (const t of g.rows) { const rk = rkOf(t); let rm = matrix.get(rk); if (!rm) matrix.set(rk, rm = new Map()); bump(rm, g.gene, t); }
+  if (interN) for (const t of select(interFilter)) bump(interByRow, rkOf(t), t);
   if (restGenes.length) {
     const restSet = new Set(restGenes.map(g => g.gene));
     for (const t of rows) if (t.v.genes.some(g => restSet.has(g))) { const rk = rkOf(t); restGeneByRow.set(rk, (restGeneByRow.get(rk) ?? 0) + 1); }
@@ -251,8 +252,9 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
   const tdCell = (ci, cell, cf, row, lbl, cls = "", exact = false) => {
     if (!cell) return tdEmpty(ci, cls);
     const n = exact ? cell.n : count(cf), bt = cell.best % 9, fill = geneHeatFill(n, bt, maxCell);
-    const link = h("a.hm-cell", { href: listHref(cf), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg }, "aria-label": `${row.label} × ${lbl}: ${plural(n, "insertion")}, best ${sTierWord(bt)}` }, number(n));
-    tipOn(link, () => [`${rowTitle(row)} × ${lbl}`, `${plural(n, "insertion")}, best ${sTierWord(bt)}`]);
+    const bLbl = V4_SCHEMA && cell.bestT ? evTag(cell.bestT.v) : sTierWord(bt);
+    const link = h("a.hm-cell", { href: listHref(cf), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg }, "aria-label": `${row.label} × ${lbl}: ${plural(n, "insertion")}, best ${bLbl}` }, number(n));
+    tipOn(link, () => [`${rowTitle(row)} × ${lbl}`, `${plural(n, "insertion")}, best ${bLbl}`]);
     return h("td", { class: `hm-td${cls}`, "data-col": ci }, link);
   };
 
@@ -311,10 +313,10 @@ function drawHBarSvg(items, { width, cls, ariaLabel, lblCap, leftMin, leftMax, l
     const y = topPad + i * rowH, barW = Math.max(3, it.val / maxV * plotW), ty = y + (barH === 13 ? 10.5 : 11);
     const link = s("a", { href: it.href },
       s("rect", { x: 0, y: y - 2, width: vw, height: rowH - 2, rx: 4, fill: "transparent" }),
-      s("text", { x: left - 10, y: ty, "text-anchor": "end", class: "fb-label" }, short(it.label, lblCap)),
+      s("text.fb-label", { x: left - 10, y: ty, "text-anchor": "end" }, short(it.label, lblCap)),
       s("rect", { x: left, y: y + 1, width: plotW, height: barH, rx: 4, fill: "var(--tint)" }),
       s("rect", { x: left, y: y + 1, width: barW, height: barH, rx: 4, fill: it.fill, ...(it.opacity != null ? { "fill-opacity": it.opacity } : {}) }),
-      s("text", { x: left + plotW + 10, y: ty, class: "num fb-val" }, it.valText));
+      s("text.num.fb-val", { x: left + plotW + 10, y: ty }, it.valText));
     if (it.tip) tipOn(link, it.tip);
     svg.append(link);
   });
@@ -499,8 +501,8 @@ function drawOverviewScatter(host, filter, rows) {
     const px = xPos(tv);
     if (px - lastX < 20) continue;
     lastX = px;
-    svg.append(s("line", { class: "grid", x1: px, x2: px, y1: topPad, y2: topPad + plotH }),
-      s("text", { x: px, y: topPad + plotH + 16, "text-anchor": "middle", class: "num" }, tv >= 1000 ? `${tv / 1000}k` : String(tv)));
+    svg.append(s("line.grid", { x1: px, x2: px, y1: topPad, y2: topPad + plotH }),
+      s("text.num", { x: px, y: topPad + plotH + 16, "text-anchor": "middle" }, tv >= 1000 ? `${tv / 1000}k` : String(tv)));
   }
   const yTicks = [0, 1, 2, 5, 10, 25, 50, 100, 200, 300].filter(v => Math.log1p(v) <= yMaxL);
   let lastY = 1e9;
@@ -508,20 +510,20 @@ function drawOverviewScatter(host, filter, rows) {
     const py = yPos(tv);
     if (lastY - py < 14) continue;
     lastY = py;
-    svg.append(s("line", { class: "grid", x1: left, x2: left + plotW, y1: py, y2: py }),
-      s("text", { x: left - 8, y: py + 4, "text-anchor": "end", class: "num" }, String(tv)));
+    svg.append(s("line.grid", { x1: left, x2: left + plotW, y1: py, y2: py }),
+      s("text.num", { x: left - 8, y: py + 4, "text-anchor": "end" }, String(tv)));
   }
-  svg.append(s("line", { class: "axis", x1: left, x2: left + plotW, y1: topPad + plotH, y2: topPad + plotH }),
-    s("line", { class: "axis", x1: left, x2: left, y1: topPad, y2: topPad + plotH }),
-    s("text", { x: left + plotW / 2, y: height - 8, "text-anchor": "middle", class: "sc-axis-lbl" }, "Independent supporting fragments (log scale)"),
-    s("text", { x: 14, y: topPad + plotH / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${topPad + plotH / 2})`, class: "sc-axis-lbl" }, "Significance (−log₁₀ E)"));
+  svg.append(s("line.axis", { x1: left, x2: left + plotW, y1: topPad + plotH, y2: topPad + plotH }),
+    s("line.axis", { x1: left, x2: left, y1: topPad, y2: topPad + plotH }),
+    s("text.sc-axis-lbl", { x: left + plotW / 2, y: height - 8, "text-anchor": "middle" }, "Independent supporting fragments (log scale)"),
+    s("text.sc-axis-lbl", { x: 14, y: topPad + plotH / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${topPad + plotH / 2})` }, "Significance (−log₁₀ E)"));
 
   // E-value threshold line
   const alphaY = -Math.log10(Math.max(1e-12, ALPHA));
   if (Math.log1p(alphaY) <= yMaxL) {
     const py = yPos(alphaY);
-    svg.append(s("line", { class: "alpha-line", x1: left, x2: left + plotW, y1: py, y2: py }),
-      s("text", { x: left + plotW - 4, y: py - 5, "text-anchor": "end", class: "halo alpha-lbl" }, `E = ${ALPHA} cutoff`));
+    svg.append(s("line.alpha-line", { x1: left, x2: left + plotW, y1: py, y2: py }),
+      s("text.halo.alpha-lbl", { x: left + plotW - 4, y: py - 5, "text-anchor": "end" }, `Per-sample E = ${ALPHA} cutoff`));
   }
 
   // Draw weak/vector first so high-tier biological points sit on top
@@ -536,8 +538,8 @@ function drawOverviewScatter(host, filter, rows) {
     const px = xPos(xRaw(t)), py = yPos(yRaw(t));
     const r = clamp(3.8 + Math.log2(Math.max(1, t.v.nsamples)) * 1.8, 3.8, 10.5);
     const accented = studyCountOf(t) >= 2 || Boolean(t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk);
-    if (accented) svg.append(s("circle", { class: "ev-ring", cx: px, cy: py, r: r + 2.5, fill: "none", stroke: "var(--ink)", "stroke-width": 1.2, opacity: 0.72 }));
-    svg.append(s("circle", { class: "ev-pt", cx: px, cy: py, r, fill: KIND_FILL[kind] ?? "var(--edge)", "fill-opacity": 0.82, stroke: "var(--bg)", "stroke-width": 1.5 }));
+    if (accented) svg.append(s("circle.ev-ring", { cx: px, cy: py, r: r + 2.5, fill: "none", stroke: "var(--ink)", "stroke-width": 1.2, opacity: 0.72 }));
+    svg.append(s("circle.ev-pt", { cx: px, cy: py, r, fill: KIND_FILL[kind] ?? "var(--edge)", "fill-opacity": 0.82, stroke: "var(--bg)", "stroke-width": 1.5 }));
     marks.push({ transfer: t, x: px, y: py, r });
   }
 
@@ -550,9 +552,11 @@ function drawOverviewScatter(host, filter, rows) {
       t.source === "assembled" ? "Ref-free assembled" : "",
       t.meth?.n_span ? `${t.meth.n_span} long read${t.meth.n_span === 1 ? "" : "s"}${t.meth.cgi_masked ? " · CpG-island-masked" : t.meth.ok === true ? " · 5mC ✓" : t.meth.ok === false ? " · 5mC ✕" : ""}` : "",
     ].filter(Boolean).join(" · ");
+    const reasons = V4_SCHEMA && t.v.disp !== "pass" && t.v.dispReasons?.length ? t.v.dispReasons.map(r => REASON_LABEL[r] ?? r).join(" · ") : "";
     return [
       `${donorCommonName(t.v.donor)} at ${t.v.locusText}`,
       `${evTag(t.v)} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
+      reasons,
       [t.chance ? tidyChance(t.chance) : "", t.v.genes.length ? t.v.genes[0] : ""].filter(Boolean).join(" · "),
       status,
     ].filter(Boolean);
@@ -560,7 +564,7 @@ function drawOverviewScatter(host, filter, rows) {
   attachMarks(svg, marks, { tipFor, pullOf: m => m.r * 0.4, ringOf: m => m.r + 4.5, clickChr: false });
 
   const kindsShown = unique(plotted.map(t => CONTIG.get(t.v.donor)?.kind ?? "donor"));
-  const intro = h("p.small.muted.sc-intro", `Each dot is one putative insertion — right = more independent supporting fragments, up = stronger statistical significance (−log₁₀ E), dashed line = E = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
+  const intro = h("p.small.muted.sc-intro", `Each dot is one putative insertion — right = more independent supporting fragments, up = stronger per-sample significance (−log₁₀ E), dashed line = per-sample E = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
   const legend = h("div.legend.fb-legend",
     kindsShown.map(kind => h("span", kindDot(kind), kindName(kind))),
     h("span", "Dot size = samples"),
@@ -654,17 +658,18 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         const n = sdCounts.get(`${sample.name}\0${MULTI ? contig.name : ""}`) ?? 0;
         if (!info && !n) return h("td.hm-td", { "data-col": ci }, h("span.hm-empty", { "aria-hidden": "true" }));
         const level = info ? rpmShade(info.per_million) : 0;
+        const done = stageOf(sample) === "done";
         const link = h("a", {
           class: `cm-cell${n ? " joined" : ""}`,
           href: n ? listHref(cellFilter) : donorHref(contig.name, { sample: sample.name }),
           ...(n ? { "data-count": n, "data-list": "insertions" } : {}),
           style: { "--level": level },
-          "aria-label": `${sample.name} × ${contig.label}: ${info ? `${perMillion(info.per_million, info.reads)} RPM` : "no strong reads"}, ${n ? plural(n, "insertion") : "no insertion"}`,
+          "aria-label": `${sample.name} × ${contig.label}: ${info ? `${perMillion(info.per_million, info.reads)} RPM` : done ? "no strong reads" : "not screened yet"}, ${n ? plural(n, "insertion") : "no insertion"}`,
         }, n ? h("b", number(n)) : "");
         tipOn(link, () => [
           `${donorCommonName(contig.name)} in ${sample.name}${sDx ? ` (${sDx})` : ""}`,
           sampleDonorFacts(sample) || "",
-          info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} per million)` : "only short matches",
+          info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} RPM)` : done ? "only short matches" : "not screened yet",
           n ? `${plural(n, "insertion")} matching current filter` : "no insertion",
         ].filter(Boolean));
         return h("td.hm-td", { "data-col": ci }, link);
@@ -705,9 +710,10 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
             "aria-label": `${group.label} × ${contig.label}: max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM across ${stats.readSamples} samples, ${stats.insertions} insertions`,
             onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
           }, stats.insertions ? h("b", number(stats.insertions)) : "");
+          const anyDone = group.samples.some(s => stageOf(s) === "done");
           tipOn(cell, () => [
             `${group.label} × ${donorCommonName(contig.name)}`,
-            stats.readSamples ? `Reads in ${stats.readSamples} of ${group.samples.length} samples (max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM, mean ${perMillion(stats.meanRpm, stats.readsTotal)})` : "no strong reads",
+            stats.readSamples ? `Reads in ${stats.readSamples} of ${group.samples.length} samples (max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM, mean ${perMillion(stats.meanRpm, stats.readsTotal)} RPM)` : anyDone ? "no strong reads" : "not screened yet",
             stats.insertions ? `${plural(stats.insertions, "insertion")} — click to ${isOpen ? "collapse" : "expand"}` : `no insertion — click to ${isOpen ? "collapse" : "expand"}`,
           ]);
           return h("td.hm-td", { "data-col": ci }, cell);

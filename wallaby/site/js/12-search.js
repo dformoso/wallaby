@@ -11,7 +11,12 @@ function searchAll(text) {
   if (area) {
     const pool = BY_CHR.get(area.chr) ?? TRANSFERS;
     for (const transfer of pool.filter(each => overlaps(each, area, 1500)).slice(0, 5)) add("Insertion", transfer.v.locusText, near(transfer), insertionHref(transfer), 0);
-    if (!found.length) add("Place", `${area.chr}:${number(area.start)}`, "no insertion here", listHref({ region: `${area.chr}:${area.start}-${area.stop}`, tier: "all" }), 5);
+    if (!found.length) add("Place", area.stop > area.start ? region(area.chr, area.start, area.stop) : `${area.chr}:${number(area.start)}`, "no insertion here", listHref({ region: `${area.chr}:${area.start}-${area.stop}`, tier: "all" }), 5);
+  }
+  const chrHit = CHROM.has(query) ? query : [...CHROM.keys()].find(k => k.toLowerCase() === query);
+  if (chrHit) {
+    const hits = BY_CHR.get(chrHit) ?? [], all = fastSaid(count({ chr: chrHit }), hits.length, "no insertion");
+    add("Chromosome", chrHit, all.sub, listHref({ chr: chrHit, tier: all.tier }), 0, all.count);
   }
   const id = /^#?(\d+)$/.exec(query);
   if (id && BY_ID.has(Number(id[1]))) { const transfer = BY_ID.get(Number(id[1])); add("Locus ID", `${transfer.id}: ${transfer.v.locusText}`, near(transfer), insertionHref(transfer), 1); }

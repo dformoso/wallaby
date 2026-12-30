@@ -228,6 +228,7 @@ class Feed:
             await self._workers.acquire()
             if self._failed.is_set():
                 self._workers.release()
+                self._permits.release()
                 return
             self._tasks.append(asyncio.create_task(self._decode(number, first, last)))
 
