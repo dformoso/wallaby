@@ -115,10 +115,11 @@ function mStats() {
 
 function mHero(m, host) {
   const kindOrder = [...K_KEYS.filter(k => (m.byKind.get(k) ?? 0) > 0), ...[...m.byKind.keys()].filter(k => (m.byKind.get(k) ?? 0) > 0 && !(k in K_VAR))];
+  const srN = SAMPLES.filter(s => !isLrSample(s)).length, lrN = SAMPLES.length - srN, srDone = m.done.filter(s => !isLrSample(s)).length, lrDone = m.done.length - srDone;
   const tiles = [
     ["Host & library", GENOME ? `${host} · ${fixed(GENOME / 1e9, 2)} Gb` : host, `${META.library === "rna" ? "RNA-seq" : "WGS (DNA)"} · ${RECIP.chromosomes.length ? plural(RECIP.chromosomes.length, "contig") : "ref"}`],
     ["Donor panel", plural(m.donorTotal, "sequence"), MULTI || m.donorTotal > 1 ? kindOrder.map(k => `${number(m.byKind.get(k) ?? 0)} ${kindName(k).toLowerCase()}`).join(", ") : `${DONOR.name} (${distance(DONOR.length)})`],
-    ["Cohort", `${number(m.done.length)} / ${number(m.target)}`, m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
+    ["Cohort", `${number(lrN ? srDone : m.done.length)} / ${number(m.target)}`, lrN ? `${number(srN)} short-read + ${number(lrN)} HiFi/ONT${lrDone ? ` (${number(lrDone)} LR done)` : ""}` : m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
     ["Median depth", m.medDepth || (META.library === "rna" ? "RNA-seq" : "pending"), m.medDepth ? "reported / read len / est." : "pending reads"],
   ];
   const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Levels"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-ageing", "Ageing test"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
@@ -142,7 +143,7 @@ function mPipe(m, host) {
       mLI("K-mer gate: ", "auto_seed k∈[15,31] (≤0.5% FP), Bloom + exact table (CPU/CUDA)."),
       mLI("fastp: ", "200k sample; trims adapters, poly-G, Q3, Q20 window, min 10 bp."),
       mLI("Align: ", "short reads: bwa mem (-T 20, +500 bp pad); long reads: minimap2; host hg38 no-EBV, GENCODE v50."),
-      mLI("Filter & reads: ", `5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "Pass/Clonal Ambiguous/P1–2" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
+      mLI("Filter & reads: ", `5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "Pass/Ambiguous/P1–2" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
       mLI("Saved archives: ", "ref-free assembly, background screen & re-ranking."))));
 }
 

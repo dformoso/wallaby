@@ -322,20 +322,25 @@ function sampleGroupTag(s, { quietNormal = false } = {}) {
   return !g || (quietNormal && (c === "primary_blood" || c === "primary_solid")) ? null : tipOn(h("small", { class: `dtag ${g.cls}`, tabindex: "0" }, quietNormal || g.role === "control" ? g.short : g.label), () => [g.role === "control" ? `Positive-control sample (${c === "control_cell_line" ? "cell line" : "primary"})` : g.label, SG_TIPS[c] || ""].filter(Boolean));
 }
 // Orthogonal modality & barrier/tissue/infection context (keeps the 5 MECE SAMPLE_GROUPS intact)
-const MOD_INFO = { clonal: ["Clonal", "ctx-clonal", "Natural clonal expansion / organoid / crypt"], hifi: ["HiFi", "info", "PacBio HiFi long-read WGS"], ont: ["ONT", "info", "Oxford Nanopore R10.4.1 WGS"], wga: ["WGA", "warn", "MDA/PTA/MALBAC amplified (chimera & dropout risk)"] };
+const MOD_INFO = { bulk: ["Bulk WGS", "muted", "Standard bulk short-read WGS"], clonal: ["Clonal", "ctx-clonal", "Natural clonal expansion / organoid / crypt"], hifi: ["HiFi", "info", "PacBio HiFi long-read WGS"], ont: ["ONT", "ctx-ont", "Oxford Nanopore R10.4.1 WGS"], wga: ["WGA", "warn", "MDA/PTA/MALBAC amplified (chimera & dropout risk)"] };
 const CTX_RE = [["intracellular", "Intracellular", "ctx-infect", /\b(?:chlamydia|salmonella|mycobacterium|tuberculosis|rickettsia|coxiella|legionella|listeria|intracellular)\b/i], ["mucosal", "Mucosal", "ctx-mucosal", /\b(?:colon|colorectal|rectum|gastric|stomach|pylori|ibd|crohn|ulcerative colitis|cf\b|cystic fibrosis|airway|bronch|mucosal)\b/i], ["oral", "Oral", "ctx-mucosal", /\b(?:saliva|buccal|oral|periodont|gingiv|plaque)\b/i], ["inflamed", "Inflamed", "ctx-mucosal", /\b(?:inflam|colitis|gastritis|ulcer)\b/i]];
 function sampleModality(s) {
   if (!s) return "";
   if (s.wga) return "wga";
   const m = String(s.modality ?? "").toLowerCase();
-  if (MOD_INFO[m]) return m;
+  if (m && m !== "bulk" && MOD_INFO[m]) return m;
   const inst = String(s.instrument ?? "").toLowerCase();
   if (/nanopore|promethion|minion|gridion/.test(inst)) return "ont";
   if (/pacbio|revio|sequel/.test(inst)) return "hifi";
   return "";
 }
-function sampleModalityTag(s) {
-  const rec = typeof s === "string" ? BY_SAMPLE.get(s) : s, k = sampleModality(rec), info = MOD_INFO[k];
+function isLrSample(s) {
+  if (!s) return false;
+  const m = SAMPLE_MOD.get(s.name) ?? sampleModality(s);
+  return m === "hifi" || m === "ont" || /^Wave LR/i.test(String(s.wave ?? ""));
+}
+function sampleModalityTag(s, { showBulk = false } = {}) {
+  const rec = typeof s === "string" ? BY_SAMPLE.get(s) : s, k = sampleModality(rec) || (showBulk && rec ? "bulk" : ""), info = MOD_INFO[k];
   return info ? tipOn(h("small", { class: `dtag ${info[1]}`, tabindex: "0" }, info[0]), info[2]) : null;
 }
 function sampleContext(s) {
@@ -350,7 +355,7 @@ function sampleContextTag(s) {
   return hit ? tipOn(h("small", { class: `dtag ${hit[2]}`, tabindex: "0" }, hit[1]), `Barrier / infection context: ${hit[1]}`) : null;
 }
 const CORE_MODS = ["bulk", "clonal", "hifi", "ont"];
-const MOD_ORDER = ["bulk", "clonal", "hifi", "ont", "wga"], MOD_LABEL = { bulk: "Bulk WGS", clonal: "Clonal", hifi: "HiFi", ont: "ONT", wga: "WGA" }, MOD_TIPS = { bulk: "Standard bulk short-read WGS", clonal: MOD_INFO.clonal[2], hifi: MOD_INFO.hifi[2], ont: MOD_INFO.ont[2], wga: MOD_INFO.wga[2] };
+const MOD_ORDER = ["bulk", "clonal", "hifi", "ont", "wga"], MOD_LABEL = Object.fromEntries(MOD_ORDER.map(k => [k, MOD_INFO[k][0]])), MOD_TIPS = Object.fromEntries(MOD_ORDER.map(k => [k, MOD_INFO[k][2]]));
 const CTX_ORDER = ["mucosal", "oral", "inflamed", "intracellular", "other"], CTX_LABEL = { mucosal: "Mucosal", oral: "Oral", inflamed: "Inflamed", intracellular: "Intracellular", other: "Other" };
 const activeModKeys = () => { const have = new Set(SAMPLE_MOD.values()); return HAS_MODALITIES ? MOD_ORDER.filter(k => CORE_MODS.includes(k) || have.has(k)) : [...have]; };
 const activeCtxKeys = () => (HAS_CONTEXTS ? CTX_ORDER : [...new Set(SAMPLE_CTX.values())]);
@@ -367,15 +372,19 @@ const modMatches = csvMatches, ctxMatches = csvMatches;
 const modFilterLabel = c => listOf(c.split(",").map(k => MOD_LABEL[k] ?? k), 4);
 const ctxFilterLabel = c => listOf(c.split(",").map(k => CTX_LABEL[k] ?? k), 4);
 const proofFilterLabel = c => listOf(c.split(",").map(k => PROOF_LABEL[k] ?? k), 4);
+function sampleArmLabel(s) {
+  const raw = String(s?.disease_arm ?? "").trim();
+  return !raw || /^(?:normal|healthy)$/i.test(raw) ? "" : raw.replace(/_/g, "-");
+}
 function liveSampleMeta(name) {
   const s = BY_SAMPLE.get(name), modKey = SAMPLE_MOD.get(name) ?? (s ? sampleModality(s) || "bulk" : "");
   const mod = modKey ? (MOD_LABEL[modKey] ?? modKey) : "", grp = sampleGroupInfo(SAMPLE_GROUP.get(name) ?? classifySampleGroup(s))?.short ?? "";
-  const age = s?.donor_age ? `Age ${s.donor_age}` : (s?.donor_age_years != null ? `Age ${formatAgeShort(s.donor_age_years)}` : "");
-  return { mod, grp, age, study: s?.study || "", wave: s?.wave || "" };
+  const age = s?.donor_age ? `Age ${String(s.donor_age).replace(/\s*years?$/i, "")}` : (s?.donor_age_years != null ? `Age ${formatAgeShort(s.donor_age_years)}` : "");
+  return { mod, grp, arm: sampleArmLabel(s), age, study: s?.study || "", wave: s?.wave || "" };
 }
 function liveJobTipLines(name, stageLine) {
   const m = liveSampleMeta(name);
-  return [[name, m.mod, m.grp].filter(Boolean).join(" · "), stageLine, [m.age, m.study, m.wave].filter(Boolean).join(" · ")].filter(Boolean);
+  return [[name, m.mod, m.grp, m.arm].filter(Boolean).join(" · "), stageLine, [m.age, m.study, m.wave].filter(Boolean).join(" · ")].filter(Boolean);
 }
 const addonsOf = () => (typeof liveAddons !== "undefined" && liveAddons) || META.addons;
 function transferProofs(t) {
@@ -713,7 +722,7 @@ function geneHoverLines(geneName, { link = true } = {}) {
     const studySet = new Set([...sampleSet].map(s => BY_SAMPLE.get(s)?.study || s));
     const best = least(hits.map(t => t.v.tier || 9)) % 9;
     const wheres = unique(hits.map(t => WHERE[t.v.where] ?? t.v.where).filter(Boolean));
-    lines.push(`${plural(hits.length, "putative insertion")} in ${plural(sampleSet.size, "sample")}${studySet.size > 1 ? ` (${plural(studySet.size, "study", "studies")})` : ""} · best ${tierInfo(best).label}${wheres.length ? ` · ${wheres.join("/")}` : ""}`);
+    lines.push(`${plural(hits.length, "putative insertion")} in ${plural(sampleSet.size, "sample")}${studySet.size > 1 ? ` (${plural(studySet.size, "study", "studies")})` : ""} · best ${sTierWord(best)}${wheres.length ? ` · ${wheres.join("/")}` : ""}`);
     if (MULTI) {
       const donors = unique(hits.map(t => t.v.donor));
       if (donors.length) lines.push(`Donors: ${listOf(donors.map(d => donorShortLabel(d, 20)), 4)}`);
@@ -723,15 +732,17 @@ function geneHoverLines(geneName, { link = true } = {}) {
   if (link) lines.push("Click to open gene page");
   return lines;
 }
-function sampleDonorFacts(sample) {
+function sampleDonorFacts(sample, { showMod = true } = {}) {
   if (!sample) return "";
+  const arm = sampleArmLabel(sample);
   return [
     sample.donor_age ? `Age ${sample.donor_age}` : "",
     sample.donor_sex ? upper(sample.donor_sex) : "",
     sample.cell_line ? `Cell line ${sample.cell_line}` : "",
     sample.tissue ? `Tissue: ${sample.tissue}` : "",
     sample.disease ? `Disease: ${sample.disease}` : "",
-    sampleModality(sample) ? `Modality: ${MOD_INFO[sampleModality(sample)][0]}` : "",
+    arm ? `Arm: ${arm}` : "",
+    showMod && sampleModality(sample) ? `Modality: ${MOD_INFO[sampleModality(sample)][0]}` : "",
     sampleContext(sample) ? `Context: ${sampleContext(sample)}` : "",
     sample.ethnicity ? `Ancestry: ${sample.ethnicity}` : "",
   ].filter(Boolean).join(" · ");

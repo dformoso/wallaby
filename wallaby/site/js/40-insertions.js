@@ -390,12 +390,19 @@ function headline() {
 }
 function datasetLine() {
   const part = (k, v) => h("div", h("dt", k), h("dd", v));
-  const done = SAMPLES.filter(s => stageOf(s) === "done").length;
+  const srSamples = SAMPLES.filter(s => !isLrSample(s)), lrSamples = SAMPLES.filter(isLrSample);
+  const doneSr = srSamples.filter(s => stageOf(s) === "done").length, doneLr = lrSamples.filter(s => stageOf(s) === "done").length;
+  const lrTot = lrSamples.length || addonsOf()?.longread?.target || 0;
   const dTot = DONOR_TOTAL || CONTIGS.length;
   const dTip = () => [DONOR.name, ...(DONOR_LIB_COUNTS ? Object.entries(DONOR_LIB_COUNTS).filter(([, n]) => n > 0).map(([k, n]) => `${number(n)} ${kindName(k)}`) : KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`))];
   const dDd = MULTI ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(dTot)} sequences`), dTip) : CONTIGS[0] ? tipOn(h("span", { class: "h-tip", tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
-  const ds = META.dataset_title || META.dataset;
-  return h("dl.dataset", ds ? part("Dataset", ds) : null, META.cohort_target > 0 ? part("Cohort", `${number(done)} / ${number(META.cohort_target)} WGS`) : null, part("Donor", dDd), part("Host", tipQ(RECIP.name, recipientHoverLines)));
+  const isEnr = Boolean(META.enriched || /\/out_enriched(\/|$)/.test(String(location.pathname ?? "")));
+  const dsBase = META.dataset_title || META.dataset;
+  const ds = dsBase ? `${dsBase}${isEnr ? " (offline add-on pass)" : ""}` : "";
+  const cohTxt = META.cohort_target > 0
+    ? `${number(doneSr)} / ${number(META.cohort_target)} ${lrTot ? "short-read WGS" : "WGS"}${lrTot ? ` · ${number(doneLr)} / ${number(lrTot)} HiFi/ONT` : ""}`
+    : "";
+  return h("dl.dataset", ds ? part("Dataset", ds) : null, cohTxt ? part("Cohort", cohTxt) : null, part("Donor", dDd), part("Host", tipQ(RECIP.name, recipientHoverLines)));
 }
 
 function viewInsertions(route) {

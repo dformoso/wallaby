@@ -5370,7 +5370,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, liveSampleMeta, liveJobTipLines, datasetProgressBlock, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5776,6 +5776,76 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
     assert.ok(appSrc.includes('route.name === "samples" && sig !== prevLr'), "U9d: pollAddons triggers renderSoon() on #/samples longread change");
     l1.setLiveAddons(null);
+    l1.setLiveStages(new Map());
+
+    // Loop 6 (L6-5..L6-14) + U10 regressions
+    // L6-5: active & failed rows sort ahead of 24+ done rows, no fabricated 83%, clickable <a> rows
+    const manySamples = [
+      ...Array.from({ length: 26 }, (_, i) => ({ name: `D${i}`, stage: "done", modality: "bulk", order: i + 1, wave: "Wave 1" })),
+      { name: "ACT_CALL", stage: "evidence", modality: "clonal", disease_arm: "post_chemo", donor_age: "24 years", study: "PRJNA1058953", order: 27, wave: "Wave 4" },
+      { name: "ACT_SCAN", stage: "scanning", modality: "bulk", order: 28, wave: "Wave 4" },
+      { name: "ACT_FAIL", stage: "failed", modality: "bulk", order: 29, wave: "Wave 4" },
+      { name: "LR_ONT1", stage: "queued", modality: "ont", order: 668, wave: "Wave LR-1" },
+      { name: "LR_HIFI1", stage: "queued", modality: "hifi", order: 669, wave: "Wave LR-1" },
+    ];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), disposition: "pass", ev_grade: "P1", samples: ["D0"], n_samples: 1, genes: "MYC", chr: "chr8", start: 100, stop: 200, virus: "hiv1" },
+      ]),
+      meta: { tier_schema: 6, annotated: true, finished: false, cohort_target: 667, dataset: "lgt_ageing", enriched: true },
+      donor: { name: "screen_v5", length: 5000, genes: [], contigs },
+      samples: manySamples.map((s, i) => (i === 0 ? { ...s, sentinel: { status: "clean", checked: 1000 } } : s)),
+      run: { usage: { seconds: 3600 }, jobs: [{ job: "scan", sample: "D0", start: 0, end: 1800, threads: 8 }] },
+    });
+    const stMap = new Map(manySamples.filter(s => s.stage !== "queued").map(s => [s.name, { stage: s.stage, pct: s.name === "ACT_SCAN" ? 55 : null, note: "" }]));
+    l1.setLiveStages(stMap);
+    const pb6 = l1.datasetProgressBlock();
+    const progLinks = pb6.findAll(n => n.tag === "a" && (n.attrs.class ?? "").includes("ds-prog-row"));
+    assert.equal(progLinks.length, 24, "L6-5: renders 24 focusable clickable <a> progress bars");
+    assert.equal(progLinks[0].attrs.href, "#/sample/ACT_CALL", "L6-5: active evidence sorts first ahead of 26 done rows");
+    assert.ok(!progLinks[0].textContent.includes("83%") && progLinks[0].textContent.includes("Calling"), `L6-5: no fabricated 83%, shows stage word (${progLinks[0].textContent})`);
+    assert.equal(progLinks[1].attrs.href, "#/sample/ACT_SCAN", "L6-5: active scanning sorts second");
+    assert.equal(progLinks[2].attrs.href, "#/sample/ACT_FAIL", "L6-5: failed sorts ahead of done");
+
+    // L6-6: isLrSample splits denominators & cohortPaceBlock scopes ETA to SR batch (29 SR, not 31 incl. LR)
+    assert.equal(l1.isLrSample(manySamples[0]), false);
+    assert.equal(l1.isLrSample(manySamples[29]), true);
+    const pace6 = l1.cohortPaceBlock({ seconds: 3600 }, []);
+    assert.ok(pace6.textContent.includes("Short-read progress") && pace6.textContent.includes("26 / 667 WGS") && pace6.textContent.includes("2 left") && pace6.textContent.includes("Cohort ETA (/667)"), `L6-6 cohortPaceBlock: ${pace6.textContent}`);
+
+    // L6-9 + L6-12: post-chemo arm & "24 years" stripped in liveJobTipLines; sampleDonorFacts shows Arm: post-chemo
+    const cheTip = [...l1.liveJobTipLines("ACT_CALL", "Calling")];
+    assert.ok(cheTip[0].includes("post-chemo") && cheTip[2].includes("Age 24") && !cheTip[2].includes("24 years"), `L6-9/L6-12 tip: ${cheTip.join(" | ")}`);
+    assert.ok(l1.sampleDonorFacts(manySamples[26]).includes("Arm: post-chemo"), "L6-9: sampleDonorFacts surfaces Arm: post-chemo");
+
+    // L6-11 + U10: td .dtag nowrap, .ctx-ont distinct violet class, Bulk WGS pill on #/samples, non-redundant facts, study-badge tabindex="0"
+    const cssSrc6 = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.match(cssSrc6, /td\s+\.dtag\s*\{[^}]*white-space:\s*nowrap/, "L6-11: td .dtag nowrap");
+    assert.match(cssSrc6, /\.dtag\.ctx-ont\s*\{[^}]*--k-shared/, "U10: .dtag.ctx-ont uses --k-shared");
+    const bulkPillDefault = l1.sampleModalityTag(manySamples[0]);
+    const bulkPillShown = l1.sampleModalityTag(manySamples[0], { showBulk: true });
+    const ontPill = l1.sampleModalityTag(manySamples[29], { showBulk: true });
+    assert.equal(bulkPillDefault, null, "U10: default sampleModalityTag stays null for bulk (Overview clean)");
+    assert.ok(bulkPillShown && bulkPillShown.textContent === "Bulk WGS" && bulkPillShown.attrs.class.includes("muted"), "U10: {showBulk:true} renders Bulk WGS muted pill");
+    assert.ok(ontPill && ontPill.textContent === "ONT" && ontPill.attrs.class.includes("ctx-ont"), "U10: ONT uses distinct .ctx-ont class");
+    assert.ok(!l1.sampleDonorFacts(manySamples[26], { showMod: false }).includes("Modality:"), "U10: {showMod:false} omits redundant Modality text");
+    assert.ok(l1.sampleDonorFacts(manySamples[26]).includes("Modality: Clonal"), "U10: default sampleDonorFacts keeps Modality for tooltips");
+    const vs6 = l1.viewSamples({ query: new URLSearchParams() }).node;
+    assert.ok(vs6.textContent.includes("Bulk WGS") && vs6.textContent.includes("Background: 1/26"), `U10/L6-13 viewSamples: ${vs6.textContent.slice(0, 350)}`);
+    assert.ok(vs6.findAll(n => (n.attrs.class ?? "").includes("study-badge") && n.tag === "span").every(n => n.attrs.tabindex === "0"), "L6-11: span.study-badge is keyboard focusable");
+
+    // L6-12: V4 secondary views use sTierWord / evTag (zero "Tier 1 · Complete" leaks)
+    assert.ok(!l1.geneHoverLines("MYC").join("\n").includes("Tier 1 · Complete"), `L6-12 geneHoverLines: ${l1.geneHoverLines("MYC")}`);
+    assert.ok(!l1.donorTable([{ pos: 10, contig: "hiv1", flank: "L", orientation: "+", fragments: 5, tier: 1, transfer: 1 }]).rows[0][5].includes("Tier 1 · Complete"), "L6-12 donorTable uses evTag on V4");
+
+    // L6-13: out_enriched snapshot distinction on datasetLine & addonsBlock
+    const dlTxt = l1.datasetLine().textContent;
+    assert.ok(dlTxt.includes("(offline add-on pass)") && !dlTxt.includes("Enriched") && dlTxt.includes("26 / 667 short-read WGS"), `L6-6/L6-13 datasetLine: ${dlTxt}`);
+    const ab6 = l1.addonsBlock({ longread: { target: 175, hifi: 73, ont: 100, done: 0 }, archive: { crams: 18, cram_gb: 12, screened: 18 }, enriched: { ready: true } });
+    assert.ok(ab6.textContent.includes("Offline-enriched snapshot") && ab6.textContent.includes("Open live report →"), `L6-13 addonsBlock: ${ab6.textContent}`);
+
+    // L6-14: Methods & Ageing copy polish
+    assert.ok(l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("Pass/Ambiguous/P1–2"), "L6-14 Methods Pass/Ambiguous/P1–2");
     l1.setLiveStages(new Map());
   });
 }

@@ -245,14 +245,22 @@ def test_u7a_and_u7b_uniform_5p_clip_and_cram_level2_commands(tmp_path: Path):
         probe_5p_clip_from_sam,
     )
 
-    # U7b: CRAM_LEVEL=2, -K 500M, fused vs fallback command chains
+    # U7b + L6-1: CRAM_LEVEL=2, default low-mem -K 150M / sort -m 256M, explicit override, fused vs fallback chains
     assert CRAM_LEVEL == "2"
     cmds_fused, need_idx_f = build_archive_commands(
         ["fastp"], 12, "ref.mmi", "st.json", "drop", "d.gz", 4, "sort", "ref.fa", "out.cram", "out.cram.crai", fused=True
     )
     assert need_idx_f is False and len(cmds_fused) == 4
-    assert "-K" in cmds_fused[1] and cmds_fused[1][cmds_fused[1].index("-K") + 1] == "500M"
+    assert "-K" in cmds_fused[1] and cmds_fused[1][cmds_fused[1].index("-K") + 1] == "150M"
+    assert "-m" in cmds_fused[3] and cmds_fused[3][cmds_fused[3].index("-m") + 1] == "256M"
     assert "--write-index" in cmds_fused[3] and "cram,version=3.1,level=2" in cmds_fused[3]
+
+    cmds_hi, _ = build_archive_commands(
+        ["fastp"], 12, "ref.mmi", "st.json", "drop", "d.gz", 4, "sort", "ref.fa", "out.cram", "out.cram.crai",
+        mm2_k="500M", sort_mem="512M", fused=True,
+    )
+    assert cmds_hi[1][cmds_hi[1].index("-K") + 1] == "500M"
+    assert cmds_hi[3][cmds_hi[3].index("-m") + 1] == "512M"
 
     cmds_fb, need_idx_fb = build_archive_commands(
         ["fastp"], 12, "ref.mmi", "st.json", "drop", "d.gz", 4, "sort", "ref.fa", "out.cram", "out.cram.crai", fused=False
@@ -507,3 +515,92 @@ def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path,
     assert any("1 of 20 slices archived" in n and p == 19.6 for p, n in seen_sra), seen_sra
     assert any(p == 94.0 and "sorting" in n for p, n in seen_sra), seen_sra
     assert (99.0, "saving to archive") in seen_sra
+
+
+def test_l6_1_low_mem_archive_caps_and_prune_stale_archive_tmp(tmp_path: Path, monkeypatch):
+    import asyncio
+    import json
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from wallaby import archive, fetch, stream
+
+    # 1. prune_stale_archive_tmp deletes stale dirs while preserving active_names
+    work_root = tmp_path / "work"
+    (work_root / "archive_tmp" / "SRR_ORPHAN").mkdir(parents=True)
+    (work_root / "archive_tmp" / "SRR_ORPHAN" / "partial.bam").write_bytes(b"1234")
+    (work_root / "archive_tmp" / "SRR_ACTIVE").mkdir(parents=True)
+    removed = archive.prune_stale_archive_tmp(work_root, active_names=("SRR_ACTIVE",))
+    assert removed == ["SRR_ORPHAN"]
+    assert not (work_root / "archive_tmp" / "SRR_ORPHAN").exists()
+    assert (work_root / "archive_tmp" / "SRR_ACTIVE").exists()
+
+    # 2. <=24 GB budget caps mm2_t<=14, -K 150M, sort -m 256M, disk feed dir (not /dev/shm), <=6 decoders
+    r1 = tmp_path / "r1.fq"
+    r2 = tmp_path / "r2.fq"
+    r1.write_text("@r\nAAAA\n+\nFFFF\n", encoding="utf-8")
+    r2.write_text("@r\nTTTT\n+\nFFFF\n", encoding="utf-8")
+    sra_f = tmp_path / "S_LOW.sra"
+    sra_f.write_bytes(b"SRA")
+    scan_d = tmp_path / "scan_low"
+    scan_d.mkdir()
+    (scan_d / "fastp.json").write_text(json.dumps({"adapter_cutting": {}}), encoding="utf-8")
+
+    seen = {}
+
+    class FakeLowMemBudget:
+        memory_gb = 21
+
+        @asynccontextmanager
+        async def reserve(self, kind, name, *, least=1, most=1, memory_gb=1):
+            yield 26
+
+    class FakeFeed:
+        def __init__(self, folder):
+            seen["feed_folder"] = Path(folder)
+            self.mates = (r1, r2)
+            self.ranges = [(1, 10)]
+            self._ready = [asyncio.Event()]
+            self._ready[0].set()
+            self._consumed = [2]
+
+        async def start(self, threads):
+            seen["decoders"] = threads
+            return (r1, r2)
+
+        async def finish(self):
+            return {"pairs": 10}
+
+        async def abort(self):
+            pass
+
+        def close(self):
+            pass
+
+    async def fake_open(sra, folder):
+        return FakeFeed(folder)
+
+    async def fake_run_chain(commands, log_path, label):
+        seen["commands"] = commands
+        st_idx = commands[2].index("--stats") + 1
+        Path(commands[2][st_idx]).write_text(json.dumps({"total_pairs": 10, "kept_pairs": 1, "kept_fraction": 0.1}), encoding="utf-8")
+        c_p, i_p = str(commands[-1][commands[-1].index("-o") + 1]).split("##idx##", 1)
+        Path(c_p).write_bytes(b"CRAM")
+        Path(i_p).write_bytes(b"CRAI")
+
+    monkeypatch.setattr(stream.Feed, "open", staticmethod(fake_open))
+    monkeypatch.setattr(archive, "run_chain", fake_run_chain)
+    monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+
+    asyncio.run(archive.archive_sample(
+        "S_LOW", fetch.Streamed(sra_f), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
+        tmp_path / "arch_low", work_root, scan_d, None,
+        FakeLowMemBudget(), SimpleNamespace(threads=26), trim=True, floor_gb=0.0, auto_trim=(0, 0),
+    ))
+    mm2_cmd = seen["commands"][1]
+    sort_cmd = seen["commands"][3]
+    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) <= 14
+    assert mm2_cmd[mm2_cmd.index("-K") + 1] == "150M"
+    assert sort_cmd[sort_cmd.index("-m") + 1] == "256M"
+    assert seen["decoders"] <= 6
+    assert str(seen["feed_folder"]).startswith(str(work_root / "archive_tmp" / "S_LOW" / "feed"))
+

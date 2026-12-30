@@ -829,3 +829,78 @@ def test_l5_5_locus_selection_and_human_te_honor_v4_disposition_and_coh_sig():
     assert human_te_by_s["C1"] == 1, "L5-5: human_te_control must exclude coh_sig=False calls"
 
 
+def test_l6_7_disease_arm_quarantine_and_l6_8_biological_donor_ids():
+    from wallaby.ageing import _is_cross_donor_shared, biological_donor_id
+
+    # L6-8: PRJNA799597 (ID08/ID06/7669) & PRJNA636606 (PD donor -N in tissue or title)
+    s_799 = [
+        {"name": "S1", "study": "PRJNA799597", "biosample": "SAMN1", "sample_title": "ID08-Brain-L-CB2-10"},
+        {"name": "S2", "study": "PRJNA799597", "biosample": "SAMN2", "sample_title": "ID08-Heart-RA18-6"},
+        {"name": "S3", "study": "PRJNA799597", "biosample": "SAMN3", "sample_title": "ID06-DRG-L1-L-4_30x"},
+        {"name": "S4", "study": "PRJNA799597", "biosample": "SAMN4", "sample_title": "7669-Br-L-2-antPut"},
+    ]
+    assert {biological_donor_id(s) for s in s_799} == {
+        "PRJNA799597:ID08", "PRJNA799597:ID06", "PRJNA799597:7669"
+    }
+    # Intra-donor mosaic hit across two ID08 tissues must NOT be dropped as cross-donor shared
+    by_s799 = {s["name"]: s for s in s_799}
+    assert _is_cross_donor_shared({"samples": ["S1", "S2"]}, by_s799) is False
+    assert _is_cross_donor_shared({"samples": ["S1", "S3"]}, by_s799) is True
+
+    s_636 = [
+        {"name": "P1", "study": "PRJNA636606", "biosample": "SAMN10", "sample_title": "Human sample from Homo sapiens", "tissue": "brain - PD donor -3"},
+        {"name": "P2", "study": "PRJNA636606", "biosample": "SAMN11", "sample_title": "Human sample from Homo sapiens", "tissue": "brain - PD donor -3"},
+        {"name": "P3", "study": "PRJNA636606", "biosample": "SAMN12", "sample_title": "brain - PD donor -10", "tissue": "Brain"},
+    ]
+    assert [biological_donor_id(s) for s in s_636] == [
+        "PRJNA636606:PD_donor_3", "PRJNA636606:PD_donor_3", "PRJNA636606:PD_donor_10"
+    ]
+
+    # L6-7: post_chemo & clinical disease arms are quarantined from primary healthy ageing & surfaced in sensitivity
+    samples = [
+        {"name": "CTL", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000},
+        *[
+            {"name": f"N{i}", "stage": "done", "study": "PRJNA1206464", "biosample": f"BN{i}",
+             "modality": "clonal", "donor_age_years": 20.0 + 5.0 * i, "donor_sex": "female",
+             "disease_arm": "normal", "sample_group": "primary_blood"}
+            for i in range(10)
+        ],
+        *[
+            {"name": f"C{i}", "stage": "done", "study": "PRJNA1058953", "biosample": f"BC{i}",
+             "modality": "clonal", "donor_age_years": 20.0 + 5.0 * i, "donor_sex": "male",
+             "disease_arm": "post_chemo", "sample_group": "primary_blood"}
+            for i in range(10)
+        ],
+        *[
+            {"name": f"U{i}", "stage": "done", "study": "PRJNA1069647", "biosample": f"BU{i}",
+             "modality": "hifi", "donor_age_years": 40.0 + 6.0 * i, "disease": "uLMS",
+             "sample_group": "primary_solid",
+             "longread_summary": {"n_eff_lr": 6.6, "germline_mei_recall": 0.90, "neg_ctrl_k": 0}}
+            for i in range(5)
+        ],
+    ]
+    transfers = [
+        {"id": 1, "tier": 1, "virus": "v1", "samples": ["CTL"]},
+        {"id": 2, "tier": 1, "virus": "fe1", "samples": ["C8"], "where": "intron", "genes": "G1"},
+        {"id": 3, "tier": 1, "virus": "fe1", "samples": ["C9"], "where": "intron", "genes": "G2"},
+        {"id": 4, "tier": 1, "virus": "fe1", "samples": ["U4"], "where": "exon", "genes": "DYNC1H1"},
+    ]
+    ag = compute_ageing(_base_doc(samples, transfers))
+    # Primary KPIs & B2 count ONLY normal-arm PRJNA1206464 (0 hits, 0 HiFi exposure)
+    assert ag["kpis"]["foreign_k"] == 0
+    assert ag["kpis"]["n_eff_70_hifi"] == 0.0
+    assert ag["locus_selection"]["n_hits"] == 0
+    assert all(st["disease_arm"] == "normal" for st in ag["paired_strata"])
+    # Sensitivity surfaces quarantined arms & all-arms comparison
+    sens = ag["sensitivity"]
+    assert sens["quarantined_samples_done"] == 15
+    arms_by_st = {a["study"]: a for a in sens["non_normal_arms"]}
+    assert arms_by_st["PRJNA1058953"]["disease_arm"] == "post_chemo"
+    assert arms_by_st["PRJNA1058953"]["foreign_k"] == 2
+    assert arms_by_st["PRJNA1069647"]["disease_arm"] == "ulms"
+    assert arms_by_st["PRJNA1069647"]["foreign_k"] == 1
+    assert sens["all_arms_kpis"]["foreign_k"] == 3
+    assert sens["all_arms_kpis"]["n_eff_70_direct_lr"] > 0.0
+
+
+

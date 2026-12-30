@@ -1156,20 +1156,36 @@ def samtools_supports_fused_cram_index():
     return _FUSED_SORT_SUPPORTED
 
 
+def prune_stale_archive_tmp(work_dir, active_names=()):
+    """Removes orphan `work_dir/archive_tmp/*` subdirs except any currently active sample."""
+    root = Path(work_dir) / "archive_tmp"
+    if not root.is_dir():
+        return []
+    keep = set(active_names or ())
+    removed = []
+    for child in list(root.iterdir()):
+        if child.name in keep:
+            continue
+        shutil.rmtree(child, ignore_errors=True)
+        removed.append(child.name)
+    return removed
+
+
 def build_archive_commands(
-    fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth, sam_t, sort_prefix, recipient_prefix, tmp_cram, tmp_crai, *, fused=None
+    fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth, sam_t, sort_prefix, recipient_prefix, tmp_cram, tmp_crai,
+    *, mm2_k="150M", sort_mem="256M", fused=None,
 ):
     """Builds the archiving command chain; returns `(commands, needs_separate_index)`."""
     if fused is None:
         fused = samtools_supports_fused_cram_index()
     base = [
         fastp_cmd,
-        ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", mm2_t, "-K", "500M", mm2_index, "-"],
+        ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", mm2_t, "-K", mm2_k, mm2_index, "-"],
         [sys.executable, "-m", "wallaby.archive", "_filter", "--stats", stats_path, "--q-mode", q_mode, "--depth-out", tmp_depth],
     ]
     if fused:
         base.append([
-            "samtools", "sort", "-@", sam_t, "-m", "512M", "-T", sort_prefix,
+            "samtools", "sort", "-@", sam_t, "-m", sort_mem, "-T", sort_prefix,
             "-O", f"cram,version={CRAM_VERSION},level={CRAM_LEVEL}",
             "--reference", recipient_prefix,
             "--write-index",
@@ -1178,7 +1194,7 @@ def build_archive_commands(
         ])
         return base, False
     base.extend([
-        ["samtools", "sort", "-@", sam_t, "-m", "512M", "-T", sort_prefix, "-u", "-"],
+        ["samtools", "sort", "-@", sam_t, "-m", sort_mem, "-T", sort_prefix, "-u", "-"],
         [
             "samtools", "view", "-@", sam_t, "-C", "-T", recipient_prefix,
             "--output-fmt-option", f"version={CRAM_VERSION}",
@@ -1254,16 +1270,22 @@ async def archive_sample(
     try:
         arch_least = min(max(6, settings.threads // 2), settings.threads)
         arch_most = max(arch_least, min(30, settings.threads))
+        low_mem = budget.memory_gb <= 24
         arch_mem = budget.memory_gb if budget.memory_gb <= 20 else min(16, budget.memory_gb)
         async with budget.reserve(
             "archive", name, least=arch_least, most=arch_most, memory_gb=arch_mem
         ) as granted:
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2
-            mm2_t = max(4, granted - 4)
+            mm2_t = min(14, max(4, granted - 4)) if low_mem else max(4, granted - 4)
+            mm2_k = "150M" if low_mem else "500M"
+            sort_mem = "256M" if low_mem else "512M"
             if isinstance(raw_source, fetch.Streamed):
-                archive_feed = await stream.Feed.open(raw_source.sra, stream.slices_folder(work_dir))
-                first_files = await archive_feed.start(max(2, min(12, granted // 2)))
+                feed_dir = (tmp / "feed") if low_mem else stream.slices_folder(work_dir)
+                feed_dir.mkdir(parents=True, exist_ok=True)
+                archive_feed = await stream.Feed.open(raw_source.sra, feed_dir)
+                max_dec = 6 if low_mem else 12
+                first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
                 if trim:
                     if auto_trim is not None:
                         resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
@@ -1313,6 +1335,7 @@ async def archive_sample(
             commands, need_index = build_archive_commands(
                 fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth,
                 sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
+                mm2_k=mm2_k, sort_mem=sort_mem,
             )
             arch_ticker = None
             if archive_feed is not None and on_progress is not None:

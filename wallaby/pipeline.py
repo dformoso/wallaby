@@ -1092,6 +1092,7 @@ class Run:
         self.on_change = on_change
         dataset, settings = self.dataset, self.settings
         self.check_inputs()
+        archive.prune_stale_archive_tmp(settings.work)
         cache = settings.work / "indexes"
         donor = Index(dataset.donor, cache, settings.aligner, dataset.donor_circular)  # circular: True, False, or the names
         recipient = Index(dataset.recipient, cache, self.recipient_aligner())

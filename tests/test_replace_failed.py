@@ -189,3 +189,52 @@ def test_l2_15_quality_control_bulk_not_protected_and_stale_status_not_double_co
     }), encoding="utf-8")
     r3 = rfl.process_failed("lgt_ageing", tmp_path, reserve_dir="datasets/queue_lgt_phase2", max_fails=2)
     assert r3["stale_status"] is False and len(r3["replaced"]) == 1 and r3["replaced"][0]["old_accession"] == "SRR_BULK1"
+
+
+def test_l6_4_excludes_queue_lgt_collisions_evicted_and_unaged_and_updates_plan(tmp_path):
+    _setup_repo(tmp_path)
+    (tmp_path / "datasets" / "queue_lgt").mkdir(parents=True, exist_ok=True)
+    # Waiting wave contains SRR_IN_Q5
+    (tmp_path / "datasets" / "queue_lgt" / "lgt_005.toml").write_text(
+        '[[runs]]\naccession = "SRR_IN_Q5"\nstudy = "PRJNA284338"\nmodality = "bulk"\n', encoding="utf-8"
+    )
+    # Evicted file must be skipped entirely
+    (tmp_path / "datasets" / "queue_lgt_phase2" / "lgt_p2_evicted_unaged.toml").write_text(
+        '[[runs]]\naccession = "SRR_EVICT"\nstudy = "PRJEB15299"\nmodality = "bulk"\n', encoding="utf-8"
+    )
+    # Reserve file contains collision, unaged, clonal-in-metadata, and finally a clean aged bulk run
+    (tmp_path / "datasets" / "queue_lgt_phase2" / "lgt_p2_001.toml").write_text(
+        "# Reserve\n\n"
+        '[[runs]]\naccession = "SRR_IN_Q5"\nstudy = "PRJNA284338"\nmodality = "bulk"\n\n'
+        '[[runs]]\naccession = "SRR_UNAGED"\nstudy = "PRJNA284338"\nmodality = "bulk"\n\n'
+        '[[runs]]\naccession = "SRR_META_CLONAL"\nstudy = "PRJNA1206464"\nmodality = "bulk"\n\n'
+        '[[runs]]\naccession = "SRR_CLEAN_AGED"\nstudy = "PRJNA284338"\nmodality = "bulk"\nnote = "Clean reserve"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "datasets" / "sample_metadata.json").write_text(json.dumps({
+        "SRR_EVICT": {"study": "PRJEB15299", "modality": "bulk", "donor_age_years": 50.0},
+        "SRR_IN_Q5": {"study": "PRJNA284338", "modality": "bulk", "donor_age_years": 52.0},
+        "SRR_UNAGED": {"study": "PRJNA284338", "modality": "bulk"},
+        "SRR_META_CLONAL": {"study": "PRJNA1206464", "modality": "clonal", "donor_age_years": 60.0},
+        "SRR_CLEAN_AGED": {"study": "PRJNA284338", "modality": "bulk", "donor_age_years": 64.0, "tissue": "Blood", "disease_arm": "normal"},
+    }), encoding="utf-8")
+    (tmp_path / "datasets" / "lgt_ageing_plan.json").write_text(json.dumps([
+        {"order": 1, "wave": "Wave 0", "name": "SRR_CTRL1", "accession": "SRR_CTRL1"},
+        {"order": 3, "wave": "Wave 1", "name": "SRR_BULK1", "accession": "SRR_BULK1", "study": "PRJNA284338", "donor_age_years": 40.0},
+    ]), encoding="utf-8")
+    (tmp_path / "outputs" / "queue" / "lgt_ageing_failed_counts.json").write_text(
+        json.dumps({"SRR_BULK1": 1}), encoding="utf-8"
+    )
+
+    res = rfl.process_failed("lgt_ageing", tmp_path, reserve_dir="datasets/queue_lgt_phase2", max_fails=2)
+    assert len(res["replaced"]) == 1
+    assert res["replaced"][0]["old_accession"] == "SRR_BULK1"
+    assert res["replaced"][0]["new_accession"] == "SRR_CLEAN_AGED"
+
+    plan_after = json.loads((tmp_path / "datasets" / "lgt_ageing_plan.json").read_text(encoding="utf-8"))
+    swapped = [r for r in plan_after if r["accession"] == "SRR_CLEAN_AGED"]
+    assert len(swapped) == 1
+    assert swapped[0]["order"] == 3 and swapped[0]["wave"] == "Wave 1"
+    assert swapped[0]["donor_age_years"] == 64.0
+    assert not any(r["accession"] == "SRR_BULK1" for r in plan_after)
+

@@ -878,3 +878,75 @@ def test_apply_cohort_plan_drops_stale_queued_rows():
     assert "S_STALE_Q" not in names
 
 
+def test_l6_3_rerank_attaches_longread_after_cohort_plan_and_finished_ignores_lr_queued():
+    from wallaby import results as results_mod
+
+    # 1. _apply_cohort_plan backfills disease_arm and donor_id onto active/done samples
+    existing = [{"name": "SRR_CHEMO", "stage": "waiting", "order": 10, "wave": "Wave 4"}]
+    plan = [
+        {"name": "SRR_CHEMO", "order": 10, "wave": "Wave 4", "modality": "clonal", "disease_arm": "post_chemo", "donor_id": "D42"},
+        {"name": "SRR_HIFI_DONE", "order": 668, "wave": "Wave LR-1", "modality": "hifi", "donor_age_years": 65.0, "sample_group": "primary_blood"},
+        {"name": "SRR_ONT_QUEUED", "order": 669, "wave": "Wave LR-2", "modality": "ont", "donor_age_years": 70.0, "sample_group": "primary_solid"},
+    ]
+    merged = results_mod._apply_cohort_plan(existing, plan)
+    by_n = {s["name"]: s for s in merged}
+    assert by_n["SRR_CHEMO"]["disease_arm"] == "post_chemo"
+    assert by_n["SRR_CHEMO"]["donor_id"] == "D42"
+
+    # 2. rerank() attaches longread_summaries AFTER _apply_cohort_plan and promotes queued LR rows -> done
+    base_doc = {
+        "meta": {"dataset": "lgt_ageing", "calling": {"alpha": 0.05, "gap": 500, "merge_gap": 100}},
+        "donor": {"name": "screen_v5", "length": 10000, "genes": [], "contigs": [{"name": "fe1", "label": "FE1", "kind": "foreign_euk_te", "length": 5000}]},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 100000]]},
+        "samples": [{"name": "SRR_WGS1", "stage": "done", "sequenced": 100000, "modality": "bulk"}],
+        "loci": [],
+        "transfers": [],
+        "places": [],
+    }
+    lr_sums = {"SRR_HIFI_DONE": {"n_eff_lr": 6.6, "germline_mei_recall": 0.91, "neg_ctrl_k": 0}}
+    plan_for_rerank = [
+        {"name": "SRR_WGS1", "order": 1, "wave": "Wave 0", "modality": "bulk"},
+        {"name": "SRR_HIFI_DONE", "order": 2, "wave": "Wave LR-1", "modality": "hifi", "donor_age_years": 65.0, "sample_group": "primary_blood"},
+        {"name": "SRR_ONT_QUEUED", "order": 3, "wave": "Wave LR-2", "modality": "ont", "donor_age_years": 70.0, "sample_group": "primary_solid"},
+    ]
+    out = results_mod.rerank(base_doc, cohort_plan=plan_for_rerank, longread_summaries=lr_sums)
+    out_by_n = {s["name"]: s for s in out["samples"]}
+    assert out_by_n["SRR_HIFI_DONE"]["stage"] == "done"
+    assert out_by_n["SRR_HIFI_DONE"]["longread_summary"]["n_eff_lr"] == 6.6
+    assert out_by_n["SRR_ONT_QUEUED"]["stage"] == "queued"
+    assert out["ageing"]["kpis"]["n_eff_70_hifi"] > 0.0
+
+    # 3. assemble() ignores queued Wave LR-* placeholders when computing WGS meta["finished"]
+    done_payload = {
+        "name": "SRR_WGS1", "sequenced": 10000, "donor_pairs": 0, "loci": [],
+        "totals": {"crossing": 0, "split": 0, "alone": 0}, "quality": {},
+    }
+    found_lr_only = results_mod.Findings(
+        dataset="lgt_ageing", donor_name="d", donor_length=1000, donor_genes=[], circular=False,
+        recipient_name="hg38", chromosomes=[("chr1", 10000)],
+        samples=["SRR_WGS1"], results={"SRR_WGS1": done_payload},
+        status={"SRR_WGS1": {"stage": "done"}}, failures={}, calling=results_mod.Calling(),
+        cohort_plan=[
+            {"name": "SRR_WGS1", "order": 1, "wave": "Wave 0", "modality": "bulk"},
+            {"name": "SRR_ONT_QUEUED", "order": 2, "wave": "Wave LR-1", "modality": "ont"},
+        ],
+    )
+    doc_lr_only = results_mod.assemble(found_lr_only)
+    assert doc_lr_only["meta"]["finished"] is True
+    found_sr_queued = results_mod.Findings(
+        dataset="lgt_ageing", donor_name="d", donor_length=1000, donor_genes=[], circular=False,
+        recipient_name="hg38", chromosomes=[("chr1", 10000)],
+        samples=["SRR_WGS1"], results={"SRR_WGS1": done_payload},
+        status={"SRR_WGS1": {"stage": "done"}}, failures={}, calling=results_mod.Calling(),
+        cohort_plan=[
+            {"name": "SRR_WGS1", "order": 1, "wave": "Wave 0", "modality": "bulk"},
+            {"name": "SRR_WGS_QUEUED", "order": 2, "wave": "Wave 5", "modality": "bulk"},
+            {"name": "SRR_ONT_QUEUED", "order": 3, "wave": "Wave LR-1", "modality": "ont"},
+        ],
+    )
+    doc_sr_queued = results_mod.assemble(found_sr_queued)
+    assert doc_sr_queued["meta"]["finished"] is False
+
+
+
+

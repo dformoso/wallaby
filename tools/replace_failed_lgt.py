@@ -136,12 +136,53 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
             block_by_acc[acc] = (idx, block)
 
     used_accessions = set(block_by_acc)
+    for name, info in samples.items():
+        if isinstance(info, dict) and info.get("stage") in ("done", "failed"):
+            used_accessions.add(name)
     for rec in replaced_log:
         if isinstance(rec, dict):
             if rec.get("old_accession"):
                 used_accessions.add(rec["old_accession"])
             if rec.get("new_accession"):
                 used_accessions.add(rec["new_accession"])
+    # Exclude every accession already queued in datasets/queue_lgt/*.toml (prevents duplicate swaps)
+    queue_dir = repo_root / "datasets" / "queue_lgt"
+    if queue_dir.is_dir():
+        for qfp in sorted(queue_dir.glob("*.toml")):
+            _, qblocks = parse_toml_runs(qfp.read_text(encoding="utf-8"))
+            for qb in qblocks:
+                qacc = block_accession(qb)
+                if qacc:
+                    used_accessions.add(qacc)
+
+    meta_path = repo_root / "datasets" / "sample_metadata.json"
+    sample_meta = load_json(meta_path, None) if meta_path.exists() else None
+    if not isinstance(sample_meta, dict):
+        sample_meta = None
+
+    def _has_age(m):
+        if m.get("donor_age_years") is not None:
+            return True
+        raw = str(m.get("donor_age") or "").strip()
+        return bool(re.search(r"\d", raw))
+
+    def _reserve_meta_ok(acc):
+        if sample_meta is None:
+            return True
+        m = sample_meta.get(acc)
+        if not isinstance(m, dict):
+            return False
+        if not _has_age(m):
+            return False
+        mod = str(m.get("modality") or "").strip().lower()
+        if mod not in ("", "bulk"):
+            return False
+        if m.get("wga") or m.get("is_tumor"):
+            return False
+        sg = str(m.get("sample_group") or "").strip().lower()
+        if sg.startswith("control") or sg == "primary_tumor":
+            return False
+        return True
 
     reserve_files = []
     if reserve_dir is not None:
@@ -150,6 +191,8 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
             rpath = repo_root / rpath
         if rpath.exists() and rpath.is_dir():
             for fp in sorted(rpath.glob("*.toml")):
+                if "evicted" in fp.name.lower():
+                    continue
                 rh, rb = parse_toml_runs(fp.read_text(encoding="utf-8"))
                 reserve_files.append({"path": fp, "header": rh, "blocks": rb, "dirty": False})
 
@@ -160,6 +203,8 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
                 if not acc or acc in used_accessions:
                     continue
                 if block_modality(r_block) not in ("", "bulk"):
+                    continue
+                if not _reserve_meta_ok(acc):
                     continue
                 entry["blocks"].pop(r_idx)
                 entry["dirty"] = True
@@ -220,6 +265,31 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
                 if entry["dirty"]:
                     atomic_write(entry["path"], format_toml_runs(entry["header"], entry["blocks"]))
             atomic_write(replaced_path, json.dumps(replaced_log, indent=2) + "\n")
+            plan_path = repo_root / "datasets" / f"{dataset}_plan.json"
+            if plan_path.exists() and replaced:
+                plan_rows = load_json(plan_path, None)
+                if isinstance(plan_rows, list):
+                    swap_map = {rec["old_accession"]: rec["new_accession"] for rec in replaced}
+                    changed_plan = False
+                    for i, prow in enumerate(plan_rows):
+                        if not isinstance(prow, dict):
+                            continue
+                        pname = prow.get("name") or prow.get("accession")
+                        if pname in swap_map:
+                            new_acc = swap_map[pname]
+                            meta_row = dict((sample_meta or {}).get(new_acc) or {})
+                            updated = {
+                                **meta_row,
+                                "order": prow.get("order", i + 1),
+                                "wave": prow.get("wave", ""),
+                                "name": new_acc,
+                                "accession": new_acc,
+                                "modality": meta_row.get("modality") or "bulk",
+                            }
+                            plan_rows[i] = {k: v for k, v in updated.items() if v not in (None, "")}
+                            changed_plan = True
+                    if changed_plan:
+                        atomic_write(plan_path, json.dumps(plan_rows, indent=2) + "\n")
         out_counts = dict(failed_counts)
         if status_time is not None:
             out_counts["_status_time"] = status_time

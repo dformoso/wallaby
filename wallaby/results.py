@@ -449,8 +449,8 @@ def _apply_cohort_plan(samples, cohort_plan, failures=None):
             row.setdefault("order", order)
             if wave and not row.get("wave"):
                 row["wave"] = wave
-            for k in ("study", "study_title", "description", "biosample", "donor_age", "donor_age_years", "age_unit",
-                      "donor_sex", "tissue", "cell_line", "disease", "ethnicity", "sample_title", "instrument",
+            for k in ("study", "study_title", "description", "biosample", "donor_id", "donor_age", "donor_age_years", "age_unit",
+                      "donor_sex", "tissue", "cell_line", "disease", "disease_arm", "ethnicity", "sample_title", "instrument",
                       "sample_group", "modality", "wga", "tissue_context", "infection", "accession", "batch"):
                 if item.get(k) not in (None, "") and row.get(k) in (None, ""):
                     row[k] = item[k]
@@ -1159,7 +1159,14 @@ def assemble(found):
             "tier_schema": TIER_SCHEMA,
             "tiers": legend(found.calling),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "finished": not any(each.get("stage") not in ("done", "failed") for each in samples),
+            "finished": not any(
+                each.get("stage") not in ("done", "failed")
+                and not (
+                    each.get("stage") == "queued"
+                    and (str(each.get("modality") or "").lower() in ("hifi", "ont") or str(each.get("wave") or "").startswith("Wave LR"))
+                )
+                for each in samples
+            ),
             "machine": found.machine, "versions": found.versions,
             **({"adapter_filtered": adapter_filtered} if adapter_filtered else {}),
             **({"cohort_target": found.cohort_target} if found.cohort_target > 0 else {}),
@@ -1432,14 +1439,16 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     if sample_reports or extra_loci or longread_sidecar or hic_sidecar or longread_summaries:
         meta["enriched"] = True
 
+    if cohort_plan:
+        samples = _apply_cohort_plan(samples, cohort_plan, document.get("failures"))
+        document["samples"] = samples
     if longread_summaries:
         for sample in samples:
             lr_sum = longread_summaries.get(sample.get("name"))
             if lr_sum:
                 sample["longread_summary"] = lr_sum
-    if cohort_plan:
-        samples = _apply_cohort_plan(samples, cohort_plan, document.get("failures"))
-        document["samples"] = samples
+                if sample.get("stage") == "queued":
+                    sample["stage"] = "done"
 
     cohort_target = (document.get("cohort") or {}).get("cohort_target") or meta.get("cohort_target") or 0
     document["cohort"] = {**cohort_summary(transfers, samples, tables),

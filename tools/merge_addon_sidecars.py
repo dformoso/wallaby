@@ -129,7 +129,7 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="merge_addon_sidecars")
     parser.add_argument("--out-root", default="outputs/lgt_ageing")
-    parser.add_argument("--longread-root", default="outputs/longread_addon")
+    parser.add_argument("--longread-root", default="outputs/lgt_longread")
     args = parser.parse_args(argv)
     summary = merge_sidecars(ROOT / args.out_root, ROOT / args.longread_root)
     print(json.dumps(summary, indent=2))

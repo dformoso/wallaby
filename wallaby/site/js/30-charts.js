@@ -105,7 +105,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   const dense = placed.length > 250;
   const binTip = (chr, b) => {
     const mixed = b.chrs?.size > 1, lbl = mixed ? [...b.chrs].map(chromosomeLabel).join("/") : chr;
-    const counts = [1, 2, 3, 4, 5, 0].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${tierInfo(t).label.toLowerCase()}`).join(" · ");
+    const counts = [1, 2, 3, 4, 5, 0].filter(t => b.tiers[t]).map(t => `${b.tiers[t]} ${sTierWord(t).toLowerCase()}`).join(" · ");
     const topLine = b.top ? `Top: ${donorShortLabel(b.top.v.donor, 26)}${b.top.v.genes[0] ? ` in ${b.top.v.genes[0]}` : ""}` : "";
     return [`${lbl} · ${plural(b.count, "insertion")}`, ...(counts ? [counts] : []), ...(topLine ? [topLine] : []), mixed ? "Spans multiple chromosomes" : "Click to filter this chromosome"];
   };
@@ -243,7 +243,7 @@ function genomeChart(transfers, filter = null) {
     draw: host => genomeStrip(host, transfers, genomeMode, { filter }),
     table: () => ({
       head: ["Place", "Donor", "Gene", "Evidence", "Samples", "Read pairs"],
-      rows: [...transfers].sort((a, b) => a.v.position - b.v.position).map(transfer => [h("a", { href: insertionHref(transfer) }, transfer.v.locusText), donorShortLabel(transfer.v.donor, 28), transfer.v.genes[0] ?? "–", tierInfo(transfer.v.tier).label, transfer.v.nsamples, transfer.v.crossing]),
+      rows: [...transfers].sort((a, b) => a.v.position - b.v.position).map(transfer => [h("a", { href: insertionHref(transfer) }, transfer.v.locusText), donorShortLabel(transfer.v.donor, 28), transfer.v.genes[0] ?? "–", V4_SCHEMA ? evTag(transfer.v) : sTierWord(transfer.v.tier), transfer.v.nsamples, transfer.v.crossing]),
     }),
     actions: (() => {
       let box = null;

@@ -55,6 +55,7 @@ TUMOR_RE = re.compile(
 )
 MUCOSAL_RE = re.compile(r"\b(?:colon|colorectal|rectum|gastric|stomach|esophag|oesophag|airway|bronch|mucosal|intestin|gut|duoden)\b", re.I)
 ORAL_RE = re.compile(r"\b(?:saliva|buccal|oral|periodont|gingiv|plaque|tongue|pharyn)\b", re.I)
+MIXED_BLOOD_SALIVA_RE = re.compile(r"\b(?:blood\s+or\s+saliva|saliva\s+or\s+blood)\b", re.I)
 
 # Short-read studies for Waves 4-22 (strictly non-tumor, non-FFPE, non-LCL, aged)
 SHORTREAD_CLONAL_STUDIES = [
@@ -79,18 +80,20 @@ SHORTREAD_BULK_STUDIES = [
     ("PRJNA1173221", 50, "other", False, "Phase 1 young/mid-age blood/saliva WGS"),
 ]
 
-# Long-read studies (~180 total interleaved: 2 HBV controls + ~78 HiFi + ~100 ONT)
+# Long-read studies (interleaved: 2 HBV controls + 74 HiFi + 92 ONT = 168 clean >=5 GB runs)
 HIFI_STUDIES = [
     ("PRJNA1108179", 56, "HiFi primary blood (Sequel IIe + Revio)"),
     ("PRJNA1069647", 10, "HiFi primary myometrium"),
     ("PRJNA1233893", 13, "HiFi young primary blood"),
+    ("PRJNA1008626", 1, "HiFi primary blood (27y healthy donor)"),
 ]
 ONT_STUDIES = [
-    ("PRJNA636606", 40, "ONT aged brain/kidney/liver (76-92)"),
-    ("PRJNA1480032", 30, "ONT primary peripheral blood (19-73, compact)"),
+    ("PRJNA636606", 53, "ONT aged brain/kidney/liver (76-92)"),
     ("PRJNA1108179", 20, "ONT primary blood (matched w/ HiFi study)"),
     ("PRJNA1083482", 18, "ONT aged frontal cortex (67-92)"),
     ("PRJNA1376494", 12, "ONT aged prefrontal cortex (70-89)"),
+    ("PRJNA284338", 4, "ONT KPGP primary healthy blood (25-44)"),
+    ("PRJNA629858", 3, "ONT normal CTRL-54 heart/hippocampus/liver (51)"),
 ]
 
 
@@ -191,11 +194,84 @@ def infer_ctx(tissue: str, sample_title: str, fallback: str = "other") -> str:
     if fallback and fallback != "other":
         return fallback
     blob = f"{tissue} {sample_title}"
-    if ORAL_RE.search(blob):
+    if not MIXED_BLOOD_SALIVA_RE.search(blob) and ORAL_RE.search(blob):
         return "oral"
     if MUCOSAL_RE.search(blob):
         return "mucosal"
     return "other"
+
+
+def derive_disease_arm(disease: str, tissue: str = "", sample_title: str = "", study: str = "", isolate: str = "", existing_arm: str = "") -> str:
+    if study == "PRJNA1058953":
+        return "post_chemo"
+    if study == "PRJNA1206464":
+        return "normal"
+    dis = str(disease or "").strip()
+    dis_l = dis.lower()
+    iso = str(isolate or "").strip()
+    hay = f"{tissue} {sample_title} {iso}"
+    if dis_l and dis_l not in ("normal", "healthy", "none", "not applicable", "control", "unaffected", "missing"):
+        if "alzheimer" in dis_l:
+            return "AD"
+        if "congenital adrenal hyperplasia" in dis_l or dis_l == "cah":
+            return "CAH"
+        if "ulms" in dis_l or "leiomyosarcoma" in dis_l:
+            return "uLMS"
+        if "parkinson" in dis_l:
+            return "PD"
+        return dis
+    if re.search(r"\bPD\s+donor\b", hay, re.I):
+        return "PD"
+    if study == "PRJNA1376494" and re.match(r"^AD\d+$", iso, re.I):
+        return "AD"
+    if existing_arm and existing_arm.lower() not in ("", "normal", "healthy"):
+        return existing_arm
+    return "normal"
+
+
+def derive_donor_id(study: str, sample_title: str = "", tissue: str = "", isolate: str = "", existing: str = "") -> str:
+    if existing:
+        return existing
+    title = str(sample_title or "").strip()
+    m = re.match(r"^(ID\d+|7669)-", title, re.I)
+    if m:
+        return m.group(1).upper()
+    m = re.search(r"\bPD\s+donor\s*-?\s*(\d+)\b", f"{title} {tissue}", re.I)
+    if m:
+        return f"PD_donor_{m.group(1)}"
+    m = re.search(r"\b(CTRL-\d+)\b", f"{title} {isolate}", re.I)
+    if m:
+        return m.group(1).upper()
+    m = re.search(r"\b(KPGP-\d+)\b", title, re.I)
+    if m:
+        return m.group(1).upper()
+    if study == "PRJNA1376494" and re.match(r"^(?:AD|CTRL)\d+$", str(isolate or "").strip(), re.I):
+        return str(isolate).strip().upper()
+    if study == "PRJNA1008626" and isolate:
+        return str(isolate).strip()
+    return ""
+
+
+def normalize_plan_row(row: dict) -> dict:
+    """Normalizes L6-15 tissue_context/disease_arm splits and backfills L6-8 donor_id on existing rows."""
+    r = dict(row)
+    st = str(r.get("study") or "")
+    tis = str(r.get("tissue") or "")
+    title = str(r.get("sample_title") or "")
+    if st == "PRJNA1173221" or MIXED_BLOOD_SALIVA_RE.search(f"{tis} {title}"):
+        r["tissue_context"] = "other"
+    elif st == "PRJNA1116808" or re.search(r"\bperiodont", tis, re.I):
+        r["tissue_context"] = "oral"
+    if st == "PRJNA1206464":
+        r["disease_arm"] = "normal"
+    else:
+        r["disease_arm"] = derive_disease_arm(
+            r.get("disease", ""), tis, title, st, existing_arm=r.get("disease_arm", "")
+        )
+    did = derive_donor_id(st, title, tis, existing=r.get("donor_id", ""))
+    if did:
+        r["donor_id"] = did
+    return r
 
 
 def fetch_biosamples(accessions: list[str], cache: dict[str, dict]) -> dict[str, dict]:
@@ -241,6 +317,7 @@ def fetch_biosamples(accessions: list[str], cache: dict[str, dict]) -> dict[str,
                 "sample_title": title,
                 "tissue": tissue,
                 "disease": disease,
+                "isolate": attrs.get("isolate") or "",
                 "donor_sex": attrs.get("sex") or attrs.get("gender") or attrs.get("host_sex") or "",
                 "cell_line": cl,
                 "donor_age": raw_age if age_y is not None else "",
@@ -356,39 +433,64 @@ def main() -> None:
                 "raw_attrs": {},
             }
 
-    # 1. Preserve Waves 0-3 verbatim
-    w03_toml = tomllib.loads((REPO / "datasets" / "lgt_ageing.toml").read_text(encoding="utf-8"))
-    w03_runs = w03_toml.get("runs", [])
-    w03_accs = {r["accession"] for r in w03_runs}
+    # 1. Preserve active waves in datasets/lgt_ageing.toml dynamically (never overwrite lgt_ageing.toml!)
+    active_toml = tomllib.loads((REPO / "datasets" / "lgt_ageing.toml").read_text(encoding="utf-8"))
+    active_runs = active_toml.get("runs", [])
+    active_accs = {r["accession"] for r in active_runs}
     old_plan = json.loads((REPO / "datasets" / "lgt_ageing_plan.json").read_text(encoding="utf-8"))
-    preserved_plan = [r for r in old_plan[:len(w03_runs)] if r.get("accession") in w03_accs]
-    assert len(preserved_plan) == len(w03_runs) == 103, f"Expected 103 preserved Waves 0-3 rows, got {len(preserved_plan)}"
-    seen_sr_accs = set(w03_accs)
-    seen_sr_bs = {meta.get(a, {}).get("biosample") for a in w03_accs if meta.get(a, {}).get("biosample")}
-    print(f"1/5 Preserved Waves 0-3: {len(preserved_plan)} runs ({len(seen_sr_bs)} unique BioSamples)")
+    old_plan_by_acc = {r.get("accession"): r for r in old_plan if r.get("accession")}
+    preserved_plan = [normalize_plan_row(old_plan_by_acc[r["accession"]]) for r in active_runs if r["accession"] in old_plan_by_acc]
+    assert len(preserved_plan) == len(active_runs), f"Expected {len(active_runs)} preserved active rows, got {len(preserved_plan)}"
+    active_wave_nums = [
+        int(m.group(1))
+        for r in preserved_plan
+        if (m := re.fullmatch(r"Wave\s+(\d+)", str(r.get("wave") or "")))
+    ]
+    max_active_wave = max(active_wave_nums) if active_wave_nums else 3
+    next_wave_num = max_active_wave + 1
+    seen_sr_accs = set(active_accs)
+    seen_sr_bs = {meta.get(a, {}).get("biosample") for a in active_accs if meta.get(a, {}).get("biosample")}
+    print(f"1/5 Preserved active Waves 0-{max_active_wave}: {len(preserved_plan)} runs ({len(seen_sr_bs)} unique BioSamples)")
 
     # Archive evicted old queue_lgt/ files (PRJEB15299, PRJNA1129131, etc.) into phase2 reserve
     q1 = REPO / "datasets" / "queue_lgt"
     q2 = REPO / "datasets" / "queue_lgt_phase2"
     q2.mkdir(parents=True, exist_ok=True)
     evicted_runs = []
-    for old_f in sorted(q1.glob("lgt_*.toml")):
+    existing_q_files = sorted(q1.glob("lgt_*.toml"))
+    existing_q_runs: list[tuple[int, dict]] = []
+    for old_f in existing_q_files:
         d = tomllib.loads(old_f.read_text(encoding="utf-8"))
+        m_w = re.search(r"lgt_(\d+)\.toml$", old_f.name)
+        wn = int(m_w.group(1)) if m_w else next_wave_num
         for r in d.get("runs", []):
             if r.get("study") in ("PRJEB15299", "PRJNA1129131"):
                 evicted_runs.append(r)
+            elif r.get("accession") not in active_accs:
+                existing_q_runs.append((wn, r))
 
-    # 2. Query ENA for all short-read Clonal + Bulk candidate studies
-    print("2/5 Querying ENA for short-read Clonal & Aged/Barrier Bulk WGS studies...")
+    TOTAL_SR_TARGET = 667
+    TOTAL_SR_NEED = TOTAL_SR_TARGET - len(preserved_plan)
+    reuse_existing_sr_waves = (
+        not evicted_runs
+        and len(existing_q_runs) == TOTAL_SR_NEED
+        and all(r["accession"] in old_plan_by_acc for _, r in existing_q_runs)
+    )
+
+    # 2. Query ENA for short-read studies (unless Waves next_wave..22 are already clean & rebalanced)
     all_sr_raw: dict[str, list[dict]] = {}
-    for bp, _, _ in SHORTREAD_CLONAL_STUDIES:
-        rows = ena_query(f'study_accession="{bp}" AND library_strategy="WGS" AND library_layout="PAIRED" AND instrument_platform="ILLUMINA" AND tax_eq(9606)', limit=1000)
-        all_sr_raw[bp] = rows
-        print(f"  {bp} (clonal pool): {len(rows)} ENA rows")
-    for bp, cap, _, _, _ in SHORTREAD_BULK_STUDIES:
-        rows = ena_query(f'study_accession="{bp}" AND library_strategy="WGS" AND library_layout="PAIRED" AND instrument_platform="ILLUMINA" AND tax_eq(9606)', limit=max(cap * 4, 300))
-        all_sr_raw[bp] = rows
-        print(f"  {bp} (bulk pool):   {len(rows)} ENA rows")
+    if reuse_existing_sr_waves:
+        print(f"2/5 Reusing clean already-rebalanced SR Waves {next_wave_num}-22 ({len(existing_q_runs)} runs; normalizing metadata only)...")
+    else:
+        print("2/5 Querying ENA for short-read Clonal & Aged/Barrier Bulk WGS studies...")
+        for bp, _, _ in SHORTREAD_CLONAL_STUDIES:
+            rows = ena_query(f'study_accession="{bp}" AND library_strategy="WGS" AND library_layout="PAIRED" AND instrument_platform="ILLUMINA" AND tax_eq(9606)', limit=1000)
+            all_sr_raw[bp] = rows
+            print(f"  {bp} (clonal pool): {len(rows)} ENA rows")
+        for bp, cap, _, _, _ in SHORTREAD_BULK_STUDIES:
+            rows = ena_query(f'study_accession="{bp}" AND library_strategy="WGS" AND library_layout="PAIRED" AND instrument_platform="ILLUMINA" AND tax_eq(9606)', limit=max(cap * 4, 300))
+            all_sr_raw[bp] = rows
+            print(f"  {bp} (bulk pool):   {len(rows)} ENA rows")
 
     # Query ENA for Long-read studies
     print("3/5 Querying ENA for PacBio HiFi & ONT PromethION studies...")
@@ -404,6 +506,12 @@ def main() -> None:
         all_lr_raw[("ont", bp)] = rows
         print(f"  {bp} (ont):  {len(rows)} ENA rows")
 
+    # Force fresh BioSample fetch (with `isolate`) for LR studies whose disease_arm/donor_id uses isolate
+    for st_iso in ("PRJNA1376494", "PRJNA629858", "PRJNA1008626", "PRJNA636606"):
+        for mod_k in ("hifi", "ont"):
+            for r in all_lr_raw.get((mod_k, st_iso), ()):
+                bs_cache.pop(r.get("sample_accession", ""), None)
+
     # Batch-fetch BioSample XML for everything not cached
     bs_needed = []
     for rows in list(all_sr_raw.values()) + list(all_lr_raw.values()):
@@ -413,10 +521,9 @@ def main() -> None:
     bs_map = fetch_biosamples(bs_needed, bs_cache)
     print(f"  Total BioSample cache: {len(bs_map)} records")
 
-    # 3. Filter & select 564 Short-read runs (target ~226 Clonal + ~338 Aged/Barrier Bulk)
-    TOTAL_SR_NEED = 564  # 103 + 564 = 667 Phase 1 short-read target
-    TARGET_CLONAL = 226  # ~40% of 564
-    TARGET_BULK = TOTAL_SR_NEED - TARGET_CLONAL  # 338 (~60%)
+    # 3. Filter & select short-read runs (or reuse clean already-rebalanced Waves next_wave..22)
+    TARGET_CLONAL = round(TOTAL_SR_NEED * 0.40)
+    TARGET_BULK = TOTAL_SR_NEED - TARGET_CLONAL
 
     def make_sr_entry(row: dict, bp: str, mod: str, label: str, ctx_ovr: str = "other", disease_arm: str = "normal") -> dict | None:
         acc = row.get("run_accession", "")
@@ -461,146 +568,138 @@ def main() -> None:
             "submitted_ftp": row.get("submitted_ftp", ""),
         }
 
-    # Clonal selection
-    clonal_pool: list[dict] = []
-    for bp, arm, label in SHORTREAD_CLONAL_STUDIES:
-        by_bs: dict[str, dict] = {}
-        for row in all_sr_raw[bp]:
-            ent = make_sr_entry(row, bp, "clonal", label, "other", arm)
-            if not ent or ent["biosample"] in seen_sr_bs:
-                continue
-            tis = ent["tissue"]
-            stitle = ent["sample_title"]
-            if is_tumor_sample(tis, stitle, ent["disease"], row.get("sample_alias", "")):
-                continue
-            cur = by_bs.get(ent["biosample"])
-            if cur is None or ent["bytes"] < cur["bytes"]:
-                by_bs[ent["biosample"]] = ent
-        chosen = sorted(by_bs.values(), key=lambda x: (age_bracket(x["donor_age_years"]), x["bytes"], x["accession"]))
-        # For PRJNA1058953 keep only what's flagged clonal in sample_metadata OR clearly colony/clone (avoid mixing bulk)
-        if bp == "PRJNA1058953":
-            pref = [x for x in chosen if (meta.get(x["accession"], {}).get("modality") == "clonal") or re.search(r"colon|clone|single|hsc|hpc|expanded", f"{x['sample_title']} {x['tissue']}", re.I)]
-            if len(pref) >= 100:
-                chosen = pref
-        # Cap PRJNA1206464 at all available (or 143) so Waves 4-22 mix BOTH normal HSC + post-chemo PBSC
-        if bp == "PRJNA1206464":
-            chosen = chosen[:143]
-        print(f"  Clonal {bp} ({arm}): {len(chosen)} clean aged unique BioSamples")
-        for x in chosen:
-            seen_sr_accs.add(x["accession"])
-            seen_sr_bs.add(x["biosample"])
-            clonal_pool.append(x)
-
-    # Interleave clonal studies & trim to TARGET_CLONAL
-    clonal_by_st = defaultdict(list)
-    for x in clonal_pool:
-        clonal_by_st[x["study"]].append(x)
-    clonal_picked: list[dict] = []
-    # Balance PRJNA1206464 (normal HSC) first, interleaved with PRJNA1058953 (post-chemo)
-    c_keys = [bp for bp, _, _ in SHORTREAD_CLONAL_STUDIES if clonal_by_st[bp]]
-    c_idx = {k: 0 for k in c_keys}
-    while len(clonal_picked) < TARGET_CLONAL:
-        moved = False
-        for k in c_keys:
-            if c_idx[k] < len(clonal_by_st[k]):
-                clonal_picked.append(clonal_by_st[k][c_idx[k]])
-                c_idx[k] += 1
-                moved = True
-                if len(clonal_picked) >= TARGET_CLONAL:
-                    break
-        if not moved:
-            break
-    # Note: PRJNA1206464/PRJNA1058953 unpicked stay available if needed? No, bulk fills exact rest.
-    print(f"  Selected clonal: {len(clonal_picked)} (by study: {dict(Counter(x['study'] for x in clonal_picked))})")
-
-    # Bulk selection (aged & barrier primary tissue)
-    bulk_by_st: dict[str, list[dict]] = {}
-    bulk_need = TOTAL_SR_NEED - len(clonal_picked)
-    for bp, cap, ctx_ovr, req_norm, label in SHORTREAD_BULK_STUDIES:
-        by_bs: dict[str, dict] = {}
-        for row in all_sr_raw[bp]:
-            ent = make_sr_entry(row, bp, "bulk", label, ctx_ovr, "normal")
-            if not ent or ent["biosample"] in seen_sr_bs:
-                continue
-            if is_tumor_sample(ent["tissue"], ent["sample_title"], ent["disease"], row.get("sample_alias", ""), require_normal=req_norm):
-                continue
-            if bp == "PRJNA1116808" and re.search(r"periodontitis", ent["disease"], re.I):
-                ent["tissue_context"] = "oral"
-            cur = by_bs.get(ent["biosample"])
-            if cur is None or ent["bytes"] < cur["bytes"]:
-                by_bs[ent["biosample"]] = ent
-        # Stratify inside each study across age brackets so we get full age span (incl. 80+ and 0-19!)
-        cands = list(by_bs.values())
-        if bp == "PRJNA788492":
-            # Prioritize 80+ and 60-79 first from whole blood
-            cands.sort(key=lambda x: (0 if x["donor_age_years"] >= 80 else (1 if x["donor_age_years"] >= 60 else 2), x["bytes"], x["accession"]))
-        elif bp == "PRJNA1173221":
-            # Prioritize young 0-19 and 20-39 to balance every wave
-            cands.sort(key=lambda x: (0 if x["donor_age_years"] < 20 else (1 if x["donor_age_years"] < 40 else 2), x["bytes"], x["accession"]))
-        else:
-            cands.sort(key=lambda x: (age_bracket(x["donor_age_years"]), x["bytes"], x["accession"]))
-        # Take up to cap
-        chosen = cands[:cap]
-        print(f"  Bulk   {bp}: {len(cands)} clean aged unique -> kept {len(chosen)} (80+={sum(x['donor_age_years']>=80 for x in chosen)}, 0-19={sum(x['donor_age_years']<20 for x in chosen)}, ctx={dict(Counter(x['tissue_context'] for x in chosen))})")
-        bulk_by_st[bp] = chosen
-        for x in chosen:
-            seen_sr_accs.add(x["accession"])
-            seen_sr_bs.add(x["biosample"])
-
-    # Build bulk pool keeping ALL barrier-tissue (mucosal/oral) + ALL 80+ + ALL 0-19 first, then round-robin rest
-    bulk_flat: list[dict] = []
-    priority_bulk = []
-    rest_by_st: dict[str, list[dict]] = defaultdict(list)
-    for bp, items in bulk_by_st.items():
-        for x in items:
-            if x["tissue_context"] in ("mucosal", "oral") or x["donor_age_years"] >= 80 or x["donor_age_years"] < 20:
-                priority_bulk.append(x)
-            else:
-                rest_by_st[bp].append(x)
-    # Deduplicate priority_bulk cap only if it exceeds bulk_need
-    bulk_flat.extend(priority_bulk[:bulk_need])
-    # Round-robin remaining studies
-    r_keys = list(rest_by_st.keys())
-    r_idx = {k: 0 for k in r_keys}
-    while len(bulk_flat) < bulk_need:
-        moved = False
-        for k in r_keys:
-            if r_idx[k] < len(rest_by_st[k]):
-                bulk_flat.append(rest_by_st[k][r_idx[k]])
-                r_idx[k] += 1
-                moved = True
-                if len(bulk_flat) >= bulk_need:
-                    break
-        if not moved:
-            break
-    print(f"  Selected bulk:   {len(bulk_flat)} (target {bulk_need}; 80+={sum(x['donor_age_years']>=80 for x in bulk_flat)}, mucosal={sum(x['tissue_context']=='mucosal' for x in bulk_flat)}, oral={sum(x['tissue_context']=='oral' for x in bulk_flat)})")
-
-    # Distribute Clonal (~12/wave) and Bulk (~18/wave) into 19 waves (lgt_004..lgt_022)
-    wave_sizes = [30] * 18 + [24]  # sum = 564
-    clonal_sizes = [round(sz * len(clonal_picked) / TOTAL_SR_NEED) for sz in wave_sizes]
-    # Exact sum adjustment
-    diff_c = len(clonal_picked) - sum(clonal_sizes)
-    for i in range(abs(diff_c)):
-        clonal_sizes[i % len(clonal_sizes)] += 1 if diff_c > 0 else -1
-    bulk_sizes = [wave_sizes[i] - clonal_sizes[i] for i in range(len(wave_sizes))]
-
-    clonal_waves = stratified_distribute(clonal_picked, len(wave_sizes), clonal_sizes, tag_fn=lambda x: (age_bracket(x["donor_age_years"]), x["study"]))
-    bulk_waves = stratified_distribute(bulk_flat, len(wave_sizes), bulk_sizes, tag_fn=lambda x: (age_bracket(x["donor_age_years"]), x["tissue_context"], x["study"]))
-
     shortread_waves: list[list[dict]] = []
-    for i in range(len(wave_sizes)):
-        # Interleave Clonal and Bulk inside each wave
-        cw, bw = clonal_waves[i], bulk_waves[i]
-        merged: list[dict] = []
-        ci = bi = 0
-        while ci < len(cw) or bi < len(bw):
-            if bi < len(bw):
-                merged.append(bw[bi]); bi += 1
-            if ci < len(cw):
-                merged.append(cw[ci]); ci += 1
-            if bi < len(bw) and len(bw) - bi > len(cw) - ci:
-                merged.append(bw[bi]); bi += 1
-        shortread_waves.append(merged)
+    reused_sr_rows: list[dict] = []
+    if reuse_existing_sr_waves:
+        for wn, r in existing_q_runs:
+            row_n = normalize_plan_row(old_plan_by_acc[r["accession"]])
+            row_n["wave"] = f"Wave {wn}"
+            reused_sr_rows.append(row_n)
+    else:
+        # Clonal selection
+        clonal_pool: list[dict] = []
+        for bp, arm, label in SHORTREAD_CLONAL_STUDIES:
+            by_bs: dict[str, dict] = {}
+            for row in all_sr_raw[bp]:
+                ent = make_sr_entry(row, bp, "clonal", label, "other", arm)
+                if not ent or ent["biosample"] in seen_sr_bs:
+                    continue
+                tis = ent["tissue"]
+                stitle = ent["sample_title"]
+                if is_tumor_sample(tis, stitle, ent["disease"], row.get("sample_alias", "")):
+                    continue
+                cur = by_bs.get(ent["biosample"])
+                if cur is None or ent["bytes"] < cur["bytes"]:
+                    by_bs[ent["biosample"]] = ent
+            chosen = sorted(by_bs.values(), key=lambda x: (age_bracket(x["donor_age_years"]), x["bytes"], x["accession"]))
+            if bp == "PRJNA1058953":
+                pref = [x for x in chosen if (meta.get(x["accession"], {}).get("modality") == "clonal") or re.search(r"colon|clone|single|hsc|hpc|expanded", f"{x['sample_title']} {x['tissue']}", re.I)]
+                if len(pref) >= 100:
+                    chosen = pref
+            if bp == "PRJNA1206464":
+                chosen = chosen[:143]
+            print(f"  Clonal {bp} ({arm}): {len(chosen)} clean aged unique BioSamples")
+            for x in chosen:
+                seen_sr_accs.add(x["accession"])
+                seen_sr_bs.add(x["biosample"])
+                clonal_pool.append(x)
+
+        clonal_by_st = defaultdict(list)
+        for x in clonal_pool:
+            clonal_by_st[x["study"]].append(x)
+        clonal_picked: list[dict] = []
+        c_keys = [bp for bp, _, _ in SHORTREAD_CLONAL_STUDIES if clonal_by_st[bp]]
+        c_idx = {k: 0 for k in c_keys}
+        while len(clonal_picked) < TARGET_CLONAL:
+            moved = False
+            for k in c_keys:
+                if c_idx[k] < len(clonal_by_st[k]):
+                    clonal_picked.append(clonal_by_st[k][c_idx[k]])
+                    c_idx[k] += 1
+                    moved = True
+                    if len(clonal_picked) >= TARGET_CLONAL:
+                        break
+            if not moved:
+                break
+        print(f"  Selected clonal: {len(clonal_picked)} (by study: {dict(Counter(x['study'] for x in clonal_picked))})")
+
+        bulk_by_st: dict[str, list[dict]] = {}
+        bulk_need = TOTAL_SR_NEED - len(clonal_picked)
+        for bp, cap, ctx_ovr, req_norm, label in SHORTREAD_BULK_STUDIES:
+            by_bs: dict[str, dict] = {}
+            for row in all_sr_raw[bp]:
+                ent = make_sr_entry(row, bp, "bulk", label, ctx_ovr, "normal")
+                if not ent or ent["biosample"] in seen_sr_bs:
+                    continue
+                if is_tumor_sample(ent["tissue"], ent["sample_title"], ent["disease"], row.get("sample_alias", ""), require_normal=req_norm):
+                    continue
+                if bp == "PRJNA1116808":
+                    ent["tissue_context"] = "oral"
+                cur = by_bs.get(ent["biosample"])
+                if cur is None or ent["bytes"] < cur["bytes"]:
+                    by_bs[ent["biosample"]] = ent
+            cands = list(by_bs.values())
+            if bp == "PRJNA788492":
+                cands.sort(key=lambda x: (0 if x["donor_age_years"] >= 80 else (1 if x["donor_age_years"] >= 60 else 2), x["bytes"], x["accession"]))
+            elif bp == "PRJNA1173221":
+                cands.sort(key=lambda x: (0 if x["donor_age_years"] < 20 else (1 if x["donor_age_years"] < 40 else 2), x["bytes"], x["accession"]))
+            else:
+                cands.sort(key=lambda x: (age_bracket(x["donor_age_years"]), x["bytes"], x["accession"]))
+            chosen = cands[:cap]
+            print(f"  Bulk   {bp}: {len(cands)} clean aged unique -> kept {len(chosen)} (80+={sum(x['donor_age_years']>=80 for x in chosen)}, 0-19={sum(x['donor_age_years']<20 for x in chosen)}, ctx={dict(Counter(x['tissue_context'] for x in chosen))})")
+            bulk_by_st[bp] = chosen
+            for x in chosen:
+                seen_sr_accs.add(x["accession"])
+                seen_sr_bs.add(x["biosample"])
+
+        bulk_flat: list[dict] = []
+        priority_bulk = []
+        rest_by_st: dict[str, list[dict]] = defaultdict(list)
+        for bp, items in bulk_by_st.items():
+            for x in items:
+                if x["tissue_context"] in ("mucosal", "oral") or x["donor_age_years"] >= 80 or x["donor_age_years"] < 20:
+                    priority_bulk.append(x)
+                else:
+                    rest_by_st[bp].append(x)
+        bulk_flat.extend(priority_bulk[:bulk_need])
+        r_keys = list(rest_by_st.keys())
+        r_idx = {k: 0 for k in r_keys}
+        while len(bulk_flat) < bulk_need:
+            moved = False
+            for k in r_keys:
+                if r_idx[k] < len(rest_by_st[k]):
+                    bulk_flat.append(rest_by_st[k][r_idx[k]])
+                    r_idx[k] += 1
+                    moved = True
+                    if len(bulk_flat) >= bulk_need:
+                        break
+            if not moved:
+                break
+        print(f"  Selected bulk:   {len(bulk_flat)} (target {bulk_need}; 80+={sum(x['donor_age_years']>=80 for x in bulk_flat)}, mucosal={sum(x['tissue_context']=='mucosal' for x in bulk_flat)}, oral={sum(x['tissue_context']=='oral' for x in bulk_flat)})")
+
+        full_w, rem_w = divmod(TOTAL_SR_NEED, 30)
+        wave_sizes = [30] * full_w + ([rem_w] if rem_w else [])
+        clonal_sizes = [round(sz * len(clonal_picked) / max(1, TOTAL_SR_NEED)) for sz in wave_sizes]
+        diff_c = len(clonal_picked) - sum(clonal_sizes)
+        for i in range(abs(diff_c)):
+            clonal_sizes[i % len(clonal_sizes)] += 1 if diff_c > 0 else -1
+        bulk_sizes = [wave_sizes[i] - clonal_sizes[i] for i in range(len(wave_sizes))]
+
+        clonal_waves = stratified_distribute(clonal_picked, len(wave_sizes), clonal_sizes, tag_fn=lambda x: (age_bracket(x["donor_age_years"]), x["study"]))
+        bulk_waves = stratified_distribute(bulk_flat, len(wave_sizes), bulk_sizes, tag_fn=lambda x: (age_bracket(x["donor_age_years"]), x["tissue_context"], x["study"]))
+
+        for i in range(len(wave_sizes)):
+            cw, bw = clonal_waves[i], bulk_waves[i]
+            merged: list[dict] = []
+            ci = bi = 0
+            while ci < len(cw) or bi < len(bw):
+                if bi < len(bw):
+                    merged.append(bw[bi]); bi += 1
+                if ci < len(cw):
+                    merged.append(cw[ci]); ci += 1
+                if bi < len(bw) and len(bw) - bi > len(cw) - ci:
+                    merged.append(bw[bi]); bi += 1
+            shortread_waves.append(merged)
 
     # 4. Build ~180 interleaved Long-read cohort (2 HBV controls + ~78 HiFi + ~100 ONT)
     print("4/5 Building interleaved HiFi/ONT long-read cohort (~180 runs)...")
@@ -641,6 +740,11 @@ def main() -> None:
                     continue
                 if bs.get("is_ffpe") or bs.get("is_lcl") or bs.get("is_wga"):
                     continue
+                stitle = bs.get("sample_title") or ""
+                iso = bs.get("isolate") or ""
+                dis_raw = bs.get("disease") or ""
+                if is_tumor_sample(tis, f"{stitle} {iso}", dis_raw, row.get("sample_alias", "")):
+                    continue
                 # For PRJNA1108179 keep existing queued runs even if age wasn't populated; otherwise require clean age
                 age_y = bs.get("donor_age_years")
                 if age_y is None and acc not in old_lr_accs:
@@ -648,6 +752,9 @@ def main() -> None:
                 sz = parse_size(row)
                 if sz < 5_000_000_000:
                     continue
+                arm = derive_disease_arm(dis_raw, tis, stitle, bp, iso)
+                dis_norm = dis_raw or ("Parkinson's disease" if arm == "PD" else "Alzheimer's disease" if arm == "AD" else "")
+                did = derive_donor_id(bp, stitle, tis, iso)
                 ent = {
                     "accession": acc,
                     "study": bp,
@@ -655,17 +762,19 @@ def main() -> None:
                     "biosample": bs_acc if bs_acc.startswith("SAM") else "",
                     "instrument": row.get("instrument_model", ""),
                     "bytes": sz,
+                    "size_bytes": sz,
                     "modality": mod,
                     "wga": False,
-                    "tissue_context": infer_ctx(tis, bs.get("sample_title", "")),
+                    "tissue_context": infer_ctx(tis, stitle),
                     "sample_group": "primary_blood" if re.search(r"blood|pbmc", tis, re.I) else "primary_solid",
-                    "sample_title": bs.get("sample_title", ""),
+                    "sample_title": stitle,
                     "tissue": tis,
-                    "disease": bs.get("disease", ""),
+                    "disease": dis_norm,
                     "donor_sex": bs.get("donor_sex", ""),
                     "donor_age": bs.get("donor_age", ""),
                     "donor_age_years": age_y,
-                    "disease_arm": "normal",
+                    "disease_arm": arm,
+                    **({"donor_id": did} if did else {}),
                     "note": f"{label} | {row.get('instrument_model', '')}",
                     "fastq_ftp": row.get("fastq_ftp", ""),
                     "submitted_ftp": row.get("submitted_ftp", ""),
@@ -765,62 +874,80 @@ def main() -> None:
             lr_interleaved.append(o_ord[oi]); oi += 1
     lr_all = lr_controls + lr_interleaved
 
-    # 5. Write queue files, long-read manifest, master plan, and updated metadata
+    # 5. Write queue files (if regenerated), long-read manifest, master plan, and updated metadata
     print("5/5 Writing rebalanced manifests, master plan, and metadata...")
-    # Clear old unstarted queue_lgt/lgt_*.toml (never touch done/)
-    for old_f in q1.glob("lgt_*.toml"):
-        old_f.unlink()
-    if evicted_runs:
-        write_toml_runs(
-            q2 / "lgt_p2_evicted_unaged.toml",
-            f"# Evicted from Phase 1 Waves 4-22 (unaged PRJEB15299 / 5'-tagged unaged PRJNA1129131; {len(evicted_runs)} runs)",
-            evicted_runs,
-        )
-
     plan = list(preserved_plan)
+    for r in preserved_plan:
+        acc = r.get("accession")
+        if acc:
+            meta[acc] = {**meta.get(acc, {}), **{k: v for k, v in r.items() if k not in ("order", "wave", "name")}}
     next_order = len(plan) + 1
-    print("\n=== SHORT-READ WAVES 4-22 SUMMARY ===")
-    for i, wave_runs in enumerate(shortread_waves):
-        wnum = i + 4
-        wlbl = f"Wave {wnum}"
-        wpath = q1 / f"lgt_{wnum:03d}.toml"
-        c_n = sum(r["modality"] == "clonal" for r in wave_runs)
-        b_n = sum(r["modality"] == "bulk" for r in wave_runs)
-        write_toml_runs(wpath, f"# Phase 1 {wlbl} ({len(wave_runs)} stratified WGS: {c_n} clonal + {b_n} aged/barrier bulk)", wave_runs)
-        summarize_group(wlbl, wave_runs)
-        for r in wave_runs:
-            entry = {
-                "order": next_order,
-                "wave": wlbl,
-                "name": r["accession"],
-                "accession": r["accession"],
-                "study": r["study"],
-                "study_title": r.get("study_title", ""),
-                "biosample": r.get("biosample", ""),
-                "instrument": r.get("instrument", ""),
-                "modality": r["modality"],
-                "wga": False,
-                "tissue_context": r.get("tissue_context", "other"),
-                "sample_group": r.get("sample_group", ""),
-                "sample_title": r.get("sample_title", ""),
-                "tissue": r.get("tissue", ""),
-                "disease": r.get("disease", ""),
-                "donor_sex": r.get("donor_sex", ""),
-                "donor_age": r.get("donor_age", ""),
-                "donor_age_years": r.get("donor_age_years"),
-                "disease_arm": r.get("disease_arm", "normal"),
-                "description": r["note"],
-            }
+    sr_new: list[dict] = []
+    if reuse_existing_sr_waves:
+        print(f"\n=== SHORT-READ WAVES {next_wave_num}-22 PRESERVED (METADATA NORMALIZED) ===")
+        for r in reused_sr_rows:
+            entry = {**r, "order": next_order}
             plan.append(entry)
+            sr_new.append(entry)
             meta[r["accession"]] = {**meta.get(r["accession"], {}), **{k: v for k, v in entry.items() if k not in ("order", "wave", "name")}}
             next_order += 1
+    else:
+        for old_f in q1.glob("lgt_*.toml"):
+            old_f.unlink()
+        if evicted_runs:
+            write_toml_runs(
+                q2 / "lgt_p2_evicted_unaged.toml",
+                f"# Evicted from Phase 1 Waves {next_wave_num}-22 (unaged PRJEB15299 / 5'-tagged unaged PRJNA1129131; {len(evicted_runs)} runs)",
+                evicted_runs,
+            )
+        print(f"\n=== SHORT-READ WAVES {next_wave_num}-{next_wave_num + len(shortread_waves) - 1} SUMMARY ===")
+        for i, wave_runs in enumerate(shortread_waves):
+            wnum = i + next_wave_num
+            wlbl = f"Wave {wnum}"
+            wpath = q1 / f"lgt_{wnum:03d}.toml"
+            c_n = sum(r["modality"] == "clonal" for r in wave_runs)
+            b_n = sum(r["modality"] == "bulk" for r in wave_runs)
+            write_toml_runs(wpath, f"# Phase 1 {wlbl} ({len(wave_runs)} stratified WGS: {c_n} clonal + {b_n} aged/barrier bulk)", wave_runs)
+            summarize_group(wlbl, wave_runs)
+            for r in wave_runs:
+                did = derive_donor_id(r["study"], r.get("sample_title", ""), r.get("tissue", ""))
+                entry = normalize_plan_row({
+                    "order": next_order,
+                    "wave": wlbl,
+                    "name": r["accession"],
+                    "accession": r["accession"],
+                    "study": r["study"],
+                    "study_title": r.get("study_title", ""),
+                    "biosample": r.get("biosample", ""),
+                    "instrument": r.get("instrument", ""),
+                    "modality": r["modality"],
+                    "wga": False,
+                    "tissue_context": r.get("tissue_context", "other"),
+                    "sample_group": r.get("sample_group", ""),
+                    "sample_title": r.get("sample_title", ""),
+                    "tissue": r.get("tissue", ""),
+                    "disease": r.get("disease", ""),
+                    "donor_sex": r.get("donor_sex", ""),
+                    "donor_age": r.get("donor_age", ""),
+                    "donor_age_years": r.get("donor_age_years"),
+                    "disease_arm": r.get("disease_arm", "normal"),
+                    **({"donor_id": did} if did else {}),
+                    "description": r["note"],
+                })
+                plan.append(entry)
+                sr_new.append(entry)
+                meta[r["accession"]] = {**meta.get(r["accession"], {}), **{k: v for k, v in entry.items() if k not in ("order", "wave", "name")}, "bytes": r.get("bytes"), "size_bytes": r.get("bytes")}
+                next_order += 1
 
-    # Write long-read manifest (controls first, then interleaved Wave LR-1..N of 20 runs each)
+    # Write long-read manifest atomically (controls first [Wave LR-0], then interleaved Wave LR-1..N of 20 runs each)
     lr_header = (
         f"# Phase 1 Long-read cohort ({len(lr_all)} runs: 2 HBV controls FIRST [Wave LR-0], "
         f"then {len(h_ord)} HiFi + {len(o_ord)} ONT interleaved ~1:1 across all age brackets)"
     )
-    write_toml_runs(REPO / "datasets" / "addons" / "lgt_longread_phase1.toml", lr_header, lr_all)
+    lr_toml_path = REPO / "datasets" / "addons" / "lgt_longread_phase1.toml"
+    lr_tmp = lr_toml_path.with_suffix(".toml.tmp")
+    write_toml_runs(lr_tmp, lr_header, lr_all)
+    lr_tmp.replace(lr_toml_path)
 
     print("\n=== LONG-READ WAVES SUMMARY ===")
     summarize_group("Wave LR-0", lr_controls)
@@ -839,7 +966,7 @@ def main() -> None:
             "description": r["note"],
         }
         plan.append(entry)
-        meta[r["accession"]] = {**meta.get(r["accession"], {}), **{k: v for k, v in entry.items() if k not in ("order", "wave", "name")}}
+        meta[r["accession"]] = {**meta.get(r["accession"], {}), **{k: v for k, v in entry.items() if k not in ("order", "wave", "name")}, "bytes": r.get("bytes"), "size_bytes": r.get("bytes")}
         next_order += 1
 
     lr_wave_size = 20
@@ -868,22 +995,32 @@ def main() -> None:
                 "donor_age": r.get("donor_age", ""),
                 "donor_age_years": r.get("donor_age_years"),
                 "disease_arm": r.get("disease_arm", "normal"),
+                **({"donor_id": r["donor_id"]} if r.get("donor_id") else {}),
                 "description": r["note"],
             }
             plan.append(entry)
-            meta[r["accession"]] = {**meta.get(r["accession"], {}), **{k: v for k, v in entry.items() if k not in ("order", "wave", "name")}}
+            meta[r["accession"]] = {
+                **meta.get(r["accession"], {}),
+                **{k: v for k, v in entry.items() if k not in ("order", "wave", "name")},
+                "bytes": r.get("bytes"),
+                "size_bytes": r.get("size_bytes", r.get("bytes")),
+            }
             next_order += 1
 
-    # Write updated master plan & metadata
-    (REPO / "datasets" / "lgt_ageing_plan.json").write_text(json.dumps(plan, separators=(",", ":")), encoding="utf-8")
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    # Write updated master plan & metadata atomically
+    plan_path = REPO / "datasets" / "lgt_ageing_plan.json"
+    plan_tmp = plan_path.with_suffix(".json.tmp")
+    plan_tmp.write_text(json.dumps(plan, separators=(",", ":")), encoding="utf-8")
+    plan_tmp.replace(plan_path)
+    meta_tmp = meta_path.with_suffix(".json.tmp")
+    meta_tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    meta_tmp.replace(meta_path)
 
     # Grand totals
-    sr_new = [r for w in shortread_waves for r in w]
     print("\n=== GRAND TOTALS ===")
-    summarize_group("SR W4-22", sr_new)
+    summarize_group(f"SR W{next_wave_num}-22", sr_new)
     summarize_group("LR ALL", lr_all)
-    print(f"Total rows in lgt_ageing_plan.json: {len(plan)} (103 preserved W0-3 + {len(sr_new)} SR W4-22 + {len(lr_all)} LR)")
+    print(f"Total rows in lgt_ageing_plan.json: {len(plan)} ({len(preserved_plan)} preserved W0-{max_active_wave} + {len(sr_new)} SR W{next_wave_num}-22 + {len(lr_all)} LR)")
     print(f"Evicted to reserve: {len(evicted_runs)} runs -> datasets/queue_lgt_phase2/lgt_p2_evicted_unaged.toml")
 
 

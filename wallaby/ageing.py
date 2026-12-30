@@ -96,6 +96,9 @@ NUMT_GENE_RE = re.compile(r"^MT(?:ND[1-6]L?|CO[1-3]|ATP[68]|CYB|RNR[12]|T[A-Z]\d
 _KPGP_RE = re.compile(r"\b(KPGP-\d+)\b", re.IGNORECASE)
 _HHO_RE = re.compile(r"\b(?:PHH|HHO)\s*,\s*([^,]+)", re.IGNORECASE)
 _PATIENT_RE = re.compile(r"\b(Patient\s*\d+)\b", re.IGNORECASE)
+_ID_PREFIX_RE = re.compile(r"^(ID\d+|7669)-", re.IGNORECASE)
+_PD_DONOR_RE = re.compile(r"\bPD\s+donor\s*-?\s*(\d+)\b", re.IGNORECASE)
+_CTRL_DONOR_RE = re.compile(r"\b(CTRL-\d+)\b", re.IGNORECASE)
 
 
 def canonical_kind(kind, info=None):
@@ -227,6 +230,11 @@ def _disease_arm_of(s):
     return arm_l
 
 
+def _is_normal_arm(s):
+    """True when sample belongs to the primary healthy/normal ageing arm (excludes post_chemo/disease arms)."""
+    return _disease_arm_of(s) == "normal"
+
+
 def biological_donor_id(s):
     """Returns true biological donor ID for clustering, avoiding colony/replicate BioSample pseudoreplication.
 
@@ -258,6 +266,20 @@ def biological_donor_id(s):
         m = _PATIENT_RE.search(title)
         if m:
             tok = re.sub(r"\s+", "", m.group(1))
+            return f"{study}:{tok}" if study else tok
+        m = _ID_PREFIX_RE.match(title)
+        if m:
+            tok = m.group(1).upper()
+            return f"{study}:{tok}" if study else tok
+        m = _CTRL_DONOR_RE.search(title)
+        if m:
+            tok = m.group(1).upper()
+            return f"{study}:{tok}" if study else tok
+    pd_hay = f"{title} {s.get('tissue') or ''}".strip()
+    if pd_hay:
+        m = _PD_DONOR_RE.search(pd_hay)
+        if m:
+            tok = f"PD_donor_{m.group(1)}"
             return f"{study}:{tok}" if study else tok
     if study and (_sample_mod(s) == "clonal" or study == "PRJNA1206464"):
         age = _sample_age(s)
@@ -734,6 +756,8 @@ def _compute_slice_kpis(
     by_contig,
     all_sample_by_name,
     target_n_eff_70=600.0,
+    *,
+    include_non_normal=False,
 ):
     done = [s for s in samples if _is_done_sample(s)]
     n_eff_map = {}
@@ -754,6 +778,8 @@ def _compute_slice_kpis(
     for s in done:
         ne = _sample_neff(s)
         n_eff_map[s["name"]] = ne
+        if not include_non_normal and not _is_normal_arm(s):
+            continue
         if not _is_control_sample(s):
             n_eff_cells += ne
         age = _sample_age(s)
@@ -925,10 +951,10 @@ def _compute_slice_kpis(
 
 
 def _build_strata_and_trends(samples, n_eff_map, foreign_tr_by_s, neg_by_s, human_te_by_s):
-    """Builds strictly within-(study, tissue, modality, prep, sequencer, disease_arm) single-cell strata & trends."""
+    """Builds strictly within-(study, tissue, modality, prep, sequencer, disease_arm) normal-arm single-cell strata & trends."""
     done_sc_aged = [
         s for s in samples
-        if _is_done_sample(s) and not _is_control_sample(s)
+        if _is_done_sample(s) and not _is_control_sample(s) and _is_normal_arm(s)
         and _sample_age(s) is not None and n_eff_map.get(s["name"], 0.0) > 0.0
     ]
     strata_groups = defaultdict(list)
@@ -1258,7 +1284,7 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
     )
     sc_primary_names = {
         sn for sn, s in all_sample_by_name.items()
-        if _is_done_sample(s) and not _is_control_sample(s) and n_eff_map.get(sn, 0.0) > 0.0
+        if _is_done_sample(s) and not _is_control_sample(s) and _is_normal_arm(s) and n_eff_map.get(sn, 0.0) > 0.0
     }
 
     f_bins = Counter()
@@ -1406,6 +1432,55 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
     }
 
 
+def _build_disease_arm_sensitivity(samples, transfers, by_contig, all_sample_by_name, target_n_eff_70=600.0):
+    """Summarizes quarantined non-normal / chemotherapy arms separately from primary healthy-ageing KPIs."""
+    non_normal = [s for s in samples if not _is_control_sample(s) and not _is_normal_arm(s)]
+    groups = defaultdict(list)
+    for s in non_normal:
+        groups[(_disease_arm_of(s), str(s.get("study") or "unknown"), _sample_mod(s))].append(s)
+
+    arms_out = []
+    for (arm, study, mod), items in sorted(groups.items()):
+        done_items = [s for s in items if _is_done_sample(s)]
+        gk, _, _, _, _ = _compute_slice_kpis(
+            items, transfers, by_contig, all_sample_by_name,
+            target_n_eff_70=target_n_eff_70, include_non_normal=True,
+        )
+        arms_out.append({
+            "disease_arm": arm,
+            "study": study,
+            "modality": mod,
+            "n_samples_done": len(done_items),
+            "n_samples_plan": len(items),
+            "n_donors": len({biological_donor_id(s) for s in items}),
+            "n_eff_70": gk["n_eff_70"],
+            "foreign_k": gk["foreign_k"],
+            "neg_ctrl_k": gk["neg_ctrl_k"],
+            "ub95_70": gk["ub95_70"],
+            "ub95_70_lethal_adj": gk["ub95_70_lethal_adj"],
+        })
+
+    all_kpis, _, _, _, _ = _compute_slice_kpis(
+        samples, transfers, by_contig, all_sample_by_name,
+        target_n_eff_70=target_n_eff_70, include_non_normal=True,
+    )
+    return {
+        "quarantined_samples_plan": len(non_normal),
+        "quarantined_samples_done": sum(1 for s in non_normal if _is_done_sample(s)),
+        "non_normal_arms": arms_out,
+        "all_arms_kpis": {
+            "n_eff_70": all_kpis["n_eff_70"],
+            "n_eff_70_clonal": all_kpis["n_eff_70_clonal"],
+            "n_eff_70_direct_lr": all_kpis["n_eff_70_direct_lr"],
+            "n_samples_aged": all_kpis["n_samples_aged"],
+            "foreign_k": all_kpis["foreign_k"],
+            "neg_ctrl_k": all_kpis["neg_ctrl_k"],
+            "ub95_70": all_kpis["ub95_70"],
+            "ub95_70_lethal_adj": all_kpis["ub95_70_lethal_adj"],
+        },
+    }
+
+
 def compute_ageing(doc, target_n_eff_70=600.0):
     """Computes the canonical `results['ageing']` dict (`schema_version: 2`) from a Wallaby results document."""
     samples = doc.get("samples") or []
@@ -1484,7 +1559,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
     # Live monotonic filtering funnel: [total_transfers, tier12_all, tier12_nonviral_bio, single_cell_aged, de_novo_somatic_k]
     sc_aged_names = {
         s["name"] for s in samples
-        if _is_done_sample(s) and not _is_control_sample(s)
+        if _is_done_sample(s) and not _is_control_sample(s) and _is_normal_arm(s)
         and _sample_age(s) is not None and n_eff_map.get(s["name"], 0.0) > 0.0
     }
     f_total = len(transfers)
@@ -1527,7 +1602,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
 
     done_aged_nonctrl = [
         s for s in samples
-        if _is_done_sample(s) and not _is_control_sample(s) and _sample_age(s) is not None
+        if _is_done_sample(s) and not _is_control_sample(s) and _is_normal_arm(s) and _sample_age(s) is not None
     ]
     by_mod = []
     tot_ne70 = max(1e-9, kpis["n_eff_70"])
@@ -1550,6 +1625,11 @@ def compute_ageing(doc, target_n_eff_70=600.0):
 
     # Bulk Clonal-Sweep Lane (Method B3)
     bulk_lane = _build_bulk_lane(samples, transfers, by_contig, all_sample_by_name)
+
+    # Disease / post-chemo arm sensitivity (quarantined from primary healthy-ageing KPIs)
+    sensitivity = _build_disease_arm_sensitivity(
+        samples, transfers, by_contig, all_sample_by_name, target_n_eff_70=target_n_eff_70
+    )
 
     # Planned + done study coverage swimlane (true biological donor clustering)
     study_coverage = _build_study_coverage(samples, n_eff_map)
@@ -1619,6 +1699,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
         "below_cohort_fwer": below_cohort_fwer,
         **({"batch_age_confound": batch_age_confound} if batch_age_confound else {}),
         "bulk_lane": bulk_lane,
+        "sensitivity": sensitivity,
         "study_coverage": study_coverage,
         "slices": slices,
         "paired_strata": paired_strata,

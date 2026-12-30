@@ -274,19 +274,22 @@ function pctOf(each) {
 }
 
 function paintStatus(status) {
-  const entries = Object.entries(status.samples ?? {}), total = entries.length;
-  let done = 0, failed = 0, different = false, pctMoved = false;
+  const entries = Object.entries(status.samples ?? {});
+  const isLr = n => typeof isLrSample === "function" && typeof BY_SAMPLE !== "undefined" && isLrSample(BY_SAMPLE.get(n));
+  let total = 0, done = 0, failed = 0, different = false, pctMoved = false;
   const workingEntries = [], failedEntries = [], effCounts = new Map(), nextStages = new Map();
   for (const pair of entries) {
     const [name, each] = pair, st = each.stage, qd = isQueuedDownload(each), eff = qd ? "waiting" : st;
-    effCounts.set(eff, (effCounts.get(eff) ?? 0) + 1);
-    if (st === "done") done++;
-    else if (st === "failed") { failed++; failedEntries.push(pair); }
-    else if (st !== "queued" && st !== "waiting" && !qd) workingEntries.push(pair);
     const prev = liveStages.get(name), pct = pctOf(each);
     if (prev?.stage !== st) different = true;
     if (prev?.pct !== pct) pctMoved = true;
     nextStages.set(name, { stage: st, since: each.since, message: each.message, note: each.note, pct, reused: Boolean(each.reused) });
+    if (isLr(name)) continue;
+    total++;
+    effCounts.set(eff, (effCounts.get(eff) ?? 0) + 1);
+    if (st === "done") done++;
+    else if (st === "failed") { failed++; failedEntries.push(pair); }
+    else if (st !== "queued" && st !== "waiting" && !qd) workingEntries.push(pair);
   }
   if (status.time !== lastTime) { moving = lastTime != null; [lastTime, changed] = [status.time, performance.now()]; }
   const silent = silence(status), was = stalled;

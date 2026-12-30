@@ -19,7 +19,7 @@ const SC_MODS = [
   ["ont", "ONT", "Nanopore (0 single-mol credit until duplex; clonal ≥2-read hits only)."],
 ];
 const ROLE_L = { trend_eligible: ["Trend-eligible", "ok"], ceiling_only: ["Ceiling-only", "info"], ont_uncalibrated: ["ONT uncal.", "warn"], bulk_clonal_lane: ["Bulk clonal lane", "m"], unaged_single_cell: ["Unaged", "m"], unaged_bulk: ["Unaged bulk", "m"] };
-const CONF_L = { low_donor_n: "low donor n", sequencer_by_donor: "sequencer by donor", disease_arm: "disease arm", wga: "WGA", cultured_cells: "cultured", ont_no_duplex: "no ONT duplex" };
+const CONF_L = { low_donor_n: "low donor n", sequencer_by_donor: "sequencer by donor", disease_arm: "disease/chemo arm", wga: "WGA", cultured_cells: "cultured", ont_no_duplex: "no ONT duplex" };
 const QA_M = [
   ["★ A1 · Within-study trend score", "Chosen", "2222", "Donor-permuted Poisson score on (k_f−k_neg); valid at k=0."],
   ["★ A3 · Age-70 & Age 60+ ceiling", "Chosen", "2222", "Exact 95% UB; Age 60+ needs no linearity; splits Clonal/HiFi."],
@@ -84,7 +84,7 @@ function ageRoadmap(v, cal, k, fn) {
   const [qaL, qaC] = QA_B[v.qa_status] ?? ["Pending", "m"], [qbL, qbC] = QB_B[v.qb_status] ?? ["Pending", "m"];
   const svg = s("svg", { class: "ag-rsvg", viewBox: "0 0 960 64", role: "navigation", "aria-label": "Four-step ageing roadmap" });
   [["ageing-cal", "1", "1. Assay Ready & Funnel", cal.passed ? `Calibrated ✓ · ${aN(fn[4])} de novo` : "Calibration pending", cal.passed ? "ok" : "warn"],
-   ["ageing-qa", "2", "2. Q-A: Rise with Age?", `${qaL} · ${aF(k.n_eff_70 ?? 0, 1)} cells`, qaC],
+   ["ageing-qa", "2", "2. Q-A: Rise with Age?", `${qaL} · ${aF(k.n_eff_70 ?? 0, 1)} eff. cells`, qaC],
    ["ageing-qb", "3", "3. Q-B: Speed Up Ageing?", qbL, qbC],
    ["ageing-audit", "4", "4. Full Audit", `${aN(fn[0])} calls · ${aVA()}`, "m"]].forEach(([id, n, t, sub, tn], i) => {
     const x = 4 + i * 246, w = 214, subTn = tn === "m" ? "ink-2" : tn, dotTn = tn === "m" ? "ink-2" : tn;
@@ -107,8 +107,8 @@ function ageSec1(ag, cal, k, fn) {
     [`All calls (${aVA()})`, fn[0], "ink-3", listHref({ tier: "all" })],
     [V4_SCHEMA ? "Pass · P1–2 (high confidence)" : "Tier 1 · Complete + Tier 2 · Strong", fn[1], "t2", listHref({ tier: "1,2" })],
     ["Non-viral foreign biological", fn[2], "human", listHref({ tier: "1,2", kind: BIO_K })],
-    ["Single-cell aged (n_eff > 0)", fn[3], "t1", scH],
-    ["Non-viral somatic insertions", fn[4], fn[4] > 0 ? "donor" : "ok", scH],
+    ["Aged single-cell assays (Clonal/HiFi)", fn[3], "t1", scH],
+    ["De novo somatic hits (k)", fn[4], fn[4] > 0 ? "donor" : "ok", scH],
   ];
   const fCh = aChrt("ageing-funnel", "Live filtering funnel (Overview → de novo somatic k)", "Log-scaled; click any bar for Overview (drops viruses, lab tools, NUMTs & shared joins).", ho => {
     const w = widthOf(ho), narrow = w < 460, rH = 28, l = narrow ? aCl(Math.round(w * 0.42), 130, 168) : aCl(Math.round(w * 0.3), 172, 236), pW = Math.max(narrow ? 90 : 120, w - l - (narrow ? 62 : 80)), mL = Math.log1p(Math.max(1, fn[0])), mid = l + pW / 2, bW = v => (v > 0 ? Math.max(14, (Math.log1p(v) / mL) * pW) : 6);
@@ -170,7 +170,7 @@ function ageSwimAndForest(ag, k, sc) {
       svg.append(tipOn(s("g", null, aT(l - 10, y + 4, short(x.study_label || x.study, 30), "fb-label", "e"), ci ? aL(xO(ci[0]), y, xO(ci[1]), y, "t1", 2.2) : null, aC(xO(sl), y, 5, sl > 0 && f.p != null && f.p < 0.05 ? "bad" : "ok", "bg", 1.2), aT(l + pW + 10, y + 4, `${aS0(sl)} (p=${aP0(f.p)})${x.confounds?.length ? " *" : ""}`, "num fb-val")),
         [x.study_label, `${plural(x.n_donors, "donor")} · N_eff,70=${aF(x.n_eff_70, 1)}`, ci ? `95% CI: [${aS0(ci[0])}, ${aS0(ci[1])}]` : ""].filter(Boolean)));
     });
-    svg.append(aT(l + pW / 2, hh - 6, "Foreign insertions / cell per +10 yr (95% CI)", 0, "m"));
+    svg.append(aT(l + pW / 2, hh - 6, "Foreign insertions / cell per +10 yr (95% CI) · * = study confounds (hover)", 0, "m"));
     ho.append(svg);
   }) : null;
   return [bar, swim, forest];

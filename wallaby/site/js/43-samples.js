@@ -97,14 +97,14 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
         h("span.muted.small", `${plural(studyMap.size, "BioProject")}: `),
         topStudies.map(st => {
           const ageSpan = st.ages.length ? `Age ${Math.round(least(st.ages))}${top(st.ages) !== least(st.ages) ? `–${Math.round(top(st.ages))}` : ""}` : "";
-          const badge = h("span.study-badge", `${st.study} (${number(st.count)})`);
+          const badge = h("span", { class: "study-badge", tabindex: "0" }, `${st.study} (${number(st.count)})`);
           tipOn(badge, () => [st.study, st.title ? short(st.title, 90) : "", [plural(st.count, "sample"), st.tissues.size ? listOf([...st.tissues], 3) : "", ageSpan].filter(Boolean).join(" · ")].filter(Boolean));
           return badge;
         }),
         restStudies.length ? tipOn(h("span", { class: "muted small tipq", tabindex: "0" }, `+${number(restStudies.length)} more`), () => [...restStudies.slice(0, 15).map(st => `${st.study} (${number(st.count)})`), ...(restStudies.length > 15 ? [`…and ${number(restStudies.length - 15)} more`] : [])]) : null) : null,
       HAS_MODALITIES || HAS_SENTINEL ? h("div.mod-strip.small",
         HAS_MODALITIES ? MOD_ORDER.map(k => [k, SAMPLES.filter(s => (SAMPLE_MOD.get(s.name) ?? "bulk") === k).length]).filter(([, n]) => n > 0).map(([k, n]) => h("a", { class: "study-badge", href: address("samples", askOf(ofPage({ ...filter, mod: k }))) }, `${MOD_LABEL[k]} (${number(n)})`)) : null,
-        HAS_SENTINEL ? tipOn(h("span", { class: "muted tipq", tabindex: "0" }, `Background: ${number(SAMPLES.filter(s => s.sentinel).length)}/${number(SAMPLES.length)}`), "Samples screened for kitome / background species k-mers") : null) : null));
+        HAS_SENTINEL ? tipOn(h("span", { class: "muted tipq", tabindex: "0" }, `Background: ${number(SAMPLES.filter(s => s.sentinel).length)}/${number(SAMPLES.filter(s => stageOf(s) === "done").length || SAMPLES.length)}`), "Processed samples screened for reagent-kit DNA (kitome) & background species k-mers") : null) : null));
 }
 
 function viewSamples(route) {
@@ -113,9 +113,15 @@ function viewSamples(route) {
   const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, failed = stages.get("failed")?.length ?? 0;
   const activeCnt = SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence"].includes(stageOf(s))).length;
   const queuedCnt = SAMPLES.filter(s => ["queued", "waiting"].includes(stageOf(s))).length;
+  const srSamples = SAMPLES.filter(s => !isLrSample(s)), lrSamples = SAMPLES.filter(isLrSample);
+  const doneSr = srSamples.filter(s => stageOf(s) === "done").length, doneLr = lrSamples.filter(s => stageOf(s) === "done").length;
+  const srTarget = META.cohort_target || srSamples.length;
   const state = done === SAMPLES.length ? "all processed" : [...stages].map(([stage, list]) => `${number(list.length)} ${stageWord(stage)}`).join(", ");
-  const target = META.cohort_target > SAMPLES.length ? ` (${number(done)}/${number(META.cohort_target)} target)` : "";
-  const sub = !SAMPLES.length ? "No samples." : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all processed${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(done)} processed${target}`), state)];
+  const target = !lrSamples.length && META.cohort_target > SAMPLES.length ? ` (${number(done)}/${number(META.cohort_target)} target)` : "";
+  const sub = !SAMPLES.length ? "No samples."
+    : lrSamples.length
+      ? [`${number(srSamples.length)} short-read WGS + ${number(lrSamples.length)} HiFi/ONT · `, tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(doneSr)}/${number(srTarget)} WGS · ${number(doneLr)}/${number(lrSamples.length)} LR processed`), state)]
+      : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all processed${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(done)} processed${target}`), state)];
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", { ...askOf(filter), ...(statusQ ? { status: statusQ } : {}) }), true], ["Quality Control", qualityHref(), false]]),
     pageHead("Samples", sub, levelMenu(filter, other => at(other, statusQ))));
   const warn = notices({ overview: true });
@@ -149,9 +155,9 @@ function viewSamples(route) {
   const bars = [statusBar, sampleGroupChips(filter, at, "samples"), ageChips(filter, at, "samples"), modChips(filter, at, "samples"), ctxChips(filter, at, "samples")].filter(Boolean);
   root.append(h("div.filters", ...bars));
   if (hasOrder || hasWave) {
-    const lr = addonsOf()?.longread, hasLr = SAMPLES.some(s => ["hifi", "ont"].includes(SAMPLE_MOD.get(s.name)));
-    const lrTxt = lr?.target ? `${hasLr ? "Long-read lane" : "Separate long-read cohort"} (${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT, ${number(lr.done ?? 0)}/${number(lr.target)} done)` : (hasLr ? "HiFi & ONT long-read lane runs in parallel" : "HiFi & ONT long-read runs track separately");
-    root.append(h("p.small.muted.order-note", hasLr ? "Short-read WGS (Wave 0–22) + interleaved HiFi/ONT (Wave LR-0+). " : "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lrTxt, " on the ", h("a", { href: address("run") }, "Run tab →")));
+    const lr = addonsOf()?.longread, hasLr = SAMPLES.some(isLrSample);
+    const lrTxt = lr?.target ? `${hasLr ? "Long-read lane" : "Separate long-read cohort"} (${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT, ${number(lr.done ?? 0)}/${number(lr.target)} done) tracks` : (hasLr ? "HiFi & ONT long-read lane tracks" : "HiFi & ONT long-read runs track separately");
+    root.append(h("p.small.muted.order-note", hasLr ? "Short-read WGS (Wave 0–22) followed by night-window HiFi/ONT (Wave LR-0+). " : "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lrTxt, " on the ", h("a", { href: address("run") }, "Run tab →")));
   }
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
@@ -160,7 +166,7 @@ function viewSamples(route) {
   root.append(sortableTable([
     ...(hasOrder ? [{ key: "order", label: "#", numeric: true, render: sample => number(orderOf(sample)), value: sample => orderOf(sample) }] : []),
     ...(hasWave ? [{ key: "wave", label: "Wave", render: sample => (sample.wave ? h("small.dtag.info", sample.wave) : "–"), value: sample => String(sample.wave || "~") }] : []),
-    { key: "name", label: "Sample", render: sample => [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), sampleModalityTag(sample) || sampleContextTag(sample) ? h("div.s-meta", sampleModalityTag(sample), sampleContextTag(sample)) : null, sample.accession && sample.accession !== sample.name ? h("small", sample.accession) : null, sampleDonorFacts(sample) ? h("small", sampleDonorFacts(sample)) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null], value: sample => sample.name },
+    { key: "name", label: "Sample", render: sample => { const mt = sampleModalityTag(sample, { showBulk: true }), ct = sampleContextTag(sample), facts = sampleDonorFacts(sample, { showMod: false }); return [tipOn(h("a", { class: "main", href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), mt || ct ? h("div.s-meta", mt, ct) : null, sample.accession && sample.accession !== sample.name ? h("small", sample.accession) : null, facts ? h("small", facts) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null]; }, value: sample => sample.name },
     ...(HAS_SAMPLE_GROUPS ? [{ key: "group", label: "Group", render: sample => sampleGroupTag(sample) ?? "–", value: sample => SAMPLE_GROUPS.findIndex(g => g.key === SAMPLE_GROUP.get(sample.name)) }] : []),
     ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: sample => formatAgeShort(SAMPLE_AGE.get(sample.name) ?? null), value: sample => SAMPLE_AGE.get(sample.name) ?? -1 }] : []),
     ...(hasStudy ? [{ key: "study", label: "Study", render: sample => (sample.study ? hTip(sample.study, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : "–"), value: sample => sample.study || "" }] : []),
@@ -253,7 +259,7 @@ function viewSample(route) {
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("samples") }, "All samples"), "samples");
   const name = sample.name, fixed_ = { sample: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`sample/${encodeURIComponent(name)}`, { ...askOf(other), sample: "" }), root = h("div.stack");
   fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
-    h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, hTip(name, () => sampleHoverLines(sample))), h("p.sub", sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, sampleModalityTag(sample) ? [sampleModalityTag(sample), " "] : null, sampleContextTag(sample) ? [sampleContextTag(sample), " · "] : null, [sample.study ? hTip(`Study ${sample.study}`, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : null, sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : null, formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : null, sample.sequenced ? `${number(sample.sequenced)} pairs` : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "QC →")] : null), sampleDonorFacts(sample) ? h("p.sub.small", sampleDonorFacts(sample)) : null, sample.description ? h("p.sub.small", sample.description) : null), stageNotice(sample)]);
+    h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, hTip(name, () => sampleHoverLines(sample))), h("p.sub", sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, sampleModalityTag(sample, { showBulk: true }) ? [sampleModalityTag(sample, { showBulk: true }), " "] : null, sampleContextTag(sample) ? [sampleContextTag(sample), " · "] : null, [sample.study ? hTip(`Study ${sample.study}`, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : null, sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : null, formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : null, sample.sequenced ? `${number(sample.sequenced)} pairs` : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "QC →")] : null), sampleDonorFacts(sample, { showMod: false }) ? h("p.sub.small", sampleDonorFacts(sample, { showMod: false })) : null, sample.description ? h("p.sub.small", sample.description) : null), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", "Putative insertions"), h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4, 5].filter(tier => own[tier]);

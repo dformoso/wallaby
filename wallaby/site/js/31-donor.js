@@ -193,7 +193,7 @@ function donorTrack(host, o = {}) {
 function donorTable(junctions) {
   return {
     head: ["Donor base", "Feature", "End", "Strand", "Fragments", "Evidence", "Insertion"],
-    rows: [...junctions].sort((a, b) => a.pos - b.pos).map(join => [number(join.pos), featureText(join.pos, join.contig).replace(/^in /, "") || "–", join.flank === "L" ? "left" : join.flank === "R" ? "right" : "–", join.orientation === "+" ? "forward" : join.orientation === "-" ? "reversed" : "–", join.fragments ?? "–", tierInfo(join.tier).label, BY_ID.has(join.transfer) ? h("a", { href: insertionHref(BY_ID.get(join.transfer)) }, String(join.transfer)) : ""]),
+    rows: [...junctions].sort((a, b) => a.pos - b.pos).map(join => [number(join.pos), featureText(join.pos, join.contig).replace(/^in /, "") || "–", join.flank === "L" ? "left" : join.flank === "R" ? "right" : "–", join.orientation === "+" ? "forward" : join.orientation === "-" ? "reversed" : "–", join.fragments ?? "–", V4_SCHEMA && BY_ID.has(join.transfer) ? evTag(BY_ID.get(join.transfer).v) : sTierWord(join.tier), BY_ID.has(join.transfer) ? h("a", { href: insertionHref(BY_ID.get(join.transfer)) }, String(join.transfer)) : ""]),
   };
 }
 

@@ -153,20 +153,22 @@ function jobsBlock(jobs) {
 function datasetProgressBlock() {
   const entries = liveStages.size
     ? [...liveStages.entries()].map(([name, info]) => ({ name, stage: info.stage, note: info.note || "", pct: info.stage === "done" ? 100 : info.stage === "failed" ? 0 : finite(info.pct) ? clamp(info.pct, 0, 100) : null }))
-    : SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence", "done"].includes(stageOf(s))).slice(0, 24).map(s => ({ name: s.name, stage: stageOf(s), note: noteOf(s), pct: stageOf(s) === "done" ? 100 : null }));
-  const shown = entries.filter(e => !["queued", "waiting"].includes(e.stage) && !isQueuedDownload(e)).slice(0, 24);
+    : SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence", "failed", "done"].includes(stageOf(s))).map(s => ({ name: s.name, stage: stageOf(s), note: noteOf(s), pct: stageOf(s) === "done" ? 100 : stageOf(s) === "failed" ? 0 : null }));
+  const pri = { evidence: 0, aligning: 1, archiving: 2, scanning: 3, reading: 4, failed: 5, done: 6 };
+  const shown = entries.filter(e => !["queued", "waiting"].includes(e.stage) && !isQueuedDownload(e))
+    .sort((a, b) => (pri[a.stage] ?? 9) - (pri[b.stage] ?? 9)).slice(0, 24);
   if (!shown.length) return null;
-  const fallbackPct = st => (["queued", "waiting", "failed"].includes(st) ? 0 : Math.round(Math.max(0, STAGES.indexOf(st) - 1) / Math.max(1, STAGES.length - 2) * 100));
   const items = shown.map(e => {
-    const p = e.pct != null ? e.pct : fallbackPct(e.stage);
+    const hasPct = e.pct != null, p = hasPct ? e.pct : (e.stage === "done" ? 100 : 0);
     const col = e.stage === "failed" ? "var(--bad)" : e.stage === "done" ? "var(--ok)" : e.stage === "reading" ? "var(--edge)" : "var(--donor)";
-    const track = h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100", "aria-label": `${Math.round(p)}% ${stageWord(e.stage)}` },
+    const lbl = hasPct ? `${Math.round(p)}%` : upper(stageWord(e.stage));
+    const track = h("div", { class: "ds-prog-track", role: "progressbar", ...(hasPct ? { "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100" } : {}), "aria-label": `${e.name}: ${hasPct ? `${Math.round(p)}% ` : ""}${stageWord(e.stage)}` },
       h("i", { style: { width: `${clamp(p, 0, 100).toFixed(1)}%`, background: col } }),
-      h("span.ds-prog-pct", `${Math.round(p)}%`));
-    const stLine = `${upper(stageWord(e.stage))} ${Math.round(p)}%${e.note ? ` (${e.note})` : ""}`;
-    return tipOn(h("div.ds-prog-row", track), liveJobTipLines(e.name, stLine));
+      h("span.ds-prog-pct", lbl));
+    const stLine = `${upper(stageWord(e.stage))}${hasPct ? ` ${Math.round(p)}%` : ""}${e.note ? ` (${e.note})` : ""}`;
+    return tipOn(h("a", { class: "ds-prog-row", href: sampleHref(e.name) }, track), liveJobTipLines(e.name, stLine));
   });
-  return block("Active sample progress", { id: "dataset-progress", hint: "Hover any bar for sample ID, modality & stage" }, h("div.ds-prog-grid", items));
+  return block("Active sample progress", { id: "dataset-progress", hint: "Hover or click any bar for sample ID, modality & stage" }, h("div.ds-prog-grid", items));
 }
 function updateRunLive() {
   if (!runLive || runLive.root.isConnected === false) return false;
@@ -194,9 +196,12 @@ function addonsBlock(data) {
   const lr = data.longread ?? {}, ar = data.archive ?? {}, en = data.enriched ?? {};
   const lrPct = lr.target ? ` (${fixed(clamp((lr.done ?? 0) / lr.target * 100, 0, 100), 1)}%)` : "";
   const disk = ar.disk_total_gb ? `${fixed(ar.cram_gb ?? 0, 1)} / ${number(ar.disk_total_gb)} GB` : `${fixed(ar.cram_gb ?? 0, 1)} GB`;
-  const isHttp = location.protocol === "http:" || location.protocol === "https:";
-  const enHref = isHttp && /\/out(\/|$)/.test(String(location.pathname ?? "")) ? "../out_enriched/" : "";
-  return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched report →") : null },
+  const isHttp = location.protocol === "http:" || location.protocol === "https:", pth = String(location.pathname ?? "");
+  const isEnr = Boolean(META.enriched || /\/out_enriched(\/|$)/.test(pth));
+  const enHref = isHttp && /\/out(\/|$)/.test(pth) ? "../out_enriched/" : "";
+  const hint = [isEnr ? "Offline-enriched snapshot" : "", lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].filter(Boolean).join(" · ");
+  const act = isEnr ? h("a", { class: "btn quiet", href: "../out/" }, "Open live report →") : (en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched report →") : null);
+  return block("Long-read & offline add-ons", { id: "addons", hint, actions: act },
     facts([
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
       lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs` : "" } : null,
@@ -271,12 +276,15 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
 }
 
 function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? []) {
-  const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
+  const srSamples = SAMPLES.filter(s => !isLrSample(s)), hasLr = srSamples.length < SAMPLES.length;
+  const doneSamples = srSamples.filter(sample => stageOf(sample) === "done");
   if (!doneSamples.length) return null;
   const done = doneSamples.length;
-  const failed = SAMPLES.filter(sample => stageOf(sample) === "failed").length;
-  const target = META.cohort_target || SAMPLES.length;
-  const remainingBatch = Math.max(0, SAMPLES.length - done - failed);
+  const failed = srSamples.filter(sample => stageOf(sample) === "failed").length;
+  const batchSamples = liveStages.size ? srSamples.filter(s => liveStages.has(s.name)) : srSamples.filter(s => stageOf(s) !== "queued");
+  const batchTotal = batchSamples.length || srSamples.length;
+  const target = META.cohort_target || srSamples.length;
+  const remainingBatch = Math.max(0, batchTotal - done - failed);
   const remainingCohort = Math.max(0, target - done);
   const spans = new Map();
   for (const j of RUN.jobs ?? []) {
@@ -294,15 +302,15 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const freshDone = doneSamples.filter(s => !isReused(s));
   const ratePerHour = elapsedSec > 60 && freshDone.length ? freshDone.length / (elapsedSec / 3600) : null;
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
-  const etaCohort = target > SAMPLES.length && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
+  const etaCohort = target > batchTotal && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
   const items = [
-    { label: "Cohort progress", value: `${number(done)} / ${number(target)} ${META.library === "rna" ? "RNA-seq" : "WGS"}`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
+    { label: hasLr ? "Short-read progress" : "Cohort progress", value: `${number(done)} / ${number(target)} ${META.library === "rna" ? "RNA-seq" : "WGS"}`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
     ratePerHour ? { label: "Throughput", value: `${fixed(ratePerHour, 1)} samples/h`, note: `${duration(elapsedSec)} elapsed` } : null,
     meanWall != null ? { label: "Mean wall / sample", value: duration(meanWall), note: plural(walls.length, "sample") } : null,
     etaBatch != null ? { label: "Batch ETA", value: duration(etaBatch), note: `${number(remainingBatch)} left` } : null,
     etaCohort != null ? { label: `Cohort ETA (/${number(target)})`, value: duration(etaCohort), note: `${number(remainingCohort)} remaining` } : null,
   ];
-  return block("Cohort pace & ETA", { id: "pace", hint: tipQ("batch projection", "Extrapolated from completed samples in this batch.") }, facts(items));
+  return block("Cohort pace & ETA", { id: "pace", hint: tipQ("batch projection", "Extrapolated from completed short-read samples in this batch.") }, facts(items));
 }
 
 function runFacts() {
@@ -493,12 +501,18 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       return;
     }
     const multiDay = wallDayKey(startEpoch) !== wallDayKey(startEpoch + end), withSec = (ax.step ?? 60) < 60;
-    let prevDay = null;
+    let prevDay = null, prevR = -Infinity;
     for (const moment of ax.ticks) {
       const ep = startEpoch + moment, day = wallDayKey(ep), showDate = multiDay && (prevDay == null || day !== prevDay), px = x(moment);
-      prevDay = day;
       const anchor = px <= GUTTER + 24 ? "start" : px >= width - 28 ? "end" : "middle";
-      axis.append(s("line", { class: "axis", x1: px, x2: px, y1: 0, y2: 6 }), s("text", { x: anchor === "end" ? Math.min(px, width - 4) : px, y: 22, "text-anchor": anchor, class: "num" }, wallClock(ep, { withSec, withDate: showDate })));
+      const tx = anchor === "end" ? Math.min(px, width - 4) : px;
+      const spanOf = txt => { const w = txt.length * 6.5; return anchor === "start" ? [tx, tx + w] : anchor === "end" ? [tx - w, tx] : [tx - w / 2, tx + w / 2]; };
+      let txt = wallClock(ep, { withSec, withDate: showDate }), [lx, rx] = spanOf(txt);
+      if (showDate && lx < prevR + 6) { txt = wallClock(ep, { withSec, withDate: false }); [lx, rx] = spanOf(txt); }
+      if (lx < prevR + 6) continue;
+      prevDay = day;
+      prevR = rx;
+      axis.append(s("line", { class: "axis", x1: px, x2: px, y1: 0, y2: 6 }), s("text", { x: tx, y: 22, "text-anchor": anchor, class: "num" }, txt));
     }
     axis.append(s("text", { x: GUTTER, y: 40 }, `Time (${tzLabel(startEpoch + end)})`));
   };
