@@ -1309,3 +1309,50 @@ def test_v4_automated_two_axis_rules():
     tp = transfer(mp, chr="chr10", virus="HAdV5", discordant=6, split=18)
     r_poly = rank_transfers([tp], mp, CALLING, 3, "panel", contigs=contigs, sample_studies={"p0": "ST1", "p1": "ST2", "p2": "ST3"})[0]
     assert r_poly["disposition"] == "artifact" and "cross_study_poly" in r_poly["disp_reasons"]
+
+
+def test_l3_2_l3_7_l3_10_l3_11_l3_16_loop3_backend_regressions():
+    import wallaby.rank as rank_mod
+    from wallaby.loci import best_join
+    from wallaby.rank import donor_span_for
+
+    # L3-16: dead helper removed
+    assert not hasattr(rank_mod, "_study_key_for")
+
+    # L3-2A: donor_span_for resolves each member locus independently (doesn't drop single-donor siblings)
+    loc_multi = {"viruses": {"D1": 5, "D2": 2}, "donor_spans": {"D1": [190517, 190547], "D2": [10, 50]}, "donor": [10, 190547]}
+    loc_single = {"viruses": {"D1": 10}, "donor": [164231, 190552]}
+    assert donor_span_for({"virus": "D1", "donor": [10, 190552]}, [loc_multi, loc_single], "D1", 200000) == [164231, 190552]
+
+    # L3-2B: foreign single-donor locus with 5-element detail tuples never overflows target contig
+    loc_target = {"viruses": {"SHORT": 4}, "donor": [111, 180], "detail": [[0, "r1", [[100, 150, 0, 0, "+"]], [[111, 180, 0, 0, "+"]], UNIQUE]]}
+    loc_foreign = {"viruses": {"LONG": 4}, "donor": [128, 544], "detail": [[0, "r2", [[100, 150, 0, 0, "+"]], [[128, 544, 0, 0, "+"]], UNIQUE]]}
+    assert donor_span_for({"virus": "SHORT", "donor": [111, 544]}, [loc_target, loc_foreign], "SHORT", 199) == [111, 180]
+
+    # L3-7: is_vector without lab_tool_risk still gets origin_tag="lab_tool"
+    contigs = [
+        {"name": "L09137.2", "label": "pUC_vec", "kind": "negative_control", "length": 3000, "genes": [], "info": {"sub_kind": "lab_vector"}},
+        {"name": "NC_032096.1", "label": "DonorX", "kind": "virus", "length": 15000, "genes": [], "info": {}},
+    ]
+    bp_v = {**point(1000, 6, donor=50, split=6), "donor_chrom": "L09137.2", "reach": [80, 80]}
+    mv = [locus("s1", 1, [bp_v], chr="chr1", fragments=8, unique=8, split=6, discordant=2, viruses={"L09137.2": 8})]
+    rv = rank_transfers([transfer(mv, chr="chr1", virus="L09137.2", discordant=2, split=6)], mv, CALLING, 1, "panel", contigs=contigs)[0]
+    assert rv["is_vector"] is True and rv["origin_tag"] == "lab_tool"
+
+    # L3-10: best_join prefers proven split join (split>=2 within merge_gap) over unresolved clipped pileup
+    cut_pt = {"recipient": 24001346, "donor": None, "flank": "L", "orientation": None, "reads": 31, "split": 0, "clipped": 31, "fragments": 31, "reach": None}
+    prov_pt = {"recipient": 24001277, "donor": 500, "donor_chrom": "NC_032096.1", "flank": "R", "orientation": "+", "reads": 15, "split": 15, "clipped": 0, "fragments": 15, "reach": [70, 125], "microhomology": 0}
+    picked = best_join([cut_pt, prov_pt], CALLING)
+    assert picked["donor"] == 500 and picked["split"] == 15
+    ml = [locus("s1", 2, [cut_pt, prov_pt], chr="chr2", start=24001200, stop=24001400, fragments=40, unique=40, split=15, discordant=4, viruses={"NC_032096.1": 40})]
+    tr_u = transfer(ml, chr="chr2", start=24001200, stop=24001400, virus="NC_032096.1", discordant=4, split=15, breakpoint=cut_pt, joins=[cut_pt, prov_pt])
+    ru = rank_transfers([tr_u], ml, CALLING, 1, "panel", contigs=contigs)[0]
+    assert ru["breakpoint"]["donor"] == 500 and ru["ev_grade"] == "P2"
+
+    # L3-11: per_sample parity for short_donor_footprint + donor_weak_only + unrounded raw_log10_e
+    bp_sd = {**point(2000, 6, donor=50, split=6), "donor_chrom": "NC_032096.1", "reach": [80, 80]}
+    msd = [locus("s1", 3, [bp_sd], chr="chr3", start=1900, stop=2100, fragments=8, unique=8, split=6, discordant=2,
+                 viruses={"NC_032096.1": 8}, donor=[40, 65], max_dmatch=25)]
+    rsd = rank_transfers([transfer(msd, chr="chr3", virus="NC_032096.1", discordant=2, split=6)], msd, CALLING, 1, "panel", contigs=contigs)[0]
+    assert rsd["tier"] == 5 and rsd["by_sample"][0]["tier"] == 5
+

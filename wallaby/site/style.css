@@ -3,7 +3,8 @@
    Type: 14 16 19 25 33. Space: 4 8 12 16 24 32 48 64. */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#ffffff, #131416);
+  --bg: light-dark(#fff, #131416);
+  --bA: light-dark(#e3f3e5, #1f3a25); --bC: light-dark(#dfecfc, #1c3050); --bG: light-dark(#fbedcd, #4a3a14); --bT: light-dark(#f9dfdd, #4a2220);
   --tint: light-dark(#f6f7f9, #1b1c20);
   --tint-2: light-dark(#eceef2, #26282d);
   --ink: light-dark(#17181c, #ecedf0);
@@ -29,7 +30,6 @@
   --t3: light-dark(#6247b8, #c2b6fe);
   --t4: light-dark(#6a56a8, #ddd9fe);
   --t5: light-dark(#9c4352, #cf7c87);
-  --t0: light-dark(#b9bcc2, #4a4d55);
   /* donor categories */
   --k-virus: light-dark(#c2410c, #fb923c);
   --k-bact: light-dark(#0f766e, #2dd4bf);
@@ -547,7 +547,6 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .legend .cell { width: 20px; min-width: 20px; height: 16px; border-radius: 4px; }
 
 /* ---------- The sequence ---------- */
-:root { --bA: light-dark(#e3f3e5, #1f3a25); --bC: light-dark(#dfecfc, #1c3050); --bG: light-dark(#fbedcd, #4a3a14); --bT: light-dark(#f9dfdd, #4a2220); }
 .seqtools { display: grid; gap: var(--s-3); }
 .seqtools .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .seqtools .label { width: 56px; color: var(--ink-3); }
@@ -647,7 +646,8 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .sc-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; }
 .st-list { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; max-width: 220px; }
 .st-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 999px; font-size: 11.5px; font-weight: 560; line-height: 1.4; white-space: nowrap; cursor: help; background: color-mix(in srgb, var(--stc) 16%, transparent); border: 1px solid color-mix(in srgb, var(--stc) 36%, transparent); color: light-dark(color-mix(in srgb, var(--stc) 62%, #000), color-mix(in srgb, var(--stc) 36%, #fff)); }
-.st-pill b { font-weight: 700; font-size: 10.5px; opacity: .85; font-variant-numeric: tabular-nums; }
+.st-pill b { font-weight: 700; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.has-sc .s-dx, .sheet.cards .c-sample.has-sc { color: var(--ink-2); }
 .st-pill.st-more { background: var(--tint-2); border-color: var(--line-2); color: var(--ink-2); }
 
 /* ---------- Before the script has run ---------- */
@@ -927,6 +927,10 @@ tr.queued-row{opacity:0.72}
   .fold > summary { flex-wrap: wrap; gap: 0 var(--s-3); }
   .fold .hint { white-space: normal; }
   .ag-mbar { justify-items: start; }
+  .preset-sep { display: none; }
+  .choice-wrap > .choice { flex: 1 1 100%; }
+  .ag-mbar .choice { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; overflow-x: visible; }
+  .ag-mbar .choice > .label { position: static; margin-left: 0; padding: 0; background: none; line-height: 1.4; }
   .sheet.cards tr { grid-template-columns: 1fr auto; column-gap: var(--s-4); }
   .sheet.cards .c-evidence { order: 1; grid-column: 1; }
   .sheet.cards .c-reads { order: 2; grid-column: 2; }

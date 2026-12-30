@@ -928,7 +928,10 @@ def command_longread_scan(arguments):
     tmp_dir = None
     if arguments.align:
         import tempfile
-        tmp_dir = tempfile.TemporaryDirectory(prefix="wallaby-lr-")
+        work_tmp = Path("/work/longread_tmp") if Path("/work").is_dir() else None
+        if work_tmp is not None:
+            work_tmp.mkdir(parents=True, exist_ok=True)
+        tmp_dir = tempfile.TemporaryDirectory(prefix="wallaby-lr-", dir=str(work_tmp) if work_tmp else None)
         bam_path = Path(tmp_dir.name) / "aligned.bam"
         longread.align_long_reads(arguments.input, arguments.recipient, bam_path, platform=arguments.platform, threads=arguments.threads)
     try:
@@ -944,6 +947,7 @@ def command_longread_scan(arguments):
             sample=arguments.sample or Path(arguments.input).stem,
             mmseqs_db=arguments.mmseqs_db or None,
             threads=arguments.threads,
+            platform=arguments.platform,
         )
         if arguments.roi_bam and out["regions"]:
             longread.slice_roi_bam(bam_path, arguments.roi_bam, out["regions"], pad=5000)

@@ -29,27 +29,31 @@ function runStartEpoch(readings) {
   return finite(gen) && finite(lastBase) ? gen - lastBase : null;
 }
 // Moments of a run, at most one per 90 pixels
-function moments(end, pixels) {
+function stepOf(end, pixels) {
   const cap = Math.max(1, pixels / 90);
   let step = MOMENTS.find(size => end / size <= cap) ?? MOMENTS.at(-1);
   while (end / step > cap) step *= 2;
-  const found = [];
+  return step;
+}
+function moments(end, pixels) {
+  const step = stepOf(end, pixels), found = [];
   for (let moment = 0; moment <= end; moment += step) found.push(moment);
   return found;
 }
 function axisMoments(startEpoch, end, pixels) {
   if (startEpoch == null) return { step: null, ticks: moments(end, pixels) };
-  const cap = Math.max(1, pixels / 90);
-  let step = MOMENTS.find(size => end / size <= cap) ?? MOMENTS.at(-1);
-  while (end / step > cap) step *= 2;
-  const off = tzOffsetSec(startEpoch), first = Math.ceil((startEpoch + off) / step) * step - off - startEpoch, ticks = [];
+  const step = stepOf(end, pixels), off = tzOffsetSec(startEpoch), first = Math.ceil((startEpoch + off) / step) * step - off - startEpoch, ticks = [];
   for (let m = first; m <= end; m += step) if (m >= 0) ticks.push(m);
   return { step, ticks: ticks.length ? ticks : [0, end] };
 }
 function seriesStep(readings) {
-  const s = readings?.length >= 2 ? readings : (RUN.telemetry ?? []), d = [];
+  const s = readings?.length >= 2 ? readings : (RUN.telemetry ?? []);
+  if (s._stepLen === s.length) return s._step;
+  const d = [];
   for (let i = 1; i < s.length; i++) if (s[i].t > s[i - 1].t) d.push(s[i].t - s[i - 1].t);
-  return d.length ? Math.max(5, d.sort((a, b) => a - b)[Math.floor((d.length - 1) * 0.75)] || 5) : 5;
+  const v = d.length ? Math.max(5, d.sort((a, b) => a - b)[Math.floor((d.length - 1) * 0.75)] || 5) : 5;
+  if (s.length) { s._step = v; s._stepLen = s.length; }
+  return v;
 }
 
 function effectiveRunReadings() {
@@ -81,7 +85,7 @@ function effectiveRunUsage(r) {
     for (let i = 0; i < rows.length; i++) { const v = fn(rows[i]); if (finite(v)) { if (v0 == null) v0 = v; else if (v !== v0) same = 0; s += v * ws[i]; tw += ws[i]; } }
     return tw > 0 ? (same ? v0 : s / tw) : null;
   };
-  const dts = a => { const w = a.map((x, i) => (i ? Math.max(0, x.t - a[i - 1].t) : 1)); if (a.length > 1) w[0] = median(w.slice(1).filter(d => d > 0)) || 1; return w; };
+  const dts = a => { const w = a.map((x, i) => (i ? Math.max(0, x.t - a[i - 1].t) : 1)); if (a.length > 1) w[0] = seriesStep(a); return w; };
   const over90 = x => (finite(x.cpu) ? +(x.cpu > 90) : null), pk = (a, f) => maxFin(a.map(x => x[f])), p95 = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), p = 0.95 * (s.length - 1), lo = Math.floor(p), hi = Math.min(s.length - 1, lo + 1); return s[lo] + (s[hi] - s[lo]) * (p - lo); };
   if (!r._jobOffset && u.seconds != null && u.cpu_mean != null) {
     const be = t0 + u.seconds, bw = Math.max(0, u.seconds), ex = r.filter(x => finite(x.t) && x.t > be + 0.5);
@@ -157,10 +161,10 @@ function datasetProgressBlock() {
     const col = e.stage === "failed" ? "var(--bad)" : e.stage === "done" ? "var(--ok)" : e.stage === "reading" ? "var(--edge)" : "var(--donor)";
     const track = h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100", "aria-label": `${Math.round(p)}% ${stageWord(e.stage)}` },
       h("i", { style: { width: `${clamp(p, 0, 100).toFixed(1)}%`, background: col } }),
-      h("span", { class: "ds-prog-pct" }, `${Math.round(p)}%`));
-    return tipOn(h("div", { class: "ds-prog-row" }, track), [e.name, `${stageWord(e.stage)} · ${Math.round(p)}%`, e.note].filter(Boolean));
+      h("span.ds-prog-pct", `${Math.round(p)}%`));
+    return tipOn(h("div.ds-prog-row", track), [e.name, `${stageWord(e.stage)} · ${Math.round(p)}%`, e.note].filter(Boolean));
   });
-  return block("Active sample progress", { id: "dataset-progress", hint: "Hover any bar for sample ID & stage" }, h("div", { class: "ds-prog-grid" }, items));
+  return block("Active sample progress", { id: "dataset-progress", hint: "Hover any bar for sample ID & stage" }, h("div.ds-prog-grid", items));
 }
 function updateRunLive() {
   if (!runLive || runLive.root.isConnected === false) return false;
@@ -206,8 +210,8 @@ function updateRunAddons() {
   return true;
 }
 function viewRun() {
-  const root = h("div", { class: "stack" }), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
-  const liveMore = (liveTelemetry.length > 0 || liveHistory.length > 0) && (readings.length > (RUN.telemetry?.length ?? 0) || Boolean(readings._jobOffset)), sub = h("span", null, runSub(used, liveMore)), head = pageHead("Run & machine", sub);
+  const root = h("div.stack"), readings = effectiveRunReadings(), used = effectiveRunUsage(readings), jobs = effectiveRunJobs(readings);
+  const liveMore = (liveTelemetry.length > 0 || liveHistory.length > 0) && (readings.length > (RUN.telemetry?.length ?? 0) || Boolean(readings._jobOffset)), sub = h("span", runSub(used, liveMore)), head = pageHead("Run & machine", sub);
   root.append(head);
   const warn = notices();
   if (warn) root.append(warn);
@@ -232,7 +236,7 @@ function viewRun() {
       { key: "step", label: "Step", render: row => row.step, value: row => row.step },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.count), value: row => row.count },
       { key: "mean", label: "Mean time", numeric: true, render: row => duration(row.mean), value: row => row.mean },
-      { key: "total", label: "Total time", numeric: true, render: row => h("span", { class: "step-total" }, h("span", { class: "step-bar", "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(2, row.total / totalStepSec * 100).toFixed(1)}%` } })), duration(row.total)), value: row => row.total },
+      { key: "total", label: "Total time", numeric: true, render: row => h("span.step-total", h("span", { class: "step-bar", "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(2, row.total / totalStepSec * 100).toFixed(1)}%` } })), duration(row.total)), value: row => row.total },
       { key: "cpu", label: "Processor time", numeric: true, render: row => (row.cpu ? duration(row.cpu) : "–"), value: row => row.cpu },
       { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory * 1048576 / 1e9)} GB` : "–"), value: row => row.memory },
     ], steps, { initial: { key: "total", descending: true }, limit: 30, label: "Time by step", id: "steps-table" })));
@@ -309,8 +313,8 @@ function runFacts() {
     ["Aligner", RUN.aligner], ["Calling", META.calling ? `gap ${META.calling.gap} bp, merge ${META.calling.merge_gap} bp, E-value cutoff α = ${META.calling.alpha ?? "–"}` : ""],
     ...Object.entries(META.versions ?? {}),
   ];
-  const list = h("dl", { class: "pairs" });
-  for (const [name, value] of rows) if (value !== undefined && value !== "" && value !== null) list.append(h("div", null, h("dt", null, name), h("dd", null, String(value))));
+  const list = h("dl.pairs");
+  for (const [name, value] of rows) if (value !== undefined && value !== "" && value !== null) list.append(h("div", h("dt", name), h("dd", String(value))));
   return block("Settings and versions", { id: "settings" }, list);
 }
 
@@ -431,7 +435,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
         }
       }
     });
-    legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => { const item = h("span", null, h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind); return h("li", null, JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item); }));
+    legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => { const item = h("span", h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind); return h("li", JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item); }));
   };
 
   // each processor thread over time, on a canvas because there can be thousands of cells
@@ -531,7 +535,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
 
 // The same charts as tables, in a few steps of time, for those who cannot read the charts
 function foldedTables(getR, getJ) {
-  const box = h("div", { class: "folds" }), fn = v => (typeof v === "function" ? v() : v);
+  const box = h("div.folds"), fn = v => (typeof v === "function" ? v() : v);
   const foldT = (title, build) => fold(title, () => tableFrom(build()), { id: title });
   box.append(foldT("Machine usage table", () => {
     const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps)), st = runStartEpoch(r);

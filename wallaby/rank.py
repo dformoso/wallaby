@@ -406,71 +406,70 @@ def locus_max_dmatch(members, donor_chrom=None):
 
 
 def donor_span_for(transfer, members, contig_name, contig_len=0):
-    """Per-contig donor span `[lo, hi]` for `contig_name`, preventing multi-contig min/max overflow."""
+    """Per-contig donor span `[lo, hi]` for `contig_name`, resolving each member locus independently."""
     if not contig_name:
         d = transfer.get("donor")
         return list(d) if isinstance(d, (list, tuple)) and len(d) == 2 else [0, 0]
+
+    def _fits(a, b):
+        return a > 0 and b >= a and (contig_len <= 0 or b <= contig_len)
+
     lo_hi = []
-    # 1. Persisted per-contig donor_spans from loci.summarize()
+    fallback_lo_hi = []
     for loc in members:
         ds = loc.get("donor_spans")
         if isinstance(ds, dict) and contig_name in ds:
             sp = ds[contig_name]
-            if isinstance(sp, (list, tuple)) and len(sp) == 2:
+            if isinstance(sp, (list, tuple)) and len(sp) == 2 and _fits(int(sp[0]), int(sp[1])):
                 lo_hi.extend((int(sp[0]), int(sp[1])))
-    if lo_hi:
-        return [min(lo_hi), max(lo_hi)]
-    # 2. Exact donor parts from `detail` matching `contig_name` (or single-donor loci)
-    det_coords = []
-    for loc in members:
-        rows = loc.get("detail")
-        if not (isinstance(rows, (list, tuple)) and rows):
-            continue
-        single_donor = len(loc.get("viruses") or {}) <= 1
-        for row in rows:
-            try:
-                _, _, far, _ = read_row(row)
-            except (ValueError, TypeError):
                 continue
-            for st in far:
-                if not isinstance(st, (list, tuple)) or len(st) not in (5, 6):
-                    continue
-                if len(st) == 6:
-                    if st[5] != contig_name:
-                        continue
-                elif not single_donor and next(iter(loc.get("viruses") or ()), None) != contig_name:
-                    continue
-                if isinstance(st[0], (int, float)) and isinstance(st[1], (int, float)):
-                    det_coords.extend((int(st[0]), int(st[1])))
-    if det_coords:
-        return [min(det_coords), max(det_coords)]
-    # 3. Locus spans fitting within contig_len (single-contig first; fallback to multi-contig when within contig_len)
-    for loc in members:
         v = loc.get("viruses") or {}
-        if len(v) == 1 and contig_name in v and isinstance(loc.get("donor"), (list, tuple)) and len(loc["donor"]) == 2:
-            sp = loc["donor"]
-            if contig_len <= 0 or (sp[1] <= contig_len and sp[0] <= sp[1]):
-                lo_hi.extend((int(sp[0]), int(sp[1])))
-    if lo_hi:
-        return [min(lo_hi), max(lo_hi)]
-    # 4. Legacy loci without `donor_spans`/`detail` whose `donor` span fits inside `contig_len`
-    for loc in members:
+        top_v = (next(iter(v), None) if len(v) == 1 else None) if v else contig_name
+        rows = loc.get("detail")
+        if isinstance(rows, (list, tuple)) and rows:
+            loc_coords = []
+            for row in rows:
+                try:
+                    _, _, far, _ = read_row(row)
+                except (ValueError, TypeError):
+                    continue
+                for st in far:
+                    if not isinstance(st, (list, tuple)) or len(st) not in (5, 6):
+                        continue
+                    if len(st) == 6:
+                        if st[5] != contig_name:
+                            continue
+                    elif top_v != contig_name:
+                        continue
+                    if isinstance(st[0], (int, float)) and isinstance(st[1], (int, float)):
+                        a, b = int(st[0]), int(st[1])
+                        if _fits(a, b):
+                            loc_coords.extend((a, b))
+            if loc_coords:
+                lo_hi.extend((min(loc_coords), max(loc_coords)))
+                continue
         sp = loc.get("donor")
-        if isinstance(sp, (list, tuple)) and len(sp) == 2 and sp[0] > 0 and sp[1] >= sp[0]:
-            if contig_len <= 0 or sp[1] <= contig_len:
+        if isinstance(sp, (list, tuple)) and len(sp) == 2 and _fits(int(sp[0]), int(sp[1])):
+            if len(v) == 1 and contig_name in v:
                 lo_hi.extend((int(sp[0]), int(sp[1])))
+            elif not v or contig_name in v:
+                fallback_lo_hi.extend((int(sp[0]), int(sp[1])))
     if lo_hi:
         return [min(lo_hi), max(lo_hi)]
-    # 5. Breakpoint / join coordinates on `contig_name` (only when locus spans overflowed `contig_len`)
+    if fallback_lo_hi:
+        return [min(fallback_lo_hi), max(fallback_lo_hi)]
     bp_coords = [
         int(j["donor"]) for j in (transfer.get("joins") or ())
         if isinstance(j, dict) and (j.get("donor_chrom") or transfer.get("virus")) == contig_name
         and isinstance(j.get("donor"), (int, float)) and not isinstance(j.get("donor"), bool)
+        and _fits(int(j["donor"]), int(j["donor"]))
     ]
     if bp_coords:
         return [min(bp_coords), max(bp_coords)]
     d = transfer.get("donor")
-    return list(d) if isinstance(d, (list, tuple)) and len(d) == 2 else [0, 0]
+    if isinstance(d, (list, tuple)) and len(d) == 2 and _fits(int(d[0]), int(d[1])):
+        return [int(d[0]), int(d[1])]
+    return [0, 0]
 
 
 def has_gen_masked_patch(joins, start, stop, ep, mol_clip_frac=0.0, both_flanks_2=False, canonical_scar=False):
@@ -506,10 +505,6 @@ def _is_control_sample_meta(sample):
         return True
     text = f"{sample.get('study_title') or ''} {sample.get('sample_title') or ''} {sample.get('tissue') or ''} {sample.get('cell_line') or ''} {sample.get('notes') or ''}"
     return bool(_CELL_LINE_RE.search(text))
-
-
-def _study_key_for(sname, sample_studies=None):
-    return (sample_studies or {}).get(sname) or sname
 
 
 def _donor_weak_info(members, contig_name, strong, screen_weak=None, ep=0, exempt=False):
@@ -568,7 +563,7 @@ def _donor_absent_v4(members, contig_name, strong, calling):
 
 def _origin_tag_of(transfer, contig, contig_kind, sample_meta=None, strong=None, screen_weak=None):
     """Exact 7-class priority donor-origin metadata (tooltip & CSV only; non-blocking)."""
-    if transfer.get("lab_tool_risk"):
+    if transfer.get("lab_tool_risk") or transfer.get("is_vector"):
         return "lab_tool"
     cname = transfer.get("virus") or ""
     clabel = (contig or {}).get("label") or ""
@@ -883,7 +878,7 @@ def _is_sample_index_hopped(sname, point, frags, chrom, default_donor, calling, 
 def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, contig=None,
                is_assembled=False, contig_unverified=False, lr_rep=False, lr_1mol=False,
                saved_dedup=None, was_clipped_mates=False, study_joins=None, sample_studies=None,
-               sample_meta=None, chrom="", default_donor=""):
+               sample_meta=None, chrom="", default_donor="", strong=None, screen_weak=None):
     """One row for each sample that has loci in a transfer, with the MECE 5-tier classification of its own evidence."""
     rows = {}
     for locus in members:
@@ -929,25 +924,52 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         sample_lr_rep = bool(lr_rep and (single_sample or any(locus.get("long_reads") for locus in sample_loci)))
         sample_lr_1mol = bool(lr_1mol and not sample_hopped and (single_sample or any(locus.get("long_reads") for locus in sample_loci)))
         sample_bf2 = has_both_flanks(points, sample_start, sample_stop, min_split=2)
-        sample_fp = fingerprint_transfer({"virus": (contig or {}).get("name") or (point or {}).get("donor_chrom") or "", "breakpoint": point, "joins": points}, contig) if (contig and sample_bf2) else None
+        s_contig = default_donor or (contig or {}).get("name") or (point or {}).get("donor_chrom") or ""
+        sample_fp = fingerprint_transfer({"virus": s_contig, "breakpoint": point, "joins": points}, contig) if (contig and sample_bf2) else None
         sample_canon = has_canonical_scar(points, sample_start, sample_stop, contig=contig, fp=sample_fp, min_split=2) if sample_bf2 else False
         sample_masked = is_masked_patch(points, sample_start, sample_stop, row["discordant"])
         sample_low_uniq = bool(row["fragments"] and unique < 0.5 * row["fragments"])
+        s_checked = real_pairs(sample_loci)
+        s_ep = row["discordant"] if s_checked["pairs"] is None else min(s_checked["pairs"], row["discordant"])
         s_km, s_nm, s_has_m = clipped_mol_counts(sample_loci)
+        s_clip_frac = (s_km / s_nm) if s_has_m and s_nm > 0 else 0.0
         if s_has_m:
-            sample_clipped = bool(not (sample_lr_rep or sample_canon) and s_nm >= 3 and (s_km / s_nm) >= 0.55 and binom_sf(s_km, s_nm, 0.20) < 0.01)
+            sample_clipped = bool(not (sample_lr_rep or sample_canon) and s_nm >= 3 and s_clip_frac >= 0.55 and binom_sf(s_km, s_nm, 0.20) < 0.01)
         else:
             sample_has_clip = any(each.get("clipped_stats") or each.get("clipped_mates") for each in sample_loci)
             sample_clipped = bool(not resolved(point) and (clipped_island(sample_loci) if sample_has_clip else was_clipped_mates))
+        sample_gen_masked = has_gen_masked_patch(
+            points, sample_start, sample_stop, s_ep,
+            mol_clip_frac=s_clip_frac, both_flanks_2=sample_bf2, canonical_scar=sample_canon,
+        )
+        s_clen = int((contig or {}).get("length") or 0)
+        s_span = donor_span_for({"donor": None, "joins": points, "virus": s_contig}, sample_loci, s_contig, s_clen)
+        s_dspan = max(0, s_span[1] - s_span[0] + 1) if (len(s_span) == 2 and s_span[1] >= s_span[0] and s_span[0] > 0) else 0
+        s_max_dm, s_has_dm = locus_max_dmatch(sample_loci, donor_chrom=(point or {}).get("donor_chrom") or s_contig)
+        if s_ep >= 1:
+            s_dspan_lim, s_dm_lim = 80, 60
+        else:
+            L_s = sample_read_len((sample_meta or {}).get(row["sample"]))
+            s_dspan_lim, s_dm_lim = min(80, L_s // 2), min(60, int(0.45 * L_s))
+        sample_short_donor_fp = bool(
+            not sample_bf2 and s_clen >= 500 and s_dspan > 0 and s_dspan < s_dspan_lim
+            and ((s_has_dm and s_max_dm < s_dm_lim) or (not s_has_dm and s_dspan > 1))
+        )
+        s_weak_exempt = bool(sample_bf2 or sample_canon or sample_lr_rep)
+        sample_donor_weak_only, _, _ = _donor_weak_info(sample_loci, s_contig, strong, screen_weak=screen_weak, ep=s_ep, exempt=s_weak_exempt)
         sample_absent = bool((row["sample"] in absent) and not (sample_lr_rep or sample_lr_1mol))
-        sample_blocked = bool(hard_blocked or sample_absent or sample_low_uniq or sample_clipped or sample_masked or sample_hopped)
+        sample_blocked = bool(
+            hard_blocked or sample_absent or sample_low_uniq or sample_clipped or sample_masked
+            or sample_gen_masked or sample_short_donor_fp or sample_donor_weak_only or sample_hopped
+        )
         sample_sig = True
         if noise:
-            row["log10_e"] = round(log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0))], noise["genome"], noise["reach"]), 1)
-            sample_sig = row["log10_e"] < math.log10(calling.alpha)
+            raw_sample_e = log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0))], noise["genome"], noise["reach"])
+            row["log10_e"] = round(raw_sample_e, 1)
+            sample_sig = raw_sample_e < math.log10(calling.alpha)
         row["tier"] = tier_of(
             point, row["discordant"], sample_bf2, calling,
-            pairs=real_pairs(sample_loci)["pairs"],
+            pairs=s_checked["pairs"],
             floor=True,
             canonical_scar=sample_canon,
             is_assembled=is_assembled,
@@ -1356,6 +1378,12 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     )
     if sample_reports:
         annotate_contamination(transfers, sample_reports, contigs or (), sample_meta=sample_meta)
+    for each in transfers:
+        joins = each.get("joins") or []
+        if joins and (each.get("breakpoint") or {}).get("donor") is None:
+            better = best_join(joins, calling)
+            if better is not None:
+                each["breakpoint"] = better
     ends = Counter((sample, (each["breakpoint"] or {}).get("donor_chrom"), (each["breakpoint"] or {}).get("donor"))
                    for each in transfers if resolved(each["breakpoint"]) for sample in each["samples"])
     # Track per-sample resolved joins per (study, instrument, donor_chrom, chr) for batch-scoped index-hopping veto
@@ -1623,6 +1651,8 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             sample_meta=sample_meta,
             chrom=transfer.get("chr") or "",
             default_donor=win_contig,
+            strong=strong,
+            screen_weak=screen_weak,
         )
         index_hop_veto = bool(transfer["by_sample"]) and all(row.get("index_hop_veto") for row in transfer["by_sample"])
         if index_hop_veto:

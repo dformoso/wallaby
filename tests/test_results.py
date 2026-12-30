@@ -780,3 +780,18 @@ def test_l2_3_adapter_quarantine_strips_pure_rescues_mixed_and_preserves_screen(
     results_mod.rerank(doc)
     assert doc["meta"]["adapter_filtered"]["transfers_suppressed"] == 1
     assert doc["meta"]["adapter_filtered"]["loci_suppressed"] == 1
+
+
+def test_l3_2_canonicalize_locus_remaps_donor_spans_with_offsets():
+    from wallaby import results as results_mod
+    loc = {
+        "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 100, "stop": 200,
+        "viruses": {"ALIAS_A": 4, "CANON": 2}, "virus": "ALIAS_A",
+        "donor": [10, 300],
+        "donor_spans": {"ALIAS_A": [10, 80], "CANON": [200, 300]},
+        "breakpoints": [],
+    }
+    out = results_mod._canonicalize_locus(loc, {"ALIAS_A": "CANON"}, {"ALIAS_A": 50})
+    assert out["virus"] == "CANON"
+    assert out["donor_spans"] == {"CANON": [60, 300]}
+

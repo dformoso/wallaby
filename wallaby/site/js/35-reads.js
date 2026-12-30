@@ -431,9 +431,9 @@ function stepRows(host, pickers) {
 // `whole`: every row that could be drawn, of which a long list draws the first; the heading says how many of how many, and how many pairs the rows are
 function groupHeading(group, whole) {
   const all = whole.filter(pair => pair.group === group.name), pairs = sum(all, "n"), drawn = group.rows.length, distinct = new Set(all.map(pair => pair.key)).size, copies = pairs - distinct; // opened copy rows still count as copies
-  return h("h3", { class: "rgroup" },
+  return h("h3.rgroup",
     tipOn(h("span", { class: "t tipq", tabindex: "0" }, group.title), [group.title, group.one]),
-    h("span", { class: "n" }, drawn < all.length ? `${number(drawn)} / ${number(all.length)}` : number(drawn)),
+    h("span.n", drawn < all.length ? `${number(drawn)} / ${number(all.length)}` : number(drawn)),
     copies > 0 ? tipOn(h("span", { class: "d tipq", tabindex: "0" }, `· ${plural(copies, "copy", "copies")}`), [`${plural(pairs, "pair")} · ${number(distinct)} distinct`, `${plural(copies, "identical copy", "identical copies")}`]) : null);
 }
 
@@ -497,7 +497,7 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
   const rowTip = (e, hit) => (hit ? segmentLines(hit, hit.pair, r) : pairBrief(e.pair, r)), rowOpts = { width: full, hitsOf: e => e.hits };
   for (const g of gps) { const svg = rOf(g.rows); gr.append(groupHeading(g, sW), svg); pks.push({ pick: pickRows(host, svg, g.rows, row, rowTip, rowOpts), count: g.rows.length }); }
   if (band?.open && weak.length) {
-    gr.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Weak reads"), "Ambiguous locus, <35 bp match, or outside join window"), h("span", { class: "n" }, weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
+    gr.append(h("h3.rgroup", tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Weak reads"), "Ambiguous locus, <35 bp match, or outside join window"), h("span.n", weak.length < band.rows ? `${number(weak.length)} / ${number(band.rows)}` : number(weak.length))));
     const svg = rOf(weak); gr.append(svg); pks.push({ pick: pickRows(host, svg, weak, row, rowTip, rowOpts), count: weak.length });
   }
   appendLongReads(gr, r, W, full); stepRows(gr, pks); host.append(gr);
@@ -530,7 +530,7 @@ function appendLongReads(graph, reads, width, full) {
     lrSvg.append(g);
   });
   const sumTxt = `median ${fmtBp(medIns)} insert · flanks ${fmtBp(medL)} / ${fmtBp(medR)}${nDx ? ` · ${number(nDx)} duplex` : ""}`;
-  graph.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Single-molecule long reads"), "Continuous host→donor→host spanning reads with mammalian 5mC CpG ticks"), h("span", { class: "n" }, `${number(list.length)} · ${sumTxt}`)), lrSvg);
+  graph.append(h("h3.rgroup", tipOn(h("span", { class: "t tipq", tabindex: "0" }, "Single-molecule long reads"), "Continuous host→donor→host spanning reads with mammalian 5mC CpG ticks"), h("span.n", `${number(list.length)} · ${sumTxt}`)), lrSvg);
 }
 // The ground that the rows lie on: a tint for each genome, and a line at each join
 function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
@@ -638,8 +638,8 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   host.replaceChildren();
   const ev = whole.flatMap(i => i.members ?? [i]), W = Math.max(280, Math.floor(host.clientWidth || 800)), own = genome === "human", fr = frameOf(r), pD = fr.joinDonor ?? r.donor, st = stretchesOf(r, genome, ev, pD), { row, bar } = rowHeight(pairs.length);
   if (!st.length) {
-    if (r.longReads?.length) { const g = h("div", { class: "rgraph pile" }); appendLongReads(g, r, W, W); host.append(g); return { hasHuman: true, hasDonor: true, hasJoin: false, hasMates: false, hasCutOther: false, hasRest: false, hasMate: false, tsd: null, joinDonor: pD }; }
-    host.append(h("p", { class: "note" }, "No reads on this genome."));
+    if (r.longReads?.length) { const g = h("div.rgraph.pile"); appendLongReads(g, r, W, W); host.append(g); return { hasHuman: true, hasDonor: true, hasJoin: false, hasMates: false, hasCutOther: false, hasRest: false, hasMate: false, tsd: null, joinDonor: pD }; }
+    host.append(h("p.note", "No reads on this genome."));
     return { empty: true };
   }
   const k = (W - 18 * (st.length - 1)) / sum(st, e => e.to - e.from + 1);
@@ -734,10 +734,10 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   }
   appendLongReads(gr, r, W, W); stepRows(gr, pks);
   const trk = genesUnder(st, genes, W, { own });
-  if (trk) gr.append(h("h3", { class: "rgroup" }, h("span", { class: "t" }, own ? "Genes" : `Genes of ${sD}`)), trk);
+  if (trk) gr.append(h("h3.rgroup", h("span.t", own ? "Genes" : `Genes of ${sD}`)), trk);
   host.append(gr);
   const away = ev.flatMap(pOf).filter(p => !st.some(e => p[1] >= e.from && p[0] <= e.to)).length;
-  if (away) host.append(h("p", { class: "note" }, `${plural(away, "match", "matches")} off-window on ${own ? r.chr : sD} `, tipQ("(in table)", "Switch to the Table tab to inspect matches outside the plotted window.")));
+  if (away) host.append(h("p.note", `${plural(away, "match", "matches")} off-window on ${own ? r.chr : sD} `, tipQ("(in table)", "Switch to the Table tab to inspect matches outside the plotted window.")));
   return { hasHuman: own || Boolean(r.longReads?.length), hasDonor: !own || Boolean(r.longReads?.length), hasJoin: mks.length > 0, hasMates, hasCutOther, hasRest, hasMate, tsd: drawnTsd, joinDonor: pD };
 }
 // On which side of a donor match the read goes on into human, as the donor's own bases run
@@ -788,7 +788,7 @@ function pairTable(reads, pairs) {
     return "–";
   };
   return sortableTable([
-    { key: "name", label: "Read pair", render: pair => h("span", { class: "mono" }, pair.name), value: pair => pair.name },
+    { key: "name", label: "Read pair", render: pair => h("span.mono", pair.name), value: pair => pair.name },
     { key: "kind", label: "Kind", render: pair => upper(GROUPS[pair.group].many), value: pair => Object.keys(GROUPS).indexOf(pair.group) },
     { key: "human", label: `Matches ${HOST()} at`, wrap: true, render: pair => spans(pair.human, reads.chr), value: pair => pair.human[0]?.[0] ?? 0 },
     { key: "donor", label: hasContig ? "Matches donor at" : `Matches ${donorShortLabel(reads.best?.donor_chrom ?? reads.donor, 22)} at`, wrap: true, render: pair => spans(pair.donor), value: pair => pair.donor[0]?.[0] ?? 0 },
@@ -823,7 +823,7 @@ function drawSketch(host, r) {
     if (!dn) svg.append(s("line", { x1: rt ? h0 - 60 * k : h1, x2: rt ? h0 : h1 + 60 * k, y1: y, y2: y, class: "rest", "stroke-width": 5 }));
     readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fl(!rt), hollow: pair, bases: pair || !hR ? 0 : hu[1] - hu[0] });
     if (dn) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fl(!rt), hollow: pair, bases: pair || !hR ? 0 : dn[1] - dn[0] });
-    gr.append(h("h3", { class: "rgroup" }, tipOn(h("span", { class: "t tipq", tabindex: "0" }, title), [title, words]), h("span", { class: "n" }, number(n))), svg);
+    gr.append(h("h3.rgroup", tipOn(h("span", { class: "t tipq", tabindex: "0" }, title), [title, words]), h("span.n", number(n))), svg);
   }
   host.append(gr);
   return { hasHuman: true, hasDonor: rows.some(q => q.donor), hasMates: Boolean(r.hybrid), hasRest: rows.some(q => !q.donor), hasHollow: Boolean(r.hybrid), hasJoin: [fr.left, fr.right].some(e => e && e.state !== "near"), pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd, terms: lo.terms, joinDonor: fr.joinDonor ?? r.donor };

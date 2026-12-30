@@ -127,7 +127,7 @@ function askOf(filter) {
   const f = tidy(filter);
   return { ...f, donor: f.donor.map(donorKey) };
 }
-const scopeOf = f => (V4_SCHEMA ? { disp: f.disp, ev: f.ev } : { tier: f.tier });
+const scopeOf = f => { const t = tidy(f); return V4_SCHEMA ? { disp: t.disp, ev: t.ev } : { tier: t.tier }; };
 const sameFilter = (a, b) => address("", askOf(a)) === address("", askOf(b));
 const listHref = filter => address("insertions", askOf(filter));
 const placesHref = filter => address("places", askOf({ ...filter, tier: "", disp: "", ev: "", reason: "" }));
@@ -228,7 +228,7 @@ function tierWords(filter) {
   if (V4_SCHEMA) {
     if (!GRADED) return "";
     const ds = dispOf(filter), es = evOf(filter);
-    const dTxt = !ds ? "all outcomes" : ds.length === 1 ? (DISP_DEF[ds[0]]?.[1] ?? ds[0]) : listOf(ds.map(d => DISP_DEF[d]?.[0] ?? d));
+    const dTxt = !ds ? "all outcomes" : ds.length === 1 ? (DISP_DEF[ds[0]]?.[0] ?? ds[0]) : listOf(ds.map(d => DISP_DEF[d]?.[0] ?? d));
     if (!es) return dTxt;
     if (ds?.length === 1 && ds[0] === "pass" && es.length === 2 && es[0] === "P1" && es[1] === "P2") return "Confirmatory (Pass · P1–2)";
     return `${dTxt} · ${es.join(",")}`;
@@ -349,7 +349,7 @@ function waysOut(filter, fixed = {}) {
   const loose = conditions(f).filter(({ field }) => !(field in fixed));
   if (V4_SCHEMA) {
     const ds = dispOf(f);
-    if (ds) for (const d of DISP_ORDER) if (!ds.includes(d)) put({ ...f, disp: d, ev: "all", reason: "" }, n => `${number(n)} ${DISP_DEF[d][1]}`);
+    if (ds) for (const d of DISP_ORDER) if (!ds.includes(d)) put({ ...f, disp: d, ev: "all", reason: "" }, n => `${number(n)} ${DISP_DEF[d][0]}`);
     if (f.ev !== "all") put({ ...f, ev: "all" }, n => `${number(n)} at any grade (P1–P4)`);
     if (ways.length) return ways;
   } else {

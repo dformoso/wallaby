@@ -90,7 +90,7 @@ function attachMarks(svg, marks, { ring = 5, filter = null, tipFor = insertionTi
 
 function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   host.replaceChildren();
-  if (!CHROM.size) { host.append(h("p", { class: "muted" }, "Chromosome lengths unavailable.")); return; }
+  if (!CHROM.size) { host.append(h("p.muted", "Chromosome lengths unavailable.")); return; }
   const placed = transfers.filter(transfer => CHROM.has(transfer.chr));
   const placedIds = new Set(placed.map(transfer => transfer.id));
   const activeSpots = (DOC?.hotspots ?? []).filter(spot => {
@@ -148,7 +148,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     const canon = [...CHROM.keys()].filter(name => CANON_CHR.test(name));
     const names = dense && CHROM.size > 28 && canon.length ? canon : [...CHROM.keys()].filter(name => CHROM.get(name).length > 1e6 || placed.some(transfer => transfer.chr === name));
     const row = 21, label = 36, longest = top(names.map(name => CHROM.get(name).length)), scale = (width - label - 10) / longest, height = names.length * row + 10;
-    svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
+    svg = chartSvg(width, height, { tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     names.forEach((name, at) => {
       const y = 6 + at * row, base = y + 16, chromosome = CHROM.get(name);
       svg.append(
@@ -192,7 +192,7 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
     }
   } else {
     const left = 8, right = 8, height = narrow ? 124 : 138, base = height - 30, scale = (width - left - right) / GENOME, room = base - 28;
-    svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
+    svg = chartSvg(width, height, { tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     for (const [name, chromosome] of CHROM) {
       const x = left + chromosome.offset * scale, wide = chromosome.length * scale;
       svg.append(wireChr(s("rect", { x: x + 0.5, y: base, width: Math.max(1, wide - 1), height: 8, rx: 2, fill: chromosome.index % 2 ? "var(--line-2)" : "var(--quiet)", class: "chr-hit", "data-chr": name }), name));
@@ -232,14 +232,14 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   }
   host.append(svg);
   if (!dense) attachMarks(svg, marks, { filter });
-  if (off) host.append(h("p", { class: "note" }, tipQ(`${plural(off, "insertion")} off map`, "On reference contigs not drawn here; see Table view.")));
+  if (off) host.append(h("p.note", tipQ(`${plural(off, "insertion")} off map`, "On reference contigs not drawn here; see Table view.")));
 }
 const ariaOf = (placed, off) => `${plural(placed.length, "insertion")} on chromosomes${off ? `, ${off} off map` : ""}. Color: evidence tier; height: samples; shaded: 50 kb hotspots. Click a chromosome to filter; arrow keys step, Enter opens.`;
 
 function genomeChart(transfers, filter = null) {
   const modes = [["band", "Single row"], ["tracks", "Per chr"]];
   const holder = chart("genome", "Where they lie", {
-    legend: levelLegend(h("span", null, "height = samples"), h("span", null, h("i", { class: "sw hotspot-sw" }), "50 kb hotspot")),
+    legend: levelLegend(h("span", "height = samples"), h("span", h("i.sw.hotspot-sw"), "50 kb hotspot")),
     draw: host => genomeStrip(host, transfers, genomeMode, { filter }),
     table: () => ({
       head: ["Place", "Donor", "Gene", "Evidence", "Samples", "Read pairs"],
@@ -266,8 +266,8 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   if (fit) size = clamp(Math.floor((widthOf(host) - left - rightPad - 4) / Math.max(1, cols.length)) - 3, 12, 24);
   const step = size + 3, maxR = Math.max(1, Math.floor((32000 - headRoom - 8) / step)), shownRows = rows.slice(0, maxR);
   const width = left + cols.length * step + rightPad, height = headRoom + shownRows.length * step + 8;
-  const holder = h("div", { class: "matrixwrap" });
-  const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "group", tabindex: "0", style: { width: `${width}px`, maxWidth: "none" }, "aria-label": ariaLabel });
+  const holder = h("div.matrixwrap");
+  const svg = chartSvg(width, height, { role: "group", tabindex: "0", style: { width: `${width}px`, maxWidth: "none" }, "aria-label": ariaLabel });
   const defs = svg.appendChild(s("defs"));
   defs.append(s("pattern", { id: "empty-cell", x: left, y: headRoom, width: step, height: step, patternUnits: "userSpaceOnUse" }, s("circle", { cx: step / 2 - 1.5, cy: step / 2 - 1.5, r: 1.2, fill: "var(--line-2)" })));
   svg.append(s("rect", { x: left, y: headRoom, width: cols.length * step, height: shownRows.length * step, fill: "url(#empty-cell)" }));
@@ -326,8 +326,8 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   svg.addEventListener("blur", () => mark(null));
   holder.append(svg);
   host.append(holder);
-  if (shownRows.length < rows.length) host.append(h("p", { class: "note" }, `Showing ${number(shownRows.length)} of ${number(rows.length)} rows.`));
-  if (width > widthOf(host)) host.append(h("p", { class: "note" }, "Scroll →"));
+  if (shownRows.length < rows.length) host.append(h("p.note", `Showing ${number(shownRows.length)} of ${number(rows.length)} rows.`));
+  if (width > widthOf(host)) host.append(h("p.note", "Scroll →"));
 }
 
 // ---------- The samples side by side: reads and how much of them reach the donor ----------
@@ -336,7 +336,7 @@ function qcStrip(host, samples) {
   host.replaceChildren();
   const width = widthOf(host), left = 2, right = 2, count = samples.length, panelHeight = 80, gap = 26;
   const height = 2 * panelHeight + gap + 28;
-  const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
+  const svg = chartSvg(width, height, { role: "img",
     "aria-label": `Read pairs sequenced and donor read share for ${plural(count, "sample")}. See Table view for numbers.` });
   const column = (width - left - right) / Math.max(1, count), barWidth = clamp(column * 0.68, 3, 22);
   const reads = samples.map(sample => sample.sequenced), shares = samples.map(sample => sample.viral_fraction);

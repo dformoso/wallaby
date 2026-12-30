@@ -277,3 +277,34 @@ def test_l2_4_cigar_i_flank_excludes_softclips_and_neg_ctrl_includes_all_archaea
     ):
         assert _is_lr_neg_ctrl_target(tgt) is True, tgt
     assert _is_lr_neg_ctrl_target("V5|K03455.1|HIV-1") is False
+
+
+def test_l3_1_cached_mmi_and_cli_forwards_platform(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from wallaby import cli, longread
+
+    ref = tmp_path / "hg38.fa"
+    ref.write_text(">chr1\nACGT\n", encoding="utf-8")
+    _, mm_fa = build_align_cmd("reads.sra", ref, platform="hifi", threads=4)
+    assert str(ref) in mm_fa and "map-hifi" in mm_fa
+    hifi_mmi = tmp_path / "hg38.hifi.mmi"
+    hifi_mmi.write_bytes(b"MMI")
+    _, mm_idx = build_align_cmd("reads.sra", ref, platform="hifi", threads=4)
+    assert str(hifi_mmi) in mm_idx and str(ref) not in mm_idx
+
+    captured = {}
+    def fake_call(bam_path, **kwargs):
+        captured["bam_path"] = bam_path
+        captured.update(kwargs)
+        return {"calls": [], "regions": []}
+
+    monkeypatch.setattr(longread, "call_insertions_from_bam", fake_call)
+    out_json = tmp_path / "lr.json"
+    args = SimpleNamespace(
+        input=str(tmp_path / "in.bam"), align=False, platform="hifi", recipient=str(ref),
+        min_insert_bp=50, min_flank_bp=200, min_mapq=20, min_q=20.0, cpg_islands=None,
+        hic_json=None, sample="S_HIFI", mmseqs_db=None, threads=4, roi_bam=None, out=str(out_json),
+    )
+    assert cli.command_longread_scan(args) == 0
+    assert captured["platform"] == "hifi"
+

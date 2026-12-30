@@ -2,68 +2,63 @@
 // Every field of the document may be missing (an older run, a run in progress): what is missing shows as nothing.
 // Nothing here changes a finding: tiers, ranks, joins and counts are the engine's own. Which rows a list holds is in 11-filter.
 
-const LABELS = { 1: "Tier 1 · Complete", 2: "Tier 2 · Strong", 3: "Tier 3 · Moderate", 4: "Tier 4 · Low", 5: "Tier 5 · Blocked" };
+const LABELS = TIER_LABELS;
+const EV_ORDER = ["P1", "P2", "P3", "P4"], EV_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
+const EV_DEF = {
+  P1: ["P1 · Complete", "Both ends + TE scar/NHEJ, or ≥2 spanning long reads"],
+  P2: ["P2 · Strong", "Both ends, ≥5 frags + ≥2 pairs, or 1 HiFi/duplex read"],
+  P3: ["P3 · Moderate", "≥3 frags (≥2 split), 2 split + 1 pair, ≥5 pairs, or verified contig"],
+  P4: ["P4 · Low", "Below proof floor (<35 bp reach or <5 pairs)"],
+};
 const DEFAULT_TIERS = [
-  { tier: 1, label: LABELS[1], rule: "Both ends + TE scar/NHEJ, or ≥2 LR" },
-  { tier: 2, label: LABELS[2], rule: "Both ends, ≥5f+≥2p, or 1-mol LR" },
-  { tier: 3, label: LABELS[3], rule: "≥3f (≥2 split), 2s+1p, ≥5p, or asm" },
-  { tier: 4, label: LABELS[4], rule: "Clean sparse P4 or E≥α" },
+  { tier: 1, label: LABELS[1], rule: EV_DEF.P1[1] },
+  { tier: 2, label: LABELS[2], rule: EV_DEF.P2[1] },
+  { tier: 3, label: LABELS[3], rule: EV_DEF.P3[1] },
+  { tier: 4, label: LABELS[4], rule: "Clean sparse P4 or random chance (E≥α)" },
   { tier: 5, label: LABELS[5], rule: "Ambiguous, compartment, control, or artifact" },
 ];
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
 const STAGES = ["queued", "waiting", "reading", "scanning", "archiving", "aligning", "evidence", "done"];
-const KIND_NAMES = {
-  foreign_euk_te: "Foreign eukaryotic TEs", bacterial_mge: "Bacterial MGEs", euk_microbe_diet: "Microbes, fungi & diet",
-  virus: "Viruses & phages", human_te_control: "Human TE controls", negative_control: "Negative controls",
-  bacterial_te: "Bacterial-only TEs", shared_te: "Shared TEs", transposon: "Transposons", vector: "Lab vectors", control: "Negative controls", donor: "Other sequences",
+const KIND_ROWS = {
+  foreign_euk_te: ["Foreign eukaryotic TEs", "foreign eukaryotic TE", "Non-mammalian eukaryotic transposons (Dfam 4.0 curated)"],
+  bacterial_mge: ["Bacterial MGEs", "bacterial MGE", "Bacterial insertion sequences, transposons & ICEs"],
+  euk_microbe_diet: ["Microbes, fungi & diet", "microbe / diet DNA", "Commensal fungi, gut parasites, protozoa, dietary & vector DNA"],
+  virus: ["Viruses & phages", "virus / phage", "Human viruses & bacteriophages (RefSeq Viral)"],
+  human_te_control: ["Human TE controls", "human TE control", "Endogenous human L1HS/AluY/SVA/HERV-K positive-control comparator"],
+  negative_control: ["Negative controls", "negative control", "Extremophile archaea, synthetic decoys & lab vectors (FP baseline)"],
+  bacterial_te: ["Bacterial-only TEs", "bacterial-only TE", "Transposons found only in bacteria"],
+  shared_te: ["Shared TEs", "shared bacterial/human TE", "Transposons shared between bacteria & humans"],
+  transposon: ["Transposons", "transposon", "Mobile DNA elements"],
+  vector: ["Lab vectors", "lab vector", "Cloning vectors, primers & adapters (decoy sink)"],
+  control: ["Negative controls", "negative control", "Non-human negative control elements"],
+  donor: ["Other sequences", "sequence", "Other donor sequences"],
 },
-  KIND_WORD = {
-    foreign_euk_te: "foreign eukaryotic TE", bacterial_mge: "bacterial MGE", euk_microbe_diet: "microbe / diet DNA",
-    virus: "virus / phage", human_te_control: "human TE control", negative_control: "negative control",
-    bacterial_te: "bacterial-only TE", shared_te: "shared bacterial/human TE", transposon: "transposon", vector: "lab vector", control: "negative control", donor: "sequence",
-  },
-  KIND_TIPS = {
-    bio: "Foreign biological donors (excludes human TE & negative controls)",
-    foreign_euk_te: "Non-mammalian eukaryotic transposons (Dfam 4.0 curated)",
-    bacterial_mge: "Bacterial insertion sequences, transposons & ICEs",
-    euk_microbe_diet: "Commensal fungi, gut parasites, protozoa, dietary & vector DNA",
-    virus: "Human viruses & bacteriophages (RefSeq Viral)",
-    human_te_control: "Endogenous human L1HS/AluY/SVA/HERV-K positive-control comparator",
-    negative_control: "Extremophile archaea, synthetic decoys & lab vectors (FP baseline)",
-    bacterial_te: "Transposons found only in bacteria", shared_te: "Transposons shared between bacteria & humans", transposon: "Mobile DNA elements", vector: "Cloning vectors, primers & adapters (decoy sink)", control: "Non-human negative control elements", donor: "Other donor sequences",
-  },
+  KIND_NAMES = Object.fromEntries(Object.entries(KIND_ROWS).map(([k, r]) => [k, r[0]])),
+  KIND_WORD = Object.fromEntries(Object.entries(KIND_ROWS).map(([k, r]) => [k, r[1]])),
+  KIND_TIPS = { bio: "Foreign biological donors (excludes human TE & negative controls)", ...Object.fromEntries(Object.entries(KIND_ROWS).map(([k, r]) => [k, r[2]])) },
   SG_TIPS = { cohort: "Primary human samples (excludes controls)", control_cell_line: "Lab cell lines — positive controls with known integrations (e.g. HeLa/HPV18, HEK293/HAdV-5, BC-3/KSHV)", control_primary: "Primary positive-control samples with known viral integrations (e.g. HIV-1, HBV, HPV16)", primary_blood: "Blood, PBMC, saliva or marrow", primary_solid: "Non-tumor solid tissue", primary_tumor: "Tumor tissue or blood malignancy" };
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
-const EV_ORDER = ["P1", "P2", "P3", "P4"];
-const EV_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
-const EV_DEF = {
-  P1: ["P1 · Complete", "Both ends + TE scar/NHEJ, or ≥2 LR"],
-  P2: ["P2 · Strong", "Both ends, ≥5f+≥2p, or 1-mol LR"],
-  P3: ["P3 · Moderate", "≥3f (≥2s), 2s+1p, ≥5p, or asm"],
-  P4: ["P4 · Low", "Below proof floor (<35 bp / <5p)"],
-};
 const DISP_ORDER = ["pass", "sub_threshold", "ambiguous", "compartment", "control", "artifact"];
 const DISP_DEF = {
-  pass: ["Pass", "Pass", "Proven P1–P3 nuclear integration"],
-  sub_threshold: ["Sub-thr", "Sub-threshold", "Clean, below calling threshold"],
-  ambiguous: ["Ambig", "Ambiguous", "Short-read limit / donor absent"],
-  compartment: ["Compart", "Compartment", "chrM, NUMT, human TE, or unplaced"],
-  control: ["Control", "Control", "Decoy, lab vector, or kitome"],
-  artifact: ["Artifact", "Artifact", "Weak repeat, clipped, patch, or poly"],
+  pass: ["Pass", "Proven P1–P3 nuclear integration"],
+  sub_threshold: ["Sub-threshold", "Clean call below calling threshold"],
+  ambiguous: ["Ambiguous", "Short-read limit or donor absent"],
+  compartment: ["Compartment", "chrM, NUMT, human TE, or unplaced"],
+  control: ["Control", "Decoy, lab vector, or kitome"],
+  artifact: ["Artifact", "Weak donor, clipped, repeat patch, >20 bp MH, or repeat"],
 };
-const ORIGIN_LABEL = { lab_tool: "Lab tool", dietary_mt: "Dietary mt", viral_episome_risk: "Viral (episome)", viral_provirus: "Viral (provirus)", bacterial_mge: "Bacterial MGE", foreign_euk_te: "Foreign TE", other: "Other" };
+const ORIGIN_LABEL = { lab_tool: "Lab tool", dietary_mt: "Dietary mtDNA", viral_episome_risk: "Viral (high-copy / episome risk)", viral_provirus: "Viral (low-copy)", bacterial_mge: "Bacterial MGE", foreign_euk_te: "Foreign TE", other: "Other" };
 const REASON_LABEL = {
-  unproven_sparse: "Sparse P4", within_chance: "E≥α", near_overhang_28_34: "28–34 bp", short_mates: "Mates<30",
-  low_uniqueness: "Multi-map", short_donor_footprint: "Short donor", donor_absent: "Donor absent",
+  unproven_sparse: "Sparse P4", within_chance: "Random chance (E≥α)", near_overhang_28_34: "28–34 bp reach", short_mates: "Mates <30 bp",
+  low_uniqueness: "Multi-mapping", short_donor_footprint: "Short donor (<80 bp)", donor_absent: "Donor absent",
   germline_numt: "NUMT", unplaced_alt: "Unplaced", shared_te_inside: "Human TE", chrM_self: "chrM", chrEBV: "chrEBV", somatic_mtdna_transfer: "Somatic chrM",
-  lab_vector: "Vector", negative_control: "Neg ctrl", index_hop_veto: "Index-hop", kitome_demoted: "Kitome",
-  donor_weak_only: "Weak donor", short_overhang_sub28: "<28 bp", gen_masked_patch: "Patch", clipped_mates_any: "Clipped",
-  short_n_donor: "Short-N", cross_study_poly: "3+ studies", long_homology_cap: "MH>20", chimera_dup: "Chimera", contig_unverified: "Unver. asm",
+  lab_vector: "Vector", negative_control: "Neg. control", index_hop_veto: "Index-hop", kitome_demoted: "Kitome",
+  donor_weak_only: "Weak donor reads", short_overhang_sub28: "<28 bp reach", gen_masked_patch: "Host-repeat patch", clipped_mates_any: "Double-clipped",
+  short_n_donor: "Short/N-rich donor", cross_study_poly: "Cross-study repeat (≥3)", long_homology_cap: "Homology >20 bp", chimera_dup: "Chimera", contig_unverified: "Unverified contig",
 };
-const evTier = g => EV_RANK[g] || 0;
 let V4_SCHEMA = false;
 let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
 let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = [], DONOR_TOTAL = 0, DONOR_LIB_COUNTS = null; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row
@@ -408,58 +403,35 @@ function formatDepthX(s) {
 // The library calls some viruses by the name of their file. The page writes them as people do; the other name stays in the results and the CSV, and addresses and searches understand both.
 // The same list is in report.py, for the plain-HTML answer.
 const VIRUS_NAMES = { hpv16: "HPV16", hpv18: "HPV18", hbv: "HBV", htlv1: "HTLV-1", ebv: "EBV", kshv: "KSHV", hhv6a: "HHV-6A", hhv6b: "HHV-6B", mcpyv: "MCPyV", sv40: "SV40", aav2: "AAV2", hadv5: "HAdV-5", hpv31: "HPV31", hpv33: "HPV33", hpv45: "HPV45", hpv52: "HPV52", hpv58: "HPV58", bkpyv: "BKPyV", jcpyv: "JCPyV", b19v: "B19V", phage_lambda: "Phage λ", phage_mu: "Phage Mu", phage_p1: "Phage P1", crassphage: "crAssphage" };
+const _TN3 = "Tn3-family transposon ", _CTN = "conjugative transposon ";
 const COMMON_NAMES = {
-  hpv16: "Human papillomavirus 16 (HPV16)",
-  hpv18: "Human papillomavirus 18 (HPV18)",
-  hbv: "Hepatitis B virus (HBV)",
-  htlv1: "Human T-lymphotropic virus 1 (HTLV-1)",
+  ...Object.fromEntries([16, 18, 31, 33, 45, 52, 58].map(n => [`hpv${n}`, `Human papillomavirus ${n} (HPV${n})`])),
+  ...Object.fromEntries(["A", "B"].map(s => [`hhv6${s.toLowerCase()}`, `Human betaherpesvirus 6${s} (HHV-6${s})`])),
+  hbv: "Hepatitis B virus (HBV)", htlv1: "Human T-lymphotropic virus 1 (HTLV-1)",
   ebv: "Epstein-Barr virus / Human gammaherpesvirus 4 (EBV)",
   kshv: "Kaposi's sarcoma-associated herpesvirus / HHV-8 (KSHV)",
-  hhv6a: "Human betaherpesvirus 6A (HHV-6A)",
-  hhv6b: "Human betaherpesvirus 6B (HHV-6B)",
-  mcpyv: "Merkel cell polyomavirus (MCPyV)",
-  sv40: "Simian virus 40 (SV40)",
-  aav2: "Adeno-associated virus 2 (AAV2)",
-  hadv5: "Human adenovirus 5 (HAdV-5)",
+  mcpyv: "Merkel cell polyomavirus (MCPyV)", sv40: "Simian virus 40 (SV40)",
+  aav2: "Adeno-associated virus 2 (AAV2)", hadv5: "Human adenovirus 5 (HAdV-5)",
   hiv1: "Human immunodeficiency virus 1 (HIV-1)",
-  "HIV-1": "Human immunodeficiency virus 1 (HIV-1)",
-  hpv31: "Human papillomavirus 31 (HPV31)",
-  hpv33: "Human papillomavirus 33 (HPV33)",
-  hpv45: "Human papillomavirus 45 (HPV45)",
-  hpv52: "Human papillomavirus 52 (HPV52)",
-  hpv58: "Human papillomavirus 58 (HPV58)",
-  bkpyv: "BK polyomavirus (BKPyV)",
-  jcpyv: "JC polyomavirus (JCPyV)",
-  b19v: "Human parvovirus B19 (B19V)",
-  phage_mu: "Enterobacteria phage Mu (transposable phage)",
-  phage_p1: "Enterobacteria phage P1",
-  phage_lambda: "Enterobacteria phage lambda",
-  crassphage: "Carjivirus communis (crAssphage)",
-  CTnDOT: "Bacteroides conjugative transposon CTnDOT",
-  Tn916: "Enterococcus conjugative transposon Tn916",
-  Tn1546: "Enterococcus Tn3-family transposon Tn1546 (vanA)",
-  Tn5397: "Clostridioides difficile conjugative transposon Tn5397",
-  Tn551: "Staphylococcus aureus Tn3-family transposon Tn551",
-  Tn554: "Staphylococcus aureus site-specific transposon Tn554",
-  Tn4401: "Klebsiella pneumoniae Tn3-family transposon Tn4401 (KPC)",
-  IS6110: "Mycobacterium tuberculosis IS3-family element IS6110",
-  "Ll.LtrB": "Lactococcus lactis Group II intron Ll.LtrB",
-  RmInt1: "Sinorhizobium meliloti Group II intron RmInt1",
+  bkpyv: "BK polyomavirus (BKPyV)", jcpyv: "JC polyomavirus (JCPyV)", b19v: "Human parvovirus B19 (B19V)",
+  phage_mu: "Enterobacteria phage Mu (transposable phage)", phage_p1: "Enterobacteria phage P1",
+  phage_lambda: "Enterobacteria phage lambda", crassphage: "Carjivirus communis (crAssphage)",
+  CTnDOT: `Bacteroides ${_CTN}CTnDOT`, Tn916: `Enterococcus ${_CTN}Tn916`,
+  Tn1546: `Enterococcus ${_TN3}Tn1546 (vanA)`, Tn5397: `Clostridioides difficile ${_CTN}Tn5397`,
+  Tn551: `Staphylococcus aureus ${_TN3}Tn551`, Tn554: "Staphylococcus aureus site-specific transposon Tn554",
+  Tn4401: `Klebsiella pneumoniae ${_TN3}Tn4401 (KPC)`, IS6110: "Mycobacterium tuberculosis IS3-family element IS6110",
+  "Ll.LtrB": "Lactococcus lactis Group II intron Ll.LtrB", RmInt1: "Sinorhizobium meliloti Group II intron RmInt1",
 };
 const normKey = s => String(s ?? "").toLowerCase().replace(/[\s_-]+/g, "");
 const COMMON_NORM = new Map(Object.entries(COMMON_NAMES).map(([k, v]) => [normKey(k), v]));
+const BLURB_HPV = "High-risk papillomavirus linked to cervical & oropharyngeal cancers", BLURB_HHV6 = "Human roseolovirus; can integrate into chromosome telomeres (iciHHV-6)";
 const DONOR_BLURBS = {
   kshv: "Oncogenic gammaherpesvirus causing Kaposi sarcoma & primary effusion lymphoma",
   hiv1: "Human lentivirus (retrovirus) integrating proviral DNA via LTRs (5 bp TSD)",
-  hpv16: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
+  hpv16: BLURB_HPV,
   hpv18: "High-risk papillomavirus linked to cervical cancer (integrated in HeLa)",
-  hpv31: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
-  hpv33: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
-  hpv45: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
-  hpv52: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
-  hpv58: "High-risk papillomavirus linked to cervical & oropharyngeal cancers",
-  hhv6a: "Human roseolovirus; can integrate into chromosome telomeres (iciHHV-6)",
-  hhv6b: "Human roseolovirus; can integrate into chromosome telomeres (iciHHV-6)",
+  hpv31: BLURB_HPV, hpv33: BLURB_HPV, hpv45: BLURB_HPV, hpv52: BLURB_HPV, hpv58: BLURB_HPV,
+  hhv6a: BLURB_HHV6, hhv6b: BLURB_HHV6,
   hadv5: "Respiratory DNA adenovirus; E1 region is integrated in HEK293 cell lines",
   ebv: "Human gammaherpesvirus causing mononucleosis; episomal in B-cell lines",
   hbv: "Hepatitis B DNA virus; integrates into hepatocyte genomes",
@@ -521,7 +493,7 @@ function donorNameList(names, max = 3) {
   const shown = uniq.slice(0, max), rest = uniq.slice(max);
   const parts = shown.flatMap((n, i) => [i ? ", " : "", tipOn(h("span", { class: "tipq", tabindex: "0" }, donorShortLabel(n, 20)), () => donorHoverLines(n))]);
   if (rest.length) parts.push(", ", tipOn(h("span", { class: "tipq", tabindex: "0" }, `+${number(rest.length)} more`), () => rest.map(donorCommonName)));
-  return h("span", null, parts);
+  return h("span", parts);
 }
 function chrHoverLines(chr) {
   if (!chr) return [];
@@ -538,7 +510,7 @@ function geneListTips(names, max = 3, filter = null) {
   const shown = uniq.slice(0, max), rest = uniq.slice(max), ask = filter ? askOf(filter) : null;
   const parts = shown.flatMap((g, i) => [i ? ", " : "", ask ? tipOn(h("a", { href: geneHref(g, ask) }, g), () => geneHoverLines(g)) : hTip(g, () => geneHoverLines(g, { link: false }))]);
   if (rest.length) parts.push(", ", hTip(`+${number(rest.length)} more`, () => rest.map(g => { const info = geneInfoOf(g); return info?.name ? `${g} — ${info.name}` : g; })));
-  return h("span", null, parts);
+  return h("span", parts);
 }
 const SHORT_DONOR_NAMES = {
   Sus_scrofa_mt: "Pig mtDNA", Bos_taurus_mt: "Cow mtDNA", Gallus_gallus_mt: "Chicken mtDNA",
@@ -648,30 +620,31 @@ function donorFamily(name) {
   if (c.kind === "control") return "Negative controls";
   return KIND_NAMES[c.kind] ?? upper(c.kind);
 }
-const GENE_FALLBACK = {
-  PCAT1: { name: "prostate cancer associated transcript 1", type: "RNA, long non-coding", location: "8q24.21", group: "MYC locus lncRNA; frequent HPV18 integration hotspot in HeLa" },
-  CASC19: { name: "cancer susceptibility 19", type: "RNA, long non-coding", location: "8q24.21", group: "MYC locus lncRNA; recurrent HPV18 integration site" },
-  CCAT1: { name: "colon cancer associated transcript 1", type: "RNA, long non-coding", location: "8q24.21" },
-  PVT1: { name: "Pvt1 oncogene", type: "RNA, long non-coding", location: "8q24.21" },
-  MYC: { name: "MYC proto-oncogene, bHLH transcription factor", type: "protein-coding gene", location: "8q24.21" },
-  POU5F1B: { name: "POU class 5 homeobox 1B", type: "protein-coding gene", location: "8q24.21" },
-  TERT: { name: "telomerase reverse transcriptase", type: "protein-coding gene", location: "5p15.33" },
-  KMT2B: { name: "lysine methyltransferase 2B", type: "protein-coding gene", location: "19q13.12" },
-  CCNE1: { name: "cyclin E1", type: "protein-coding gene", location: "19q12" },
-  TP53: { name: "tumor protein p53", type: "protein-coding gene", location: "17p13.1" },
-  TP63: { name: "tumor protein p63", type: "protein-coding gene", location: "3q28" },
-  ARID5B: { name: "AT-rich interaction domain 5B", type: "protein-coding gene", location: "10q21.2" },
-  FHIT: { name: "fragile histidine triad diadenosine triphosphatase", type: "protein-coding gene", location: "3p14.2" },
-  LRP1B: { name: "LDL receptor related protein 1B", type: "protein-coding gene", location: "2q22.1-q22.2" },
-  MACROD2: { name: "mono-ADP ribosylhydrolase 2", type: "protein-coding gene", location: "20p12.1" },
-  RAD51B: { name: "RAD51 paralog B", type: "protein-coding gene", location: "14q24.1" },
-  BACH2: { name: "BTB domain and CNC homolog 2", type: "protein-coding gene", location: "6q15" },
-  MKL2: { name: "myocardin related transcription factor B (MRTFB)", type: "protein-coding gene", location: "16p13.12" },
-  STAT5B: { name: "signal transducer and activator of transcription 5B", type: "protein-coding gene", location: "17q21.2" },
-  "TRBV6-1": { name: "T cell receptor beta variable 6-1", type: "T cell receptor gene", location: "7q34" },
-  EBF2: { name: "EBF transcription factor 2", type: "protein-coding gene", location: "8p21.2" },
-  SSX2IP: { name: "SSX family member 2 interacting protein", type: "protein-coding gene", location: "1p22.3" },
-};
+const _GT_PC = "protein-coding gene", _GT_LNC = "RNA, long non-coding";
+const GENE_FALLBACK = Object.fromEntries([
+  ["PCAT1", "prostate cancer associated transcript 1", _GT_LNC, "8q24.21", "MYC locus lncRNA; frequent HPV18 integration hotspot in HeLa"],
+  ["CASC19", "cancer susceptibility 19", _GT_LNC, "8q24.21", "MYC locus lncRNA; recurrent HPV18 integration site"],
+  ["CCAT1", "colon cancer associated transcript 1", _GT_LNC, "8q24.21"],
+  ["PVT1", "Pvt1 oncogene", _GT_LNC, "8q24.21"],
+  ["MYC", "MYC proto-oncogene, bHLH transcription factor", _GT_PC, "8q24.21"],
+  ["POU5F1B", "POU class 5 homeobox 1B", _GT_PC, "8q24.21"],
+  ["TERT", "telomerase reverse transcriptase", _GT_PC, "5p15.33"],
+  ["KMT2B", "lysine methyltransferase 2B", _GT_PC, "19q13.12"],
+  ["CCNE1", "cyclin E1", _GT_PC, "19q12"],
+  ["TP53", "tumor protein p53", _GT_PC, "17p13.1"],
+  ["TP63", "tumor protein p63", _GT_PC, "3q28"],
+  ["ARID5B", "AT-rich interaction domain 5B", _GT_PC, "10q21.2"],
+  ["FHIT", "fragile histidine triad diadenosine triphosphatase", _GT_PC, "3p14.2"],
+  ["LRP1B", "LDL receptor related protein 1B", _GT_PC, "2q22.1-q22.2"],
+  ["MACROD2", "mono-ADP ribosylhydrolase 2", _GT_PC, "20p12.1"],
+  ["RAD51B", "RAD51 paralog B", _GT_PC, "14q24.1"],
+  ["BACH2", "BTB domain and CNC homolog 2", _GT_PC, "6q15"],
+  ["MKL2", "myocardin related transcription factor B (MRTFB)", _GT_PC, "16p13.12"],
+  ["STAT5B", "signal transducer and activator of transcription 5B", _GT_PC, "17q21.2"],
+  ["TRBV6-1", "T cell receptor beta variable 6-1", "T cell receptor gene", "7q34"],
+  ["EBF2", "EBF transcription factor 2", _GT_PC, "8p21.2"],
+  ["SSX2IP", "SSX family member 2 interacting protein", _GT_PC, "1p22.3"],
+].map(([sym, name, type, location, group]) => [sym, group ? { name, type, location, group } : { name, type, location }]));
 function geneInfoOf(name) {
   const key = String(name ?? "").trim();
   if (!key) return null;
@@ -751,15 +724,13 @@ function buildContigs(doc) {
   const library = new Map((doc.library ?? []).map(each => [each.name, each])), screened = new Map((doc.screen?.donors ?? []).map(each => [each.name, each]));
   for (const each of [...(doc.library ?? []), ...(doc.screen?.donors ?? [])]) if (!seen.has(each.name)) { seen.add(each.name); listed.push(each); }
   if (listed.length !== 1) {
+    const mk = (name, label, kind, Description, Accession, ref) => ({ name, label, kind, length: ref?.length ?? 0, circular: Boolean(ref?.circular), info: { ...(ref?.info ?? {}), Description: ref?.info?.Description || Description, ...(Accession ? { Accession } : {}) } });
     const synthDonor = name => {
-      if (name === "assembled_unknown") return { name, label: "Unclassified contig", kind: "donor", length: 0, circular: false, info: { Description: "Ref-free assembled contig with no database hit" } };
-      if (name.startsWith("VIRAL|")) { const acc = name.slice(6); return { name, label: acc, kind: "virus", length: 0, circular: false, info: { Description: "Ref-free assembled contig (MMseqs2 viral RefSeq)", Accession: acc } }; }
-      if (name.startsWith("V5|")) { const id = name.slice(3), ref = library.get(id) ?? screened.get(id); return { name, label: ref?.label ? `${ref.label} (assembled)` : id, kind: ref?.kind ?? "donor", length: ref?.length ?? 0, circular: Boolean(ref?.circular), info: { ...(ref?.info ?? {}), Description: ref?.info?.Description || "Ref-free assembled contig (MMseqs2 screen_v5)" } }; }
-      if (name.startsWith("DFAM_EUK|")) { const id = name.slice(9); return { name, label: id, kind: "foreign_euk_te", length: 0, circular: false, info: { Description: "Dfam 4.0 non-mammalian eukaryotic TE (MMseqs2)", Accession: id } }; }
-      if (name.startsWith("V3|")) { const id = name.slice(3), ref = library.get(id) ?? screened.get(id); return { name, label: ref?.label ? `${ref.label} (assembled)` : id, kind: ref?.kind ?? "donor", length: ref?.length ?? 0, circular: Boolean(ref?.circular), info: { ...(ref?.info ?? {}), Description: ref?.info?.Description || "Ref-free assembled contig (MMseqs2 screen_v3)" } }; }
-      if (name.startsWith("V4ADDON|")) { const id = name.slice(8); return { name, label: id, kind: "donor", length: 0, circular: false, info: { Description: "Ref-free assembled contig (MMseqs2 add-on library)", Accession: id } }; }
-      if (name.startsWith("SENTINEL_")) { const bar = name.indexOf("|"), bucket = bar > 9 ? name.slice(9, bar) : "sentinel", acc = bar >= 0 ? name.slice(bar + 1) : name; return { name, label: `${bucket}: ${acc}`, kind: /fungi|parasite|protozoa|diet|vector/.test(bucket) ? "euk_microbe_diet" : "negative_control", length: 0, circular: false, info: { Description: `Ref-free assembled contig (MMseqs2 ${bucket} sentinel)`, Accession: acc } }; }
-      return { name, label: name, kind: "donor", length: 0, circular: false, info: { Description: "Add-on library donor sequence", Accession: name } };
+      if (name === "assembled_unknown") return mk(name, "Unclassified contig", "donor", "Ref-free assembled contig with no database hit");
+      if (name.startsWith("V5|") || name.startsWith("V3|")) { const id = name.slice(3), ref = library.get(id) ?? screened.get(id); return mk(name, ref?.label ? `${ref.label} (assembled)` : id, ref?.kind ?? "donor", `Ref-free assembled contig (MMseqs2 screen_${name[1] === "5" ? "v5" : "v3"})`, "", ref); }
+      for (const [pf, k, d] of [["VIRAL|", "virus", "Ref-free assembled contig (MMseqs2 viral RefSeq)"], ["DFAM_EUK|", "foreign_euk_te", "Dfam 4.0 non-mammalian eukaryotic TE (MMseqs2)"], ["V4ADDON|", "donor", "Ref-free assembled contig (MMseqs2 add-on library)"]]) if (name.startsWith(pf)) { const id = name.slice(pf.length); return mk(name, id, k, d, id); }
+      if (name.startsWith("SENTINEL_")) { const bar = name.indexOf("|"), bk = bar > 9 ? name.slice(9, bar) : "sentinel", acc = bar >= 0 ? name.slice(bar + 1) : name; return mk(name, `${bk}: ${acc}`, /fungi|parasite|protozoa|diet|vector/.test(bk) ? "euk_microbe_diet" : "negative_control", `Ref-free assembled contig (MMseqs2 ${bk} sentinel)`, acc); }
+      return mk(name, name, "donor", "Add-on library donor sequence", name);
     };
     for (const t of doc.transfers ?? []) {
       const name = t.virus || t.breakpoint?.donor_chrom || t.joins?.find(j => j.donor_chrom)?.donor_chrom;

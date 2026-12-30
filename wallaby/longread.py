@@ -10,6 +10,7 @@ Provides:
   * Optional matched-sample cis Hi-C confirmation hook (skips low-VAF somatic inserts; trans-only never confirms)
 """
 import json
+import os
 import re
 import subprocess
 from collections import defaultdict
@@ -121,6 +122,38 @@ def _revcomp(seq):
     return seq.translate(_TRANS)[::-1]
 
 
+def cached_minimap2_index(recipient_ref, platform="ont"):
+    """Path for the platform-specific minimap2 `.mmi` index beside `recipient_ref`."""
+    ref_p = Path(recipient_ref)
+    if ref_p.suffix == ".mmi":
+        return ref_p
+    tag = "hifi" if platform == "hifi" else "ont"
+    return ref_p.with_suffix(f".{tag}.mmi")
+
+
+def ensure_minimap2_index(recipient_ref, platform="ont", threads=8, min_ref_bytes=10_000_000):
+    """Returns cached `.ont.mmi`/`.hifi.mmi`, building it atomically once for large FASTA references."""
+    ref_p = Path(recipient_ref)
+    mmi = cached_minimap2_index(ref_p, platform=platform)
+    if mmi.is_file() and mmi.stat().st_size > 0:
+        return str(mmi)
+    if ref_p.suffix == ".mmi" or not ref_p.is_file():
+        return str(recipient_ref)
+    try:
+        if ref_p.stat().st_size < min_ref_bytes:
+            return str(recipient_ref)
+        preset = "map-hifi" if platform == "hifi" else "map-ont"
+        tmp_mmi = mmi.with_suffix(f".mmi.tmp.{os.getpid()}")
+        subprocess.run(
+            ["minimap2", "-x", preset, "-t", str(max(1, int(threads))), "-d", str(tmp_mmi), str(ref_p)],
+            check=True,
+        )
+        os.replace(tmp_mmi, mmi)
+        return str(mmi)
+    except OSError:
+        return str(recipient_ref)
+
+
 def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
     """Returns `(fastq_cmd_or_None, minimap2_cmd)` preserving `MM`/`ML`/`dx` tags.
 
@@ -132,23 +165,26 @@ def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
     is_sra = inp.lower().endswith(".sra")
     preset = "map-hifi" if platform == "hifi" else "map-ont"
     tags = "MM,ML,Mm,Ml,dx" if platform == "ont" else "MM,ML,Mm,Ml"
+    mmi = cached_minimap2_index(recipient_ref, platform=platform)
+    target = str(mmi) if (mmi.is_file() and mmi.stat().st_size > 0) else str(recipient_ref)
     if is_bam:
         fq_cmd = ["samtools", "fastq", "-T", tags, inp]
-        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), str(recipient_ref), "-"]
+        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), target, "-"]
         return fq_cmd, mm_cmd
     if is_sra:
         fq_cmd = ["fastq-dump", "--stdout", "--skip-technical", inp]
-        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), str(recipient_ref), "-"]
+        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), target, "-"]
         return fq_cmd, mm_cmd
-    mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), str(recipient_ref), inp]
+    mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), target, inp]
     return None, mm_cmd
 
 
 def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads=8):
     """Aligns HiFi or ONT reads to `recipient_ref` while preserving `MM`/`ML`/`dx`, coordinate-sorted & indexed."""
-    fq_cmd, mm_cmd = build_align_cmd(input_path, recipient_ref, platform=platform, threads=threads)
+    target_ref = ensure_minimap2_index(recipient_ref, platform=platform, threads=threads)
+    fq_cmd, mm_cmd = build_align_cmd(input_path, target_ref, platform=platform, threads=threads)
     out_bam = str(out_bam)
-    sort_cmd = ["samtools", "sort", "-@", str(max(1, min(4, threads))), "-o", out_bam, "-"]
+    sort_cmd = ["samtools", "sort", "-@", str(max(1, min(4, threads))), "-m", "384M", "-T", f"{out_bam}.tmp", "-o", out_bam, "-"]
     if fq_cmd is not None:
         p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE)
         p2 = subprocess.Popen(mm_cmd, stdin=p1.stdout, stdout=subprocess.PIPE)

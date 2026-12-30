@@ -24,10 +24,11 @@ function setProps(node, props) {
     else node.setAttribute(name, value === true && !name.startsWith("aria-") ? "" : String(value));
   }
 }
-const h = (tag, props, ...kids) => { const node = document.createElement(tag); setProps(node, props); return fillNode(node, kids); };
+const h = (tag, props, ...kids) => { const [t, ...cls] = tag.split("."), node = document.createElement(t); if (cls.length) node.setAttribute("class", cls.join(" ")); if (props && typeof props === "object" && !Array.isArray(props) && !(props instanceof Node)) setProps(node, props); else if (props != null) kids.unshift(props); return fillNode(node, kids); };
 const s = (tag, props, ...kids) => { const node = document.createElementNS(SVGNS, tag); setProps(node, props); return fillNode(node, kids); };
+const chartSvg = (w, hh, props = {}, ...kids) => s("svg", { class: "chart", width: w, height: hh, viewBox: `0 0 ${w} ${hh}`, ...props }, ...kids);
 const say = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-const bold = text => h("b", null, text);
+const bold = text => h("b", text);
 
 // ---------- Numbers and words ----------
 
@@ -147,7 +148,7 @@ function showTip(x, y, content) {
 // The first line in bold, the rest quieter
 function textLines(content) {
   const lines = Array.isArray(content) ? content : String(content).split("\n");
-  return lines.map((line, at) => (line instanceof Node ? line : at === 0 ? h("b", null, line) : h("span", { class: "l" }, line)));
+  return lines.map((line, at) => (line instanceof Node ? line : at === 0 ? h("b", line) : h("span.l", line)));
 }
 const hideTip = () => { tipNode().hidden = true; };
 // Gives an element a tooltip for the pointer and for the keyboard. `content` may be a function, asked when it is needed.
@@ -201,7 +202,7 @@ function term(key, label) {
 }
 function openTerm(box, text) {
   const pop = $("explain");
-  pop.replaceChildren(h("p", null, text));
+  pop.replaceChildren(h("p", text));
   pop.hidden = false;
   pop.style.left = `${clamp(box.left, 12, Math.max(12, innerWidth - pop.offsetWidth - 12))}px`;
   pop.style.top = `${box.bottom + 8 + pop.offsetHeight > innerHeight ? Math.max(8, box.top - pop.offsetHeight - 8) : box.bottom + 8}px`;

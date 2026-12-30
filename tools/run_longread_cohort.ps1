@@ -225,7 +225,14 @@ foreach ($r in $runs) {
     $scanDone = $false
 
     try {
+        $minReuseBytes = if ($r.bytes -gt 0) { [long][math]::Max(1048576, [math]::Floor([double]$r.bytes * 0.5)) } else { [long]1048576 }
+        $existingSizeRaw = (docker run --rm -v $workMount --entrypoint sh $engineImg -c "if [ -f '$dlIn' ] && [ ! -f '${dlIn}.aria2' ]; then stat -c %s '$dlIn'; else echo 0; fi" 2>$null)
+        $existingSize = 0L
+        [void][long]::TryParse(($existingSizeRaw | Select-Object -First 1), [ref]$existingSize)
         $dlFailed = $false
+        if ($existingSize -ge $minReuseBytes) {
+            Say ("[$acc] reusing completed download $dlIn ({0:N2} GB, no .aria2)" -f ($existingSize / 1GB))
+        } else {
         while ($true) {
             Wait-ForNight
             if (Test-Path $stoppedFile) { $dlFailed = $true; break }
@@ -294,25 +301,29 @@ foreach ($r in $runs) {
             }
             break
         }
+        }
         if (Test-Path $stoppedFile) { break }
         if ($dlFailed) { continue }
         Wait-IfPaused
         if (Test-Path $stoppedFile) { break }
         $mmFlag = if (Test-Path (Join-Path $repo "data\mmseqs2_db\wallaby_nt_v2.dbtype")) { @("--mmseqs-db", "/wallaby/data/mmseqs2_db/wallaby_nt_v2") } else { @() }
         docker rm -f $scanName 2>$null | Out-Null
-        Say "[$acc] running wallaby longread-scan (platform=$($r.modality), threads=$Threads)"
-        docker run --rm --name $scanName --cpus=$Threads --memory=20g -e PYTHONPATH=/wallaby `
+        $scanLog = Join-Path $sdir "scan.log"
+        Say "[$acc] running wallaby longread-scan (platform=$($r.modality), threads=$Threads) -> $scanLog"
+        & docker run --rm --name $scanName --cpus=$Threads --memory=20g -e PYTHONPATH=/wallaby -e TMPDIR=/work/longread_tmp `
             -v $repoMount -v $workMount -v $roiMount -w /wallaby `
             --entrypoint python3 $engineImg `
             -m wallaby longread-scan --input $dlIn --align --platform $r.modality `
             --recipient $refInContainer --cpg-islands $cgiBedIn `
             --roi-bam "/roi/$acc.roi.bam" --sample $acc --threads $Threads @mmFlag `
-            --out $outIn
-        if ($LASTEXITCODE -eq 0 -and (Test-Path $doneJson)) {
+            --out $outIn 2>&1 | Tee-Object -FilePath $scanLog
+        $scanRc = $LASTEXITCODE
+        if ($scanRc -eq 0 -and (Test-Path $doneJson)) {
             $scanDone = $true
             Say "[$acc] DONE -> $doneJson"
         } else {
-            Say "[$acc] WARN longread-scan exit $LASTEXITCODE; keeping $dlDir for retry"
+            $scanTail = if (Test-Path $scanLog) { (Get-Content $scanLog -Tail 5 -ErrorAction SilentlyContinue) -join " | " } else { "" }
+            Say "[$acc] WARN longread-scan exit $scanRc; keeping $dlDir for retry | $scanTail"
         }
         try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
     } finally {

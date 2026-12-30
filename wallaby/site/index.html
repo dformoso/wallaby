@@ -12,50 +12,44 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to the results</a>
-
 <div id="fixture" class="banner" role="note" hidden><div class="wrap"><b>Not real results.</b> This page shows made-up test data. Nothing in it is a finding.</div></div>
-
 <header class="top">
-  <div class="wrap">
-    <a class="brand" href="#/" aria-label="Wallaby: back to the putative insertions">Wallaby</a>
-    <nav class="tabs" id="tabs" aria-label="Pages">
-      <a href="#/insertions" data-view="insertions">Overview</a>
-      <a href="#/ageing" data-view="ageing" id="tab-ageing">Ageing</a>
-      <a href="#/insertions" data-view="reads" id="tab-reads" hidden>Reads</a>
-      <a href="#/samples" data-view="samples">Samples</a>
-      <a href="#/donors" data-view="donors" id="tab-donors">Donors</a>
-      <a href="#/genes" data-view="where" id="tab-where">Genes</a>
-      <a href="#/run" data-view="run">Run</a>
-      <a href="#/help" data-view="help">Methods</a>
-    </nav>
-    <div class="search" role="search">
-      <span class="lens" id="lens" aria-hidden="true"></span>
-      <input id="search" type="search" placeholder="Search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" aria-label="Search for a gene, a place, a sample, a donor or a locus ID. Enter opens the first match.">
-      <div class="suggest" id="suggest" role="listbox" aria-label="Matches" hidden></div>
-    </div>
-    <button type="button" class="theme-btn" id="theme-btn" aria-label="Theme"></button>
-  </div>
+<div class="wrap">
+<a class="brand" href="#/" aria-label="Wallaby: back to the putative insertions">Wallaby</a>
+<nav class="tabs" id="tabs" aria-label="Pages">
+<a href="#/insertions" data-view="insertions">Overview</a>
+<a href="#/ageing" data-view="ageing" id="tab-ageing">Ageing</a>
+<a href="#/insertions" data-view="reads" id="tab-reads" hidden>Reads</a>
+<a href="#/samples" data-view="samples">Samples</a>
+<a href="#/donors" data-view="donors" id="tab-donors">Donors</a>
+<a href="#/genes" data-view="where" id="tab-where">Genes</a>
+<a href="#/run" data-view="run">Run</a>
+<a href="#/help" data-view="help">Methods</a>
+</nav>
+<div class="search" role="search">
+<span class="lens" id="lens" aria-hidden="true"></span>
+<input id="search" type="search" placeholder="Search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" aria-label="Search for a gene, a place, a sample, a donor or a locus ID. Enter opens the first match.">
+<div class="suggest" id="suggest" role="listbox" aria-label="Matches" hidden></div>
+</div>
+<button type="button" class="theme-btn" id="theme-btn" aria-label="Theme"></button>
+</div>
 </header>
-
 <aside class="live" id="live" aria-label="Progress of the run" hidden>
-  <div class="wrap">
-    <p role="status"><span class="pulse" aria-hidden="true"></span><strong id="live-state">Running</strong> <span id="live-count"></span> <span id="live-active" class="muted"></span></p>
-    <div id="live-bar" class="progress" role="img"></div>
-  </div>
+<div class="wrap">
+<p role="status"><span class="pulse" aria-hidden="true"></span><strong id="live-state">Running</strong> <span id="live-count"></span> <span id="live-active" class="muted"></span></p>
+<div id="live-bar" class="progress" role="img"></div>
+</div>
 </aside>
-
 <main id="main" tabindex="-1">
-  <div class="wrap" id="view">
-    <div class="prelude" id="prelude">
-      {{prelude}}
-    </div>
-    <p class="loading" id="loading">Loading results…</p>
-    <noscript><p>This page needs JavaScript to draw the reads. The table above lists the first insertions ordered by evidence tier and fragment count.</p></noscript>
-  </div>
+<div class="wrap" id="view">
+<div class="prelude" id="prelude">
+{{prelude}}
+</div>
+<p class="loading" id="loading">Loading results…</p>
+<noscript><p>This page needs JavaScript to draw the reads. The table above lists the first insertions ordered by evidence tier and fragment count.</p></noscript>
+</div>
 </main>
-
 <footer class="foot"><div class="wrap"><p id="foot"></p></div></footer>
-
 <div id="explain" class="explain" role="note" hidden></div>
 <div id="tip" role="tooltip" hidden></div>
 <div id="announce" class="sr" role="status" aria-live="polite"></div>

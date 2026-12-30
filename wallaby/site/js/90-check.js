@@ -123,17 +123,17 @@ async function wallabyCheck({ most = 1500, progress = () => {} } = {}) {
 window.wallabyCheck = wallabyCheck;
 
 function viewCheck() {
-  const root = h("div", { class: "stack prose" }), out = h("div", { class: "stack-s", role: "status" });
+  const root = h("div.stack.prose"), out = h("div", { class: "stack-s", role: "status" });
   const run = async most => {
     const report = await wallabyCheck({ most, progress: (done, left, bad) => say(note, `${number(done)} pages visited, ${number(left)} to go${bad ? `, ${number(bad)} problems so far` : ""}…`) });
     lastCheck = report;
     render({ keep: true });
-  }, note = h("p", null, ""), button = (text, most, main) => h("button", { class: main ? "btn main" : "btn", type: "button", onclick: () => { $("announce").textContent = "The check has begun"; showChecking(note); run(most); } }, text);
+  }, note = h("p", ""), button = (text, most, main) => h("button", { class: main ? "btn main" : "btn", type: "button", onclick: () => { $("announce").textContent = "The check has begun"; showChecking(note); run(most); } }, text);
   root.append(pageHead("Check the numbers", "Audits every insertion count across the site by opening its linked list and recounting."),
-    h("div", { class: "row" }, button("Check now", 1500, true), button("Deep check (20,000 pages)", 20000)), out);
+    h("div.row", button("Check now", 1500, true), button("Deep check (20,000 pages)", 20000)), out);
   if (lastCheck) {
     const { ok, pages, numbers, followed, notFollowed, drawn, seconds, problems, plain } = lastCheck;
-    out.append(notice(ok ? "good" : "bad", h("p", null, bold(ok ? "All checks passed." : `${plural(problems.length, "problem")} found.`), notFollowed > 0 ? ` (${number(notFollowed)} links outside the page cap were skipped.)` : "")));
+    out.append(notice(ok ? "good" : "bad", h("p", bold(ok ? "All checks passed." : `${plural(problems.length, "problem")} found.`), notFollowed > 0 ? ` (${number(notFollowed)} links outside the page cap were skipped.)` : "")));
     out.append(facts([
       { label: "Pages", value: number(pages) },
       { label: "Numbers checked", value: number(numbers) },
@@ -142,7 +142,7 @@ function viewCheck() {
       plain ? { label: "Plain HTML", value: number(plain) } : null,
       { label: "Time", value: `${number(seconds)} s` },
     ]));
-    if (problems.length) out.append(tableFrom({ head: ["Where", "What"], rows: problems.map(each => [h("a", { href: each.at.startsWith("#") ? each.at : "#/" }, short(each.at, 70)), h("span", { class: "wrapok" }, each.what)]) }));
+    if (problems.length) out.append(tableFrom({ head: ["Where", "What"], rows: problems.map(each => [h("a", { href: each.at.startsWith("#") ? each.at : "#/" }, short(each.at, 70)), h("span.wrapok", each.what)]) }));
   }
   return finish("Check the numbers", root, "check");
 }
@@ -150,6 +150,6 @@ let lastCheck = null;
 // While the check goes through the pages, a sheet over them says how far it is
 function showChecking(note) {
   document.querySelector(".checking")?.remove();
-  document.body.append(h("div", { class: "checking" }, h("div", null, h("h2", null, "Checking the numbers"), note)));
+  document.body.append(h("div.checking", h("div", h("h2", "Checking the numbers"), note)));
   const wait = setInterval(() => { if (!checking) { clearInterval(wait); document.querySelector(".checking")?.remove(); } }, 200);
 }

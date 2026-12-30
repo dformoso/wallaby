@@ -39,7 +39,7 @@ const QB_M = [
 ];
 const DEF_BINS = [["Constrained exons (LOEUF ≤ 0.35)", 0.008554], ["Other exons", 0.050394], ["Introns", 0.648103], ["Intergenic", 0.29295]].map(([label, genome_frac]) => ({ label, genome_frac }));
 
-const aN = number, aF = fixed, aCl = clamp, aH3 = t => h("h3", null, t), aSpn = (c, ...k) => h("span", c ? { class: c } : null, ...k);
+const aN = number, aF = fixed, aCl = clamp, aH3 = t => h("h3", t), aSpn = (c, ...k) => h("span", c ? { class: c } : null, ...k);
 const aR0 = v => (v == null || !Number.isFinite(v) ? "–" : v >= 1 ? aF(v, 2) : v >= 0.01 ? aF(v, 3) : v === 0 ? "0" : aF(v, 4));
 const aS0 = v => (v == null || !Number.isFinite(v) ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${aR0(Math.abs(v))}`);
 const aP0 = p => (p == null || !Number.isFinite(p) ? "–" : p < 0.0001 ? "< 0.0001" : aF(p, p < 0.01 ? 4 : 3));
@@ -51,10 +51,10 @@ const aV = c => (!c || c === "none" || c === "transparent" || /^(#|var\(|color)/
 const aA = (href, t) => h("a", { href }, t);
 const aTag = (t, c = "m") => aSpn(`dtag ${c === "m" ? "muted" : c}`, t);
 const aD = (c, ...k) => h("div", { class: c }, ...k);
-const aSm = (...k) => h("small", { class: "muted" }, ...k);
-const aPm = (...k) => h("p", { class: "small muted" }, ...k);
-const aK = (l, v, sub, tip) => { const n = aD("age-kpi", aSpn("k-lbl", l), h("b", { class: "k-val num" }, v), sub ? h("small", { class: "k-sub" }, sub) : null); return tip ? tipOn(n, tip) : n; };
-const aCard = (t, p, pc, v, d) => h("article", { class: "age-check" }, aD("age-check-top", bold(t), aTag(p, pc)), aD("small num", v), aSm(d));
+const aSm = (...k) => h("small.muted", ...k);
+const aPm = (...k) => h("p.small.muted", ...k);
+const aK = (l, v, sub, tip) => { const n = aD("age-kpi", aSpn("k-lbl", l), h("b.k-val.num", v), sub ? h("small.k-sub", sub) : null); return tip ? tipOn(n, tip) : n; };
+const aCard = (t, p, pc, v, d) => h("article.age-check", aD("age-check-top", bold(t), aTag(p, pc)), aD("small num", v), aSm(d));
 const aBox = (id, t, p, pc, sub, ...b) => h("section", { class: "ag-box", id }, aD("age-check-top", aH3(t), aTag(p, pc)), aPm(...sub), ...b);
 const aChrt = (id, t, hint, draw) => chart(id, t, { level: "h3", hint, draw: ho => { ho.replaceChildren(); draw(ho); } });
 const aSvg = (w, hh, cls, lbl, ...k) => s("svg", { class: cls, width: w, height: hh, viewBox: `0 0 ${w} ${hh}`, role: "img", "aria-label": lbl }, ...k);
@@ -79,43 +79,44 @@ function ageNorm(ag, mod = "all") {
   return { verdict, cal, kpis, funnel, studyCoverage, bulkLane: ag.bulk_lane ?? { n_samples_aged: bs.length, n_studies: unique(bs.map(x => x.study).filter(Boolean)).length, foreign_k_tier12: 0, vaf_available: false, hits: [] } };
 }
 
+const aVT = () => (V4_SCHEMA ? "Pass · P1–2" : "Tier 1–2"), aVC = () => (V4_SCHEMA ? "Confirmatory" : "Tier 1–2"), aVA = () => (V4_SCHEMA ? "all outcomes" : "Tiers 1–5");
 function ageRoadmap(v, cal, k, fn) {
   const [qaL, qaC] = QA_B[v.qa_status] ?? ["Pending", "m"], [qbL, qbC] = QB_B[v.qb_status] ?? ["Pending", "m"];
   const svg = s("svg", { class: "ag-rsvg", viewBox: "0 0 960 64", role: "navigation", "aria-label": "Four-step ageing roadmap" });
   [["ageing-cal", "1", "1. Assay Ready & Funnel", cal.passed ? `Calibrated ✓ · ${aN(fn[4])} de novo` : "Calibration pending", cal.passed ? "ok" : "warn"],
    ["ageing-qa", "2", "2. Q-A: Rise with Age?", `${qaL} · ${aF(k.n_eff_70 ?? 0, 1)} cells`, qaC],
    ["ageing-qb", "3", "3. Q-B: Speed Up Ageing?", qbL, qbC],
-   ["ageing-audit", "4", "4. Full Audit", `${aN(fn[0])} calls · Tiers 1–5`, "m"]].forEach(([id, n, t, sub, tn], i) => {
+   ["ageing-audit", "4", "4. Full Audit", `${aN(fn[0])} calls · ${aVA()}`, "m"]].forEach(([id, n, t, sub, tn], i) => {
     const x = 4 + i * 246, w = 214, subTn = tn === "m" ? "ink-2" : tn, dotTn = tn === "m" ? "ink-2" : tn;
     const go = () => { if (id === "ageing-audit") { const f = $("ageing-audit-fold"); if (f) f.open = true; if (typeof openFolds !== "undefined") openFolds.set("ageing-audit-fold", true); } $(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" }); };
     svg.append(s("g", { class: "ag-rn", role: "button", tabindex: "0", "data-target": id, "aria-label": `Jump to ${t}`, onclick: go, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } } },
       aR(x, 5, w, 54, "tint", tn, 9, null, 1.4), aC(x + 19, 23, 9, dotTn), aT(x + 19, 27, n, "ag-rnum", "m"), aT(x + 34, 27, t, "ag-rtit"), aT(x + 14, 48, short(sub, 28), "ag-rsub", null, subTn)));
     if (i < 3) svg.append(s("path", { d: `M${x + w + 3},32 H${x + 239} M${x + 236},28 L${x + 244},32 L${x + 236},36 Z`, stroke: "var(--edge)", fill: "var(--edge)", "stroke-width": 1.6 }));
   });
-  return aD("ag-road", h("p", { class: "small muted ag-m0" }, bold("Why this order? "), "Verify our detectors before trusting a zero → measure if insertions rise with age → test if that load could plausibly speed up ageing."), svg);
+  return aD("ag-road", h("p.small.muted.ag-m0", bold("Why this order? "), "Verify our detectors before trusting a zero → measure if insertions rise with age → test if that load could plausibly speed up ageing."), svg);
 }
 
 function ageSec1(ag, cal, k, fn) {
   const neg = cal.neg_ctrl_raw_k ?? 0, vo = cal.viral_pos_ctrl_ok, lrP = cal.mei_scope === "longread_pending", mr = cal.germline_mei_recall, hm = mr != null, mp = cal.germline_mei_pass, scP = "Scoped to LR/clonal (pending)";
-  const cards = [
-    aCard("Positive viral controls", vo ? "Passed ✓" : "Pending", vo ? "ok" : "warn", tally({ tier: "1,2", kind: "virus" }, n => `${aN(n)} Tier 1–2 viral`, { none: "0 Tier 1–2 viral" }), "Viral baselines (HIV-1, HPV18, KSHV, HAdV-5, HBV)."),
+  const vt = aVT(), cards = [
+    aCard("Positive viral controls", vo ? "Passed ✓" : "Pending", vo ? "ok" : "warn", tally({ tier: "1,2", kind: "virus" }, n => `${aN(n)} ${vt} viral`, { none: `0 ${vt} viral` }), "Viral baselines (HIV-1, HPV18, KSHV, HAdV-5, HBV)."),
     aCard("Inherited human TE recall", hm ? (mp ? "Passed ✓" : "Below 85%") : lrP ? scP : "Pending", hm ? (mp ? "ok" : "bad") : lrP ? "info" : "warn", hm ? `${aF(mr * 100, 1)}% (≥85%)` : lrP ? scP : "Pending (≥85%)", lrP ? "Activates with HiFi/ONT; Wave 0 unaffected." : "Mobile-element recall."),
-    aCard("Negative-control false-positive check", neg === 0 ? "Clean (0)" : `${aN(neg)} alarm${neg === 1 ? "" : "s"}`, neg === 0 ? "ok" : "bad", neg === 0 ? "0 raw Tier 1–2 alarms" : `${aN(neg)} raw alarms (bg-adj.)`, "Label-blind archaea & decoys; 0 = clean."),
+    aCard("Negative-control false-positive check", neg === 0 ? "Clean (0)" : `${aN(neg)} alarm${neg === 1 ? "" : "s"}`, neg === 0 ? "ok" : "bad", neg === 0 ? `0 raw ${vt} alarms` : `${aN(neg)} raw alarms (bg-adj.)`, "Label-blind archaea & decoys; 0 = clean."),
   ];
   const scH = listHref({ tier: "1,2", kind: BIO_K, group: "cohort" }), fd = [
-    ["All calls (Tiers 1–5)", fn[0], "ink-3", listHref({ tier: "all" })],
-    ["Tier 1 · Complete + Tier 2 · Strong", fn[1], "t2", listHref({ tier: "1,2" })],
+    [`All calls (${aVA()})`, fn[0], "ink-3", listHref({ tier: "all" })],
+    [V4_SCHEMA ? "Confirmatory (Pass · P1–2)" : "Tier 1 · Complete + Tier 2 · Strong", fn[1], "t2", listHref({ tier: "1,2" })],
     ["Non-viral foreign biological", fn[2], "human", listHref({ tier: "1,2", kind: BIO_K })],
     ["Single-cell aged (n_eff > 0)", fn[3], "t1", scH],
     ["Non-viral somatic insertions", fn[4], fn[4] > 0 ? "donor" : "ok", scH],
   ];
   const fCh = aChrt("ageing-funnel", "Live filtering funnel (Overview → de novo somatic k)", "Log-scaled; click any bar for Overview (drops viruses, lab tools, NUMTs & shared joins).", ho => {
-    const w = widthOf(ho), rH = 28, l = aCl(Math.round(w * 0.3), 172, 236), pW = Math.max(120, w - l - 80), mL = Math.log1p(Math.max(1, fn[0])), mid = l + pW / 2, bW = v => (v > 0 ? Math.max(14, (Math.log1p(v) / mL) * pW) : 6);
+    const w = widthOf(ho), narrow = w < 460, rH = 28, l = narrow ? aCl(Math.round(w * 0.42), 130, 168) : aCl(Math.round(w * 0.3), 172, 236), pW = Math.max(narrow ? 90 : 120, w - l - (narrow ? 62 : 80)), mL = Math.log1p(Math.max(1, fn[0])), mid = l + pW / 2, bW = v => (v > 0 ? Math.max(14, (Math.log1p(v) / mL) * pW) : 6);
     const svg = aSvg(w, fd.length * rH + 8, "chart", "Live filtering funnel");
     fd.forEach(([lb, v, f, href], i) => {
       const y = 4 + i * rH, bw = bW(v), bx = mid - bw / 2;
       if (i > 0) { const pb = bW(fd[i - 1][1]); svg.append(aPl(`${mid - pb / 2},${y - 7} ${mid + pb / 2},${y - 7} ${bx + bw},${y + 3} ${bx},${y + 3}`, "tint-2", null, null, 0.55)); }
-      svg.append(tipOn(s("a", { href }, aR(0, y, w, rH - 3, "transparent", null, 4), aT(l - 10, y + 15, lb, "fb-label", "e"), aR(l, y + 3, pW, 17, "tint", null, 5), aR(bx, y + 3, bw, 17, f, null, 5, v > 0 ? 0.88 : 0.35), aT(l + pW + 8, y + 15, `${aN(v)}${i === 4 ? " (k)" : ""}`, "num strong")), `${lb}: ${aN(v)}`));
+      svg.append(tipOn(s("a", { href }, aR(0, y, w, rH - 3, "transparent", null, 4), aT(l - 8, y + 15, narrow ? short(lb, 22) : lb, "fb-label", "e"), aR(l, y + 3, pW, 17, "tint", null, 5), aR(bx, y + 3, bw, 17, f, null, 5, v > 0 ? 0.88 : 0.35), aT(l + pW + 8, y + 15, `${aN(v)}${i === 4 ? " (k)" : ""}`, "num strong")), `${lb}: ${aN(v)}`));
     });
     ho.append(svg);
   });
@@ -191,7 +192,7 @@ function agePower(ag, k, st, cav) {
     const svg = aSvg(w, hh, "chart", "Single-cell ceiling curve");
     for (const yv of [0.001, 0.01, 0.1, 0.2, 1, 5]) { const y = sy(yv); svg.append(aL(mL, y, mL + pW, y, 0, 0, 0, "grid"), aT(mL - 7, y + 4, String(yv), "num age-ax", "e")); }
     for (const xv of [1, 10, 100, 600, 2000]) svg.append(aT(sx(xv), mT + pH + 15, aN(xv), "num age-ax", "m"));
-    for (const [v, l, col] of [[0.2, "0.20 · human L1", "ink-3"], [pc.thresh_driver ?? 0.1, "0.10 · cell-autonomous driver", "warn"], [pc.thresh_minor ?? 0.01, "0.01 · paracrine/SASP co-factor", "ok"]]) { const y = sy(v); svg.append(aL(mL, y, mL + pW, y, col, 1.4, "6 4"), aT(mL + pW - 4, y - 4, l, "halo", "e", col)); }
+    for (const [v, l, col, dy] of [[0.2, "0.20 · human L1", "ink-3", -5], [pc.thresh_driver ?? 0.1, "0.10 · cell-autonomous driver", "warn", 12], [pc.thresh_minor ?? 0.01, "0.01 · paracrine/SASP co-factor", "ok", -4]]) { const y = sy(v); svg.append(aL(mL, y, mL + pW, y, col, 1.4, "6 4"), aT(mL + pW - 4, y + dy, l, "halo", "e", col)); }
     svg.append(s("polyline", { points: pts.map(p => `${sx(p.n_eff_70).toFixed(1)},${sy(aUb(p, pl, "ub95_70")).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--t1)", "stroke-width": 2.4 }));
     if ((k.n_eff_70 ?? 0) > 0 && ub70 != null) svg.append(tipOn(aC(sx(k.n_eff_70), sy(ub70), 6, "donor", "bg", 2), `Age-70: ${aF(k.n_eff_70, 1)} · ≤ ${aR0(ub70)}/cell`));
     if ((k.n_eff_60plus ?? 0) > 0 && ub60 != null) { const dx = sx(k.n_eff_60plus), dy = sy(ub60); svg.append(tipOn(aPl(`${dx},${dy - 6.5} ${dx + 6.5},${dy} ${dx},${dy + 6.5} ${dx - 6.5},${dy}`, "human", "bg", 1.6), `Age 60+: ${aF(k.n_eff_60plus, 1)} · ≤ ${aR0(ub60)}/cell`)); }
@@ -206,8 +207,8 @@ function agePower(ag, k, st, cav) {
 
 function ageScorecard(w) {
   const qa = w === "qa", rows = qa ? QA_M : QB_M, cols = qa ? ["k=0", "Batch", "All ages", "Feasible"] : ["Impact", "k=0", "Confound", "Feasible"];
-  return h("details", { class: "m-fold" },
-    h("summary", null, qa ? "Why we picked these Q-A tests — 7 methods compared (★ A1 + A3 chosen; A4 secondary)" : "Why we picked these Q-B tests — 6 methods compared (★ B1 + B2 chosen; B3 lane)"),
+  return h("details.m-fold",
+    h("summary", qa ? "Why we picked these Q-A tests — 7 methods compared (★ A1 + A3 chosen; A4 secondary)" : "Why we picked these Q-B tests — 6 methods compared (★ B1 + B2 chosen; B3 lane)"),
     aD("m-fb", tableFrom({ head: ["Method", "Role", ...cols, "Why"], rows: rows.map(([nm, rl, sc, why]) => [nm.startsWith("★") ? bold(nm) : nm, aTag(rl, nm.startsWith("★") ? "ok" : rl === "Infeasible" ? "bad" : "m"), ...[...sc].map(v => aSpn(`ag-d d${v}`, v === "2" ? "●" : v === "1" ? "◐" : "○")), aSm(why)]) })));
 }
 
@@ -234,7 +235,7 @@ function ageLocusCard(ag) {
   const orT = (v, fb) => (v != null ? `OR=${aF(v, 2)}` : fb), pS = p => (p != null ? ` · p=${aP0(p)}` : "");
   const key = aD("age-checks-3", [["bad", "26%", "OR < 1 · Toxic / cell-killing", "Depleted in essential exons."], ["info", "62%", "OR ≈ 1 · Harmless passenger", "Random across genome."], ["warn", "92%", "CH drivers · Quarantined", "26 blood-clone genes excluded."]].map(([c, w, t, d]) => aD(`ag-px ${c}`, aSpn("ag-pxb", h("i", { style: { width: w } })), bold(t), aSm(d))));
   const body = !ls.powered
-    ? aD("stack-s", h("p", { class: "small" }, `${aN(hv)}/${aN(nd)} de novo Tier 1–2 single-cell hits needed.${ch ? ` ${plural(ch, "CH hit")} quarantined.` : ""}`), h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(hv), "aria-valuemax": String(nd) }, h("i", { style: { width: `${aCl(hv / Math.max(1, nd) * 100, 0, 100).toFixed(1)}%` } })), aD("m-row", bins.map(b => aTag(`${b.label}${b.genome_frac != null ? ` · ${aPc(b.genome_frac)}` : ""}`))))
+    ? aD("stack-s", h("p.small", `${aN(hv)}/${aN(nd)} de novo ${aVC()} single-cell hits needed.${ch ? ` ${plural(ch, "CH hit")} quarantined.` : ""}`), h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(hv), "aria-valuemax": String(nd) }, h("i", { style: { width: `${aCl(hv / Math.max(1, nd) * 100, 0, 100).toFixed(1)}%` } })), aD("m-row", bins.map(b => aTag(`${b.label}${b.genome_frac != null ? ` · ${aPc(b.genome_frac)}` : ""}`))))
     : aD("stack-s", aD("age-checks-3",
       aK("Within-exon constrained", orT(we.or_essential_vs_nonessential, "Few exons"), `${aN(we.essential_obs ?? 0)}/${aN(we.total_exon_obs ?? 0)} (exp ${aPc(we.expected_essential_frac ?? 0.1451)})${pS(we.p_value)}`),
       aK("Young → Old shift", orT(yo.or_old_vs_young, "Pending"), `Y ${aN(yo.young_essential ?? 0)}/${aN(yo.young_total ?? 0)} vs O ${aN(yo.old_essential ?? 0)}/${aN(yo.old_total ?? 0)}${pS(yo.p_value)}`),
@@ -246,20 +247,20 @@ function ageLocusCard(ag) {
 function ageBulkCard(bk) {
   const hits = bk.hits ?? [];
   return aBox("ageing-bulk", "Bulk WGS Clonal-Sweep Lane (Method B3 · exploratory)", `${aN(bk.n_samples_aged ?? 0)} aged bulk · ${plural(bk.n_studies ?? 0, "study", "studies")}`, "m",
-    [`${plural(bk.foreign_k_tier12 ?? 0, "de novo Tier 1–2 clonal hit")} (≥15% VAF; separate from single-cell ceilings). `, bk.vaf_available ? "Local VAF shown." : "VAF activates once local depth track is wired."],
-    hits.length ? tableFrom({ head: ["Donor", "Tier", "Locus", "Gene", "Sample (age)", tipQ("VAF", "Variant allele fraction — share of local host reads carrying the insertion.")], rows: hits.slice(0, 8).map(x => [x.id != null ? aA(address(`insertion/${x.id}`), donorShortLabel(x.virus || x.label, 22)) : donorShortLabel(x.virus || x.label, 22), `Tier ${x.tier}`, x.chr && x.pos != null ? place(x.chr, x.pos) : x.chr || "–", x.genes || x.where || "–", `${(x.samples ?? []).join(", ")}${x.ages?.length ? ` (${x.ages.map(a => `${aF(a, 0)}y`).join(", ")})` : ""}`, x.vaf != null ? percent(x.vaf) : "Pending (depth track)"]) }) : aPm("0 aged bulk clonal hits so far."));
+    [`${plural(bk.foreign_k_tier12 ?? 0, `de novo ${aVC()} clonal hit`)} (≥15% VAF; separate from single-cell ceilings). `, bk.vaf_available ? "Local VAF shown." : "VAF activates once local depth track is wired."],
+    hits.length ? tableFrom({ head: ["Donor", V4_SCHEMA ? "Grade" : "Tier", "Locus", "Gene", "Sample (age)", tipQ("VAF", "Variant allele fraction — share of local host reads carrying the insertion.")], rows: hits.slice(0, 8).map(x => [x.id != null ? aA(address(`insertion/${x.id}`), donorShortLabel(x.virus || x.label, 22)) : donorShortLabel(x.virus || x.label, 22), V4_SCHEMA && x.ev_grade ? x.ev_grade : `Tier ${x.tier}`, x.chr && x.pos != null ? place(x.chr, x.pos) : x.chr || "–", x.genes || x.where || "–", `${(x.samples ?? []).join(", ")}${x.ages?.length ? ` (${x.ages.map(a => `${aF(a, 0)}y`).join(", ")})` : ""}`, x.vaf != null ? percent(x.vaf) : "Pending (depth track)"]) }) : aPm("0 aged bulk clonal hits so far."));
 }
 
 function ageAuditSec(ag, st, sc) {
-  const mm = ag.mechanism_matrix ?? {}, rows = mm.rows ?? [], cols = mm.cols ?? [], mat = mm[st.mview] ?? mm.all ?? [], mx = Math.max(1, ...mat.flatMap(r => r)), mT = "Descriptive split across Tiers 1–5 (never for inference).", th = (s2, c, k) => h("th", { scope: s2, class: c }, k);
+  const mm = ag.mechanism_matrix ?? {}, rows = mm.rows ?? [], cols = mm.cols ?? [], mat = mm[st.mview] ?? mm.all ?? [], mx = Math.max(1, ...mat.flatMap(r => r)), allLbl = aVA(), mT = `Descriptive split across ${allLbl} (never for inference).`, th = (s2, c, k) => h("th", { scope: s2, class: c }, k);
   const matBlk = rows.length && cols.length ? aD("stack-s",
-    aD("age-check-top", aH3("Mechanism × Donor Matrix (Tiers 1–5)"), aCh("Descriptive age split", "Age split", [["all", "All ages", mT], ["young", "Younger (< median)", mT], ["old", "Older (≥ median)", mT]], st.mview, v => aHr({ ...st, mview: v }))),
-    h("p", { class: "notice warn small" }, bold("Descriptive raw counts across all tiers (Tiers 1–5) — never infer age trends from pooled counts. "), "Click any cell for Overview."),
+    aD("age-check-top", aH3(`Mechanism × Donor Matrix (${allLbl})`), aCh("Descriptive age split", "Age split", [["all", "All ages", mT], ["young", "Younger (< median)", mT], ["old", "Older (≥ median)", mT]], st.mview, v => aHr({ ...st, mview: v }))),
+    h("p.notice.warn.small", bold(`Descriptive raw counts across ${V4_SCHEMA ? "all outcomes" : "all tiers (Tiers 1–5)"} — never infer age trends from pooled counts. `), "Click any cell for Overview."),
     aD("tablewrap", h("table", { class: "heatmap", "aria-label": "Mechanism by donor matrix" },
-      h("thead", null, h("tr", null, th("col", "hm-row", "Mechanism"), cols.map(c => th("col", "hm-col", aSpn(null, kindName(c)))))),
-      h("tbody", null, rows.map((rk, ri) => h("tr", null, tipOn(th("row", "hm-row", MECH[rk]?.[0] ?? rk), MECH[rk]?.[1] || ""), cols.map((ck, ci) => {
+      h("thead", h("tr", th("col", "hm-row", "Mechanism"), cols.map(c => th("col", "hm-col", aSpn(null, kindName(c)))))),
+      h("tbody", rows.map((rk, ri) => h("tr", tipOn(th("row", "hm-row", MECH[rk]?.[0] ?? rk), MECH[rk]?.[1] || ""), cols.map((ck, ci) => {
         const val = mat[ri]?.[ci] ?? 0, hf = val ? geneHeatFill(val, 1, mx) : null;
-        return h("td", { class: "hm-td" }, val ? h("a", { class: "hm-cell", href: listHref({ kind: ck, tier: "all" }), style: { "--hm-bg": hf.bg, "--hm-fg": hf.fg } }, aN(val)) : aSpn("hm-empty"));
+        return h("td.hm-td", val ? h("a", { class: "hm-cell", href: listHref({ kind: ck, tier: "all" }), style: { "--hm-bg": hf.bg, "--hm-fg": hf.fg } }, aN(val)) : aSpn("hm-empty"));
       }))))))) : aPm("No mechanism matrix yet.");
   const pM = new Map((ag.paired_strata ?? []).map(x => [`${x.study}|${x.modality}`, x]));
   const audTbl = sc.length ? aD("stack-s", aH3(`Study & Stratum Audit (${aN(sc.length)} cohorts, biological donors)`), tableFrom({
@@ -268,7 +269,7 @@ function ageAuditSec(ag, st, sc) {
   })) : null;
   const isOpen = st.mview !== "all" || (typeof openFolds !== "undefined" && Boolean(openFolds.get("ageing-audit-fold")));
   const det = h("details", { class: "fold", id: "ageing-audit-fold", open: isOpen, ontoggle: e => { if (typeof openFolds !== "undefined") openFolds.set("ageing-audit-fold", Boolean(e.target?.open)); } },
-    h("summary", null, h("span", { class: "t", id: "ageing-audit-t" }, "4. Full Audit & Transparency"), aSpn("hint", "Mechanism × Donor (Tiers 1–5) & Study audit")),
+    h("summary", h("span", { class: "t", id: "ageing-audit-t" }, "4. Full Audit & Transparency"), aSpn("hint", `Mechanism × Donor (${allLbl}) & Study audit`)),
     aD("inside stack", matBlk, audTbl));
   det.open = isOpen;
   return h("section", { class: "block age-step", id: "ageing-audit", "aria-labelledby": "ageing-audit-t" }, det);
@@ -287,12 +288,12 @@ function viewAgeing(route) {
   const noBulk = tipOn(h("span", { class: "tipq small", tabindex: "0" }, "? Why no Bulk?"), ["Why no Bulk?", "30× bulk WGS only detects clones ≥15% VAF, not single-cell hits; Bulk runs in its own Clonal-Sweep lane in Section 3."]);
 
   root.append(pageHead("Do foreign DNA insertions rise with age — and speed up ageing?",
-    ["Separates ", bold("Question A (rise?)"), " from ", bold("Question B (speed up ageing?)"), " using Tier 1–2 single-cell calls. ", aA(address("help", { part: "m-ageing" }), "Methods & math →")],
+    ["Separates ", bold("Question A (rise?)"), " from ", bold("Question B (speed up ageing?)"), ` using ${V4_SCHEMA ? "Confirmatory (Pass · P1–2)" : "Tier 1–2"} single-cell calls. `, aA(address("help", { part: "m-ageing" }), "Methods & math →")],
     aD("ag-mbar", aCh("Single-cell modality", "Assay", SC_MODS, mod, mk => aHr({ ...st, mod: mk }), noBulk), aSm("Filters Q-A & Q-B single-cell power (Bulk is in Section 3)."))),
     ageRoadmap(v, cal, k, fn));
 
   const dO = cal.passed && ub70 != null && ub70 <= (pc.thresh_driver ?? 0.1), mO = cal.passed && ub70 != null && ub70 <= (pc.thresh_minor ?? 0.01);
-  const hCard = (vc, ql, pL, pC, ex, title, sub, kids, ft) => h("article", { class: `verdict-card v-${vc}` }, aD("vc-top", aSm(bold(ql)), aSpn(`vc-pill ${pC}`, pL), ex), h("h2", { class: "vc-head" }, title), h("p", { class: "vc-sub" }, sub), aD("ag-m3", ...kids), ft);
+  const hCard = (vc, ql, pL, pC, ex, title, sub, kids, ft) => h("article", { class: `verdict-card v-${vc}` }, aD("vc-top", aSm(bold(ql)), aSpn(`vc-pill ${pC}`, pL), ex), h("h2.vc-head", title), h("p.vc-sub", sub), aD("ag-m3", ...kids), ft);
   const hero = h("section", { class: "ag-dual", "aria-label": "Dual-question ageing verdict" },
     hCard(qas === "rising" ? "supported" : qas === "flat_bounded" ? "ruled_out_driver" : "gathering_power", "Question A", qaL, qaC, aTag(cal.passed ? "Calibration passed ✓" : "Calibration pending", cal.passed ? "ok" : "warn"), "Do foreign insertions increase with age?", v.qa_headline, [
       aK("Within-study slope", k.slope_per_10y != null ? `${aS0(k.slope_per_10y)}/10yr` : "Pending", k.score_p != null ? `exact p=${aP0(k.score_p)}` : `${plural(k.n_studies_paired ?? 0, "cohort")} paired`, "Exact Stratified Poisson Linear-Trend Score Test."),
@@ -302,12 +303,13 @@ function viewAgeing(route) {
     hCard(qbs === "plausible_test_selection" ? "supported" : qbs.startsWith("ruled_out") ? "ruled_out_minor" : "gathering_power", "Question B", qbL, qbC, null, "Could they speed up ageing?", v.qb_headline, [
       aK("0.10/cell · Cell-autonomous driver", dO ? "Ruled out ✓" : "Testing", "10% of cells hit by age 70"),
       aK("0.01/cell · Paracrine/SASP co-factor", mO ? "Ruled out ✓" : "Testing", "1% of cells hit (senescent fraction)"),
-    ], h("p", { class: "ag-bnd small muted" }, bold("Causal scope: "), v.causal_boundary)));
+    ], h("p.ag-bnd.small.muted", bold("Causal scope: "), v.causal_boundary)));
 
   const ruler = aChrt("ageing-ruler", "Biological sufficiency ruler (Method B1 · age-70 events / cell)", `Log scale 10⁻⁴ to 10⁴ at ${pl}% cell loss (toggle in Section 2).`, ho => {
-    ho.append(ageRulerSvg(k, st, { mini: false, target: pc.target, width: widthOf(ho) }), aPm(ub70 != null ? `Live ceiling (≤ ${aR0(ub70)}/cell) vs somatic load (~2,000 SNVs, ~0.20 human L1) & ageing bars (0.10 driver, 0.01 paracrine/SASP). ` : "Ceiling joins once clonal or HiFi runs finish. ", bold("Caveat: "), LYSIS_C));
+    const rw = widthOf(ho);
+    ho.append(ageRulerSvg(k, st, { mini: rw < 520, target: pc.target, width: rw }), aPm(ub70 != null ? `Live ceiling (≤ ${aR0(ub70)}/cell) vs somatic load (~2,000 SNVs, ~0.20 human L1) & ageing bars (0.10 driver, 0.01 paracrine/SASP). ` : "Ceiling joins once clonal or HiFi runs finish. ", bold("Caveat: "), LYSIS_C));
   });
-  const sec = (id, t, l, ...b) => h("section", { class: "block age-step", id, "aria-labelledby": `${id}-t` }, aD("stack-s", h("h2", { id: `${id}-t` }, t), h("p", { class: "age-step-lead" }, l)), ...b);
+  const sec = (id, t, l, ...b) => h("section", { class: "block age-step", id, "aria-labelledby": `${id}-t` }, aD("stack-s", h("h2", { id: `${id}-t` }, t), h("p.age-step-lead", l)), ...b);
   root.append(hero,
     sec("ageing-cal", "1. Can we trust a zero?", "Verify positive recall & false-positive floor, trace Overview calls to de novo k, and check assay credit.", ...ageSec1(ag, cal, k, fn)),
     sec("ageing-qa", "2. Question A: Do foreign insertions rise with age?", "Within-study donor-clustered trend plus dual Age-70 & Age 60+ single-cell ceilings.", ...ageSwimAndForest(ag, k, sc), ...agePower(ag, k, st, v.survivorship_caveat), ageScorecard("qa")),

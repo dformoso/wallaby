@@ -56,7 +56,7 @@ function render({ keep = false, at } = {}) {
     made = (VIEWS[route.name] ?? viewMissing)(route);
   } catch (error) {
     console.error(error);
-    made = finish("Not drawn", h("div", { class: "stack" }, pageHead("This page could not be drawn"), notice("bad", h("p", null, error?.message ?? String(error)), h("p", null, "The other pages may still work."))), "");
+    made = finish("Not drawn", h("div.stack", pageHead("This page could not be drawn"), notice("bad", h("p", error?.message ?? String(error)), h("p", "The other pages may still work."))), "");
   }
   $("view").replaceChildren(made.node);
   if (checking) return made;
@@ -156,8 +156,8 @@ function wireSearch() {
     box.hidden = false;
     input.setAttribute("aria-expanded", "true");
     box.replaceChildren(...found.map((each, at) => h("a", { href: each.href, id: `match-${at}`, role: "option", "aria-selected": String(at === active), "data-count": each.count, "data-list": each.count != null ? "insertions" : undefined, onclick: () => { input.value = ""; close(); } },
-      h("span", { class: "kind" }, each.kind), h("span", null, each.label, h("small", null, each.sub)))));
-    if (!found.length) box.append(h("p", null, "Nothing by that name."));
+      h("span.kind", each.kind), h("span", each.label, h("small", each.sub)))));
+    if (!found.length) box.append(h("p", "Nothing by that name."));
     if (found.length) input.setAttribute("aria-activedescendant", `match-${active}`); else input.removeAttribute("aria-activedescendant");
   };
   let lastQuery = "";
@@ -227,6 +227,8 @@ function follow() {
   poll("results.page.json", 4000, update, { ask: true, instead: "results.json" }); // the packed form of results.json; a run that does not write it, or not yet, has the whole results.json instead
   render({ keep: true });
 }
+const onVis = fn => document.addEventListener("visibilitychange", () => !document.hidden && fn(), { once: true });
+
 // Asks for a file every so often until the run has finished; after trouble it asks less often. `ask`: first ask whether the file is another one than
 // before, because the results of many samples are large and need not be fetched and read again when nothing is new. `instead`: a file to ask for when the first
 // is not there or cannot be read, for that time only: the first is asked for again at the next one.
@@ -252,6 +254,7 @@ function poll(first, every, use, { ask = false, instead = "" } = {}) {
   };
   const tick = async () => {
     if (META.finished !== false) return;
+    if (typeof document !== "undefined" && document.hidden) return document.addEventListener("visibilitychange", () => !document.hidden && tick(), { once: true });
     const found = (await read(first)) || (instead !== "" && (await read(instead)));
     trouble = found ? 0 : trouble + 1;
     if (first.endsWith("status.json")) {
@@ -293,11 +296,11 @@ function paintStatus(status) {
   let cohort = $("live-cohort");
   if (denom > 0) {
     if (!cohort && bar?.parentElement) {
-      const track = h("span", { class: "cohort-track" }, h("b", { class: "ct-done" }), h("b", { class: "ct-work" }), h("b", { class: "ct-fail" }), h("i", { class: "ct-batch" }));
+      const track = h("span.cohort-track", h("b.ct-done"), h("b.ct-work"), h("b.ct-fail"), h("i.ct-batch"));
       if (typeof tipOn === "function") tipOn(track, () => track.dataset?.tip || "");
       cohort = h("div", { id: "live-cohort", class: "cohort-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(denom) },
         track,
-        h("small", { class: "cohort-pct" }));
+        h("small.cohort-pct"));
       bar.parentElement.insertBefore(cohort, bar);
     }
     if (cohort) {
@@ -357,7 +360,7 @@ function paintStatus(status) {
   const sig = items.map(it => it.key).join("|");
   if ((bar.dataset?.sig ?? "") !== sig) {
     bar.replaceChildren(...items.map(it => {
-      const el = h("a", { class: `live-job st-${it.stage}${it.ind ? " ind" : ""}`, href: it.href }, h("i"), h("span", null, it.label));
+      const el = h("a", { class: `live-job st-${it.stage}${it.ind ? " ind" : ""}`, href: it.href }, h("i"), h("span", it.label));
       if (typeof tipOn === "function") tipOn(el, () => el.dataset?.tip || "");
       return el;
     }));
@@ -366,11 +369,9 @@ function paintStatus(status) {
   items.forEach((it, idx) => {
     const el = bar.children[idx];
     if (!el) return;
-    el.setAttribute("class", `live-job st-${it.stage}${it.ind ? " ind" : ""}`);
-    el.setAttribute("href", it.href);
-    el.firstElementChild.style.width = `${it.fillPct.toFixed(1)}%`;
-    el.lastElementChild.textContent = it.label;
-    if (el.dataset) el.dataset.tip = it.tip;
+    const c = `live-job st-${it.stage}${it.ind ? " ind" : ""}`, w = `${it.fillPct.toFixed(1)}%`, k = `${c}|${it.href}|${w}|${it.label}|${it.tip}`;
+    if (el._s === k) return;
+    el._s = k; el.setAttribute("class", c); el.setAttribute("href", it.href); el.firstElementChild.style.width = w; say(el.lastElementChild, it.label); if (el.dataset) el.dataset.tip = it.tip;
   });
   bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${effCounts.get(stage) ?? 0} ${stageWord(stage)}`).join(", ")}.`);
   const readings = status.telemetry ?? [], quiet = performance.now() - changed > 8000, open = total - done - failed;
@@ -447,6 +448,7 @@ render();
 function pollAddons() {
   if (!served) return;
   const tick = async () => {
+    if (document.hidden) return onVis(tick);
     try {
       const en = /\/out_enriched(\/|$)/.test(String(location.pathname ?? "")), url = en ? "../out/addons_status.json" : "addons_status.json";
       let r = await fetch(url, { cache: "no-store" });
@@ -468,8 +470,8 @@ function mountRunControls() {
   const stopBtn = mk("ctrl-stop", "danger", "Stop & free RAM", () => { if (confirm("Stop all Wallaby work and containers to free RAM?")) sendControl("stop"); });
   const resumeBtn = mk("ctrl-resume", "ok", "Resume", () => sendControl("resume"));
   const bwBtn = mk("ctrl-bw", "bw", "Full 10pm–7am", () => sendControl("bandwidth", { mode: liveControl?.bandwidth_mode === "full_24_7" ? "scheduled" : "full_24_7" }), { "aria-pressed": "false" });
-  const note = h("span", { class: "ctrl-note muted" }), bar = h("div", { id: "live-ctrl", class: "live-ctrl offline", role: "group", "aria-label": "Run controls" }, note, pauseBtn, stopBtn, resumeBtn, bwBtn);
-  if (p) { const hd = h("div", { class: "live-head" }); wrap.insertBefore(hd, p); hd.append(p, bar); } else wrap.prepend(bar);
+  const note = h("span.ctrl-note.muted"), bar = h("div", { id: "live-ctrl", class: "live-ctrl offline", role: "group", "aria-label": "Run controls" }, note, pauseBtn, stopBtn, resumeBtn, bwBtn);
+  if (p) { const hd = h("div.live-head"); wrap.insertBefore(hd, p); hd.append(p, bar); } else wrap.prepend(bar);
   ctrlNodes = { bar, note, pauseBtn, stopBtn, resumeBtn, bwBtn };
   paintRunControls();
   return ctrlNodes;
@@ -507,6 +509,7 @@ function pollControl() {
   if (!CTRL_LOCAL) return;
   mountRunControls();
   const t = async () => {
+    if (document.hidden) return onVis(t);
     let ok = false;
     try { const url = `${CTRL_BASE}/status`, r = await fetch(url, { cache: "no-store" }); if (r.ok) { const d = await r.json(); if (typeof d?.state === "string") { liveControl = d; ok = true; } } } catch {}
     if (!ok) liveControl = null;

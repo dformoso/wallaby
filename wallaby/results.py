@@ -837,6 +837,19 @@ def _canonicalize_locus(locus, aliases, offsets=None):
         out["viruses"] = _remap_votes(orig_viruses, aliases)
     if orig_virus:
         out["virus"] = aliases.get(orig_virus, orig_virus)
+    if isinstance(out.get("donor_spans"), dict):
+        new_ds = {}
+        for nm, sp in out["donor_spans"].items():
+            if not (isinstance(sp, (list, tuple)) and len(sp) == 2):
+                continue
+            canon = aliases.get(nm, nm)
+            off = (offsets or {}).get(nm, 0) if nm in aliases else 0
+            a, b = max(1, int(sp[0]) + off), max(1, int(sp[1]) + off)
+            if canon in new_ds:
+                new_ds[canon] = [min(new_ds[canon][0], a), max(new_ds[canon][1], b)]
+            else:
+                new_ds[canon] = [a, b]
+        out["donor_spans"] = new_ds
     if out.get("breakpoints"):
         out["breakpoints"] = [_remap_bp(bp, aliases, offsets) for bp in out["breakpoints"]]
     if isinstance(out.get("breakpoint"), dict) and out["breakpoint"].get("donor_chrom") in aliases:

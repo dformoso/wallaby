@@ -499,7 +499,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
   const wrap = new El("div"), bar = new El("div", { id: "live-bar" });
   wrap.replaceChildren(bar);
   const els = { live: new El("aside"), "live-state": new El("strong"), "live-count": new El("span"), "live-active": new El("span"), "live-bar": bar };
-  const h = (tag, props, ...kids) => { const e = new El(tag, props, kids); if (props?.id) els[props.id] = e; return e; };
+  const h = (tag, props, ...kids) => { const [t, ...cls] = tag.split("."), isP = props && typeof props === "object" && !Array.isArray(props) && !(props instanceof El), p = isP ? props : (props != null && kids.unshift(props), {}); const e = new El(t, cls.length ? { class: cls.join(" "), ...p } : p, kids); if (p.id) els[p.id] = e; return e; };
   const ctx = {
     h, $: id => els[id] ?? null, say: (e, tx) => { e.textContent = tx; }, tipOn: e => e,
     META: { cohort_target: 667 }, STAGES: ["waiting", "reading", "scanning", "aligning", "evidence", "archiving", "done"],
@@ -3234,8 +3234,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const mixRgb = (a, b, s) => a.map((v, i) => v * s + b[i] * (1 - s));
     const lum = rgb => { const f = c => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
     const cr = (a, b) => { const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
-    const lightPal = { tint: hexRgb("#f6f7f9"), 0: hexRgb("#b9bcc2"), 1: hexRgb("#3c028a"), 2: hexRgb("#5f37c0"), 3: hexRgb("#7e68d4"), 4: hexRgb("#9d92e1"), 5: hexRgb("#9c4352") };
-    const darkPal = { tint: hexRgb("#1b1c20"), 0: hexRgb("#4a4d55"), 1: hexRgb("#6b4ce6"), 2: hexRgb("#8d77e5"), 3: hexRgb("#b3a6fe"), 4: hexRgb("#ddd9fe"), 5: hexRgb("#cf7c87") };
+    const lightPal = { tint: hexRgb("#f6f7f9"), 0: hexRgb("#d5d9df"), 1: hexRgb("#3c028a"), 2: hexRgb("#5329b0"), 3: hexRgb("#6247b8"), 4: hexRgb("#6a56a8"), 5: hexRgb("#9c4352") };
+    const darkPal = { tint: hexRgb("#1b1c20"), 0: hexRgb("#43464d"), 1: hexRgb("#9b84f7"), 2: hexRgb("#ab98f5"), 3: hexRgb("#c2b6fe"), 4: hexRgb("#ddd9fe"), 5: hexRgb("#cf7c87") };
     for (const tier of [0, 1, 2, 3, 4, 5]) {
       for (let step = 0; step <= 200; step++) {
         const res = dom.geneHeatFill(step, tier, 200);
@@ -5327,7 +5327,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5518,6 +5518,59 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const helpTxt = l1.viewHelp({ query: new URLSearchParams() }).node.textContent;
     assert.ok(helpTxt.includes("3-layer non-viral firewall (screen_v5)") && helpTxt.includes("29.29% intergenic"), "L2-12: updated Methods content");
     assert.ok(!helpTxt.includes("A1 Score") && !helpTxt.includes("PRJNA1206464") && !helpTxt.includes("29.30%"), "L2-12: removed dev IDs and rounding error");
+  });
+
+  runL1("Loop 3 V4 UI/filter/clarity/mobile/chart regressions (L3-3..L3-8, L3-12, L3-14..L3-16)", () => {
+    const cssSrc = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.ok(!cssSrc.includes("--t0:"), "L3-5: dead --t0 removed");
+    assert.match(cssSrc, /\.has-sc \.s-dx,\s*\.sheet\.cards \.c-sample\.has-sc\s*\{\s*color:\s*var\(--ink-2\)/, "L3-8: light card/depth WCAG AA rule");
+    assert.doesNotMatch(cssSrc, /\.st-pill b\s*\{[^}]*opacity:\s*\.85/, "L3-8: .st-pill b drops opacity .85");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.preset-sep\s*\{\s*display:\s*none/, "L3-12: mobile hides .preset-sep");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.ag-mbar \.choice\s*\{[^}]*flex-wrap:\s*wrap/, "L3-12: mobile wraps .ag-mbar .choice");
+
+    const contigs = [{ name: "kshv", label: "KSHV", kind: "virus", length: 137969 }];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1 }), virus: "kshv", genes: "TP53", where: "intron", samples: ["S1"], n_samples: 1, ev_grade: "P1", ev_sub: "P1a", disposition: "pass", disp_reasons: [], origin_tag: "viral_provirus", log10_e_cohort: -50.2, coh_sig: true },
+        { ...engineCall(2, { tier: 3 }), virus: "kshv", genes: "MYC", where: "intron", samples: ["S1"], n_samples: 1, ev_grade: "P3", ev_sub: "P3", disposition: "pass", disp_reasons: [], origin_tag: "viral_episome_risk", log10_e_cohort: -4.2, coh_sig: true },
+        { ...engineCall(3, { tier: 5 }), virus: "kshv", genes: "", where: "intergenic", samples: ["S1"], n_samples: 1, ev_grade: "P1", ev_sub: "P1b", disposition: "artifact", disp_reasons: ["cross_study_poly"], origin_tag: "dietary_mt", log10_e_cohort: -120.4, coh_sig: true },
+        { ...engineCall(4, { tier: 5 }), virus: "kshv", genes: "", where: "intergenic", samples: ["S1"], n_samples: 1, ev_grade: "P4", ev_sub: "P4", disposition: "sub_threshold", disp_reasons: ["unproven_sparse"], proof_gap: "unresolved_ep1_of_5", origin_tag: "other" },
+      ]),
+      meta: { tier_schema: 6, annotated: true, finished: true },
+      donor: { name: "screen_v5", length: 137969, genes: [], contigs },
+      samples: [{ name: "S1", stage: "done", sequenced: 1e6 }],
+    });
+    // L3-3: scopeOf & ofMap translate { tier: "all" } on V4; noGenes resets disp/ev on non-default outcome
+    const mapped = l1.ofMap({ tier: "all" });
+    assert.equal(mapped.disp, "all", "L3-3: ofMap({ tier: 'all' }) translates to disp=all on V4");
+    const ng = l1.noGenes(l1.tidy({ disp: "artifact", ev: "all" }), f => l1.listHref(f));
+    const ngHref = ng.findAll(n => n.tag === "a").map(a => a.attrs.href).join(" ");
+    assert.ok(ngHref.includes("disp=all"), `L3-3: noGenes recovery button resets disp=all, got ${ngHref}`);
+
+    // L3-4: gradeChips toggling off sole active grade or completing all 4 emits ev=all (not empty/Confirmatory)
+    const gcOne = l1.gradeChips({ ev: "P2" });
+    const p2Chip = gcOne.findAll(n => n.tag === "a" && n.attrs["data-key"] === "ev-P2")[0];
+    assert.match(p2Chip?.attrs?.href ?? "", /ev=all/, `L3-4: deselecting sole P2 links to ev=all, got ${p2Chip?.attrs?.href}`);
+    const gcThree = l1.gradeChips({ ev: "P1,P2,P4" });
+    const p3Chip = gcThree.findAll(n => n.tag === "a" && n.attrs["data-key"] === "ev-P3")[0];
+    assert.match(p3Chip?.attrs?.href ?? "", /ev=all/, `L3-4: completing 4th grade P3 links to ev=all, got ${p3Chip?.attrs?.href}`);
+
+    // L3-6 + L3-7: verdictWhy & evidenceV4 & rail on V4 (#1953 P1b Artifact + proof_gap)
+    const tArt = l1.TRANSFERS.find(t => t.id === 3);
+    const wArt = l1.verdictWhy(tArt);
+    assert.ok(wArt.includes("Cross-study repeat (≥3)") && wArt.includes("physical grade P1") && !wArt.includes("Unproven junction") && !wArt.includes("Tier 5"), `L3-6: verdictWhy V4 artifact: ${wArt}`);
+    const vNode = l1.verdict(tArt);
+    assert.ok(vNode.textContent.includes("Why not Pass:") && vNode.textContent.includes("Cohort E (N=1):") && !vNode.textContent.includes("10^-") && vNode.textContent.includes("Dietary mtDNA"), `L3-6/7: V4 rail copy: ${vNode.textContent}`);
+    const tSub = l1.TRANSFERS.find(t => t.id === 4);
+    const wSub = l1.verdictWhy(tSub);
+    assert.ok(wSub.includes("No split join (1/5 pairs)") && !wSub.includes("unresolved_ep"), `L3-7: proofGapText: ${wSub}`);
+
+    // L3-14: donorTrack clamps right-edge pin label inward (text-anchor="end")
+    const dtHost = new StrictN("div");
+    dtHost.clientWidth = 700;
+    l1.donorTrack(dtHost, { pins: [{ pos: 137969, flank: "R", towards: false, label: "137,969" }], contig: contigs[0] });
+    const pinTxt = dtHost.findAll(n => n.tag === "text" && n.textContent === "137,969")[0];
+    assert.equal(pinTxt?.attrs?.["text-anchor"], "end", "L3-14: right-edge pin label flips inward to text-anchor=end");
   });
 }
 

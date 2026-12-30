@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE post-reboot** at `2026-12-30 ~09:57 (UTC+11)` · **Branch:** `rewrite-2026-12` (V4 Automated 2-Axis `tier_schema=6` at `3ed756f`; `master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE post-reboot** at `2026-12-30 ~11:11 (UTC+11)` · **Branch:** `rewrite-2026-12` (Loop 3 `L3-1`..`L3-16` committed locally; `master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -35,7 +35,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; live `without_data = 718,215 / 720,000 B`, **`+1,785 B` free**).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; live `without_data = 711,684 / 720,000 B`, **`+8,316 B` free**).
 - **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
   - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
   - **Axis 2 — 6 MECE Final Dispositions (`Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Control`, `Artifact` (with literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
@@ -67,21 +67,22 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
   - `08cfa7a5cc55` — `wallaby-longread-dl` (resumed `SRR24181842` `112.1 GB` under `full_24_7` mode)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`5` running as persistent `IsDaemon` tasks + Docker Desktop keep-alive):**
-  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`27880`** (`ok: true`, `state: "running"`)
+  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`16532`** (`ok: true`, `state: "running"`, restarted with Loop 3 `L3-9` archive/scan regexes)
   - `keep-going.ps1`: PID **`14100`**
   - `watch_archive.ps1`: PID **`15336`**
-  - `run_longread_cohort.ps1`: PID **`27996`**
+  - `run_longread_cohort.ps1`: restarted with Loop 3 `L3-1` fixes (check `outputs\lgt_longread\longread-runner.pid`)
   - `bandwidth-schedule.ps1`: PID **`28236`**
 - **State flags:** `outputs\.paused` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = full_24_7`** preserved (`limit_kbps: null`).
 - **`.wslconfig` active (`L2-2`):** `MemTotal = 27,308,806,144` (`25.43 GiB`, `memory=26GB` + `autoMemoryReclaim=gradual` verified live); post-reboot RAM **`31.14 / 63.69 GB` free**, **Non-paged pool `0.61 GB`** (down from `15.7–16.3 GB`).
 
 ### Live web URLs
-- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (`without_data = 718,215 / 720,000 B`, reranked V4 `tier_schema=6`)
-- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (reranked V4 `tier_schema=6`)
+- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (`without_data = 711,684 / 720,000 B`, V4 `tier_schema=6` + Loop 3 fixes)
+- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (`without_data = 711,691 / 720,000 B`, V4 `tier_schema=6` + Loop 3 fixes)
 - `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`)
 
 > [!NOTE]
-> **Loop 1 (`602e2a7`, `50b1a24`, `4fb0f18`) + Loop 2 (`525047b`, `b3e5c79`) landed locally before pause:**
+> **Loop 1 (`602e2a7`, `50b1a24`, `4fb0f18`), Loop 2 (`525047b`, `b3e5c79`), V4 2-Axis (`3ed756f`), filter bar (`cfdca01`), and Loop 3 (`L3-1`..`L3-16`) landed locally:**
+> - **Loop 3 (`L3-1`..`L3-16`):** Fixed `cli.py` HiFi `platform=` omission & `/work/longread_tmp` temp BAM, cached `.ont.mmi`/`.hifi.mmi` + `samtools sort -m 384M`, `run_longread_cohort.ps1` skip-complete `$dlIn` guard + `scan.log` tee (`L3-1`); fixed `donor_span_for` / `_canonicalize_locus` (`L3-2`), `wallabyCheck()` `ok: true` (`0` problems across `1,200` pages, `L3-3`), `gradeChips` clear/all trap (`L3-4`), **`-6.4 KB` safe JS/HTML recovery (`without_data = 711,684 / 720,000 B`, `+8,316 B` free, `L3-5`)**, V4 `verdictWhy`/`#why` rail/`proofGapText`/plain labels/`is_vector` `origin_tag` (`L3-6`, `L3-7`), WCAG AA dark heatmap & light `.has-sc`/`.st-pill b` (`L3-8`), `wallaby_control.py` archive/scan regexes (`L3-9`), `best_join` proven-split preference (`L3-10`), `per_sample` parity (`L3-11`), `390px` mobile & Ageing SVG fixes (`L3-12`), heatmap O(S×D) caching (`L3-13`), `donorTrack` edge clamp (`L3-14`), V4 secondary labels (`L3-15`), `48-run.js`/`app.js` visibility pause + dead `_study_key_for` removal (`L3-16`).
 > - **Tier 5 Option 1:** MECE 5-Tier kept (`tier_schema=5`), 4-bucket Tier 5 sub-classification (`Decoy / Vector`, `Compartment / Paralog / Donor-absent`, `Repeat / Artifact`, `Unproven junction`), Tier-5-only `Block reason` chip bar, severity-sorted `HELD_CAUSES`/`flagCodes`.
 > - **`pFosill` TruSeq adapter quarantine (`L2-3`):** 5 UniVec `pFosill-2/3/4` contigs tagged `sub_kind: "sequencing_adapter"` in `data/ref_genomes/screen_v5/donors.json` (0 `scan_key` invalidation, 0 biological 25-mer overlap). Both `out/` and `out_enriched/` reranked cleanly: `results.json` **`129.0 MB → 69.7 MB` (-46%)**, transfers **`9,623 → 3,368`** (`6,255` pure-adapter suppressed, `152` mixed biological rescued), loci **`67,208 → 34,008`**, **`neg_ctrl_raw_k = 0`**, all 5 contigs retained in `donor.contigs`/`screen.cells`.
 > - **Low-RAM halt root cause fixed (`L2-1` + `L2-2`):** `keep-going.ps1` now polls `\Memory\Available MBytes`, deducts live `Pool Nonpaged Bytes` + sibling-container reserve, tracks/stops `dropcache_loop.sh`, fixes `Downloads=6` & JSON stderr traps; `outputs/overnight/dropcache.sh` widened; `C:\Users\gaming\.wslconfig` caps WSL2 at `26GB` with `autoMemoryReclaim=gradual` on next reboot.

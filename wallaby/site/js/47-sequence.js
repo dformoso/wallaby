@@ -44,7 +44,7 @@ const seqMemory = new Map(); // where each sequence was left, so that a redraw w
 function sequenceBlock(contig, o, ready) {
   const box = block("The sequence", { id: "sequence" });
   if (!contig.sequence) {
-    box.append(h("p", { class: "note" }, `The bases of ${contig.label} are not in these results. The FASTA file that the run was given has them.`));
+    box.append(h("p.note", `The bases of ${contig.label} are not in these results. The FASTA file that the run was given has them.`));
     return box;
   }
   const sequence = contig.sequence, length = sequence.length, wholeGc = gcPercent(sequence);
@@ -57,7 +57,7 @@ function sequenceBlock(contig, o, ready) {
   const status = h("p", { class: "seqstatus", role: "status" });
   const preview = h("div", { class: "seqpreview", hidden: true });
   const view = h("div", { class: "seqview", tabindex: "0", role: "region", "aria-label": `The ${plural(length, "base")} of ${contig.label}. Scroll to read; the buttons above copy a region or all of it.` });
-  const spacer = h("div", { class: "seqspacer" }), ruler = h("div", { class: "seqruler", "aria-hidden": "true" });
+  const spacer = h("div.seqspacer"), ruler = h("div", { class: "seqruler", "aria-hidden": "true" });
   view.append(ruler, spacer);
   const lines = new Map(); // line number: element, for the lines in view
   let per = 80, total = 1;
@@ -121,7 +121,7 @@ function sequenceBlock(contig, o, ready) {
     per = clamp(Math.floor((fit + 1) / 11) * 10, 20, 100);
     total = Math.ceil(length / per);
     spacer.style.height = `${total * lineH}px`;
-    ruler.replaceChildren(h("span", { class: "gut" }, "base"), ...Array.from({ length: per / 10 }, (_, group) => h("span", { class: "tick", style: { left: `${SEQ_GUTTER + colEdge(group * 10 + 9)}ch` } }, h("b", null, String((group + 1) * 10)))));
+    ruler.replaceChildren(h("span.gut", "base"), ...Array.from({ length: per / 10 }, (_, group) => h("span", { class: "tick", style: { left: `${SEQ_GUTTER + colEdge(group * 10 + 9)}ch` } }, h("b", String((group + 1) * 10)))));
     if (state.per !== per) { const keep = Math.floor(view.scrollTop / lineH) * state.per; state.per = per; view.scrollTop = Math.floor(keep / per) * lineH; }
     redraw();
   }
@@ -148,7 +148,7 @@ function sequenceBlock(contig, o, ready) {
     to.value = state.region ? state.region[1] : "";
     dlRegionBtn.disabled = !state.region;
     preview.hidden = !(state.rc && state.region);
-    if (!preview.hidden) { const text = regionText(); preview.replaceChildren(h("b", null, `Reverse complement of ${number(state.region[0])}–${number(state.region[1])}`), h("code", null, text.length > 4000 ? `${text.slice(0, 4000)}…` : text)); }
+    if (!preview.hidden) { const text = regionText(); preview.replaceChildren(h("b", `Reverse complement of ${number(state.region[0])}–${number(state.region[1])}`), h("code", text.length > 4000 ? `${text.slice(0, 4000)}…` : text)); }
   };
   const goInput = h("input", { class: "small", type: "number", min: 1, max: length, placeholder: "Base", "aria-label": "Go to a base", style: { width: "110px" },
     onkeydown: event => { if (event.key === "Enter") { jump(Number(goInput.value)); event.preventDefault(); } } });
@@ -171,7 +171,7 @@ function sequenceBlock(contig, o, ready) {
     joinSelect.value = "";
   }) : null;
   const copy = (text, what) => copyText(text, `Copied ${what}`);
-  const motifStatus = h("span", { class: "small muted" }, "");
+  const motifStatus = h("span.small.muted", "");
   const goHit = delta => {
     if (!motifHits.length) return;
     motifIdx = (motifIdx + delta + motifHits.length) % motifHits.length;
@@ -193,19 +193,19 @@ function sequenceBlock(contig, o, ready) {
   const motifInput = h("input", { class: "small", type: "search", placeholder: "DNA motif (≥3 bp, e.g. ATGC)", "aria-label": "Find a DNA motif on either strand", style: { width: "210px" },
     oninput: runMotif, onkeydown: event => { if (event.key === "Enter") { runMotif(); if (motifHits.length) goHit(1); event.preventDefault(); } } });
   const dlRegionBtn = h("button", { class: "btn quiet", type: "button", disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region");
-  const tools = h("div", { class: "seqtools" },
-    h("div", { class: "line" }, h("span", { class: "label" }, "Go to"), goInput, h("button", { class: "btn", type: "button", onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
-    h("div", { class: "line" }, h("span", { class: "label" }, "Find"), motifInput,
+  const tools = h("div.seqtools",
+    h("div.line", h("span.label", "Go to"), goInput, h("button", { class: "btn", type: "button", onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
+    h("div.line", h("span.label", "Find"), motifInput,
       h("button", { class: "btn quiet", type: "button", onclick: () => goHit(-1) }, "Prev"),
       h("button", { class: "btn quiet", type: "button", onclick: () => goHit(1) }, "Next"), motifStatus),
-    h("div", { class: "line" }, h("span", { class: "label" }, "Region"), from, "–", to,
+    h("div.line", h("span.label", "Region"), from, "–", to,
       h("button", { class: "btn", type: "button", onclick: () => { if (state.region) copy(regionText(), `${plural(state.region[1] - state.region[0] + 1, "base")}${state.rc ? " (reverse complement)" : ""}`); else toast("Choose a region first: shift-click two bases, or fill in From and To."); } }, icon("copy"), "Copy region"),
-      h("label", { class: "check" }, h("input", { type: "checkbox", checked: state.rc, onchange: event => { state.rc = event.target.checked; syncInputs(); } }), "reverse complement"),
+      h("label.check", h("input", { type: "checkbox", checked: state.rc, onchange: event => { state.rc = event.target.checked; syncInputs(); } }), "reverse complement"),
       h("button", { class: "btn quiet", type: "button", onclick: () => { state.region = null; redraw(); syncInputs(); } }, "Clear")),
-    h("div", { class: "line" }, h("button", { class: "btn", type: "button", onclick: () => copy(sequence, plural(length, "base")) }, icon("copy"), "Copy the whole sequence"),
+    h("div.line", h("button", { class: "btn", type: "button", onclick: () => copy(sequence, plural(length, "base")) }, icon("copy"), "Copy the whole sequence"),
       h("button", { class: "btn", type: "button", onclick: () => download(`${contig.name.replace(/[^\w.-]+/g, "_")}.fasta`, fastaOf(contig.name, contig.label, sequence), "text/plain") }, icon("download"), "Download as FASTA"),
       dlRegionBtn,
-      h("label", { class: "check" }, h("input", { type: "checkbox", checked: state.colour, onchange: event => { state.colour = event.target.checked; view.classList.toggle("plain", !state.colour); } }), "colour the bases")));
+      h("label.check", h("input", { type: "checkbox", checked: state.colour, onchange: event => { state.colour = event.target.checked; view.classList.toggle("plain", !state.colour); } }), "colour the bases")));
   // a click marks a base, a shift-click ends a region
   view.addEventListener("click", event => {
     const letter = event.target.closest?.("i, a.j");
@@ -221,7 +221,7 @@ function sequenceBlock(contig, o, ready) {
   const debounced = debounce(layout, 80);
 
   box.append(tools, status, view, preview,
-    h("p", { class: "note small" }, "Click a base to mark · Shift-click to select a range · colored underline = join · gray N = masked", contig.circular ? ` · circular (${number(length)} → 1)` : ""));
+    h("p.note.small", "Click a base to mark · Shift-click to select a range · colored underline = join · gray N = masked", contig.circular ? ` · circular (${number(length)} → 1)` : ""));
   ready({ jump, setRegion });
   later(() => {
     layout();
@@ -237,7 +237,7 @@ function sequenceBlock(contig, o, ready) {
 const SEQ_GUTTER = 10; // characters of the number at the left of each line
 const escapeHtml = text => String(text).replace(/[&<>"']/g, each => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[each]);
 function measureChar(host) {
-  const probe = h("span", { class: "seqprobe" }, "0".repeat(100));
+  const probe = h("span.seqprobe", "0".repeat(100));
   host.append(probe);
   const width = probe.getBoundingClientRect().width / 100;
   probe.remove();

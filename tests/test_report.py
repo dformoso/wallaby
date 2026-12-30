@@ -79,7 +79,7 @@ def counted(document, ask):
         if "disp" in asked:
             want_d = set(asked["disp"].split(","))
             rows = [each for each in rows if each.get("disposition") in want_d]
-        if "ev" in asked:
+        if "ev" in asked and asked["ev"] != "all":
             want_e = set(asked["ev"].split(","))
             rows = [each for each in rows if each.get("ev_grade") in want_e]
         if "disp" not in asked and "ev" not in asked:
@@ -664,8 +664,8 @@ def check_plain_numbers(document, text):
     """Every number of the plain answer against the results. Returns them."""
     numbers = plain_numbers(text)
     assert numbers == {ask: counted(document, ask) for ask in numbers}
-    if any(ask.startswith("disp=") and "&" not in ask for ask in numbers):
-        assert sum(number for ask, number in numbers.items() if ask.startswith("disp=") and "&" not in ask) == len(document["transfers"]), "the six V4 outcomes add up to all transfers"
+    if any(ask.startswith("disp=") and (ask.count("&") == 0 or ask == "disp=pass&ev=all") for ask in numbers):
+        assert sum(number for ask, number in numbers.items() if ask.startswith("disp=") and (ask.count("&") == 0 or ask == "disp=pass&ev=all")) == len(document["transfers"]), "the six V4 outcomes add up to all transfers"
     elif any(each.get("tier") for each in document["transfers"]):
         assert sum(number for ask, number in numbers.items() if ask.startswith("tier=")) == len(document["transfers"]), "the levels are all there is"
     donors = [number for ask, number in numbers.items() if ask.startswith("donor=")]
@@ -861,5 +861,22 @@ def test_l1_12a_prelude_processed_sample_denominator():
         s["stage"] = "done"
     full = report.prelude(doc)
     assert "in 1 of 4 samples" in full and "processed" not in full
+
+
+def test_l3_3_v4_prelude_emits_disp_pass_ev_all():
+    doc = tiny()
+    doc["meta"]["tier_schema"] = 6
+    doc["transfers"] = [
+        {**doc["transfers"][0], "id": 1, "disposition": "pass", "ev_grade": "P1", "tier": 1},
+        {**doc["transfers"][0], "id": 2, "disposition": "pass", "ev_grade": "P3", "tier": 3},
+        {**doc["transfers"][0], "id": 3, "disposition": "artifact", "ev_grade": "P4", "tier": 5},
+    ]
+    pre = report.prelude(doc)
+    assert 'data-plain="disp=pass&ev=all"' in pre
+    nums = check_plain_numbers(doc, pre)
+    assert nums[""] == 1  # Confirmatory P1-2 headline
+    assert nums["disp=pass&ev=all"] == 2  # All Pass (P1 + P3)
+    assert nums["disp=artifact"] == 1
+
 
 

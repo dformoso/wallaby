@@ -23,29 +23,35 @@ function dispMark(disp) {
   const cls = DISP_DEF[disp] ? `dm dm-${disp}` : "dm dm-artifact";
   return s("svg", { class: cls, viewBox: "0 0 12 12", "aria-hidden": "true" }, s("path", { d: DISP_PATHS[disp] ?? DISP_PATHS.artifact }));
 }
+const PG_FMT = [[/^unresolved_ep(\d+)_of_(\d+)$/, "No split join ($1/$2 pairs)"], [/^overhang_(\d+)_of_(\d+)$/, "Overhang $1/$2 bp"], [/^clear_(\d+)_of_(\d+)$/, "Unique overhang $1/$2 bp"], [/^split_(\d+)_of_(\d+)$/, "$1/$2 split frags"], [/^frags_(\d+)_of_(\d+)$/, "$1/$2 frags"]];
+function proofGapText(g) {
+  if (!g) return "";
+  for (const [re, to] of PG_FMT) if (re.test(g)) return g.replace(re, to);
+  return g.replaceAll("_", " ");
+}
 function evidenceV4(v, more = "") {
   const g = v.evGrade || "P4", d = v.disp || "artifact", dLbl = DISP_DEF[d]?.[0] ?? d;
   const sub = more || (d !== "pass" && v.dispReasons?.length ? v.dispReasons.slice(0, 2).map(r => REASON_LABEL[r] ?? r.replaceAll("_", " ")).join(" + ") : "");
   const tip = () => [
-    `${EV_DEF[v.evSub]?.[0] ?? (v.evSub && v.evSub !== g ? `${v.evSub} · ${EV_DEF[g]?.[0]?.split(" · ")[1] ?? ""}` : EV_DEF[g]?.[0] ?? g)} · ${DISP_DEF[d]?.[1] ?? d}`,
-    EV_DEF[g]?.[1] || "", DISP_DEF[d]?.[2] || "",
+    `${EV_DEF[v.evSub]?.[0] ?? (v.evSub && v.evSub !== g ? `${v.evSub} · ${EV_DEF[g]?.[0]?.split(" · ")[1] ?? ""}` : EV_DEF[g]?.[0] ?? g)} · ${dLbl}`,
+    EV_DEF[g]?.[1] || "", DISP_DEF[d]?.[1] || "",
     v.originTag ? `Origin: ${ORIGIN_LABEL[v.originTag] ?? v.originTag}` : "",
     v.dispReasons?.length ? `Reasons: ${v.dispReasons.map(r => REASON_LABEL[r] ?? r).join(", ")}` : "",
-    v.proofGap ? `Proof gap: ${v.proofGap.replaceAll("_", " ")}` : "",
+    v.proofGap ? `Proof gap: ${proofGapText(v.proofGap)}` : "",
   ].filter(Boolean);
   return tipOn(h("span", { class: `ev ev2 d-${d}` },
-    h("span", { class: `ev-pill g-${g} d-${d}` }, h("b", null, g), " · ", dispMark(d), h("span", { class: "w" }, dLbl)),
-    sub ? h("small", null, sub) : null), tip);
+    h("span", { class: `ev-pill g-${g} d-${d}` }, h("b", g), " · ", dispMark(d), h("span.w", dLbl)),
+    sub ? h("small", sub) : null), tip);
 }
 function evidence(tier, more) {
-  return tipOn(h("span", { class: "ev" }, strength(tier), h("span", { class: "w" }, tier ? tierInfo(tier).label : "Not graded"), more ? h("small", null, more) : null),
+  return tipOn(h("span.ev", strength(tier), h("span.w", tier ? tierInfo(tier).label : "Not graded"), more ? h("small", more) : null),
     () => tierTip(tier, more ? `Cautions: ${more}` : ""));
 }
 // The five MECE tiers as a key for charts, with whatever else a chart needs to say
 function levelLegend(...extra) {
-  return h("div", { class: "legend" }, [1, 2, 3, 4, 5].map(tier => h("span", null, h("i", { class: `sw t${tier}` }), tierInfo(tier).label)), ...extra);
+  return h("div.legend", [1, 2, 3, 4, 5].map(tier => h("span", h("i", { class: `sw t${tier}` }), tierInfo(tier).label)), ...extra);
 }
-const tierFill = tier => `var(--t${tier >= 1 && tier <= 5 ? tier : 0})`;
+const tierFill = tier => (tier >= 1 && tier <= 5 ? `var(--t${tier})` : "var(--quiet)");
 const kindDot = kind => h("i", { class: `kdot k-${kind || "donor"}`, "aria-hidden": "true" });
 
 // ---------- Numbers that lead to a list ----------
@@ -63,7 +69,7 @@ const sizeOf = (list, filter) => LISTS[list].rows(filter).length; // the rows of
 // A number of rows as a link to those rows. `words` is what stands beside the number, or a function that makes the whole text from it.
 // `at` keeps the reader on a page that shows the same list; `none` is what stands there when there is nothing, which is never a link.
 function tallyLink(found, filter, words = "", { list = "insertions", at, none = "none", ...props } = {}) {
-  if (!found) return h("span", { class: "none" }, none);
+  if (!found) return h("span.none", none);
   const text = typeof words === "function" ? words(found) : [bold(number(found)), words ? ` ${words}` : ""];
   return h("a", { href: (at ?? LISTS[list].href)(filter), "data-count": found, "data-list": list, ...props }, text);
 }
@@ -77,7 +83,7 @@ const insertionTally = (filter, props) => tally(filter, found => [bold(number(fo
 // The number on a choice counts the rows of the list on the page that it leads to: insertions as a rule, genes on the page of genes. `list` says which.
 
 function chip(label, { href, count: found, current = false, key, val, mark, title, list = "insertions", exactCount = true, tip, class: cls = "" } = {}) {
-  const inside = [mark ?? null, h("span", { class: "l" }, label), " ", found != null ? h("span", { class: "n" }, number(found)) : null]; // the space is for those who hear the page
+  const inside = [mark ?? null, h("span.l", label), " ", found != null ? h("span.n", number(found)) : null]; // the space is for those who hear the page
   const cName = cls ? `chip ${cls}` : "chip";
   const node = !found && found != null && !current
     ? h("span", { class: `${cName} zero`, title: tip ? undefined : title === "" ? undefined : (title ?? "None under these conditions") }, inside)
@@ -104,7 +110,7 @@ function menu(label, options, { key, wide, list = "insertions" } = {}) {
   }
   const control = h("select", { "data-key": key, onchange: () => goTo(options.find(o => o.href === control.value)?.href ?? control.value, { keep: true }) }, kids);
   control.value = options.find(option => option.current)?.href ?? options[0]?.href ?? "";
-  return h("label", { class: `menu${wide ? " wide" : ""}` }, h("span", null, label), control);
+  return h("label", { class: `menu${wide ? " wide" : ""}` }, h("span", label), control);
 }
 // The same kind of choice for what only changes a drawing: nothing is counted, so it stays out of the address
 function seg(label, options, value, onChange) {
@@ -115,7 +121,7 @@ function seg(label, options, value, onChange) {
 function choose(label, options, value, onChange) {
   const control = h("select", { onchange: event => onChange(event.target.value) }, options.map(([key, text]) => h("option", { value: key }, text)));
   control.value = value;
-  return h("label", { class: "menu" }, h("span", null, label), control);
+  return h("label.menu", h("span", label), control);
 }
 
 // Which evidence levels a page of totals counts, for the pages that are not the list itself. `at` makes the page's address from a filter.
@@ -133,7 +139,7 @@ function levelMenu(filter, at) {
   return menu("Count", tierChoices(filter).map(choice => {
     if (V4_SCHEMA) {
       const ds = dispOf(choice), es = evOf(choice);
-      const text = !ds ? "All outcomes (all 6)" : ds.length === 1 && ds[0] === "pass" && es?.join(",") === "P1,P2" ? "Confirmatory (Pass · P1–2)" : ds.length === 1 && !es ? `${DISP_DEF[ds[0]][1]} — ${DISP_DEF[ds[0]][2]}` : upper(tierWords(choice));
+      const text = !ds ? "All outcomes (all 6)" : ds.length === 1 && ds[0] === "pass" && es?.join(",") === "P1,P2" ? "Confirmatory (Pass · P1–2)" : ds.length === 1 && !es ? `${DISP_DEF[ds[0]][0]} — ${DISP_DEF[ds[0]][1]}` : upper(tierWords(choice));
       return { text, href: at(choice), current: sameFilter(choice, filter) };
     }
     const k = choice.tier === "all" ? "all" : (tiersOf(choice) ?? []).join(",");
@@ -145,15 +151,15 @@ function levelMenu(filter, at) {
 
 function block(title, { id, hint, actions, class: name = "" } = {}, ...body) {
   const box = h("section", { class: `block ${name}`.trim(), id, "aria-labelledby": id && title ? `${id}-title` : undefined });
-  if (title || actions) box.append(h("header", null, title ? h("h2", { id: id ? `${id}-title` : undefined }, title) : null, hint ? h("p", { class: "hint" }, hint) : null, actions ? h("div", { class: "actions" }, actions) : null));
+  if (title || actions) box.append(h("header", title ? h("h2", { id: id ? `${id}-title` : undefined }, title) : null, hint ? h("p.hint", hint) : null, actions ? h("div.actions", actions) : null));
   return fillNode(box, body);
 }
 // Something that most readers do not need at first: closed, and named so that one knows what is in it. `draw` makes the inside when it is first opened.
 // `counted`: there are numbers in it that lead to lists, so the check of the numbers looks inside although it is closed.
 function fold(title, inside, { id, hint, open = false, remember, counted = false } = {}) {
   const isOpen = remember ? store.get(`fold.${remember}`, open) : (id && openFolds.has(id) ? openFolds.get(id) : open);
-  const box = h("details", { class: "fold", id, open: isOpen }, h("summary", null, h("span", { class: "t" }, title), hint ? h("span", { class: "hint" }, hint) : null));
-  const body = h("div", { class: "inside" });
+  const box = h("details", { class: "fold", id, open: isOpen }, h("summary", h("span.t", title), hint ? h("span.hint", hint) : null));
+  const body = h("div.inside");
   let made = false;
   const make = () => { if (!made) { made = true; fillNode(body, [typeof inside === "function" ? inside() : inside]); if (box.isConnected) later(redrawAll); } };
   if (isOpen || box.open || (counted && checking)) make();
@@ -171,28 +177,28 @@ function fold(title, inside, { id, hint, open = false, remember, counted = false
 const openFolds = new Map(); // the folds that the reader opened or closed, kept while the page is redrawn
 
 function pageHead(title, sub, ...actions) {
-  return h("div", { class: "pagehead" }, h("div", null, h("h1", { id: "view-title", tabindex: "-1" }, title), sub ? h("p", { class: "sub" }, sub) : null), actions.length ? h("div", { class: "actions" }, ...actions) : null);
+  return h("div.pagehead", h("div", h("h1", { id: "view-title", tabindex: "-1" }, title), sub ? h("p.sub", sub) : null), actions.length ? h("div.actions", ...actions) : null);
 }
 function facts(items) {
-  const box = h("dl", { class: "facts" });
+  const box = h("dl.facts");
   for (const item of items) {
     if (!item || item.value == null || item.value === "") continue;
-    box.append(h("div", { class: item.odd ? "odd" : "" }, h("dt", null, item.term ? term(item.term, item.label) : item.label), h("dd", null, item.value, item.note ? h("small", null, item.note) : null)));
+    box.append(h("div", { class: item.odd ? "odd" : "" }, h("dt", item.term ? term(item.term, item.label) : item.label), h("dd", item.value, item.note ? h("small", item.note) : null)));
   }
   return box;
 }
 function empty(title, ...content) {
-  return h("div", { class: "empty" }, h("h3", null, title), ...content.map(each => (typeof each === "string" ? h("p", null, each) : each)));
+  return h("div.empty", h("h3", title), ...content.map(each => (typeof each === "string" ? h("p", each) : each)));
 }
 const finish = (title, node, tab) => ({ title, node, tab });
-const notFound = (title, text, back, tab) => finish("Not found", h("div", { class: "stack" }, pageHead(title, text), h("p", null, back)), tab);
+const notFound = (title, text, back, tab) => finish("Not found", h("div.stack", pageHead(title, text), h("p", back)), tab);
 
 // ---------- A chart, with a table behind it that says the same ----------
 
 const chartMode = new Map(); // which of the two each chart shows, kept across a redraw
 // `draw(host)` draws into host; `table()` gives {head: [..], rows: [[..]], note?}
 function chart(id, title, { hint, note, draw, table, actions, legend, level = "h2" }) {
-  const host = h("div", { class: "chartbody" }), box = h("section", { class: "block chartblock", id, "aria-labelledby": `${id}-title` });
+  const host = h("div.chartbody"), box = h("section", { class: "block chartblock", id, "aria-labelledby": `${id}-title` });
   let mode = chartMode.get(id) ?? "chart", toggle = null;
   const redraw = () => { host.replaceChildren(); if (mode === "table" && table) host.append(tableFrom(table())); else draw(host); };
   const makeToggle = () => seg(`${title}: chart or table`, [["chart", "Chart"], ["table", "Table"]], mode, key => {
@@ -204,20 +210,19 @@ function chart(id, title, { hint, note, draw, table, actions, legend, level = "h
     redraw();
   });
   if (table) toggle = makeToggle();
-  box.append(h("header", null, h(level, { id: `${id}-title` }, title), hint ? h("p", { class: "hint" }, hint) : null, h("div", { class: "actions" }, actions ?? null, toggle)), host);
+  box.append(h("header", h(level, { id: `${id}-title` }, title), hint ? h("p.hint", hint) : null, h("div.actions", actions ?? null, toggle)), host);
   if (legend) box.append(legend);
-  if (note) box.append(h("p", { class: "note" }, note));
+  if (note) box.append(h("p.note", note));
   box.redraw = redraw;
   registerDraw(redraw, box); // drawn once the view is on the page, where the width is known
   return box;
 }
 function tableFrom({ head, rows, note }) {
   const right = head.map((_, at) => at > 0 && rows.length > 0 && rows.slice(0, 20).every(row => typeof row[at] === "number" || row[at] === "" || row[at] === "–"));
-  const box = h("div", null, h("div", { class: "tablewrap" }, h("table", null,
-    h("thead", null, h("tr", null, head.map((text, at) => h("th", { scope: "col", class: right[at] ? "r" : "" }, text)))),
-    h("tbody", null, rows.slice(0, 400).map(row => h("tr", null, row.map((cell, at) => h(at === 0 ? "th" : "td", { class: right[at] ? "r" : "", scope: at === 0 ? "row" : undefined }, cell instanceof Node ? cell : typeof cell === "number" ? number(cell) : cell ?? ""))))))));
-  if (rows.length > 400) box.append(h("p", { class: "note" }, `The first 400 of ${number(rows.length)} rows.`));
-  if (note) box.append(h("p", { class: "note" }, note));
+  const box = h("div", h("div.tablewrap", h("table", h("thead", h("tr", head.map((text, at) => h("th", { scope: "col", class: right[at] ? "r" : "" }, text)))),
+    h("tbody", rows.slice(0, 400).map(row => h("tr", row.map((cell, at) => h(at === 0 ? "th" : "td", { class: right[at] ? "r" : "", scope: at === 0 ? "row" : undefined }, cell instanceof Node ? cell : typeof cell === "number" ? number(cell) : cell ?? ""))))))));
+  if (rows.length > 400) box.append(h("p.note", `The first 400 of ${number(rows.length)} rows.`));
+  if (note) box.append(h("p.note", note));
   return box;
 }
 
@@ -242,12 +247,12 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
       const order = typeof x === "string" || typeof y === "string" ? String(x ?? "").localeCompare(String(y ?? ""), "en", { numeric: true }) : (x ?? -Infinity) - (y ?? -Infinity);
       return (state.descending ? -order : order) || i - j; // rows that are equal keep the order they came in
     }).map(each => each[2]) : rows;
-    const head = h("tr", null, columns.map(each => {
+    const head = h("tr", columns.map(each => {
       const th = h("th", { scope: "col", class: `c-${each.key}${each.numeric ? " r" : ""}`, title: each.tip ? undefined : each.title, "data-tip": each.tip ? "" : undefined, "aria-sort": each.key === state.key ? (state.descending ? "descending" : "ascending") : undefined },
         each.value ? h("button", { type: "button", "data-key": `${id}-sort-${each.key}`, onclick: () => { state.descending = each.key === state.key ? !state.descending : Boolean(each.numeric); state.key = each.key; draw(); wrap.querySelector(`[data-key="${id}-sort-${each.key}"]`)?.focus(); } }, each.label) : each.label ?? "");
       return each.tip ? tipOn(th, each.tip) : th;
     }));
-    const body = h("tbody", null, ordered.slice(0, state.limit).map(row => {
+    const body = h("tbody", ordered.slice(0, state.limit).map(row => {
       const href = rowHref?.(row), line = h("tr", { class: `${href ? "go " : ""}${rowClass?.(row) ?? ""}`.trim(), "data-id": row.id },
         columns.map(each => {
           const st = each.cellStyle?.(row);
@@ -257,11 +262,11 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
       if (href) line.addEventListener("click", event => { if (!event.target.closest("a, button") && !String(getSelection())) goTo(href); });
       return line;
     }));
-    if (!rows.length) body.append(h("tr", null, h("td", { colspan: columns.length }, nothing)));
-    wrap.replaceChildren(h("div", { class: "tablewrap" }, h("table", { "aria-label": label }, h("thead", null, head), body)));
+    if (!rows.length) body.append(h("tr", h("td", { colspan: columns.length }, nothing)));
+    wrap.replaceChildren(h("div.tablewrap", h("table", { "aria-label": label }, h("thead", head), body)));
     if (ordered.length > state.limit) {
       const more = Math.min(limit, ordered.length - state.limit);
-      wrap.append(h("div", { class: "pager" }, h("span", null, `${number(state.limit)} of ${number(ordered.length)} rows drawn`),
+      wrap.append(h("div.pager", h("span", `${number(state.limit)} of ${number(ordered.length)} rows drawn`),
         h("button", { class: "btn", type: "button", onclick: () => { state.limit += limit; draw(); } }, `Show ${number(more)} more`),
         ordered.length > state.limit + limit ? h("button", { class: "btn quiet", type: "button", "data-all": "", onclick: () => { state.limit = ordered.length; draw(); } }, "Show all") : null));
     }
@@ -275,22 +280,22 @@ const shownOrder = new Map(); // the rows of each table as the reader last saw t
 // ---------- Notices: what the reader must know ----------
 
 function notice(kind, ...content) {
-  return h("div", { class: `notice ${kind}`, role: kind === "bad" ? "alert" : "note" }, icon(kind === "note" ? "info" : "warn"), h("div", null, ...content));
+  return h("div", { class: `notice ${kind}`, role: kind === "bad" ? "alert" : "note" }, icon(kind === "note" ? "info" : "warn"), h("div", ...content));
 }
 // The cautions of the document: the note on RNA, samples that failed, a run that has not finished, and the run's own warnings behind a fold
 function notices({ overview = false } = {}) {
-  const box = h("div", { class: "notices" });
-  if (META.note) box.append(notice("warn", h("p", null, META.note)));
+  const box = h("div.notices");
+  if (META.note) box.append(notice("warn", h("p", META.note)));
   if (!overview) {
     for (const [key, message] of Object.entries(FAILURES)) {
-      if (!BY_SAMPLE.has(key)) box.append(notice("bad", h("p", null, bold(`${upper(key)} failed. `), "This belongs to the run, not to one sample."), h("pre", null, message)));
+      if (!BY_SAMPLE.has(key)) box.append(notice("bad", h("p", bold(`${upper(key)} failed. `), "This belongs to the run, not to one sample."), h("pre", message)));
     }
     if (META.finished === false && !following) {
       const done = SAMPLES.filter(sample => ["done", "failed"].includes(stageOf(sample))).length;
-      box.append(notice("note", h("p", null, `The run had not finished when this page was written: ${number(done)} of ${number(SAMPLES.length)} samples were done, so more insertions may appear.`)));
+      box.append(notice("note", h("p", `The run had not finished when this page was written: ${number(done)} of ${number(SAMPLES.length)} samples were done, so more insertions may appear.`)));
     }
     const warnings = (META.warnings ?? []).filter(text => !/more than the page carries.*without their bases/i.test(String(text)));
-    if (warnings.length) box.append(fold(plural(warnings.length, "note on this run", "notes on this run"), () => h("ul", { class: "plain" }, warnings.map(text => h("li", null, text))), { id: "warnings", open: warnings.length === 1 }));
+    if (warnings.length) box.append(fold(plural(warnings.length, "note on this run", "notes on this run"), () => h("ul.plain", warnings.map(text => h("li", text))), { id: "warnings", open: warnings.length === 1 }));
   }
   return box.children.length ? box : null;
 }
@@ -308,4 +313,4 @@ const stageKind = stage => (stage === "done" || stage === "failed" ? stage : sta
 // What a sample was doing when the run fell silent is not what it is doing now
 const stageWord = s => ({ queued: "queued", waiting: "queued", reading: "downloading", evidence: "calling", done: "processed" })[s] ?? s;
 const isQueuedDownload = each => each?.stage === "reading" && !finite(each?.pct) && (each?.note === "waiting for disk" || /^\d+(?:\.\d+)?\s*GB$/i.test(String(each?.note ?? "").trim()));
-const stageMark = stage => { const kind = stageKind(stage), halted = stalled && kind === "work", w = stageWord(stage); return h("span", { class: "stage" }, h("i", { class: halted ? "" : kind, "aria-hidden": "true" }), halted ? `stopped? (${w})` : w); };
+const stageMark = stage => { const kind = stageKind(stage), halted = stalled && kind === "work", w = stageWord(stage); return h("span.stage", h("i", { class: halted ? "" : kind, "aria-hidden": "true" }), halted ? `stopped? (${w})` : w); };

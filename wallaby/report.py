@@ -464,7 +464,7 @@ def disps_line(transfers):
     """Single canonical V4 outcome summary (`data-plain="disp=..."`, no duplicated tier= nodes)."""
     items = (("pass", "pass"), ("sub_threshold", "sub-threshold"), ("ambiguous", "ambiguous"), ("compartment", "compartment"), ("control", "control"), ("artifact", "artifact"))
     return "<ul class=\"levels\">" + "".join(
-        f"<li><b data-plain=\"disp={key}\">{sum(t.get('disposition') == key for t in transfers):,}</b> {lbl}</li>"
+        f"<li><b data-plain=\"disp={key}{'&ev=all' if key == 'pass' else ''}\">{sum(t.get('disposition') == key for t in transfers):,}</b> {lbl}</li>"
         for key, lbl in items
     ) + "</ul>"
 

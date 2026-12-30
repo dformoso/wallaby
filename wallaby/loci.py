@@ -340,16 +340,38 @@ def pool_breakpoints(members, tolerance):
     return sorted(pooled, key=lambda point: (-point["fragments"], point["recipient"]))
 
 
+def _is_num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _proven_join(point):
+    if not point or point.get("donor") is None:
+        return False
+    reach = point.get("reach")
+    if not (isinstance(reach, (list, tuple)) and len(reach) == 2 and all(_is_num(x) for x in reach)):
+        return False
+    mh = point.get("microhomology")
+    clear = min(reach) - max(mh if _is_num(mh) else 0, 0)
+    return min(reach) >= 35 and clear >= 30
+
+
 def best_join(points, calling):
     """The breakpoint to show for a transfer.
 
-    The strongest, unless it is shown only by cut-short reads and a breakpoint that split reads resolved, with
-    both bases and the orientation, lies beside it with a fair share of its support.
+    The strongest, unless it is shown only by cut-short reads and a proven split join (within `merge_gap`)
+    or a resolved neighbour on the same flank (within `tolerance` and `resolved_share`) lies beside it.
     """
     if not points:
         return None
     strongest = points[0]
     if strongest["donor"] is None:
+        proven_splits = [
+            point for point in points[1:]
+            if _proven_join(point) and (point.get("split") or 0) >= 2
+            and abs(point["recipient"] - strongest["recipient"]) <= calling.merge_gap
+        ]
+        if proven_splits:
+            return proven_splits[0]
         resolved = [point for point in points[1:] if point["donor"] is not None and point["flank"] == strongest["flank"]
                     and abs(point["recipient"] - strongest["recipient"]) <= calling.tolerance
                     and point["fragments"] >= calling.resolved_share * strongest["fragments"]]

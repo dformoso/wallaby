@@ -15,7 +15,7 @@ function badge(svg, x, y, letter, kind = "solid") {
 function donorTrack(host, o = {}) {
   host.replaceChildren();
   const contig = o.contig ?? CONTIGS[0], length = contig?.length != null ? contig.length : DONOR.length, label = contig?.label ?? DONOR.name;
-  if (!length) { host.append(h("p", { class: "muted" }, "Donor length unavailable.")); return; }
+  if (!length) { host.append(h("p.muted", "Donor length unavailable.")); return; }
   const width = widthOf(host), left = o.junctions || o.depth ? 42 : o.pins ? 34 : 10, right = o.pins ? 34 : 12, plot = width - left - right;
   const x = base => left + (base - 0.5) / length * plot;
   const svg = s("svg", { class: "chart", width, role: "img", "aria-label": o.aria ?? `${label} (${plural(length, "base")}) with genes. See Table view for rows.` });
@@ -79,7 +79,10 @@ function donorTrack(host, o = {}) {
       badge(over, px, cy, pin.flank ?? "", pin.certain === false ? "ring" : "solid");
       const dir = pin.towards == null ? 0 : pin.towards ? 1 : -1;
       if (dir) over.append(s("path", { d: `M${px + dir * 16} ${cy - 5}L${px + dir * 24} ${cy}L${px + dir * 16} ${cy + 5}Z`, fill: "var(--ink)" }));
-      const labelSide = dir > 0 ? -1 : 1, text = pin.label ?? number(pin.pos);
+      let labelSide = dir > 0 ? -1 : 1;
+      const text = pin.label ?? number(pin.pos), estW = text.length * 7 + 22;
+      if (labelSide > 0 && px + estW > width - right) labelSide = -1;
+      else if (labelSide < 0 && px - estW < left) labelSide = 1;
       over.append(s("text", { x: px + labelSide * 18, y: cy + 4.5, "text-anchor": labelSide > 0 ? "start" : "end", class: "strong halo num" }, text));
     }
     y = top0 + 14 + 26 * row + 24;
@@ -228,7 +231,7 @@ function geneStrip(host, transfer, zoomed = false) {
   high = Math.ceil(high + pad);
   const x = base => left + (base - low) / (high - low) * plot, inside = base => clamp(base, low, high);
   const lanes = Math.max(1, models.length), top0 = 40, laneHeight = 38, baseline = top0 + lanes * laneHeight + 6, height = baseline + 44;
-  const svg = s("svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
+  const svg = chartSvg(width, height, { role: "img",
     "aria-label": models.length ? `Genes at ${transfer.v.locusText}: ${models.map(each => each.name).join(", ")}.` : `No gene drawn at ${transfer.v.locusText}.` });
   if (!transfer.v.point) {
     svg.append(s("rect", { x: x(transfer.start), y: top0 - 12, width: Math.max(4, x(transfer.stop) - x(transfer.start)), height: baseline - top0 + 12, fill: "var(--donor)", "fill-opacity": 0.1, stroke: "var(--donor)", "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));
@@ -285,7 +288,7 @@ function geneLollipop(host, sym, transfers) {
   const width = widthOf(host), left = 16, right = 16, plot = Math.max(80, width - left - right);
   const height = 158, baseY = 104;
   const x = pos => left + (pos - low) / Math.max(1, high - low) * plot;
-  const svg = s("svg", { class: "chart gene-lollipop", width, height, viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "group", "aria-label": `${plural(transfers.length, "insertion")} along ${sym} on ${chr}. Arrow keys step between marks, Enter opens one.` });
+  const svg = chartSvg(width, height, { class: "chart gene-lollipop", tabindex: "0", role: "group", "aria-label": `${plural(transfers.length, "insertion")} along ${sym} on ${chr}. Arrow keys step between marks, Enter opens one.` });
 
   // Gene backbone + strand + exons
   if (model) drawGeneModel(svg, model, x, baseY, { stroke: 2, first: 18, step: 28, pad: 10, exonCls: "lp-exon" });
