@@ -220,9 +220,9 @@ function matrixBlock(filter) {
     legend: levelLegend(h("span", "each square in the level of that sample alone")),
     draw: host => matrixChart(host, { rows: lines(), cols: sites(), size: 16, fit: true, rowLabel: sample => sample.name, colLabel: siteName, rowHref: sample => sampleHref(sample.name), colHref: transfer => insertionHref(transfer),
       cellHref: (sample, transfer) => insertionHref(transfer, { sample: sample.name }), cell: (sample, transfer) => { const row = transfer.v.own.get(sample.name); return row ? { tier: row.tier ?? transfer.v.tier } : null; },
-      tip: (sample, transfer, value) => [`${donorCommonName(transfer.v.donor)} in ${sample.name}`, value ? `${tierInfo(value.tier).label} from this sample alone, ${plural(transfer.v.own.get(sample.name).fragments, "fragment")}` : "not found in this sample", transfer.v.locusText],
+      tip: (sample, transfer, value) => [`${donorCommonName(transfer.v.donor)} in ${sample.name}`, value ? `${sTierWord(value.tier)} from this sample alone, ${plural(transfer.v.own.get(sample.name).fragments, "fragment")}` : "not found in this sample", transfer.v.locusText],
       ariaLabel: `Which of ${plural(SAMPLES.length, "sample")} has each of ${plural(sites().length, "insertion")}. Arrow keys move over the squares and Enter opens the insertion. The table view lists the same.` }),
-    table: () => ({ head: ["Insertion", "Place", "Evidence", "Samples that have it, each with its own level"], rows: sites().map(transfer => [h("a", { href: insertionHref(transfer) }, siteName(transfer)), transfer.v.locusText, tierInfo(transfer.v.tier).label, h("span.wrapok", transfer.v.rows.map(row => `${row.sample} (${tierWord(row.tier)})`).join(", "))]) }),
+    table: () => ({ head: ["Insertion", "Place", "Evidence", "Samples that have it, each with its own level"], rows: sites().map(transfer => [h("a", { href: insertionHref(transfer) }, siteName(transfer)), transfer.v.locusText, sTierWord(transfer.v.tier), h("span.wrapok", transfer.v.rows.map(row => `${row.sample} (${sTierWord(row.tier)})`).join(", "))]) }),
     actions: h("div.menus", sizes.length ? choose("Show", [...sizes.map(size_ => [String(size_), `The best ${size_}`]), [String(shown.length), `All ${number(shown.length)}`]], String(effTop), value => again("top", Number(value))) : null,
       choose("Columns by", [["rank", "Evidence"], ["shared", "Samples that have it"], ["position", "Position"]], matrixState.columns, value => again("columns", value)), choose("Rows by", [["hits", "With hits only"], ["dataset", "Order of the run"], ["found", "Most of these"], ["name", "Name"]], matrixState.rows, value => again("rows", value))) });
   return box;
@@ -253,7 +253,7 @@ function viewSample(route) {
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", "Putative insertions"), h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4, 5].filter(tier => own[tier]);
-  if (SAMPLES.length > 1 && mine.length) root.append(h("p.note", tipOn(h("span", { class: "tipq", tabindex: "0" }, "From this sample alone"), "Listed levels pool reads across samples; this shows single-sample counts."), `: ${mine.map(tier => `${number(own[tier])} ${V4_SCHEMA ? `T${tier}` : tierWord(tier)}`).join(", ")}.`));
+  if (SAMPLES.length > 1 && mine.length) root.append(h("p.note", tipOn(h("span", { class: "tipq", tabindex: "0" }, "From this sample alone"), "Listed levels pool reads across samples; this shows single-sample counts."), `: ${mine.map(tier => `${number(own[tier])} ${V4_SCHEMA ? T4_NAME[tier] : tierWord(tier)}`).join(", ")}.`));
   if (MULTI) root.append(donorsHere(sample, filter));
   const senBlk = sentinelBlock(sample);
   if (senBlk) root.append(senBlk);
@@ -292,7 +292,7 @@ const JOBS = {
   download: ["Downloading", "var(--line-2)", "Fetching raw sequencing reads from the archive"],
   unpack: ["Unpacking", "var(--quiet)", "Extracting compressed read files"],
   scan: ["Scanning for foreign DNA", "var(--donor)", "Checking all reads against the donor library and keeping matches"],
-  archive: ["Saving compact backup", "var(--ok)", "Saving only unusual/non-human reads (~1 GB) to disk before deleting the raw download, so we can re-screen later without re-downloading"],
+  archive: ["Saving Profile B archive", "var(--ok)", "Saving unusual/non-human reads to a lossless Profile B archive before deleting the raw download, so we can re-screen later without re-downloading"],
   "mm2-index": ["Building backup index", "var(--edge)", "One-time human genome index used to create compact backups"],
   recipient: ["Mapping to human genome", "var(--human)", "Placing donor-matching reads on human chromosomes"],
   evidence: ["Finding insertion sites", "var(--ink)", "Checking split reads, read pairs, and confidence scores"],

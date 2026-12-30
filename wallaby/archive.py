@@ -8,12 +8,17 @@ CRAM 3.1 compression while preserving 100% cross-slice mate pairing, and drops
 base qualities after fastp trimming.
 """
 import argparse
+import asyncio
+from collections import Counter
 import datetime as dt
+import gzip
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from .stages import run_chain
@@ -25,8 +30,9 @@ LOW_MAPQ_CLIP_BP = 5
 MIN_INDEL_BP = 3
 DEFAULT_FLOOR_GB = 150.0
 CRAM_VERSION = "3.1"
-CRAM_LEVEL = "7"
+CRAM_LEVEL = "2"
 SCHEMA = 1
+_FUSED_SORT_SUPPORTED = None
 
 _CIGAR_RE = re.compile(r"(\d+)([MIDNSHP=X])")
 _REASON_ORDER = ("unmapped", "supplementary", "clipped", "discordant", "indel", "high_nm", "low_mapq_clip")
@@ -1009,6 +1015,166 @@ def _free_gb(path):
     return shutil.disk_usage(path).free / 1e9
 
 
+def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2, max_trim_bp=40):
+    """Detect uniform 5' soft-clip prefixes `(m1, m2)` across primary mapped R1/R2 reads.
+
+    Checks the true 5' end of each read (leading clip on `+` strand, trailing clip on `-` strand).
+    Returns `(m1, m2)` where each mate gets modal `M >= min_clip_bp` only when `>= min_frac` of its
+    primary mapped reads share a 5' clip within `M ± band_bp`; otherwise `0`.
+    """
+    clips = {1: [], 2: []}
+    for line in sam_stream:
+        if not line or line[0] == "@":
+            continue
+        cols = line.split("\t", 7)
+        if len(cols) < 6:
+            continue
+        try:
+            flag = int(cols[1])
+        except ValueError:
+            continue
+        if flag & 0x904:  # unmapped, secondary, supplementary
+            continue
+        mate = 2 if (flag & 0x80) and not (flag & 0x40) else 1
+        lead, trail, _, _ = parse_cigar_metrics(cols[5])
+        clip_5p = trail if (flag & 0x10) else lead
+        clips[mate].append(clip_5p)
+    result = [0, 0]
+    for idx, mate in enumerate((1, 2)):
+        vals = clips[mate]
+        n = len(vals)
+        if n < min_mapped:
+            continue
+        freq = Counter(c for c in vals if min_clip_bp <= c <= max_trim_bp)
+        if not freq:
+            continue
+        best_m, best_band, best_exact = 0, 0, 0
+        for m, exact_cnt in freq.items():
+            band_cnt = sum(cnt for k, cnt in freq.items() if abs(k - m) <= band_bp)
+            if (band_cnt, exact_cnt, -m) > (best_band, best_exact, -best_m):
+                best_m, best_band, best_exact = m, band_cnt, exact_cnt
+        if best_m >= min_clip_bp and (best_band / n) >= min_frac:
+            result[idx] = best_m
+    return result[0], result[1]
+
+
+def detect_uniform_5p_clip(
+    r1, r2, mm2_index, *, max_pairs=20_000, threads=4, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2
+):
+    """Align up to `max_pairs` head read pairs with `minimap2 -x sr` and detect uniform 5' soft-clips."""
+    p1, p2 = Path(r1), Path(r2)
+    if not (p1.is_file() and p2.is_file() and Path(mm2_index).is_file()):
+        return 0, 0
+
+    def _open_bin(p):
+        return gzip.open(p, "rb") if str(p).endswith(".gz") else open(p, "rb")
+
+    try:
+        proc = subprocess.Popen(
+            ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", str(max(1, int(threads))), str(mm2_index), "-"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return 0, 0
+
+    def _feeder():
+        try:
+            with _open_bin(p1) as f1, _open_bin(p2) as f2:
+                buf = bytearray()
+                for _ in range(max_pairs):
+                    lines1 = [f1.readline() for _ in range(4)]
+                    lines2 = [f2.readline() for _ in range(4)]
+                    if not lines1[3] or not lines2[3]:
+                        break
+                    for ln in lines1:
+                        buf.extend(ln)
+                    for ln in lines2:
+                        buf.extend(ln)
+                    if len(buf) >= 262_144:
+                        proc.stdin.write(buf)
+                        buf.clear()
+                if buf:
+                    proc.stdin.write(buf)
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    t = threading.Thread(target=_feeder, daemon=True)
+    t.start()
+    try:
+        import io
+        m1, m2 = probe_5p_clip_from_sam(
+            io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="replace"),
+            min_clip_bp=min_clip_bp,
+            min_mapped=min_mapped,
+            min_frac=min_frac,
+            band_bp=band_bp,
+        )
+    except OSError:
+        m1, m2 = 0, 0
+    finally:
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
+        t.join(timeout=10)
+        rc = proc.wait()
+    return (m1, m2) if rc == 0 else (0, 0)
+
+
+def samtools_supports_fused_cram_index():
+    """Returns True when installed `samtools sort` supports `-O cram,... --write-index`."""
+    global _FUSED_SORT_SUPPORTED
+    if _FUSED_SORT_SUPPORTED is not None:
+        return _FUSED_SORT_SUPPORTED
+    try:
+        res = subprocess.run(["samtools", "sort", "--help"], capture_output=True, text=True, timeout=10)
+        help_txt = (res.stdout or "") + (res.stderr or "")
+        _FUSED_SORT_SUPPORTED = ("--write-index" in help_txt) and ("--output-fmt" in help_txt or "-O" in help_txt)
+    except (OSError, subprocess.SubprocessError):
+        _FUSED_SORT_SUPPORTED = False
+    return _FUSED_SORT_SUPPORTED
+
+
+def build_archive_commands(
+    fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth, sam_t, sort_prefix, recipient_prefix, tmp_cram, tmp_crai, *, fused=None
+):
+    """Builds the archiving command chain; returns `(commands, needs_separate_index)`."""
+    if fused is None:
+        fused = samtools_supports_fused_cram_index()
+    base = [
+        fastp_cmd,
+        ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", mm2_t, "-K", "500M", mm2_index, "-"],
+        [sys.executable, "-m", "wallaby.archive", "_filter", "--stats", stats_path, "--q-mode", q_mode, "--depth-out", tmp_depth],
+    ]
+    if fused:
+        base.append([
+            "samtools", "sort", "-@", sam_t, "-m", "512M", "-T", sort_prefix,
+            "-O", f"cram,version={CRAM_VERSION},level={CRAM_LEVEL}",
+            "--reference", recipient_prefix,
+            "--write-index",
+            "-o", f"{tmp_cram}##idx##{tmp_crai}",
+            "-",
+        ])
+        return base, False
+    base.extend([
+        ["samtools", "sort", "-@", sam_t, "-m", "512M", "-T", sort_prefix, "-u", "-"],
+        [
+            "samtools", "view", "-@", sam_t, "-C", "-T", recipient_prefix,
+            "--output-fmt-option", f"version={CRAM_VERSION}",
+            "--output-fmt-option", f"level={CRAM_LEVEL}",
+            "-o", tmp_cram, "-",
+        ],
+    ])
+    return base, True
+
+
 async def archive_sample(
     name,
     raw_source,
@@ -1057,18 +1223,27 @@ async def archive_sample(
     slim = TRIM if trim else NO_TRIM
 
     archive_feed = None
+    auto_trim = (0, 0)
     try:
         arch_least = min(max(6, settings.threads // 2), settings.threads)
-        arch_most = max(arch_least, min(24, settings.threads - (8 if settings.threads >= 24 else 0)))
+        arch_most = max(arch_least, min(30, settings.threads))
         async with budget.reserve(
             "archive", name, least=arch_least, most=arch_most, memory_gb=min(16, budget.memory_gb)
         ) as granted:
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2
-            mm2_t = max(2, granted - fastp_t - 2)
+            mm2_t = max(4, granted - 4)
             if isinstance(raw_source, fetch.Streamed):
                 archive_feed = await stream.Feed.open(raw_source.sra, stream.slices_folder(work_dir))
-                first_files = await archive_feed.start(max(2, min(8, granted // 3)))
+                first_files = await archive_feed.start(max(2, min(12, granted // 2)))
+                if trim:
+                    auto_trim = await asyncio.to_thread(
+                        detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
+                    )
+                trim_front_args = (
+                    (["--trim_front1", str(auto_trim[0])] if auto_trim[0] > 0 else [])
+                    + (["--trim_front2", str(auto_trim[1])] if auto_trim[1] > 0 else [])
+                )
                 first_report = scan_dir / "fastp.json"
                 if trim and not first_report.exists():
                     first_report = tmp / "first_fastp.json"
@@ -1086,28 +1261,28 @@ async def archive_sample(
                 fastp_cmd = [
                     "fastp", "-i", archive_feed.mates[0], "-I", archive_feed.mates[1],
                     "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
-                    "--json", "/dev/null", "--html", "/dev/null", *extra, *kept_trim,
+                    "--json", "/dev/null", "--html", "/dev/null", *extra, *trim_front_args, *kept_trim,
                 ]
             else:
                 r1, r2 = raw_source
+                if trim:
+                    auto_trim = await asyncio.to_thread(
+                        detect_uniform_5p_clip, r1, r2, mm2_index, threads=min(4, mm2_t)
+                    )
+                trim_front_args = (
+                    (["--trim_front1", str(auto_trim[0])] if auto_trim[0] > 0 else [])
+                    + (["--trim_front2", str(auto_trim[1])] if auto_trim[1] > 0 else [])
+                )
                 fastp_cmd = [
                     "fastp", "-i", r1, "-I", r2,
                     "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
-                    "--json", "/dev/null", "--html", "/dev/null", *slim,
+                    "--json", "/dev/null", "--html", "/dev/null", *trim_front_args, *slim,
                 ]
 
-            commands = [
-                fastp_cmd,
-                ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", mm2_t, "-K", "200M", mm2_index, "-"],
-                [sys.executable, "-m", "wallaby.archive", "_filter", "--stats", stats_path, "--q-mode", q_mode, "--depth-out", tmp_depth],
-                ["samtools", "sort", "-@", sam_t, "-m", "512M", "-T", tmp / "sort", "-u", "-"],
-                [
-                    "samtools", "view", "-@", sam_t, "-C", "-T", recipient_prefix,
-                    "--output-fmt-option", f"version={CRAM_VERSION}",
-                    "--output-fmt-option", f"level={CRAM_LEVEL}",
-                    "-o", tmp_cram, "-",
-                ],
-            ]
+            commands, need_index = build_archive_commands(
+                fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth,
+                sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
+            )
             try:
                 await run_chain(commands, log_path, f"archive of {name}")
                 if archive_feed is not None:
@@ -1117,11 +1292,12 @@ async def archive_sample(
                     await archive_feed.abort()
                 raise
 
-            await run_chain(
-                [["samtools", "index", "-@", sam_t, tmp_cram]],
-                tmp / "index.log",
-                f"CRAM index of {name}",
-            )
+            if need_index or not (tmp_crai.exists() and tmp_crai.stat().st_size > 0):
+                await run_chain(
+                    [["samtools", "index", "-@", sam_t, tmp_cram]],
+                    tmp / "index.log",
+                    f"CRAM index of {name}",
+                )
 
         filter_stats = json.loads(stats_path.read_text(encoding="utf-8"))
         cram_bytes = tmp_cram.stat().st_size
@@ -1164,6 +1340,7 @@ async def archive_sample(
             "source_bytes": src_bytes,
             "compression_ratio": ratio,
             "q_mode": q_mode,
+            "auto_trim_front": [auto_trim[0], auto_trim[1]],
             "rules": {
                 "clip_bp": CLIP_BP,
                 "max_tlen": MAX_TLEN,

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+import uuid
 from collections import defaultdict
 from pathlib import Path
 
@@ -139,26 +140,30 @@ def ensure_minimap2_index(recipient_ref, platform="ont", threads=8, min_ref_byte
         return str(mmi)
     if ref_p.suffix == ".mmi" or not ref_p.is_file():
         return str(recipient_ref)
+    tmp_mmi = None
     try:
         if ref_p.stat().st_size < min_ref_bytes:
             return str(recipient_ref)
         preset = "map-hifi" if platform == "hifi" else "map-ont"
-        tmp_mmi = mmi.with_suffix(f".mmi.tmp.{os.getpid()}")
+        tmp_mmi = mmi.with_suffix(f".mmi.tmp.{uuid.uuid4().hex[:8]}")
         subprocess.run(
             ["minimap2", "-x", preset, "-t", str(max(1, int(threads))), "-d", str(tmp_mmi), str(ref_p)],
             check=True,
         )
         os.replace(tmp_mmi, mmi)
         return str(mmi)
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
+        if tmp_mmi is not None:
+            tmp_mmi.unlink(missing_ok=True)
         return str(recipient_ref)
 
 
 def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
-    """Returns `(fastq_cmd_or_None, minimap2_cmd)` preserving `MM`/`ML`/`dx` tags.
+    """Returns `(fastq_cmd_or_None, minimap2_cmd)`.
 
-    Uses lowercase `-y` to copy FASTQ header comments to SAM tags and uppercase `-Y` so
-    supplementary alignments are soft-clipped rather than hard-clipped.
+    Uses `-y` ONLY for BAM/CRAM inputs (`samtools fastq -T`, which emits valid SAM aux tags
+    in FASTQ comments) and `-Y` so supplementary alignments are soft-clipped rather than hard-clipped.
+    SRA inputs use clean `--defline-seq`/`--defline-qual` without `-y` to avoid non-SAM header comments.
     """
     inp = str(input_path)
     is_bam = inp.lower().endswith((".bam", ".ubam", ".cram", ".sam"))
@@ -172,10 +177,10 @@ def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
         mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), target, "-"]
         return fq_cmd, mm_cmd
     if is_sra:
-        fq_cmd = ["fastq-dump", "--stdout", "--skip-technical", inp]
-        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), target, "-"]
+        fq_cmd = ["fastq-dump", "--stdout", "--skip-technical", "--defline-seq", "@$ac.$si/$ri", "--defline-qual", "+", inp]
+        mm_cmd = ["minimap2", "-ax", preset, "-Y", "--secondary=no", "-t", str(threads), target, "-"]
         return fq_cmd, mm_cmd
-    mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), target, inp]
+    mm_cmd = ["minimap2", "-ax", preset, "-Y", "--secondary=no", "-t", str(threads), target, inp]
     return None, mm_cmd
 
 

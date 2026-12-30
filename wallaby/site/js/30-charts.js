@@ -147,12 +147,12 @@ function genomeStrip(host, transfers, mode = "band", { filter = null } = {}) {
   if (mode === "tracks") {
     const canon = [...CHROM.keys()].filter(name => CANON_CHR.test(name));
     const names = dense && CHROM.size > 28 && canon.length ? canon : [...CHROM.keys()].filter(name => CHROM.get(name).length > 1e6 || placed.some(transfer => transfer.chr === name));
-    const row = 21, label = 36, longest = top(names.map(name => CHROM.get(name).length)), scale = (width - label - 10) / longest, height = names.length * row + 10;
+    const row = 21, lbl = n => short(chromosomeLabel(n), 14), label = clamp(top(names.map(n => lbl(n).length)) * 7 + 14, 36, 114), longest = top(names.map(name => CHROM.get(name).length)), scale = (width - label - 10) / longest, height = names.length * row + 10;
     svg = chartSvg(width, height, { tabindex: "0", role: "group", "aria-label": ariaOf(placed, off) });
     names.forEach((name, at) => {
       const y = 6 + at * row, base = y + 16, chromosome = CHROM.get(name);
       svg.append(
-        wireChr(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, chromosomeLabel(name)), name),
+        wireChr(s("text", { x: label - 8, y: base - 1, "text-anchor": "end", class: "num chr-hit", "data-chr": name }, lbl(name)), name),
         wireChr(s("rect", { x: label, y: base, width: Math.max(1, chromosome.length * scale), height: 4, rx: 2, fill: "var(--line-2)", class: "chr-hit", "data-chr": name }), name));
     });
     const shownSpots = dense ? [...activeSpots].sort((a, b) => (b.transfers?.length ?? 0) - (a.transfers?.length ?? 0)).slice(0, 12) : activeSpots;

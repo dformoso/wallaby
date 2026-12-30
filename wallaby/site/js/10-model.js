@@ -5,11 +5,12 @@
 const LABELS = TIER_LABELS;
 const EV_ORDER = ["P1", "P2", "P3", "P4"], EV_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
 const EV_DEF = {
-  P1: ["P1 · Complete", "Both ends + TE scar/NHEJ, or ≥2 spanning long reads"],
-  P2: ["P2 · Strong", "Both ends, ≥5 frags + ≥2 pairs, or 1 HiFi/duplex read"],
-  P3: ["P3 · Moderate", "≥3 frags (≥2 split), 2 split + 1 pair, ≥5 pairs, or verified contig"],
-  P4: ["P4 · Low", "Below proof floor (<35 bp reach or <5 pairs)"],
+  P1: ["P1 · Complete", "Both ends + TE/LTR scar or NHEJ, or ≥2 spanning long reads", "Gold-standard proof; counts in Ageing v2 when Pass."],
+  P2: ["P2 · Strong", "Both ends, ≥5 frags + ≥2 pairs, or 1 HiFi/duplex read", "Strong proof; counts in Ageing v2 when Pass."],
+  P3: ["P3 · Moderate", "≥3 frags (≥2 split), 2 split + 1 pair, ≥5 pairs, or verified contig", "Enters Pass; inspect reads for flank reach & geometry."],
+  P4: ["P4 · Low", "Below proof floor (<35 bp reach, <3 frags, or <5 pairs)", "Never enters Pass; Sub-threshold if clean, else excluded."],
 };
+const evTip = g => EV_DEF[g] ?? null;
 const DEFAULT_TIERS = [
   { tier: 1, label: LABELS[1], rule: EV_DEF.P1[1] },
   { tier: 2, label: LABELS[2], rule: EV_DEF.P2[1] },
@@ -37,28 +38,51 @@ const KIND_ROWS = {
   KIND_NAMES = Object.fromEntries(Object.entries(KIND_ROWS).map(([k, r]) => [k, r[0]])),
   KIND_WORD = Object.fromEntries(Object.entries(KIND_ROWS).map(([k, r]) => [k, r[1]])),
   KIND_TIPS = { bio: "Foreign biological donors (excludes human TE & negative controls)", ...Object.fromEntries(Object.entries(KIND_ROWS).map(([k, r]) => [k, r[2]])) },
-  SG_TIPS = { cohort: "Primary human samples (excludes controls)", control_cell_line: "Lab cell lines — positive controls with known integrations (e.g. HeLa/HPV18, HEK293/HAdV-5, BC-3/KSHV)", control_primary: "Primary positive-control samples with known viral integrations (e.g. HIV-1, HBV, HPV16)", primary_blood: "Blood, PBMC, saliva or marrow", primary_solid: "Non-tumor solid tissue", primary_tumor: "Tumor tissue or blood malignancy" };
+  SG_TIPS = { cohort: "Primary human samples (excludes positive-control baselines)", control_cell_line: "Lab cell lines — positive-control human samples expected to Pass (distinct from donor-side Decoy / Vector calls; e.g. HeLa/HPV18, HEK293/HAdV-5, BC-3/KSHV)", control_primary: "Primary positive-control human samples with known viral integrations (expected to Pass — distinct from donor-side Decoy / Vector calls; e.g. HIV-1, HBV, HPV16)", primary_blood: "Blood, PBMC, saliva or marrow", primary_solid: "Non-tumor solid tissue", primary_tumor: "Tumor tissue or blood malignancy" };
 
 let DOC = null, META = {}, DONOR = { name: "donor", length: 0, genes: [] }, RECIP = { name: "recipient", chromosomes: [] };
 let SAMPLES = [], TRANSFERS = [], LOCI = [], FAILURES = {}, RUN = { jobs: [], telemetry: [], usage: {} };
 const DISP_ORDER = ["pass", "sub_threshold", "ambiguous", "compartment", "control", "artifact"];
 const DISP_DEF = {
-  pass: ["Pass", "Proven P1–P3 nuclear integration"],
-  sub_threshold: ["Sub-threshold", "Clean call below calling threshold"],
-  ambiguous: ["Ambiguous", "Short-read limit or donor absent"],
-  compartment: ["Compartment", "chrM, NUMT, human TE, or unplaced"],
-  control: ["Control", "Decoy, lab vector, or kitome"],
-  artifact: ["Artifact", "Weak donor, clipped, repeat patch, >20 bp MH, or repeat"],
+  pass: ["Pass", "Proven P1–P3 nuclear integration", "Passes proof, donor-depth & artifact gates (E < α).", "Review reads & mechanism; P1–P2 non-viral feed Ageing v2."],
+  sub_threshold: ["Sub-threshold", "Clean call under floor", "No artifact/decoy flags; sparse P4 or E ≥ α.", "Needs deeper coverage or long reads to confirm."],
+  ambiguous: ["Ambiguous", "Short-read limit", "Multi-mapping, <80 bp donor, short mates, or absent donor.", "Inspect reads (kept for clonal); long reads resolve."],
+  compartment: ["Compartment", "Non-nuclear or human TE", "chrM, chrEBV, germline NUMT, unplaced, or known human TE.", "Excluded from nuclear LGT; audit chrM separately."],
+  control: ["Decoy / Vector", "Engineered or background DNA", "Lab vector, neg-control decoy, kitome, or index-hop.", "False-positive sink (distinct from positive-control samples)."],
+  artifact: ["Artifact", "Alignment or library trap", "Weak-only donor, <28 bp reach, clipped, patch, >20 bp MH, or ≥3-study.", "Excluded from biology; expand Reasons below to audit."],
 };
+const dispTip = d => (r => (r ? [`${r[0]} — ${r[1]}`, r[2], r[3]] : null))(DISP_DEF[d]);
 const ORIGIN_LABEL = { lab_tool: "Lab tool", dietary_mt: "Dietary mtDNA", viral_episome_risk: "Viral (high-copy / episome risk)", viral_provirus: "Viral (low-copy)", bacterial_mge: "Bacterial MGE", foreign_euk_te: "Foreign TE", other: "Other" };
-const REASON_LABEL = {
-  unproven_sparse: "Sparse P4", within_chance: "Random chance (E≥α)", near_overhang_28_34: "28–34 bp reach", short_mates: "Mates <30 bp",
-  low_uniqueness: "Multi-mapping", short_donor_footprint: "Short donor (<80 bp)", donor_absent: "Donor absent",
-  germline_numt: "NUMT", unplaced_alt: "Unplaced", shared_te_inside: "Human TE", chrM_self: "chrM", chrEBV: "chrEBV", somatic_mtdna_transfer: "Somatic chrM",
-  lab_vector: "Vector", negative_control: "Neg. control", index_hop_veto: "Index-hop", kitome_demoted: "Kitome",
-  donor_weak_only: "Weak donor reads", short_overhang_sub28: "<28 bp reach", gen_masked_patch: "Host-repeat patch", clipped_mates_any: "Double-clipped",
-  short_n_donor: "Short/N-rich donor", cross_study_poly: "Cross-study repeat (≥3)", long_homology_cap: "Homology >20 bp", chimera_dup: "Chimera", contig_unverified: "Unverified contig",
+const REASONS = {
+  unproven_sparse: ["Sparse P4", "Clean locus with <3 frags or <5 pairs (below P3).", "Confirm with deeper reads or long reads."],
+  within_chance: ["Random chance (E≥α)", "Pile-up does not beat sample stray-fragment noise.", "Likely background; confirm only if replicated."],
+  near_overhang_28_34: ["28–34 bp reach", "Split reach 28–34 bp (just under 35 bp Pass floor).", "Inspect alignment outside microhomology."],
+  short_mates: ["Mates <30 bp", "Too few hybrid pairs with ≥30 bp host & donor mates.", "Short matches often reflect sequence homology."],
+  low_uniqueness: ["Multi-mapping", "<50% unique host fragments (repetitive locus).", "Short reads cannot place it; needs long reads."],
+  short_donor_footprint: ["Short donor (<80 bp)", "Donor alignments span <80 bp of the donor contig.", "Short spans mimic homology; inspect Donor pileup."],
+  donor_absent: ["Donor absent", "≥3 frags yet >2× strong donor reads (AS≥30) in sample.", "Likely host mimicry when donor DNA is absent."],
+  germline_numt: ["NUMT", "mtDNA reads aligning to a human NUMT pseudogene.", "Endogenous human feature, excluded from LGT."],
+  unplaced_alt: ["Unplaced", "Lies on an unplaced, alt, or decoy contig.", "Excluded from primary nuclear chromosomes."],
+  shared_te_inside: ["Human TE", "Breakpoint falls inside an annotated RepeatMasker TE.", "Endogenous human TE polymorphism, not foreign LGT."],
+  chrM_self: ["chrM", "Maps to mitochondrial genome rather than nuclear DNA.", "Excluded from nuclear LGT; inspect under Compartment."],
+  chrEBV: ["chrEBV", "Maps to the EBV decoy contig (common in LCLs).", "Excluded from nuclear chromosomes."],
+  somatic_mtdna_transfer: ["Somatic chrM", "Human mtDNA junction outside annotated germline NUMTs.", "Tracked in Compartment rather than foreign-donor Pass."],
+  lab_vector: ["Vector", "Matches an engineered vector, plasmid, or adapter.", "Lab carry-over sink; check against vector contamination."],
+  negative_control: ["Neg. control", "Matches extremophile archaeon or synthetic decoy.", "Measures FP rate; should stay 0 in Pass."],
+  index_hop_veto: ["Index-hop", "Exact join at ≥10× depth in another same-study sample.", "Sequencing barcode bleed from a positive library."],
+  kitome_demoted: ["Kitome", "Sentinel flags unexpected reagent-kit organism DNA.", "Check sample sentinel report to verify reagent DNA."],
+  donor_weak_only: ["Weak donor reads", "Zero strong (AS≥30) donor reads; only AS 20–29 hits.", "Short-match alignment artifact; excluded from Pass."],
+  short_overhang_sub28: ["<28 bp reach", "Split overhang <28 bp (<30 unique bp past homology).", "Too short to separate real joins from random hits."],
+  gen_masked_patch: ["Host-repeat patch", "Donor|host|donor repeat sandwich (0 hybrid pairs).", "Alignment artifact across a masked repeat patch."],
+  clipped_mates_any: ["Double-clipped", "Host mates clipped on both ends (embedded short hits).", "Low-complexity or chimeric reads, not flanking mates."],
+  short_n_donor: ["Short/N-rich donor", "Donor <500 bp with ≥25% N or <150 non-N bp.", "Too little unmasked sequence for reliable calling."],
+  cross_study_poly: ["Cross-study repeat (≥3)", "Exact site recurs across ≥3 independent studies.", "Population polymorphism or host repeat, not de novo LGT."],
+  long_homology_cap: ["Homology >20 bp", ">20 bp identical sequence shared across the join.", "Homologous recombination mimic or paralog."],
+  chimera_dup: ["Chimera", ">4× duplicate reads starting at one exact host base.", "Library-prep PCR chimera, not independent molecules."],
+  contig_unverified: ["Unverified contig", "Ref-free contig lacks ≥5 frags, 2 flanks, ≥0.90 cons., or hit.", "Needs stronger assembly or long-read support."],
 };
+const REASON_LABEL = Object.fromEntries(Object.entries(REASONS).map(([k, r]) => [k, r[0]]));
+const reasonTip = k => REASONS[k] ?? null;
 let V4_SCHEMA = false;
 let TIERS = [], ALPHA = 0.05, ANNOTATED = true, GENOME = 0, GRADED = true;
 let CONTIGS = [], MULTI = false, SCREEN = null, KINDS = [], DONOR_TOTAL = 0, DONOR_LIB_COUNTS = null; // the donor's sequences: one virus, several, or a library. With one, its name is not repeated on every row

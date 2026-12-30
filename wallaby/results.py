@@ -92,18 +92,43 @@ def timeline(jobs, now=None):
             for job in jobs]
 
 
-def keep_reads(loci, transfers, most=SHOWN_LOCI):
+def _clonal_sample_names(samples):
+    """Returns sample names tagged as clonal from a `{name: meta}` dict or list of sample dicts."""
+    if not samples:
+        return set()
+    if isinstance(samples, dict):
+        items = samples.items()
+    else:
+        items = ((s.get("name"), s) for s in samples if isinstance(s, dict))
+    return {
+        name for name, meta in items
+        if name and isinstance(meta, dict) and "clonal" in str(meta.get("modality") or "").lower()
+    }
+
+
+def keep_reads(loci, transfers, most=SHOWN_LOCI, samples=None):
     """Lets `most` loci keep the read pairs behind them (`detail`), for the page to draw, and empties the rest.
 
-    The page of an insertion shows its reads first, so the loci of the insertions come before all others, in the order of their rank, and Tier 1–2
-    insertions keep theirs however many they are, and so do those of an insertion that the engine's checks lowered from there (`held`):
-    the reader looks at its reads to see why. By score alone a run of many samples would spend them all on the pile-ups of its
-    noisiest samples. Loci that make no insertion follow in the order given (strongest first). Persists per-locus `clipped_stats`
-    and per-transfer `detail_dedup` before clearing `detail` so subsequent `rerank()` passes remain idempotent.
+    The page of an insertion shows its reads first, so the loci of the insertions come before all others, in the order of their rank, and Tier 1–2,
+    V4 Pass (`P1–P3`), Clonal Ambiguous, and `held` insertions keep theirs however many they are: the reader looks at their reads to inspect
+    evidence directly. By score alone a run of many samples would spend them all on the pile-ups of its noisiest samples. Loci that make no
+    insertion follow in the order given (strongest first). Persists per-locus `clipped_stats` and per-transfer `detail_dedup` before clearing
+    `detail` so subsequent `rerank()` passes remain idempotent.
     """
     by_key = {each["key"]: each for each in loci}
     ordered = dict.fromkeys(key for each in sorted(transfers, key=lambda found: found["rank"]) for key in each["loci"] if key in by_key)
-    always = {key for each in transfers if each.get("ev_grade") in ("P1", "P2") or each["tier"] <= 2 or each.get("held") for key in each["loci"]}
+    clonal = _clonal_sample_names(samples)
+    always = {
+        key for each in transfers
+        if (
+            each.get("ev_grade") in ("P1", "P2")
+            or each["tier"] <= 2
+            or each.get("held")
+            or (each.get("disposition") == "pass" and each.get("ev_grade") in ("P1", "P2", "P3"))
+            or (each.get("disposition") == "ambiguous" and clonal and any(sn in clonal for sn in (each.get("samples") or ())))
+        )
+        for key in each["loci"]
+    }
     ordered.update(dict.fromkeys(by_key))
     room = most - sum(bool(by_key[key]["detail"]) for key in always if key in by_key)
     to_clear = []
@@ -1076,7 +1101,7 @@ def assemble(found):
     rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels,
                    contigs=rank_contigs, sample_studies=sample_studies, repeats=found.repeats,
                    sample_meta=assemble_sample_meta, n_done=len(results_map) or len(names))
-    keep_reads(loci, transfers)
+    keep_reads(loci, transfers, samples=assemble_sample_meta)
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
     insertions = {name: [each for each in transfers if name in each["samples"]] for name in names}
     own_tiers = {name: [row["tier"] for each in insertions[name] for row in each["by_sample"] if row["sample"] == name]
@@ -1370,7 +1395,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                    contigs=rank_contigs or None, sample_studies=sample_studies, repeats=effective_repeats,
                    sample_reports=sample_reports, sample_meta=sample_meta,
                    screen_cells=screen_cells, n_done=n_done_samples)
-    keep_reads(loci, transfers)
+    keep_reads(loci, transfers, samples=sample_meta)
 
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
     document["genes"] = tables["genes"]
@@ -1453,21 +1478,36 @@ def replace_file(source, target, attempts=6):
             time.sleep(0.05 * (attempt + 1))
 
 
-def write_json(path, document):
+def write_json(path, document, *, indent=None):
     """A JSON file that appears whole or not at all."""
     path = os.fspath(path)
-    with open(path + ".tmp", "w", encoding="utf-8") as file:
-        json.dump(document, file, separators=(",", ":"))
-    replace_file(path + ".tmp", path)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as file:
+            if indent is None:
+                json.dump(document, file, separators=(",", ":"))
+            else:
+                json.dump(document, file, indent=indent)
+                file.write("\n")
+        replace_file(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def write_table(path, header, rows):
     """A CSV file that appears whole or not at all."""
-    with open(path + ".tmp", "w", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file)
-        writer.writerow(header)
-        writer.writerows(rows)
-    replace_file(path + ".tmp", path)
+    path = os.fspath(path)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file)
+            writer.writerow(header)
+            writer.writerows(rows)
+        replace_file(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def write(results, folder):

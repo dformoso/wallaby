@@ -429,9 +429,9 @@ check("the table of the CSV has the columns of the checks that the results have:
 });
 
 // ---------- the live page's poll: results.page.json first, results.json when it is not there or cannot be read ----------
-const app = readFileSync(join(root, "wallaby/site/app.js"), "utf8"), polled = app.slice(app.indexOf("function poll("), app.indexOf("\nfunction paintStatus"));
-function pollScenario(files) {
-  const calls = [], used = [], timers = [];
+const app = readFileSync(join(root, "wallaby/site/app.js"), "utf8"), polled = app.slice(app.indexOf("const onVis ="), app.indexOf("\nfunction paintStatus"));
+function pollScenario(files, { hidden = false } = {}) {
+  const calls = [], used = [], timers = [], visListeners = [];
   const server = { ...files }; // the files that the pretend server has: name: {body, html: true when it answers with a web page}
   const fetch = async (url, options = {}) => {
     const file = server[url], method = options.method ?? "GET";
@@ -440,12 +440,13 @@ function pollScenario(files) {
     const headers = new Map(Object.entries({ etag: file.etag ?? `"${url}-${file.body?.generated}"` }));
     return { ok: true, status: 200, statusText: "OK", headers, json: async () => { if (file.html) throw new SyntaxError("Unexpected token <"); return file.body; } };
   };
-  const context = { META: { finished: false }, fetch, setTimeout: (fn, ms) => { timers.push([fn, ms]); return timers.length; }, $: () => ({ classList: { toggle() {} } }), say() {}, console };
+  const docStub = { hidden, addEventListener(ev, fn) { if (ev === "visibilitychange") visListeners.push(fn); } };
+  const context = { META: { finished: false }, document: docStub, fetch, setTimeout: (fn, ms) => { timers.push([fn, ms]); return timers.length; }, $: () => ({ classList: { toggle() {} } }), say() {}, console };
   context.globalThis = context;
   vm.createContext(context);
   vm.runInContext(`${polled}\nglobalThis.__poll = poll;`, context);
   context.__poll("results.page.json", 4000, body => used.push(body.name), { ask: true, instead: "results.json" });
-  return { calls, used, timers, server, async tick(times = 1) { for (let i = 0; i < times; i++) { const [fn] = timers.shift(); await fn(); } } };
+  return { calls, used, timers, server, docStub, visListeners, async tick(times = 1) { for (let i = 0; i < times; i++) { const [fn] = timers.shift(); await fn(); } } };
 }
 
 await checkLater("poll: no page file: the whole results.json stands in, and is not read again while it is the same", async () => {
@@ -473,6 +474,15 @@ await checkLater("poll: both are there: the page file is the one used and result
   await s.tick(3);
   same(s.used, ["page-4"]);
   assert.ok(!s.calls.some(call => call.endsWith("results.json")), "results.json is not asked for");
+});
+await checkLater("poll: pauses while document.hidden and resumes on visibilitychange via onVis", async () => {
+  const s = pollScenario({ "results.page.json": { body: { name: "page-5", generated: 5 } } }, { hidden: true });
+  await s.tick(1);
+  assert.equal(s.calls.length, 0, "no network fetch while hidden");
+  assert.equal(s.visListeners.length, 1, "onVis registers visibilitychange listener");
+  s.docStub.hidden = false;
+  await s.visListeners.shift()();
+  same(s.used, ["page-5"], "resumes fetch immediately when tab becomes visible");
 });
 await checkLater("poll: neither is there: no update, and the poll goes on, less often after trouble", async () => {
   const s = pollScenario({});
@@ -1332,7 +1342,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     dom.clearDraws();
     const rb5 = dom.readsBlock(r5, { view: "", at: () => "#/x", href: () => "#/x", key: "mc5", title: "Reads", genes: [] });
     rb5.isConnected = true; dom.redrawAll(); rb5.isConnected = false;
-    assert.match(rb5.textContent, /the results do not say which/, "5-element legacy multi-contig footnote keeps caveat");
+    assert.match(rb5.textContent, /individual contig tags not stored/, "5-element legacy multi-contig footnote keeps caveat");
     // S1.legChim and S1.legStray are strong (2), S1.legShort is weak (1)
     assert.match(rb5.textContent, /1 weak read/);
 
@@ -2555,9 +2565,12 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       assert.ok(foldDetails, "Machine usage table fold missing");
       foldDetails.make?.();
       assert.ok(foldDetails.textContent.includes("Down avg") && foldDetails.textContent.includes("Down peak"), "Down avg/peak columns missing in folded table");
-      // Idle 0 Mbps when live
+      // Slow (<0.1 Mbps) when active download is 0 Mbps, Idle (0 Mbps) when 0 active downloads
       dom.adopt(baseDoc(false, [{ t: 0, cpu: 10, cores: [10], memory_gb: 3, read_mb_s: 0, write_mb_s: 0, down_mbps: 0 }]));
-      assert.match(dom.viewRun().node.textContent, /DownloadIdle \(0 Mbps\)/, "idle 0 Mbps tile missing");
+      assert.match(dom.viewRun().node.textContent, /DownloadSlow \(<0\.1 Mbps\)/, "slow <0.1 Mbps tile missing when activeDl > 0");
+      dom.setLiveStages(new Map([["S1", { stage: "scanning" }]]));
+      assert.match(dom.viewRun().node.textContent, /DownloadIdle \(0 Mbps\)/, "idle 0 Mbps tile missing when activeDl === 0");
+      dom.setLiveStages(new Map([["S1", { stage: "reading" }], ["S2", { stage: "reading" }]]));
       // Fallback when down_mbps absent on older batch
       dom.adopt(baseDoc(false, [{ t: 0, cpu: 10, cores: [10], memory_gb: 3, read_mb_s: 0, write_mb_s: 0 }]));
       const fbText = dom.viewRun().node.textContent;
@@ -3581,7 +3594,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(dom.stageWord("reading"), "downloading");
     assert.equal(dom.stageWord("waiting"), "queued");
     assert.equal(dom.stageMark("reading").textContent, "downloading");
-    assert.equal(dom.jobLabel({ job: "archive", live: true }), "Saving compact backup · running now");
+    assert.equal(dom.jobLabel({ job: "archive", live: true }), "Saving Profile B archive · running now");
     dom.adopt({
       ...documentOf(NEW_LEGEND, []),
       samples: [{ name: "SRR13805670", stage: "archiving" }, { name: "SRR13823320", stage: "reading" }],
@@ -4143,7 +4156,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(dom.matrixBlock({ tier: "all" }), null, "matrixBlock returns null when empty");
 
     const adTxt = readTip(dom.addonsBlock({ longread: {}, archive: { screened: 4, sentinel: 2, denovo: 1, mmseqs: 1, rescan_v4: 1 } }).findAll(n => n.attrs.class === "tipq")[0]);
-    assert.ok(adTxt.includes("Background 2") && !adTxt.includes("Sentinel") && !adTxt.includes("v4 rescan"), `addonsBlock tip: ${adTxt}`);
+    assert.ok(adTxt.includes("Background screen 2") && adTxt.includes("Taxon ID 1") && !adTxt.includes("Sentinel"), `addonsBlock tip: ${adTxt}`);
 
     const hTxt = dom.viewHelp({ query: new URLSearchParams() }).node.textContent;
     for (const stale of ["Gate · 4 levels", "Confirmed + Probable", ".wra.cram", "screen_v4_addon", "build_screen_v3.py", "wallaby/significance.py", "META.calling", "SHOWN_LOCI", "rescan-archive", "MMseqs2 container", "evidence.start_of", "rank.molecule"]) {
@@ -4540,7 +4553,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     same(t5.select({ tier: "all" }).map(t => t.id), [5], "tier=all includes Tier 5");
   });
 
-  runT5("V4_SCHEMA=6 native 2-axis adopts ev_grade, disposition, origin_tag, and defaults to Confirmatory P1-2", () => {
+  runT5("V4_SCHEMA=6 native 2-axis adopts ev_grade, disposition, origin_tag, and defaults to Pass (all grades P1-P3)", () => {
     const mk = (id, tier, ev_grade, disposition, extra = {}) => ({ ...engineCall(id, { tier }), samples: ["S1"], n_samples: 1, virus: "hiv1", ev_grade, ev_sub: ev_grade, disposition, disp_reasons: [], origin_tag: "viral_provirus", ...extra });
     t5.adopt({
       ...documentOf(t5.DEFAULT_TIERS, [
@@ -4555,10 +4568,12 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       samples: [{ name: "S1", stage: "done", sequenced: 1000000 }],
     });
     assert.equal(t5.V4_SCHEMA, true);
-    same(t5.select({}).map(t => t.id).sort((a, b) => a - b), [1, 2], "default view is Confirmatory P1-2");
-    same(t5.select({ disp: "pass", ev: "all" }).map(t => t.id).sort((a, b) => a - b), [1, 2, 3], "explicit Pass shows P1-P3");
-    same(t5.select({ disp: "control", ev: "all" }).map(t => t.id), [5], "explicit Control shows P2 control");
+    same(t5.select({}).map(t => t.id).sort((a, b) => a - b), [1, 2, 3], "default view is Pass (all grades P1-P3)");
+    same(t5.select({ disp: "pass", ev: "P1,P2" }).map(t => t.id).sort((a, b) => a - b), [1, 2], "explicit P1,P2 narrows Pass");
+    same(t5.select({ disp: "control", ev: "all" }).map(t => t.id), [5], "explicit Decoy / Vector shows P2 control");
+    same(t5.select({ disp: "sub_threshold,control" }).map(t => t.id).sort((a, b) => a - b), [4, 5], "multi-select Verdict combines buckets");
     assert.equal(t5.filterFrom(new URLSearchParams("tier=1,2")).disp, "");
+    assert.equal(t5.filterFrom(new URLSearchParams("tier=1,2")).ev, "P1,P2");
     assert.equal(t5.filterFrom(new URLSearchParams("tier=5")).disp, "ambiguous,compartment,control,artifact");
     assert.equal(t5.rawRow(t5.TRANSFERS.find(t => t.id === 5)).disp, "control");
     // P0-1 regression: tidy({ tier: "all" }) translates inside tidy(), not only filterFrom()
@@ -4566,36 +4581,37 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(tAll.disp, "all");
     assert.equal(tAll.ev, "");
     assert.equal(t5.select({ tier: "all" }).length, 5, "select({ tier: 'all' }) returns all 5 V4 rows");
-    // P0-3 regression: outcomeChips marks Pass on default Confirmatory and all 4 non-pass on tier=5
+    // U2/U3/U4 regression: Verdict row (with Decoy / Vector) + Grade row (All active, no Confirmatory preset)
     const ocDef = t5.outcomeChips({});
-    const oGroupDef = ocDef.findAll(n => n.attrs["aria-label"] === "Outcome")[0];
-    assert.equal(oGroupDef.children[0].textContent, "Outcome", "Outcome row starts cleanly with its Outcome label");
-    same(oGroupDef.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["pass"], "default outcomeChips marks Pass");
+    const oGroupDef = ocDef.findAll(n => n.attrs["aria-label"] === "Verdict")[0];
+    assert.equal(oGroupDef.children[0].textContent, "Verdict", "Verdict row starts cleanly with its Verdict label");
+    assert.ok(oGroupDef.textContent.includes("Decoy / Vector"), "Decoy / Vector chip present");
+    same(oGroupDef.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["pass"], "default Verdict marks Pass");
     const gcDef = t5.gradeChips({});
-    assert.equal(gcDef.children[0].attrs["aria-label"], "Grade", "Grade group comes first inside gradeChips wrapper");
-    assert.equal(gcDef.children[0].children[0].textContent, "Grade", "Grade row starts cleanly with its Grade label");
-    same(gcDef.children[0].findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["P1", "P2"], "default gradeChips marks P1 and P2");
-    assert.equal(gcDef.children[2].attrs["data-val"], "conf", "Confirmatory P1-2 preset chip follows Grade group");
+    assert.equal(gcDef.attrs["aria-label"], "Grade", "gradeChips returns direct Grade group without preset wrapper");
+    assert.equal(gcDef.children[0].textContent, "Grade", "Grade row starts cleanly with its Grade label");
+    same(gcDef.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["all"], "default gradeChips marks All");
+    assert.equal(gcDef.findAll(n => n.attrs["data-val"] === "conf").length, 0, "Confirmatory P1-2 preset pill removed");
     const fbDef = t5.filterBar({});
     assert.equal(fbDef.attrs.class, "filters", "filterBar uses single-column stacked .filters class");
     const fbGroups = fbDef.findAll(n => n.attrs.role === "group").map(n => n.attrs["aria-label"]);
-    assert.ok(fbGroups.indexOf("Grade") === 0 && fbGroups.indexOf("Outcome") === 1, `Grade precedes Outcome in filterBar: ${fbGroups}`);
+    assert.ok(fbGroups.indexOf("Grade") === 0 && fbGroups.indexOf("Verdict") === 1, `Grade precedes Verdict in filterBar: ${fbGroups}`);
     const ocT5 = t5.outcomeChips(t5.filterFrom(new URLSearchParams("tier=5")));
-    const oGroupT5 = ocT5.findAll(n => n.attrs["aria-label"] === "Outcome")[0];
-    same(oGroupT5.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["ambiguous", "compartment", "control", "artifact"], "tier=5 outcomeChips marks all 4 non-pass outcomes");
-    // P0-2 regression: V4 levelMenu renders 8 distinct options with distinct hrefs
+    const oGroupT5 = ocT5.findAll(n => n.attrs["aria-label"] === "Verdict")[0];
+    same(oGroupT5.findAll(n => n.tag === "a" && n.attrs["aria-current"] === "true").map(n => n.attrs["data-val"]), ["ambiguous", "compartment", "control", "artifact"], "tier=5 Verdict marks all 4 non-pass verdicts");
+    // V4 levelMenu renders 7 distinct options (6 Verdicts + All)
     const lmV4 = t5.levelMenu({}, f => t5.listHref(f));
     const v4Opts = lmV4.findAll(n => n.tag === "option");
-    assert.equal(v4Opts.length, 8, "V4 levelMenu renders 8 options (Confirmatory + 6 outcomes + All)");
-    assert.equal(new Set(v4Opts.map(o => o.attrs.value ?? o.value)).size, 8, "V4 levelMenu options have 8 distinct hrefs");
-    // P0-1/P0-2 regression: secondary views render non-confirmatory calls and V4 Outcome chips
+    assert.equal(v4Opts.length, 7, "V4 levelMenu renders 7 options (6 verdicts + All)");
+    assert.equal(new Set(v4Opts.map(o => o.attrs.value ?? o.value)).size, 7, "V4 levelMenu options have 7 distinct hrefs");
+    // Secondary views render non-pass calls and V4 Verdict chips
     const gNode = t5.viewGene({ args: ["VECGENE"], query: new URLSearchParams() }).node;
-    assert.ok(!gNode.textContent.includes("No insertion in VECGENE"), "viewGene does not 404 on Control call");
-    assert.ok(gNode.findAll(n => n.attrs["aria-label"] === "Outcome").length === 1, "viewGene renders V4 Outcome chips");
+    assert.ok(!gNode.textContent.includes("No insertion in VECGENE"), "viewGene does not 404 on Decoy / Vector call");
+    assert.ok(gNode.findAll(n => n.attrs["aria-label"] === "Verdict").length === 1, "viewGene renders V4 Verdict chips");
     const dNode = t5.viewDonor({ args: ["hiv1"], query: new URLSearchParams() }).node;
-    assert.ok(dNode.findAll(n => n.attrs["aria-label"] === "Outcome").length === 1, "viewDonor renders V4 Outcome chips");
+    assert.ok(dNode.findAll(n => n.attrs["aria-label"] === "Verdict").length === 1, "viewDonor renders V4 Verdict chips");
     const sNodeV4 = t5.viewSample({ args: ["S1"], query: new URLSearchParams() }).node;
-    assert.ok(sNodeV4.findAll(n => n.attrs["aria-label"] === "Outcome").length === 1, "viewSample renders V4 Outcome chips");
+    assert.ok(sNodeV4.findAll(n => n.attrs["aria-label"] === "Verdict").length === 1, "viewSample renders V4 Verdict chips");
   });
 
   runT5("legacy tier 1-5 fallback disabled after AUTO_TIER5 removal", () => {
@@ -4786,7 +4802,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const funnelEl = byId.get("ageing-funnel");
     assert.equal(funnelEl.findAll(n => n.tag === "a").length, 5, "5 clickable funnel bars");
     assert.ok(funnelEl.textContent.includes("7,755") && funnelEl.textContent.includes("47") && funnelEl.textContent.includes("0 (k)"));
-    assert.ok(txt.includes("~0.85 cells") && txt.includes("1 WGA excl.") && txt.includes("~10.2×span") && txt.includes("0 single-mol*") && txt.includes("0 single-cell"));
+    assert.ok(txt.includes("~0.85 cells") && txt.includes("1 WGA excl.") && txt.includes("~10.2× read span") && txt.includes("0 single-mol*") && txt.includes("0 single-cell"));
 
     // Section 2: Swimlane SVG with 6 donors + confounds, Age-70 & Age 60+ power curve, 15%/50% toggle, Q-A 7-method scorecard
     const swim = byId.get("ageing-swimlane");
@@ -5297,7 +5313,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(css.includes(".read:not(.hollow)"), "missing .read:not(.hollow) border rule");
     assert.ok(css.includes(".segmark"), "missing .segmark hover outline rule");
     assert.ok(!css.includes(".filters.filters-2col"), "single-column stacked filter rows (.filters-2col removed)");
-    assert.ok(css.includes(".preset-sep"), "missing .preset-sep divider for Confirmatory preset");
+    assert.ok(!css.includes(".preset-sep"), "U2 removed dead .preset-sep");
+    assert.ok(css.includes("@keyframes subIn") && css.includes(".choice-sub{"), "U5 animated .choice-sub for Reason row");
     assert.ok(css.includes(".te-cap-num{fill:light-dark(#fff,#111)"), "L1-11 .te-cap-num uses light-dark(#fff,#111) for WCAG AA on --ok/--warn");
     assert.ok(!css.includes(".rgroup.weakband"), "L1-4 removed dead .rgroup.weakband CSS");
   });
@@ -5327,7 +5344,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5525,8 +5542,10 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(!cssSrc.includes("--t0:"), "L3-5: dead --t0 removed");
     assert.match(cssSrc, /\.has-sc \.s-dx,\s*\.sheet\.cards \.c-sample\.has-sc\s*\{\s*color:\s*var\(--ink-2\)/, "L3-8: light card/depth WCAG AA rule");
     assert.doesNotMatch(cssSrc, /\.st-pill b\s*\{[^}]*opacity:\s*\.85/, "L3-8: .st-pill b drops opacity .85");
-    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.preset-sep\s*\{\s*display:\s*none/, "L3-12: mobile hides .preset-sep");
+    assert.ok(!cssSrc.includes(".preset-sep"), "U2: dead .preset-sep removed");
     assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.ag-mbar \.choice\s*\{[^}]*flex-wrap:\s*wrap/, "L3-12: mobile wraps .ag-mbar .choice");
+    assert.match(cssSrc, /\.ctrl-btn\.bw\.on\{[^}]*color:var\(--link\)/, "L4-7: .ctrl-btn.bw.on uses WCAG AA var(--link)");
+    assert.doesNotMatch(cssSrc, /tr\.queued-row\{opacity:/, "L4-7: tr.queued-row avoids failing opacity 0.72");
 
     const contigs = [{ name: "kshv", label: "KSHV", kind: "virus", length: 137969 }];
     l1.adopt({
@@ -5547,13 +5566,13 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const ngHref = ng.findAll(n => n.tag === "a").map(a => a.attrs.href).join(" ");
     assert.ok(ngHref.includes("disp=all"), `L3-3: noGenes recovery button resets disp=all, got ${ngHref}`);
 
-    // L3-4: gradeChips toggling off sole active grade or completing all 4 emits ev=all (not empty/Confirmatory)
+    // L3-4 + U4: gradeChips toggling off sole active grade or completing all 4 clears grade to Grade: All (default ev="")
     const gcOne = l1.gradeChips({ ev: "P2" });
     const p2Chip = gcOne.findAll(n => n.tag === "a" && n.attrs["data-key"] === "ev-P2")[0];
-    assert.match(p2Chip?.attrs?.href ?? "", /ev=all/, `L3-4: deselecting sole P2 links to ev=all, got ${p2Chip?.attrs?.href}`);
+    assert.equal(p2Chip?.attrs?.href, "#/insertions", `L3-4/U4: deselecting sole P2 links to default Grade: All, got ${p2Chip?.attrs?.href}`);
     const gcThree = l1.gradeChips({ ev: "P1,P2,P4" });
     const p3Chip = gcThree.findAll(n => n.tag === "a" && n.attrs["data-key"] === "ev-P3")[0];
-    assert.match(p3Chip?.attrs?.href ?? "", /ev=all/, `L3-4: completing 4th grade P3 links to ev=all, got ${p3Chip?.attrs?.href}`);
+    assert.equal(p3Chip?.attrs?.href, "#/insertions", `L3-4/U4: completing 4th grade P3 links to default Grade: All, got ${p3Chip?.attrs?.href}`);
 
     // L3-6 + L3-7: verdictWhy & evidenceV4 & rail on V4 (#1953 P1b Artifact + proof_gap)
     const tArt = l1.TRANSFERS.find(t => t.id === 3);
@@ -5571,6 +5590,64 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.donorTrack(dtHost, { pins: [{ pos: 137969, flank: "R", towards: false, label: "137,969" }], contig: contigs[0] });
     const pinTxt = dtHost.findAll(n => n.tag === "text" && n.textContent === "137,969")[0];
     assert.equal(pinTxt?.attrs?.["text-anchor"], "end", "L3-14: right-edge pin label flips inward to text-anchor=end");
+  });
+
+  runL1("Loop 4 & Owner UX regressions (U1-U8, L4-3, L4-8, L4-10, L4-12..L4-14)", () => {
+    // U6: all 6 Verdicts, 4 Grades, and 26 Reasons carry rich 3-line tooltips
+    for (const d of l1.DISP_ORDER) { const t = l1.dispTip(d); assert.ok(Array.isArray(t) && t.length === 3 && t.every(Boolean), `U6 dispTip(${d})`); }
+    for (const g of l1.EV_ORDER) { const t = l1.evTip(g); assert.ok(Array.isArray(t) && t.length === 3 && t.every(Boolean), `U6 evTip(${g})`); }
+    const rKeys = Object.keys(l1.REASON_LABEL);
+    assert.equal(rKeys.length, 26, "U6 all 26 REASON_LABEL keys present");
+    for (const r of rKeys) { const t = l1.reasonTip(r); assert.ok(Array.isArray(t) && t.length === 3 && t.every(Boolean), `U6 reasonTip(${r})`); }
+
+    const contigs = [{ name: "kshv", label: "KSHV", kind: "virus", length: 137969 }];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 1, rank: 1 }), virus: "kshv", genes: "TP53", where: "intron", samples: ["S1", "S2"], n_samples: 2, ev_grade: "P1", disposition: "pass", disp_reasons: [] },
+        { ...engineCall(2, { tier: 5, rank: 20 }), virus: "kshv", genes: "MYC", where: "intron", samples: ["S1"], n_samples: 1, ev_grade: "P4", disposition: "ambiguous", disp_reasons: ["low_uniqueness"], discordant: 0, split: 1, fragments: 6, joins: [] },
+        { ...engineCall(3, { tier: 5, rank: 90 }), virus: "kshv", genes: "EGFR", where: "intron", samples: ["S1"], n_samples: 1, ev_grade: "P4", disposition: "artifact", disp_reasons: ["donor_weak_only"] },
+      ]),
+      meta: { tier_schema: 6, annotated: true, finished: true },
+      donor: { name: "screen_v5", length: 137969, genes: [], contigs },
+      samples: [{ name: "S1", stage: "done", sequenced: 1e6, tiers: { 1: 1, 5: 2 } }, { name: "S2", stage: "done", sequenced: 1e6, tiers: { 1: 1 } }],
+    });
+
+    // U1: non-split hybrid pair wording in evidenceBalance
+    const bal2 = l1.evidenceBalance(l1.TRANSFERS.find(t => t.id === 2));
+    const pairRow = bal2.rows.find(r => r.id === "pairs");
+    assert.ok(pairRow && pairRow.againstText.includes("non-split hybrid pair") && !pairRow.againstText.includes("spanning pair"), `U1 pairs check: ${pairRow?.againstText}`);
+
+    // U4 + U5: multi-select Verdict + animated .choice-sub Reason row on multi-verdict non-pass
+    const rcMulti = l1.reasonChips({ disp: "ambiguous,artifact" });
+    assert.equal(rcMulti?.attrs?.class, "choice-sub", "U5 reasonChips wrapped in animated .choice-sub");
+    assert.ok(rcMulti.textContent.includes("Multi-mapping") && rcMulti.textContent.includes("Weak donor reads"), "U4 reasonChips shows combined non-Pass reasons");
+    assert.equal(l1.reasonChips({}), null, "reasonChips hidden on default Pass");
+
+    // U8-js: drawSketch renders bars when joins=[] and hybrid=0 but fragments/chimeric > 0
+    const skHost = new StrictN("div");
+    skHost.clientWidth = 600;
+    const skRes = l1.drawSketch(skHost, { chr: "chr1", start: 100, stop: 300, donor: "kshv", joins: [], pairs: [], hybrid: 0, chimeric: 1, fragments: 6, crossing: 6 });
+    assert.ok(skRes && skHost.findAll(n => n.tag === "svg").length >= 2, "U8-js drawSketch draws summary bars when joins & hybrid are empty");
+
+    // L4-3: drawCohortDonorMatrix filtered by sample=S1 does NOT paint counts onto S2
+    const cmHost = new StrictN("div");
+    cmHost.clientWidth = 700;
+    l1.overviewState.groupBy = "sample";
+    l1.drawCohortDonorMatrix(cmHost, l1.tidy({ sample: "S1" }), l1.select({ sample: "S1" }), () => {});
+    const cmRows = cmHost.findAll(n => n.tag === "tr").filter(tr => tr.children[0]?.tag === "th" && tr.children[0]?.attrs?.scope === "row");
+    const s2Row = cmRows.find(tr => tr.children[0].textContent.includes("S2"));
+    assert.ok(s2Row && s2Row.findAll(n => n.tag === "a" && (n.attrs.class ?? "").includes("joined")).length === 0, "L4-3: S2 row has zero joined cells when filtered by sample=S1");
+
+    // L4-10: V4 bestEvVal sorts Ambiguous (rank 20) ahead of Artifact (rank 90), and viewSample drops T1/T5 leak
+    assert.ok(l1.bestEvVal([l1.TRANSFERS.find(t => t.id === 2)], 5) < l1.bestEvVal([l1.TRANSFERS.find(t => t.id === 3)], 5), "L4-10: V4 bestEvVal sorts by rank");
+    const vsTxt = l1.viewSample({ args: ["S1"], query: new URLSearchParams() }).node.textContent;
+    assert.ok(vsTxt.includes("Pass (P1)") && vsTxt.includes("Non-pass") && !/\b1 T1\b/.test(vsTxt), `L4-10: viewSample uses V4 single-sample labels: ${vsTxt}`);
+
+    // L4-14: seriesStep cache key updates when readings array tail changes
+    const sA = [{ t: 0 }, { t: 10 }, { t: 20 }], sB = [{ t: 0 }, { t: 10 }, { t: 20 }], sC = [{ t: 0 }, { t: 30 }, { t: 60 }];
+    assert.equal(l1.seriesStep(sA), 10);
+    assert.equal(l1.seriesStep(sB), 10);
+    assert.equal(l1.seriesStep(sC), 30);
   });
 }
 

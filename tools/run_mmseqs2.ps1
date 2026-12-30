@@ -36,7 +36,7 @@ $oName = Split-Path -Leaf $OutTsv
 $tmpDir = Join-Path $oDirAbs "mmseqs_tmp"
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
-docker run --rm --memory=20g `
+docker run --rm --name "wallaby-archive-mmseqs2-$PID" --memory=20g `
     -v "${qDir}:/in_q:ro" `
     -v "${tDir}:/in_db:ro" `
     -v "${oDirAbs}:/out:rw" `

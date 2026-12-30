@@ -795,3 +795,64 @@ def test_l3_2_canonicalize_locus_remaps_donor_spans_with_offsets():
     assert out["virus"] == "CANON"
     assert out["donor_spans"] == {"CANON": [60, 300]}
 
+
+def test_l4_4_and_u8_keep_reads_atomic_io_fetch_and_source_of(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+    from wallaby import fetch, pipeline, results as results_mod
+
+    # U8-py: keep_reads retains full detail for Pass (P1-P3) and Clonal Ambiguous even beyond most=0, while clearing Artifact
+    det = [[0, "r1", [[100, 150, 0, 0, "+"]], [[10, 60, 0, 0, "+"]], 2]]
+    loci = [
+        {"key": "S_BULK:1", "sample": "S_BULK", "detail": list(det), "viruses": {"V1": 3}},
+        {"key": "S_CLONE:2", "sample": "S_CLONE", "detail": list(det), "viruses": {"V1": 3}},
+        {"key": "S_BULK:3", "sample": "S_BULK", "detail": list(det), "viruses": {"V1": 3}},
+    ]
+    transfers = [
+        {"id": 1, "rank": 1, "tier": 3, "ev_grade": "P3", "disposition": "pass", "samples": ["S_BULK"], "loci": ["S_BULK:1"]},
+        {"id": 2, "rank": 2, "tier": 5, "ev_grade": "P4", "disposition": "ambiguous", "samples": ["S_CLONE"], "loci": ["S_CLONE:2"]},
+        {"id": 3, "rank": 3, "tier": 5, "ev_grade": "P4", "disposition": "artifact", "samples": ["S_BULK"], "loci": ["S_BULK:3"]},
+    ]
+    samples = {"S_BULK": {"modality": "bulk"}, "S_CLONE": {"modality": "clonal"}}
+    results_mod.keep_reads(loci, transfers, most=0, samples=samples)
+    assert len(loci[0]["detail"]) == 1, "Pass P3 must keep reads"
+    assert len(loci[1]["detail"]) == 1, "Clonal Ambiguous must keep reads"
+    assert loci[2]["detail"] == [], "Bulk Artifact cleared when beyond most"
+
+    # L4-4: write_json & write_table write atomically without leaving .tmp files
+    jp = tmp_path / "sidecar.json"
+    results_mod.write_json(jp, {"ok": True}, indent=2)
+    assert json.loads(jp.read_text(encoding="utf-8")) == {"ok": True}
+    assert not list(tmp_path.glob("*.tmp"))
+
+    # L4-4: fetch_file does NOT skip aria2c or unlink partial when .aria2 sidecar exists even if st_size == size
+    fq = tmp_path / "x.fq.gz"
+    fq.write_bytes(b"12345678")
+    Path(f"{fq}.aria2").write_bytes(b"ctrl")
+    aria_called = []
+
+    async def fake_run(cmd, folder):
+        aria_called.append(cmd)
+        Path(f"{fq}.aria2").unlink(missing_ok=True)
+
+    monkeypatch.setattr(fetch, "run", fake_run)
+    monkeypatch.setattr(fetch, "md5_of", lambda p: "goodmd5")
+    got = asyncio.run(fetch.fetch_file("https://example.org/x.fq.gz", "goodmd5", 8, tmp_path, 4))
+    assert got == fq and len(aria_called) == 1
+
+    # L4-4: Run.source_of does NOT permanently lock "ena" when sample 0 has files == []
+    run_obj = object.__new__(pipeline.Run)
+    run_obj._source = None
+    run_obj.settings = SimpleNamespace(source="auto")
+    run_obj.streaming = True
+    run_obj.files = {"S0": [], "S1": [("https://ena/a.fq.gz", "md5", 100)]}
+    monkeypatch.setattr(fetch, "ena_is_slow", lambda files: asyncio.sleep(0, result=True))
+    assert asyncio.run(run_obj.source_of(SimpleNamespace(accession="S0"))) == "ena"
+    assert run_obj._source is None, "must not lock _source when sample 0 had files=[]"
+    assert asyncio.run(run_obj.source_of(SimpleNamespace(accession="S1"))) == "sra"
+    assert run_obj._source == "sra"
+    assert pipeline._is_corrupt_sra_error(RuntimeError("fastq-dump failed to resolve column 'READ' idx '4'")) is True
+    assert pipeline._is_corrupt_sra_error(RuntimeError("fastq-dump exit code 3")) is True
+

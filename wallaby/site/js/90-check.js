@@ -76,7 +76,7 @@ async function wallabyCheck({ most = 1500, progress = () => {} } = {}) {
       const about = ["insertions", "genes", "places"].find(name => name in seen);
       for (const total of view.querySelectorAll("[data-total]")) if (Number(total.dataset.total) !== seen[about]) wrong(hash, `the heading counts ${total.dataset.total} and the list has ${seen[about] ?? "no rows"}`);
       // what is marked as chosen has to be what the address asks
-      for (const [group, field] of [["Evidence level", "tier"], ["Outcome", "disp"], ["Grade", "ev"], ["Reason", "reason"], ["Category", "kind"], ["Donor", "donor"], ["Sample group", "group"], ["Donor age", "age"], ["Modality", "mod"], ["Tissue context", "ctx"], ["Proof", "proof"], ["TSD & ends", "tsd"]]) {
+      for (const [group, field] of [["Evidence level", "tier"], ["Verdict", "disp"], ["Grade", "ev"], ["Reason", "reason"], ["Category", "kind"], ["Donor", "donor"], ["Sample group", "group"], ["Donor age", "age"], ["Modality", "mod"], ["Tissue context", "ctx"], ["Proof", "proof"], ["TSD & ends", "tsd"]]) {
         const box = view.querySelector(`.choice[aria-label="${group}"]`), marked = box && [...box.querySelectorAll('a[aria-current="true"]')];
         if (!box) continue;
         const vals = marked.map(el => el.getAttribute("data-val") ?? "");

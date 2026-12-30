@@ -72,8 +72,11 @@ def test_align_cmd_uses_lowercase_y_and_uppercase_Y():
 
 def test_align_cmd_supports_sra_streaming():
     fq, mm = build_align_cmd("reads.sra", "hg38.fa", platform="ont", threads=4)
-    assert fq == ["fastq-dump", "--stdout", "--skip-technical", "reads.sra"]
-    assert mm == ["minimap2", "-ax", "map-ont", "-Y", "-y", "--secondary=no", "-t", "4", "hg38.fa", "-"]
+    assert fq == ["fastq-dump", "--stdout", "--skip-technical", "--defline-seq", "@$ac.$si/$ri", "--defline-qual", "+", "reads.sra"]
+    assert mm == ["minimap2", "-ax", "map-ont", "-Y", "--secondary=no", "-t", "4", "hg38.fa", "-"]
+    assert "-y" not in mm
+    fq_raw, mm_raw = build_align_cmd("reads.fastq.gz", "hg38.fa", platform="hifi", threads=4)
+    assert fq_raw is None and "-y" not in mm_raw and "map-hifi" in mm_raw
 
 
 @pytest.mark.skipif(not (shutil.which("samtools") and shutil.which("minimap2")), reason="samtools/minimap2 not installed")
@@ -307,4 +310,46 @@ def test_l3_1_cached_mmi_and_cli_forwards_platform(tmp_path, monkeypatch):
     )
     assert cli.command_longread_scan(args) == 0
     assert captured["platform"] == "hifi"
+
+
+def test_l4_2_mmi_failure_cleanup_and_cli_align_exception_cleanup(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from wallaby import cli, longread
+
+    ref = tmp_path / "hg38.fa"
+    ref.write_bytes(b">chr1\n" + b"A" * 1000)
+
+    def fail_run(cmd, check=False):
+        tmp_idx = cmd[cmd.index("-d") + 1]
+        tmp_p = tmp_path / tmp_idx if not str(tmp_idx).startswith("/") else None
+        if tmp_p is None:
+            from pathlib import Path
+            tmp_p = Path(tmp_idx)
+        tmp_p.write_bytes(b"partial")
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(subprocess, "run", fail_run)
+    got = longread.ensure_minimap2_index(ref, platform="hifi", threads=2, min_ref_bytes=100)
+    assert got == str(ref)
+    assert not list(tmp_path.glob("*.mmi.tmp.*")), "partial .mmi.tmp.* must be unlinked on failure"
+
+    created_dirs = []
+    real_td = __import__("tempfile").TemporaryDirectory
+
+    def tracking_td(*a, **kw):
+        td = real_td(dir=str(tmp_path), prefix="wallaby-lr-")
+        created_dirs.append(td.name)
+        return td
+
+    monkeypatch.setattr(__import__("tempfile"), "TemporaryDirectory", tracking_td)
+    monkeypatch.setattr(longread, "align_long_reads", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+    args = SimpleNamespace(
+        input=str(tmp_path / "in.sra"), align=True, platform="hifi", recipient=str(ref),
+        min_insert_bp=50, min_flank_bp=200, min_mapq=20, min_q=20.0, cpg_islands=None,
+        hic_json=None, sample="S_ERR", mmseqs_db=None, threads=2, roi_bam=None, out=str(tmp_path / "out.json"),
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        cli.command_longread_scan(args)
+    assert len(created_dirs) == 1
+    assert not (tmp_path / created_dirs[0]).exists(), "wallaby-lr-* temp dir must be cleaned up on align failure"
 

@@ -1,7 +1,7 @@
 // 11-filter: single URL-backed filter applied by select(); every list count is count() (verified by 90-check.js).
 
 let MAIN = [1, 2]; // legacy 5-tier default
-let MAIN_DISP = "", MAIN_EV = ""; // V4 2-axis default ("pass" & "P1,P2" when confirmatory calls exist)
+let MAIN_DISP = "", MAIN_EV = ""; // V4 2-axis default ("pass", all grades)
 const kept = new Map(); // what select() has worked out, until the document changes
 let byDonor = new Map(), bySample = new Map();
 let MAIN_TOTAL = 0, DONOR_MAIN_COUNTS = new Map(), GENE_MAIN_COUNTS = new Map(), SAMPLE_MAIN_COUNTS = new Map(), FAMILY_COUNTS = new Map();
@@ -12,10 +12,8 @@ function resetLists() {
   const havePass = (g) => TRANSFERS.some(t => t.v.disp === "pass" && (!g || g.includes(t.v.evGrade)));
   MAIN = !GRADED ? null : (have(1) || have(2)) ? [1, 2] : have(3) ? [3] : have(4) ? [4] : [1, 2];
   if (V4_SCHEMA && GRADED) {
-    if (havePass(["P1", "P2"])) { MAIN_DISP = "pass"; MAIN_EV = "P1,P2"; }
-    else if (havePass()) { MAIN_DISP = "pass"; MAIN_EV = ""; }
-    else if (TRANSFERS.some(t => t.v.disp === "sub_threshold")) { MAIN_DISP = "sub_threshold"; MAIN_EV = ""; }
-    else { MAIN_DISP = "pass"; MAIN_EV = "P1,P2"; }
+    MAIN_DISP = havePass() ? "pass" : TRANSFERS.some(t => t.v.disp === "sub_threshold") ? "sub_threshold" : "pass";
+    MAIN_EV = "";
   } else { MAIN_DISP = ""; MAIN_EV = ""; }
   byDonor = new Map();
   bySample = new Map();
@@ -223,15 +221,13 @@ const CAUTIONS = {
   contig_unverified: "unverified contig", long_homology_cap: "homology >20 bp", chimera_dup: "PCR chimera",
   index_hop_veto: "index-hop veto", lab_tool_risk: "lab-tool / plasmid risk", ch_cancer_driver: "CH driver gene",
 };
-const cautionWord = code => CAUTIONS[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
+const cautionWord = code => CAUTIONS[code] ?? REASON_LABEL[code] ?? CHECK_WORDS[code] ?? code.replaceAll("_", " ");
 function tierWords(filter) {
   if (V4_SCHEMA) {
     if (!GRADED) return "";
     const ds = dispOf(filter), es = evOf(filter);
-    const dTxt = !ds ? "all outcomes" : ds.length === 1 ? (DISP_DEF[ds[0]]?.[0] ?? ds[0]) : listOf(ds.map(d => DISP_DEF[d]?.[0] ?? d));
-    if (!es) return dTxt;
-    if (ds?.length === 1 && ds[0] === "pass" && es.length === 2 && es[0] === "P1" && es[1] === "P2") return "Confirmatory (Pass · P1–2)";
-    return `${dTxt} · ${es.join(",")}`;
+    const dTxt = !ds ? "all verdicts" : ds.length === 1 ? (DISP_DEF[ds[0]]?.[0] ?? ds[0]) : listOf(ds.map(d => DISP_DEF[d]?.[0] ?? d));
+    return !es ? dTxt : `${dTxt} · ${es.join(",")}`;
   }
   const tiers = tiersOf(filter);
   if (!tiers) return GRADED ? "every evidence level" : "";
@@ -276,7 +272,7 @@ function tierChoices(filter) {
   if (!GRADED) return [];
   const now = tidy(filter);
   if (V4_SCHEMA) {
-    const choices = [tidy({ ...filter, disp: "pass", ev: "P1,P2", reason: "" }), ...DISP_ORDER.map(d => tidy({ ...filter, disp: d, ev: "all", reason: "" })), tidy({ ...filter, disp: "all", ev: "all", reason: "" })];
+    const choices = [...DISP_ORDER.map(d => tidy({ ...filter, disp: d, ev: "all", reason: "" })), tidy({ ...filter, disp: "all", ev: "all", reason: "" })];
     if (!choices.some(c => sameFilter(c, now))) choices.splice(-1, 0, now);
     return choices;
   }
@@ -358,7 +354,7 @@ function waysOut(filter, fixed = {}) {
     if (ways.length) return ways; // the same question has an answer at another level: that is the nearest
   }
   for (const { field, text } of loose) put(without(f, field), found => `${number(found)} without the condition ${text}`);
-  if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), ...(V4_SCHEMA ? { disp: "all", ev: "all" } : { tier: "all" }) }, found => `${number(found)} of any outcome without the condition ${text}`);
+  if (!ways.length) for (const { field, text } of loose) put({ ...without(f, field), ...(V4_SCHEMA ? { disp: "all", ev: "all" } : { tier: "all" }) }, found => `${number(found)} of any verdict without the condition ${text}`);
   put(fixed, found => `all ${number(found)} ${tierWords({})}`);
   return ways;
 }

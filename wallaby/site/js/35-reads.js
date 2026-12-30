@@ -34,7 +34,7 @@ const GROUPS = {
   chimeric: { title: "Chimeric reads", one: "One read crosses straight from host into donor", many: "chimeric" },
   hybrid: { title: "Hybrid pairs", one: "One mate on host, one on donor", many: "hybrid" },
   human2: { title: "Both on host", one: "Both mates on host; one also matches donor", many: "both on host" },
-  donor2: { title: "Both on donor", one: "Both mates on donor; one also matches host", many: "both on the donor" },
+  donor2: { title: "Both on donor", one: "Both mates on donor; one also matches host", many: "both on donor" },
   other: { title: "Other pairs", one: "Crosses between genomes elsewhere", many: "other" },
 };
 
@@ -526,7 +526,7 @@ function appendLongReads(graph, reads, width, full) {
       g.append(s("circle", { cx: (6 + ((bi + 0.5) / bins.length) * inW).toFixed(1), cy: (y - 7).toFixed(1), r: 2.3, class: "lr-cpg", style: { fill: `color-mix(in srgb, var(--ok) ${Math.round(lv * 100)}%, var(--line-2))` } }));
     }
     if (dx) g.append(s("text", { x: full - 6, y: y + 4, "text-anchor": "end", class: "m-sm" }, "duplex"));
-    tipOn(g, [name, `${number(len)} bp · ins ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex (dx:i:1)" : "Q20+ single-molecule"}`, bins ? `5mC CpG deciles (0=0%, 9=100%, .=none): ${bins}` : "no CpG bins"]);
+    tipOn(g, [name, `${number(len)} bp · ins ${fmtBp(dSpan[1] - dSpan[0])} · flanks ${fmtBp(hL[1] - hL[0])} / ${fmtBp(hR[1] - hR[0])} · ${dx ? "ONT duplex" : "Q20+ single-molecule"}`, bins ? "5mC CpG ticks (green = methylated, gray = unmethylated)" : "no CpG ticks"]);
     lrSvg.append(g);
   });
   const sumTxt = `median ${fmtBp(medIns)} insert · flanks ${fmtBp(medL)} / ${fmtBp(medR)}${nDx ? ` · ${number(nDx)} duplex` : ""}`;
@@ -652,18 +652,18 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
     return on && { b, px: on.x(b + (e.side === "left" ? 1 : 0)) };
   }).filter(Boolean).sort((a, c) => a.px - c.px);
   const nms = mks.map(({ b, px }, i) => { const w = `join ${number(b)}`, hf = w.length * 3.7 + 4; return { w, px, hf, x: clamp(px, hf, W - hf), y: i && px - mks[i - 1].px < 2 * hf ? 36 : 18 }; });
-  const dp = st.map(e => depthOf(ev.flatMap(pOf), e.from, e.to)), dm = Math.max(1, ...dp.map(top)), fl = 76, hi = fl + (mks.length > 1 ? 44 : 26);
+  const nr = W < 560 || (st.length > 1 && st.at(-1).x0 > W - 260), dp = st.map(e => depthOf(ev.flatMap(pOf), e.from, e.to)), dm = Math.max(1, ...dp.map(top)), fl = nr ? 88 : 76, hi = fl + (mks.length > 1 ? 44 : 26), topY = nr ? 34 : 24;
   const hd = s("svg", { class: "rhead", width: W, height: hi, viewBox: `0 0 ${W} ${hi}`, role: "img", "aria-label": `${ttl}: ${st.map(e => `bases ${number(e.from)} to ${number(e.to)}`).join("; ")}. Up to ${plural(dm, "read")} deep.` });
   st.forEach((e, i) => {
-    const path = depthPath(dp[i], e.x0, e.x1, v => fl - v / dm * 44);
-    hd.append(s("text", { x: e.x0, y: 14, class: "strong" }, i ? `${number(e.from)}–${number(e.to)}` : `${ttl}: ${number(e.from)}–${number(e.to)}`),
+    const path = depthPath(dp[i], e.x0, e.x1, v => fl - v / dm * 44), sLbl = i ? `${number(e.from)}–${number(e.to)}` : `${W < 560 ? (own ? r.chr : short(sD, 16)) : ttl}: ${number(e.from)}–${number(e.to)}`;
+    hd.append(s("text", { x: e.x0, y: nr ? 28 : 14, class: "strong" }, sLbl),
       s("path", { d: `M${e.x0} ${fl}L${path}L${e.x1} ${fl}Z`, class: `depth ${col}` }), s("path", { d: `M${path}`, class: `depthline ${col}` }), s("line", { class: "axis", x1: e.x0, x2: e.x1, y1: fl, y2: fl }));
     for (const tk of ticks(e.from, e.to, e.x1 - e.x0, 105)) {
       const px = e.x(tk + 0.5);
       if (px < e.x0 + 30 || px > e.x1 - 30 || nms.some(n => Math.abs(n.x - px) < n.hf + 34)) continue;
       hd.append(s("line", { class: "axis", x1: px, x2: px, y1: fl, y2: fl + 5 }), s("text", { x: px, y: fl + 18, "text-anchor": "middle", class: "num" }, number(tk)));
     }
-    const dc = s("line", { class: "depth-cursor", x1: e.x0, x2: e.x0, y1: 24, y2: fl, hidden: "" }), dh = s("rect", { class: "depth-hit", x: e.x0, y: 24, width: Math.max(1, e.x1 - e.x0), height: fl - 24, fill: "transparent" });
+    const dc = s("line", { class: "depth-cursor", x1: e.x0, x2: e.x0, y1: topY, y2: fl, hidden: "" }), dh = s("rect", { class: "depth-hit", x: e.x0, y: topY, width: Math.max(1, e.x1 - e.x0), height: fl - topY, fill: "transparent" });
     dh.addEventListener("pointermove", ev_ => {
       const bx = hd.getBoundingClientRect(), px = clamp((ev_.clientX - bx.left) * (W / Math.max(1, bx.width)), e.x0, e.x1), b = clamp(Math.round(e.from + (px - e.x0) / Math.max(1e-6, k)), e.from, e.to);
       dc.removeAttribute("hidden"); dc.setAttribute("x1", px); dc.setAttribute("x2", px);
@@ -680,8 +680,8 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
     if (on) {
       drawnTsd = pT;
       const x0 = on.x(pT.start), x1 = on.x(pT.end + 1), bw = Math.max(4, x1 - x0), cx = (x0 + x1) / 2;
-      hd.append(tipOn(s("rect", { x: (cx - bw / 2).toFixed(1), y: 22, width: bw.toFixed(1), height: fl - 22, class: "tsd-band" }), () => tsdTip(pT, r.chr)),
-        tipOn(s("text", { x: clamp(cx, 28, W - 28).toFixed(1), y: 26, "text-anchor": "middle", class: "tsd-lbl" }, `TSD ${number(pT.bp)} bp`), () => tsdTip(pT, r.chr)));
+      hd.append(tipOn(s("rect", { x: (cx - bw / 2).toFixed(1), y: topY - 2, width: bw.toFixed(1), height: fl - (topY - 2), class: "tsd-band" }), () => tsdTip(pT, r.chr)),
+        tipOn(s("text", { x: clamp(cx, 28, W - 28).toFixed(1), y: topY + 2, "text-anchor": "middle", class: "tsd-lbl" }, `TSD ${number(pT.bp)} bp`), () => tsdTip(pT, r.chr)));
     }
   }
   for (const { w, px, hf, x, y } of nms) { gr.append(h("i", { class: "joinline", style: { left: `${px}px` } })); hd.append(s("rect", { x: x - hf, y: fl + y - 13, width: 2 * hf, height: 18, class: "plate" }), s("text", { x, y: fl + y, "text-anchor": "middle", class: "strong num" }, w)); }
@@ -810,6 +810,11 @@ function drawSketch(host, r) {
       : { end, human: [0, hu], hR, title: "Clipped reads", n: j.fragments ?? 0, words: "Clipped at join" });
   }
   if (r.hybrid) rows.push({ end: main, human: [60, 180], donor: [60, 180], pair: true, title: GROUPS.hybrid.title, n: r.hybrid, words: "Positions not stored" });
+  if (!rows.length) {
+    const tot = Math.max(r.fragments || 0, r.crossing || 0), sp = r.chimeric || 0, rem = Math.max(0, tot - sp - (r.hybrid || 0));
+    if (sp) rows.push({ end: main, human: [0, 90], donor: [0, 90], title: GROUPS.chimeric.title, n: sp, words: "Split-read count (positions not stored)" });
+    if (rem) rows.push({ end: main, human: [40, 150], donor: [40, 150], pair: true, title: "Crossing fragments", n: rem, words: "Summary count (positions not stored)" });
+  }
   if (!rows.length) return null;
   const rc = (sd, g) => top(rows.filter(q => q.end.side === sd && q[g]).map(q => q[g][1])), hi = 34, bar = 15;
   const lo = layoutOf([], fr, W, { hl: rc("left", "human"), dl: rc("left", "donor"), dr: rc("right", "donor"), hr: rc("right", "human") }), k = lo.k;
@@ -826,5 +831,5 @@ function drawSketch(host, r) {
     gr.append(h("h3.rgroup", tipOn(h("span", { class: "t tipq", tabindex: "0" }, title), [title, words]), h("span.n", number(n))), svg);
   }
   host.append(gr);
-  return { hasHuman: true, hasDonor: rows.some(q => q.donor), hasMates: Boolean(r.hybrid), hasRest: rows.some(q => !q.donor), hasHollow: Boolean(r.hybrid), hasJoin: [fr.left, fr.right].some(e => e && e.state !== "near"), pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd, terms: lo.terms, joinDonor: fr.joinDonor ?? r.donor };
+  return { hasHuman: true, hasDonor: rows.some(q => q.donor), hasMates: rows.some(q => q.pair), hasRest: rows.some(q => !q.donor), hasHollow: rows.some(q => q.pair), hasJoin: [fr.left, fr.right].some(e => e && e.state !== "near"), pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd, terms: lo.terms, joinDonor: fr.joinDonor ?? r.donor };
 }

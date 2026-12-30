@@ -254,7 +254,7 @@ function poll(first, every, use, { ask = false, instead = "" } = {}) {
   };
   const tick = async () => {
     if (META.finished !== false) return;
-    if (typeof document !== "undefined" && document.hidden) return document.addEventListener("visibilitychange", () => !document.hidden && tick(), { once: true });
+    if (typeof document !== "undefined" && document.hidden) return onVis(tick);
     const found = (await read(first)) || (instead !== "" && (await read(instead)));
     trouble = found ? 0 : trouble + 1;
     if (first.endsWith("status.json")) {

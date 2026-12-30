@@ -84,7 +84,9 @@ function genesMatrixBlock(filter, rows) {
   return section;
 }
 
-const bestEvCell = (rs, bestTier) => (V4_SCHEMA && rs.length ? evidenceV4(rs.reduce((b, x) => ((x.rank || 9e9) < (b.rank || 9e9) ? x : b), rs[0]).v) : evidence(bestTier % 9));
+const bestOf = rs => rs.reduce((b, x) => ((x.rank || 9e9) < (b.rank || 9e9) ? x : b), rs[0]);
+const bestEvCell = (rs, bestTier) => (V4_SCHEMA && rs.length ? evidenceV4(bestOf(rs).v) : evidence(bestTier % 9));
+const bestEvVal = (rs, bestTier) => (V4_SCHEMA && rs.length ? (bestOf(rs).rank || 9e9) : bestTier);
 function viewGenes(route) {
   const filter = ofMap(filterFrom(route.query)), at = other => address("genes", askOf(ofMap(other))), genes = selectGenes(filter), spots = hotspotsOf(filter), all = sizeOf("hotspots", { tier: "all" }), root = h("div.stack");
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), true], ["Along the Chromosomes", address("genome", askOf(filter)), false]]),
@@ -106,7 +108,7 @@ function viewGenes(route) {
       { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, gene: row.gene }), value: row => row.rows.length },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
       ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => donorNameList(row.donorIds, 3), value: row => row.donors.join() }] : []),
-      { key: "best", label: "Best", render: row => bestEvCell(row.rows, row.best), value: row => row.best },
+      { key: "best", label: "Best", render: row => bestEvCell(row.rows, row.best), value: row => bestEvVal(row.rows, row.best) },
       { key: "place", label: "Place", render: row => `${row.rows[0].v.locusText}${row.rows.length > 1 ? ` and ${number(row.rows.length - 1)} more` : ""}`, value: row => row.rows[0].v.position },
     ], genes, { id: "genes", list: "genes", rowHref: row => geneHref(row.gene, askOf(filter)), label: "Genes hit" }));
   }
@@ -118,7 +120,7 @@ function viewGenes(route) {
       { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, region: row.area }), value: row => row.rows.length },
       { key: "span", label: "Length", numeric: true, render: row => distance(row.spot.stop - row.spot.start), value: row => row.spot.stop - row.spot.start },
       { key: "genes", label: "Genes", wrap: true, render: row => (unique(row.rows.flatMap(transfer => transfer.v.genes)).length ? geneListTips(unique(row.rows.flatMap(transfer => transfer.v.genes)), 5, filter) : ANNOTATED ? "none" : "–"), value: row => row.spot.genes ?? "" },
-      { key: "best", label: "Best", render: row => bestEvCell(row.rows, least(row.rows.map(transfer => transfer.v.tier || 9))), value: row => least(row.rows.map(transfer => transfer.v.tier || 9)) },
+      { key: "best", label: "Best", render: row => bestEvCell(row.rows, least(row.rows.map(transfer => transfer.v.tier || 9))), value: row => bestEvVal(row.rows, least(row.rows.map(transfer => transfer.v.tier || 9))) },
     ], spots, { id: "hotspots", list: "hotspots", limit: 50, rowHref: row => listHref({ ...filter, region: row.area }), label: "Hotspots" })));
   return finish(ANNOTATED ? "Genes hit" : "Hotspots", root, "genes");
 }

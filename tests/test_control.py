@@ -384,18 +384,19 @@ def test_l3_9_control_handles_archive_and_longread_scan_containers(tmp_path):
         {"id": "ar222", "name": "wallaby-archive-sentinel-9876", "state": "running", "status": "Up 1m"},
         {"id": "ar333", "name": "wallaby-archive-rescan-555", "state": "running", "status": "Up 1m"},
         {"id": "ar444", "name": "wallaby-archive-rerank-777", "state": "running", "status": "Up 1m"},
+        {"id": "ar555", "name": "wallaby-archive-mmseqs2-333", "state": "running", "status": "Up 1m"},
     ])
     engine = wc.ControlEngine(tmp_path, bridge=bridge, now_fn=lambda: dt.datetime(2026, 12, 30, 10, 0, 0))
     p = engine.pause()
     assert p["ok"] is True
-    for cid in ("aaa111", "lr111", "ar111", "ar222", "ar333", "ar444"):
+    for cid in ("aaa111", "lr111", "ar111", "ar222", "ar333", "ar444", "ar555"):
         assert ("pause", cid) in bridge.docker_calls
     assert ("pause", "bbb222") not in bridge.docker_calls
     assert ("pause", "ccc333") not in bridge.docker_calls
     bridge.docker_calls.clear()
     s = engine.stop()
     assert s["ok"] is True
-    for cid in ("aaa111", "ddd444", "lr111", "ar111", "ar222", "ar333", "ar444"):
+    for cid in ("aaa111", "ddd444", "lr111", "ar111", "ar222", "ar333", "ar444", "ar555"):
         assert ("stop", cid) in bridge.docker_calls
     assert {c["id"] for c in bridge.containers} == {"bbb222", "ccc333"}
 

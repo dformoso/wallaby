@@ -159,8 +159,8 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
   if (!r.pairs.length) {
     registerDraw(() => {
       const sk = drawSketch(host, r);
-      if (!sk) { host.replaceChildren(h("p.note", "No join or count to draw.")); foot.replaceChildren(); return; }
-      foot.replaceChildren(h("p.note", `Counts only (${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} loci store reads)`), readsLegend(r, "sketch", sk));
+      if (!sk) { host.replaceChildren(h("p.note", "Individual read alignments were not stored for this call (reads are saved for Pass, Clonal Ambiguous, and top-ranked loci).")); foot.replaceChildren(); return; }
+      foot.replaceChildren(h("p.note", `Summary sketch only (reads stored for Pass/top loci; ${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} cohort loci)`), readsLegend(r, "sketch", sk));
     }, box);
     return box;
   }
@@ -181,7 +181,7 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     const rsBar = segs.length ? tipOn(h("div", { class: "rs-bar", "aria-hidden": "true" }, segs.map(([, n, c]) => h("i", { class: c, style: { width: `${(n / cT * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...segs.map(([l, n]) => `${l}: ${number(n)} (${percent(n / cT)})`)]) : null;
     const cP = [
       tipOn(h("span", { tabindex: "0" }, bold(mrg > 0 || r.pairs.length > 1 ? `${number(dist)} distinct pairs` : plural(dist, "read pair"))), [plural(r.pairs.length, "stored pair"), mrg > 0 ? `${plural(mrg, "identical PCR copy", "identical PCR copies")} ${cN}` : "All stored pairs are distinct"]),
-      mrg > 0 ? tipQ(`${plural(mrg, "copy", "copies")}${!stl ? " (expanded)" : stl < mrg ? ` (${number(stl)} merged)` : ""}`, `Identical PCR copies ${cN}. ${stl ? "Click ×N or Expand copies to show each." : "Click Merge copies to collapse."}`) : null,
+      mrg > 0 ? tipQ(`+${plural(mrg, "PCR copy", "PCR copies")}${!stl ? " (expanded)" : stl < mrg ? ` (${number(stl)} merged)` : ""}`, `Identical PCR copies ${cN}. ${stl ? "Click ×N or Expand copies to show each." : "Click Merge copies to collapse."}`) : null,
       !str.length ? "0 strong" : null,
       fP ? (tbl ? tipQ(plural(fP, "weak read"), "Marked in the Weak reason column below.")
         : tipOn(h("a", { class: `weak-toggle${open ? " on" : ""}`, href: href({ weak: open ? "hide" : "show" }), "aria-expanded": String(open), "data-key": "weak" },
@@ -193,7 +193,7 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     if (pairs.length < ranked.length) btns.push(h("button", { class: "btn", type: "button", onclick: () => { st.more = true; draw(); } }, r.kept < r.crossing ? `Show ${number(ranked.length)} kept` : `Show all ${number(ranked.length)} rows`));
     if (mrg > 0 || copies) btns.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
     const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(r.kept)}/${number(r.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
-      r.others.length ? `Also matches ${listOf(r.others.map(donorLabel), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; the results do not say which"}` : null].filter(Boolean);
+      r.others.length ? `Also matches ${listOf(r.others.map(donorLabel), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; individual contig tags not stored"}` : null].filter(Boolean);
     const lg = lo ? { hasHuman: true, hasDonor: true, hasMates: lo.hasMates, hasRest: lo.hasRest, hasJoin: lo.hasJoin, joinDonor: lo.joinDonor, weak: dW > 0, farOther: Boolean(lo.farOther), farAway: Boolean(lo.farAway), farPast: Boolean(lo.farPast), farGuess: Boolean(lo.farGuess), farHuman: Boolean(lo.farL || lo.farR), copies: mrg > 0 && !copies, pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd ?? null, terms: lo.terms ?? null }
       : pl && !pl.empty ? { ...pl, weak: dW > 0 } : null;
     foot.replaceChildren(...[btns.length ? h("div.row", btns) : null, tbl || !lg ? null : readsLegend(r, view, lg),
@@ -221,7 +221,7 @@ function readsLegend(r, view, { hasHuman = true, hasDonor = view !== "human", ha
     farHuman ? it(h("i.k.far.human"), `${r.chr}: >${number(REACH)} bp`, `A match on ${r.chr} reaches more than ${number(REACH)} bases from the join`) : null,
     copies ? it(h("i.k.copies", "×N"), "copies", "Click ×N to expand identical PCR copies") : null,
     r.longReads?.length ? it(h("i.k.cpg"), "5mC CpG", "Single-molecule mammalian 5mC methylation decile ticks (0–9)") : null,
-    weak ? it(h("i", { class: `k unsure${view === "donor" ? " donor" : ""}` }), "weak", "Faint bars are weak evidence") : null);
+    weak ? it(h("i", { class: `k unsure${view === "donor" ? " donor" : ""}` }), "weak", "Faint bars: multi-mapping, <35 bp reach, or >900 bp from join") : null);
 }
 
 // ---------- What stands behind the folds ----------

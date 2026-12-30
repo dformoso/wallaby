@@ -67,11 +67,11 @@ function Test-S3Available([string]$acc) {
         $req.Method = "HEAD"
         $req.Timeout = 10000
         $resp = $req.GetResponse()
-        $ok = ([int]$resp.StatusCode -eq 200) -and ($resp.ContentLength -gt 0)
+        $len = if ([int]$resp.StatusCode -eq 200 -and $resp.ContentLength -gt 0) { [long]$resp.ContentLength } else { 0L }
         $resp.Close()
-        return $ok
+        return $len
     } catch {
-        return $false
+        return 0L
     }
 }
 
@@ -114,9 +114,15 @@ $runs = ($parsePy | python3.14 - (Join-Path $repo $Manifest)) | ConvertFrom-Json
 if ($Accession) { $runs = @($runs | Where-Object { $_.accession -eq $Accession }) }
 if ($Limit -gt 0) { $runs = @($runs | Select-Object -First $Limit) }
 foreach ($r in $runs) {
-    if ($r.source_kind -eq "fastq" -and (Test-S3Available $r.accession)) {
-        $r.source_kind = "sra"
-        $r.url = ($sraMirrors[0] -f $r.accession)
+    $r | Add-Member -NotePropertyName exact_bytes -NotePropertyValue 0L -Force
+    if ($r.source_kind -eq "fastq") {
+        $s3Len = [long](Test-S3Available $r.accession)
+        if ($s3Len -gt 0) {
+            $r.source_kind = "sra"
+            $r.url = ($sraMirrors[0] -f $r.accession)
+            $r.exact_bytes = $s3Len
+            if ([long]$r.bytes -le 0) { $r.bytes = $s3Len }
+        }
     }
 }
 
@@ -136,20 +142,24 @@ Say "longread-runner started (pid $PID, runs=$($runs.Count), threads=$Threads, r
 try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
 
 $doneAccs = @($runs | Where-Object { Test-Path (Join-Path $outDir "$($_.accession)\longread.json") } | ForEach-Object { $_.accession })
-if ($doneAccs.Count -gt 0) {
+$scanRunning = [bool]((docker ps -q --filter "name=^/wallaby-longread-scan$" 2>$null) -join '')
+if ($doneAccs.Count -gt 0 -or -not $scanRunning) {
     $cleanDonePy = @'
 import json, shutil, sys
 from pathlib import Path
 raw = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-accs = set([raw] if isinstance(raw, str) else raw)
+accs = set(raw.get("done") or ())
+prune_lr = bool(raw.get("prune_lr"))
 tmp_root = Path("/work/longread_tmp")
 if tmp_root.exists():
     for d in list(tmp_root.iterdir()):
-        if d.is_dir() and d.name in accs:
+        if not d.is_dir():
+            continue
+        if d.name in accs or (prune_lr and d.name.startswith("wallaby-lr-")):
             shutil.rmtree(d, ignore_errors=True)
 '@
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cleanDonePy))
-    ($doneAccs | ConvertTo-Json -Compress) | docker run --rm -i -v "wallaby_scratch:/work" --entrypoint python3 $engineImg -c "import base64; exec(base64.b64decode('$b64'))" 2>$null | Out-Null
+    (@{ done = $doneAccs; prune_lr = (-not $scanRunning) } | ConvertTo-Json -Compress) | docker run --rm -i -v "wallaby_scratch:/work" --entrypoint python3 $engineImg -c "import base64; exec(base64.b64decode('$b64'))" 2>$null | Out-Null
 }
 $repoMount = "${repo}:/wallaby"
 $workMount = "wallaby_scratch:/work"
@@ -225,14 +235,29 @@ foreach ($r in $runs) {
     $scanDone = $false
 
     try {
-        $minReuseBytes = if ($r.bytes -gt 0) { [long][math]::Max(1048576, [math]::Floor([double]$r.bytes * 0.5)) } else { [long]1048576 }
-        $existingSizeRaw = (docker run --rm -v $workMount --entrypoint sh $engineImg -c "if [ -f '$dlIn' ] && [ ! -f '${dlIn}.aria2' ]; then stat -c %s '$dlIn'; else echo 0; fi" 2>$null)
+        $minReuseBytes = if ([long]$r.bytes -gt 0) { [long][math]::Max([long]1048576, [long][math]::Floor([double]$r.bytes * 0.5)) } else { [long]1048576 }
+        $exactBytes = [long]$r.exact_bytes
+        $statRaw = (docker run --rm -v $workMount --entrypoint sh $engineImg -c "if [ -f '$dlIn' ] && [ ! -f '${dlIn}.aria2' ]; then stat -c '%s %b' '$dlIn'; else echo '0 0'; fi" 2>$null | Select-Object -First 1)
         $existingSize = 0L
-        [void][long]::TryParse(($existingSizeRaw | Select-Object -First 1), [ref]$existingSize)
+        $existingBlocks = 0L
+        if ($statRaw) {
+            $statParts = ($statRaw -split '\s+')
+            if ($statParts.Count -ge 2) {
+                [void][long]::TryParse($statParts[0], [ref]$existingSize)
+                [void][long]::TryParse($statParts[1], [ref]$existingBlocks)
+            }
+        }
+        $allocBytes = $existingBlocks * 512L
+        $nonSparse = ($existingSize -gt 0) -and ($allocBytes -ge [long][math]::Floor([double]$existingSize * 0.99))
+        $sizeOk = if ($exactBytes -gt 0) { $existingSize -eq $exactBytes } else { $existingSize -ge $minReuseBytes }
         $dlFailed = $false
-        if ($existingSize -ge $minReuseBytes) {
+        if ($sizeOk -and $nonSparse) {
             Say ("[$acc] reusing completed download $dlIn ({0:N2} GB, no .aria2)" -f ($existingSize / 1GB))
         } else {
+            if ($existingSize -gt 0 -and -not $nonSparse) {
+                Say ("[$acc] removing sparse partial $dlIn ({0:N2} GB alloc / {1:N2} GB apparent)" -f ($allocBytes / 1GB), ($existingSize / 1GB))
+                docker run --rm -v $workMount --entrypoint sh $engineImg -c "rm -f '$dlIn'" 2>$null | Out-Null
+            }
         while ($true) {
             Wait-ForNight
             if (Test-Path $stoppedFile) { $dlFailed = $true; break }
@@ -326,6 +351,9 @@ foreach ($r in $runs) {
             Say "[$acc] WARN longread-scan exit $scanRc; keeping $dlDir for retry | $scanTail"
         }
         try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
+    } catch {
+        Say "[$acc] ERROR $($_.Exception.Message)"
+        continue
     } finally {
         docker rm -f $dlName 2>$null | Out-Null
         if ($scanDone) {

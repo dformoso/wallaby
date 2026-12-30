@@ -18,7 +18,8 @@ _FAMILY_PROFILES = [
     (r"\btol2\b", {"family": "hAT (Tol2)", "class": "DNA transposon", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": True}),
     (r"\bfrog ?prince\b", {"family": "Tc1/mariner (FrogPrince)", "class": "DNA transposon", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": True}),
     (r"\bminos\b", {"family": "Tc1/mariner (Minos)", "class": "DNA transposon", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": True}),
-    (r"\bsleeping ?beauty\b|\bmos1\b|\bmariner\b|\btc1\b|\bis630\b", {"family": "Tc1/mariner", "class": "DNA transposon", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": False}),
+    (r"\bsleeping ?beauty\b|\bmos1\b|\bmariner\b|\btc1\b", {"family": "Tc1/mariner", "class": "DNA transposon", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": False}),
+    (r"\bis630\b", {"family": "IS630", "class": "bacterial IS", "terminal": "TIR", "tsd": (2, 2), "tsd_motif": "TA", "vector_risk": False}),
     (r"\bhermes\b|\bhobo\b|\bac\b|\bds[_ ]|\btam3\b|\bhat\b", {"family": "hAT", "class": "DNA transposon", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
     (r"\bp[_ ]dmel\b|\bp element\b", {"family": "P element", "class": "DNA transposon", "terminal": "TIR", "tsd": (8, 8), "tsd_motif": "", "vector_risk": False}),
     (r"\bmudr\b|\bmutator\b", {"family": "Mutator (MULE)", "class": "DNA transposon", "terminal": "TIR", "tsd": (9, 11), "tsd_motif": "", "vector_risk": False}),
@@ -115,6 +116,7 @@ _CLASS_FALLBACKS = [
 _COMPILED_CLASSES = [(re.compile(pattern, re.IGNORECASE), profile) for pattern, profile in _CLASS_FALLBACKS]
 _MGE_UNDERSCORE_TOKEN_RE = re.compile(r"^(?:IS[A-Za-z0-9]+|Tn\d+|CTn[A-Za-z0-9]+|ICE[A-Za-z0-9]+)$", re.IGNORECASE)
 _NON_TE_CLASSES = frozenset({"virus", "vector", "negative control", "transducing phage", "gut bacteriophage"})
+_VIRUS_ALLOWED_CLASSES = frozenset({"retrovirus", "transposable phage", "phage-IS cassette", "transducing phage", "gut bacteriophage", "vector"})
 
 
 def _mge_tokens(text):
@@ -155,18 +157,21 @@ def family_of(name, label="", info=None, kind=""):
     ):
         return dict(_NATURAL_PLASMID_PROFILE)
     for pattern, profile in _COMPILED:
+        if kind == "virus" and profile.get("class") not in _VIRUS_ALLOWED_CLASSES:
+            continue
         if pattern.search(hay):
             return dict(profile)
     # Generic Dfam / RepBase class fallbacks (Class, Family, Superfamily, clean_name)
-    class_hay = " ".join(str(x) for x in (cls_str, info.get("Family", ""), info.get("Superfamily", ""), clean_name) if x)
-    if class_hay:
-        for pattern, profile in _COMPILED_CLASSES:
-            if pattern.search(class_hay):
-                return dict(profile)
-    if cls_str:
-        for pattern, profile in _COMPILED:
-            if pattern.search(cls_str):
-                return dict(profile)
+    if kind != "virus":
+        class_hay = " ".join(str(x) for x in (cls_str, info.get("Family", ""), info.get("Superfamily", ""), clean_name) if x)
+        if class_hay:
+            for pattern, profile in _COMPILED_CLASSES:
+                if pattern.search(class_hay):
+                    return dict(profile)
+        if cls_str:
+            for pattern, profile in _COMPILED:
+                if pattern.search(cls_str):
+                    return dict(profile)
     if _PLASMID_WORD_RE.search(hay):
         return dict(_NATURAL_PLASMID_PROFILE if kind in ("bacterial_mge", "bacterial_te") else _LAB_PLASMID_PROFILE)
     return None

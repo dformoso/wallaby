@@ -97,6 +97,16 @@ def _is_transient_scan_error(error):
     return any(marker in text for marker in ("exit code -9", "exit code 137", "reader of the pipes stopped", "Cannot allocate memory"))
 
 
+def _is_corrupt_sra_error(error):
+    """Whether a scan error indicates mid-stream VDB/.sra corruption (e.g. fastq-dump column 'READ' / exit 3)."""
+    text = failure_text(error)
+    return (
+        "failed to resolve column" in text
+        or "column 'READ'" in text
+        or bool(re.search(r"fastq-dump[^\n]*exit(?:\s+code)?\s*3\b", text, re.I))
+    )
+
+
 @dataclass
 class Settings:
     threads: int
@@ -735,7 +745,9 @@ class Run:
             wanted = self.settings.source
             if wanted == "auto":
                 files = self.files.get(sample.accession)
-                slow = bool(files) and await fetch.ena_is_slow(files)
+                if not files:
+                    return "ena"
+                slow = await fetch.ena_is_slow(files)
                 wanted = "sra" if slow and (self.streaming or fetch.sra_usable()) else "ena"
                 if wanted == "sra":
                     print("the European archive is slow from here: reads are fetched as SRA files from NCBI's open copy and "
@@ -848,10 +860,13 @@ class Run:
             self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
             raw_source = await self.reads(sample, scratch, size)  # a download that fails keeps its pieces, to carry on from
             found = None
-            for scan_attempt in range(1, SCAN_RETRY_ATTEMPTS + 1):
+            scan_attempt = 0
+            sra_redownloaded = False
+            while True:
+                scan_attempt += 1
                 mates = raw_source
                 self.stage(name, "scanning")
-                feed, ticker, retry_wait = None, None, None
+                feed, ticker, retry_wait, need_redownload = None, None, None, False
                 try:
                     if isinstance(mates, fetch.Streamed):
                         feed = await stream.Feed.open(mates.sra, stream.slices_folder(self.settings.work))
@@ -876,7 +891,13 @@ class Run:
                                        donor_bases=self.donor_bases, gate_sem=self.gate_sem)
                     break
                 except Exception as error:
-                    if scan_attempt < SCAN_RETRY_ATTEMPTS and _is_transient_scan_error(error):
+                    if isinstance(raw_source, fetch.Streamed) and not sra_redownloaded and _is_corrupt_sra_error(error):
+                        sra_redownloaded = True
+                        need_redownload = True
+                        print(f"  {name}: corrupt .sra mid-stream ({failure_text(error)[:160]}); "
+                              f"deleting .sra and redownloading once",
+                              file=sys.stderr, flush=True)
+                    elif scan_attempt < SCAN_RETRY_ATTEMPTS and _is_transient_scan_error(error):
                         retry_wait = SCAN_RETRY_WAIT_S * scan_attempt
                         print(f"  {name}: transient scan error ({failure_text(error)[:160]}); "
                               f"keeping reads and retrying scan ({scan_attempt + 1}/{SCAN_RETRY_ATTEMPTS}) in {retry_wait:.0f}s",
@@ -889,7 +910,14 @@ class Run:
                         ticker.cancel()
                     if feed:
                         feed.close()
-                if retry_wait is not None:
+                if need_redownload:
+                    shutil.rmtree(scratch / "scan", ignore_errors=True)
+                    raw_source.sra.unlink(missing_ok=True)
+                    Path(f"{raw_source.sra}.aria2").unlink(missing_ok=True)
+                    self.stage(name, "waiting", note="redownloading corrupt .sra (1/1)")
+                    raw_source = await self.reads(sample, scratch, size)
+                    scan_attempt = max(0, scan_attempt - 1)
+                elif retry_wait is not None:
                     shutil.rmtree(scratch / "scan", ignore_errors=True)
                     self.stage(name, "waiting", note=f"retrying scan ({scan_attempt + 1}/{SCAN_RETRY_ATTEMPTS})")
                     await asyncio.sleep(retry_wait)
@@ -961,7 +989,7 @@ class Run:
             self.stage(name, "evidence")
             loci, totals, depth = await self.evidence(name, hits, found, counts["primary"])
         else:
-            loci, totals, depth = [], {"pairs": 0, "crossing": 0, "split": 0, "passing": 0}, None
+            loci, totals, depth = [], {"pairs": 0, "crossing": 0, "split": 0, "passing": 0, "alone": 0}, None
         result = {"name": name, "status": "done", "quality": quality, "totals": totals, "loci": loci,
                   "donor_pairs": pairs, "profile": profiles, "donor_depth": depth, "accession": sample.accession,
                   "input_gb": round(size or sample.bytes / 1e9, 2), "unpaired": unpaired}

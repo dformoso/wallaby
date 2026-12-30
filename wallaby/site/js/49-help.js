@@ -21,8 +21,8 @@ const CAUTION_SPEC = [
   ["single_fragment", "p", "w", "One fragment only."],
   ["short_overhang", "p", "5", "Reach <35 bp (<30 unique)."],
   ["short_mates", "p", "5", "Too few counted pairs (≥30 bp mates)."],
-  ["donor_absent", "p", "5", "Too few strong donor reads (smooth binomial + 2× floor)."],
-  ["held", "p", "5", "Raw P1–2 lowered by gate (incl. double-clipped host mates, NUMT, vectors). Reads kept."],
+  ["donor_absent", "p", "5", "Too few strong donor reads (fewer strong donor reads than locus count)."],
+  ["held", "p", "w", "Raw P1–2 lowered by gate (incl. double-clipped host mates, NUMT, vectors). Reads kept."],
   ["lab_vector", "a", "5", "Lab vector, adapter, or plasmid backbone."],
   ["negative_control", "a", "5", "Negative-control decoy (archaea/synthetic)."],
   ["numt_paralog", "a", "5", "mtDNA hitting human NUMT pseudogene."],
@@ -141,8 +141,8 @@ function mPipe(m, host) {
       mLI("Fetch/stream: ", "SRA fallback if ENA <1.5 MB/s; 250 MB slices (≥200k spots)."),
       mLI("K-mer gate: ", "auto_seed k∈[15,31] (≤0.5% FP), Bloom + exact table (CPU/CUDA)."),
       mLI("fastp: ", "200k sample; trims adapters, poly-G, Q3, Q20 window, min 10 bp."),
-      mLI("Align: ", "donor bwa mem (-T 20, +500 bp pad); host hg38 no-EBV, GENCODE v50."),
-      mLI("Filter & reads: ", "5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps Tier 1–2/held + 300 others (≤600/locus)."),
+      mLI("Align: ", "short reads: bwa mem (-T 20, +500 bp pad); long reads: minimap2; host hg38 no-EBV, GENCODE v50."),
+      mLI("Filter & reads: ", `5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "Pass/Clonal Ambiguous/P1–2" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
       mLI("Saved archives: ", "ref-free assembly, background screen & re-ranking."))));
 }
 
@@ -210,22 +210,23 @@ function mFlanks() {
     ...jn(533, "ok", "L"), ...jn(669, "warn", "?"),
     ["t", 613, 130, "Only one join resolved within 500 bp on host", "s", "m"], ["t", 613, 148, "Deletion/rearrangement >500 bp, repeat, or low cov.", "n", "m"],
   ]);
+  const t2 = V4_SCHEMA ? "P2" : "Tier 2", t1 = V4_SCHEMA ? "P1" : "Tier 1", t3 = V4_SCHEMA ? "P3" : "Tier 3";
   const rows = [
     ["What it means", "L (Human → Donor) and R (Donor → Human) joins (≥35 bp, ≥30 clear) ≤500 bp apart on one donor contig.", "One proven join within that 500 bp window."],
     ["Strength of evidence", "Stronger proof — fixes span, host gap, and TSD scar.", "Real when strong; thin single-end joins are easier to mimic."],
-    ["Bar to reach Tier 2", `≥${number(cs)} frags (≥2 split/end) + ≥1 pair (+TSD & ends for Tier 1).`, ["≥", bold(number(hf)), " frags (≥2 split) ", bold("and"), " ≥2 pairs (else Tier 3)."]],
-    ["Tier impact & strand bias", "Host-gap (≤25 bp) and strand_bias (n≥6) apply.", ["Host-gap n/a; ", os(), " is info-only; strand_bias skipped."]],
+    [`Bar to reach ${t2}`, `≥${number(cs)} frags (≥2 split/end) + ≥1 pair (+TSD & ends for ${t1}).`, ["≥", bold(number(hf)), " frags (≥2 split) ", bold("and"), ` ≥2 pairs (else ${t3}).`]],
+    [`${V4_SCHEMA ? "Grade" : "Tier"} impact & strand bias`, "Host-gap (≤25 bp) and strand_bias (n≥6) apply.", ["Host-gap n/a; ", os(), " is info-only; strand_bias skipped."]],
     ["TE / retrovirus scars", "Can confirm both outer ends + TSD.", "One outer end only; TSD needs both."],
     ["Common causes", "Clean integration (HAdV-5, HIV-1, cut-and-paste TE).", "Deletion >500 bp (HeLa HPV18/KSHV), repeat, or low cov."],
   ];
-  return mSec("m-flanks", "4. Single-sided vs. dual-sided insertions", "Both ends give stronger proof; strong single-sided joins reach Tier 2 (Tier 1 needs TSD + ends or ≥2 LR).", svg,
+  return mSec("m-flanks", "4. Single-sided vs. dual-sided insertions", `Both ends give stronger proof; strong single-sided joins reach ${t2} (${t1} needs TSD + ends or ≥2 long reads).`, svg,
     mTbl(["Aspect", "Dual-sided (both ends)", "Single-sided (one end)"], rows),
     h("div.m-card", h("h3", "Why single-sided doesn't hurt the checklist score"),
       h("ul.ev-bullets.small",
         h("li", bold("Real biology: "), "viral deletions often exceed 500 bp."),
-        h("li", bold("Higher Tier 2 bar: "), `≥${number(hf)} frags + ≥2 pairs single-sided vs ≥${number(cs)} frags + ≥1 pair dual-sided.`),
+        h("li", bold(`Higher ${t2} bar: `), `≥${number(hf)} frags + ≥2 pairs single-sided vs ≥${number(cs)} frags + ≥1 pair dual-sided.`),
         h("li", bold("Neutral host-gap: "), bold("n/a"), ", plus ", os(), " badge."))),
-    h("div.m-row", h("span.m-kv", `In this run (Tier 1–2): ${number(dual)} dual-sided · ${number(single)} single-sided`)));
+    h("div.m-row", h("span.m-kv", `In this run (${V4_SCHEMA ? "Pass · P1–2" : "Tier 1–2"}): ${number(dual)} dual-sided · ${number(single)} single-sided`)));
 }
 
 function mChance(m) {
@@ -270,18 +271,18 @@ function mTiers() {
     ]),
     ["l", 250, 105, 290, 105, "e", mArr("ma-t")], ["t", 270, 96, "×", "b", "m"],
     ["r", 294, 14, 556, 182, "t", "l2", { rx: 8 }],
-    ["t", 572, 36, "Axis 2 · 6 Automated Final Outcomes (MECE, zero manual review)", "b", "m"],
-    ...[["Control", 62, 308, "bad", "Vector / neg ctrl / index-hop / kitome"], ["Compartment", 62, 582, "t2", "chrM / NUMT / human TE / chrEBV"],
-      ["Artifact", 108, 308, "t5", "Weak donor / clipped / patch / 3+ study"], ["Ambiguous", 108, 582, "warn", "Multi-map / <80 bp donor / absent"],
+    ["t", 572, 36, "Axis 2 · 6 Automated Final Verdicts (MECE, zero manual review)", "b", "m"],
+    ...[["Decoy / Vector", 62, 308, "bad", "Vector / neg ctrl / index-hop / kitome"], ["Compartment", 62, 582, "t2", "chrM / NUMT / human TE / chrEBV"],
+      ["Artifact", 108, 308, "t5", "Weak donor / clipped / patch / ≥3-study repeat"], ["Ambiguous", 108, 582, "warn", "Multi-map / <80 bp donor / absent"],
       ["Sub-threshold", 154, 308, "e", "Clean P4 sparse or E ≥ α"], ["Pass (P1–P3)", 154, 582, "ok", "Proven nuclear integration"],
     ].flatMap(([lbl, y, x, c, d]) => [
       ["r", x, y, 256, 36, "bg", c, { rx: 6, "stroke-width": 1.6 }],
       ["t", x + 10, y + 15, lbl, "b"], ["t", x + 10, y + 29, d, "n"],
     ]),
   ], "", "ma-t");
-  return mSec("m-tiers", "6. Automated 2-Axis classification (zero manual review)", "Every call gets a physical Evidence Grade (P1–P4) and a final automated Outcome in strict priority order. Pass holds P1–P3 only; Confirmatory P1–2 opens by default.", svg,
+  return mSec("m-tiers", "6. Automated 2-Axis classification (zero manual review)", "Every call gets a physical Evidence Grade (P1–P4) and a final automated Verdict in strict priority order. Pass holds P1–P3 and opens by default.", svg,
     mTbl(["Grade", "Physical rule"], EV_ORDER, g => h("tr", h("th", { scope: "row" }, EV_DEF[g][0]), h("td", EV_DEF[g][1]))),
-    mTbl(["Outcome", "Final policy rule"], DISP_ORDER, d => h("tr", h("th", { scope: "row" }, dispMark(d), " ", DISP_DEF[d][0]), h("td", DISP_DEF[d][1]))),
+    mTbl(["Verdict", "Final policy rule"], DISP_ORDER, d => h("tr", h("th", { scope: "row" }, dispMark(d), " ", DISP_DEF[d][0]), h("td", DISP_DEF[d][1]))),
     h("p.small.muted", bold("5 false-positive guards: "), "kitome/index-hop, >4× dup/>20 bp MH, NUMT/chrM/repeat/vector, unverified contigs, mammalian 5mC & Hi-C."));
 }
 
@@ -301,7 +302,7 @@ function mAddons() {
     ["Tissue & intracellular", "Mucosal & intracellular WGS, plus cell-line subclones & tumor–normal WGS."],
     ["Ref-free saved archives", "Scans saved archives per chrom (TSD/del −25 to +30 bp, mate-bridges >~200 bp gaps, low-complexity mask) and classifies contigs by MMseqs2."],
     ["Phage, IS & chrM", `Phage/ICE/composite screening with IS/phage edge profiles (≥100 Mb panel shifts auto_seed to k=22). ${V4_SCHEMA ? "chrM calls route to Compartment (Section 6)." : "chrM calls block to Tier 5 (Section 6)."}`],
-    ["5mC & Hi-C", "Strict mammalian 5mC CpG (no 6mA/4mC, CGI-masked) + optional cis Hi-C hook. Background screening feeds re-ranking."],
+    ["5mC & Hi-C", "Strict mammalian 5mC CpG (no 6mA/4mC, CpG-island-masked) + optional cis Hi-C hook. Background screening feeds re-ranking."],
   ];
   return mSec("m-addons", "Cross-species transposon add-ons & clonality math", "At 37.3× bulk WGS (150 bp, ≥35 bp overhangs), rare somatic jumps are mostly invisible unless sampled clonally or with long reads.", svg,
     mTbl(["Gap", "Plain-English upgrade"], rows));
@@ -314,7 +315,7 @@ function mLongRead() {
     ["r", 16, 36, 228, 20, "h"], ["r", 244, 36, 272, 20, "d"], ["r", 516, 36, 228, 20, "h"],
     ["pl", 130, 36, 60, 20, "h", "host L"], ["pl", 380, 36, 84, 20, "d", "insert (5mC)"], ["pl", 630, 36, 60, 20, "h", "host R"],
     ...ticks.map(x => ["c", x, 31, 3.2, "ok"]),
-    ["t", 16, 82, "Unmethylated contaminant / bacterial 6mA — skipped or discordant (CGI-masked loci marked ?)", "s"],
+    ["t", 16, 82, "Unmethylated contaminant / bacterial 6mA — skipped or discordant (CpG-island-masked loci marked ?)", "s"],
     ["r", 16, 94, 228, 18, "h"], ["r", 244, 94, 272, 18, "d", "", { opacity: 0.45 }], ["r", 516, 94, 228, 18, "h"],
     ...[42, 74, 108, 146, 610, 646, 682, 720].map(x => ["c", x, 89, 3, "ok"]),
     ...[290, 326, 360, 412, 466].map(x => ["c", x, 89, 3, "l2"]),
@@ -322,7 +323,7 @@ function mLongRead() {
   const rows = [
     ["Saved archives keep", "Both primary mates if either is unmapped, split, discordant, end-clipped ≥8 bp (≥5 bp MAPQ=0), indel ≥3 bp, or NM>3.5%."],
     ["Saved archives drop", "Post-trim Q-scores, original read names, extra secondary records, and clean ref-spanning pairs."],
-    ["Long-read tag rule", "ONT uses -Y soft-clips to keep MM/ML base-mod & dx:i:1 duplex tags (keeps duplex & Q20+ simplex); archives target-locus slices only."],
+    ["Long-read tag rule", "ONT soft-clip alignment keeps 5mC methylation and duplex tags (Q20+ simplex & duplex); archives target-locus slices only."],
   ];
   return mSec("m-longread", "Long-read 5mC methylation & saved archives (Profile B)", "Uninterrupted host→insert→host reads with strict mammalian 5mC CpG scoring (bacterial 6mA/4mC dropped) and selective archive retention.", svg,
     mTbl(["Topic", "What Wallaby stores, checks & enforces"], rows));
@@ -330,19 +331,19 @@ function mLongRead() {
 
 function mAgeing() {
   const flow = mD(860, 148, "Four-step ageing pipeline: calibration, Q-A accumulation, Q-B impact, full audit", [
-    ["r", 12, 16, 184, 58, "t", "ok", { rx: 8 }], ["t", 104, 41, "1. Assay & Funnel", "b", "m"], ["t", 104, 59, "Controls · TE recall · T1–2 k", "n", "m"],
+    ["r", 12, 16, 184, 58, "t", "ok", { rx: 8 }], ["t", 104, 41, "1. Assay & Funnel", "b", "m"], ["t", 104, 59, V4_SCHEMA ? "Controls · TE recall · Pass P1–2 k" : "Controls · TE recall · T1–2 k", "n", "m"],
     ["l", 196, 45, 224, 45, "e", mArr("ma-ag")],
     ["r", 228, 16, 184, 58, "hg", "h", { rx: 8 }], ["t", 320, 41, "2. Q-A: Rise?", "b", "m"], ["t", 320, 59, "Trend score · Age-70 & 60+", "n", "m"],
     ["l", 412, 45, 440, 45, "e", mArr("ma-ag")],
     ["r", 444, 16, 184, 58, "dg", "d", { rx: 8 }], ["t", 536, 41, "3. Q-B: Impact?", "b", "m"], ["t", 536, 59, "Effect ruler · LOEUF · Bulk", "n", "m"],
     ["l", 628, 45, 656, 45, "e", mArr("ma-ag")],
-    ["r", 660, 16, 186, 58, "t2", "l2", { rx: 8 }], ["t", 753, 41, "4. Full Audit", "b", "m"], ["t", 753, 59, "Tiers 1–5 matrix & strata", "n", "m"],
+    ["r", 660, 16, 186, 58, "t2", "l2", { rx: 8 }], ["t", 753, 41, "4. Full Audit", "b", "m"], ["t", 753, 59, V4_SCHEMA ? "All verdicts matrix & strata" : "Tiers 1–5 matrix & strata", "n", "m"],
     ["r", 12, 96, 260, 38, "t", "k-virus", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 142, 119, "Viruses → positive baseline", "s", "m"],
     ["r", 296, 96, 268, 38, "t", "k-ctrl", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 430, 119, "Neg. controls → label-blind alarm", "s", "m"],
     ["r", 588, 96, 258, 38, "t", "e", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 717, 119, "Bulk WGS → Ageing Sec 3", "s", "m"],
   ], "", "ma-ag");
   const rows = [
-    ["Strict lock & MECE tiers", "Only Tier 1 · Complete and Tier 2 · Strong non-viral biological calls in aged primary cells with effective cell exposure (n_eff > 0) count (excl. positive/negative controls, lab tools, NUMTs & joins shared across ≥2 donors or studies). Tiers 1–5 stay in Ageing Sec 4."],
+    ["Strict lock & MECE tiers", `Only ${V4_SCHEMA ? "Pass · P1–P2" : "Tier 1 · Complete and Tier 2 · Strong"} non-viral biological calls in aged primary cells with effective cell exposure (n_eff > 0) count (excl. positive/negative controls, lab tools, NUMTs & joins shared across ≥2 donors or studies). ${V4_SCHEMA ? "All verdicts" : "Tiers 1–5"} stay in Ageing Sec 4.`],
     ["Assay scope & ONT", "Clonal (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.); PacBio HiFi (~10.2 × span; incl. senescent, canonical TSD+ends ≤5 kb); ONT = 0 single-mol credit until duplex; Bulk → Ageing Sec 3."],
     ["Q-A (Age trend & ceiling)", "Within-study exact stratified Poisson trend score on background-adjusted foreign calls (k_f − k_neg) with donor permutation (handles k=0), paired with dual Age-70 & Age 60+ upper bounds (no linearity assumed)."],
     ["Q-B (Impact & selection)", "Sufficiency ruler vs 0.10 cell-autonomous & 0.01 paracrine/SASP bars (×1.18/×2.0 cell-loss sensitivity) + purifying selection (k≥30) on GENCODE v50 + gnomAD v4.1 (3,140 LOEUF ≤ 0.35 / pLI ≥ 0.90 genes; 26 clonal-hematopoiesis drivers quarantined)."],
@@ -400,7 +401,7 @@ function mTe() {
     ["r", 422, 10, 384, 170, "t", "warn", { rx: 10 }], ["t", 614, 31, "Internal random break", "b", "m", { style: { fill: V("warn") } }],
     ["r", 442, 78, 92, 22, "h"], ["bt", 536, 75, 156, 28, "dg", "warn", { "stroke-dasharray": "4 2", tx: "middle fragment", tc: "s" }], ["r", 694, 78, 92, 22, "h"],
     ["l", 535, 50, 535, 118, "warn", mDash], ["l", 693, 50, 693, 118, "warn", mDash],
-    ["t", 614, 132, "Joins lie inside body, not at TIR/LTR end", "s", "m"], ["t", 614, 150, "No matching TSD duplication", "n", "m"], ["t", 614, 168, V4_SCHEMA ? "plasmid-risk + internal → Control (lab vector)" : "plasmid-risk + internal → Tier 5 · Blocked (lab vector)", "n", "m"],
+    ["t", 614, 132, "Joins lie inside body, not at TIR/LTR end", "s", "m"], ["t", 614, 150, "No matching TSD duplication", "n", "m"], ["t", 614, 168, V4_SCHEMA ? "plasmid-risk + internal → Decoy / Vector (lab vector)" : "plasmid-risk + internal → Tier 5 · Blocked (lab vector)", "n", "m"],
   ]);
   const ex = [["HIV-1", "5 bp TSD · LTR", "1/634/9086/9719 & 1/180/8632/9181"], ["HTLV-1", "6 bp TSD · LTR", "1/404/7927/8507"], ["Tn5/Tn10/IS1", "9 bp TSD · TIR", "Tn5/Tn10 carry plasmid risk"], ["IS26", "8 bp TSD · TIR", "bacterial IS6"], ["piggyBac", "4 bp TTAA · TIR", "plasmid-risk element"], ["DNA viruses", "terminal: none", "viral integration (no warning)"]];
   return mSec("m-te", "8. Mechanistic TE fingerprinting (TIR/LTR & TSD)", "Active transposition leaves staggered TSDs at exact outer ends; plasmid shearing breaks randomly inside.", svg,
@@ -432,8 +433,9 @@ function mGroups(m) {
 
 function mThresholds() {
   const tbl = rows => mTbl(["Parameter", ["Value", "r"], "Role"], rows, ([k, v, d]) => h("tr", h("th", { scope: "row" }, h("code.mono", k)), h("td.r.m-num", bold(v)), h("td", d)));
+  const t2 = V4_SCHEMA ? "P2" : "Tier 2", t3 = V4_SCHEMA ? "P3" : "Tier 3";
   return mSec("m-thr", "10. Live calling thresholds", "Live calling settings for this run (with engine defaults for older runs).",
-    tbl([["gap", `${number(cVal("gap"))} bp`, "Max host gap chaining primary reads."], ["min_reads", number(cVal("min_reads")), "Min host reads per locus."], ["min_fragments", number(cVal("min_fragments")), "Min distinct molecules per locus."], ["confident_split", number(cVal("confident_split")), "Dual-end Tier 2 (+≥1 pair), split-only Tier 3, & donor_absent floor."], ["high_fragments", number(cVal("high_fragments")), `Single-end Tier 2 floor (+≥2 pairs). Pairs-only Tier 3 = confident_split+2 (${number(cVal("confident_split") + 2)}). See Section 6.`], ["alpha", String(cVal("alpha")), "Chance cutoff (E < α)."], ["tolerance", `±${number(cVal("tolerance"))} bp`, "Breakpoint pooling tolerance."], ["breakpoint_mapq", number(cVal("breakpoint_mapq")), "Min MAPQ for split breakpoint."], ["min_clip", `${number(cVal("min_clip"))} bp`, `Min soft-clip (min_clip_fragments=${cVal("min_clip_fragments")}).`], ["merge_gap", `${number(cVal("merge_gap"))} bp`, "Cross-sample merge distance."]]),
+    tbl([["gap", `${number(cVal("gap"))} bp`, "Max host gap chaining primary reads."], ["min_reads", number(cVal("min_reads")), "Min host reads per locus."], ["min_fragments", number(cVal("min_fragments")), "Min distinct molecules per locus."], ["confident_split", number(cVal("confident_split")), `Dual-end ${t2} (+≥1 pair), split-only ${t3}, & donor_absent floor.`], ["high_fragments", number(cVal("high_fragments")), `Single-end ${t2} floor (+≥2 pairs). Pairs-only ${t3} = confident_split+2 (${number(cVal("confident_split") + 2)}). See Section 6.`], ["alpha", String(cVal("alpha")), "Chance cutoff (E < α)."], ["tolerance", `±${number(cVal("tolerance"))} bp`, "Breakpoint pooling tolerance."], ["breakpoint_mapq", number(cVal("breakpoint_mapq")), "Min MAPQ for split breakpoint."], ["min_clip", `${number(cVal("min_clip"))} bp`, `Min soft-clip (min_clip_fragments=${cVal("min_clip_fragments")}).`], ["merge_gap", `${number(cVal("merge_gap"))} bp`, "Cross-sample merge distance."]]),
     mFold("Fixed proof, repeat & stats constants", tbl([["MIN_REACH / MIN_CLEAR", "35 / 30 bp", "Reach & unique bases past homology."], ["MIN_MATE / EXACT_MARGIN", "30 / 50 bp", "Counted mate floor & host margin."], ["PRESENCE_SCORE / MARGIN", "AS≥30 / 2×", "donor_absent: frags >2× donor reads."], ["HOTSPOT_GAP / END_TOL", "50 kb / ±15 bp", "Hotspot radius & TE outer-end window."], ["RepeatMasker flank", "500 bp", "shared_te caps at 0 bp (inside)."], ["strand_bias / duplicates", "p<0.001 / >4×", "dual-ended ≥6 frags; reads/frags >4×."]])));
 }
 
@@ -450,7 +452,7 @@ function mCautions(m) {
   const inp = h("input", { type: "search", placeholder: "Filter cautions (vector, chrM, overhang)…", "aria-label": "Filter cautions", oninput: e => { st.q = e.target.value; draw(); } });
   const chips = h("div", { class: "m-row", role: "group", "aria-label": "Caution groups" }, [["all", "All"], ...Object.entries(CG_NAME)].map(([k, l]) => { const b = h("button", { class: "m-p", type: "button", "aria-pressed": String(k === "all"), onclick: () => { st.grp = k; if (chips.children) for (const ch of chips.children) ch.setAttribute("aria-pressed", String(ch === b)); draw(); } }, l); return b; }));
   draw();
-  return mSec("m-caut", "Cautions", "Short label in tables; full sentence on each insertion page. Held back sorts first on calls lowered from Tier 1–2.", h("div.m-ct", inp, chips), host);
+  return mSec("m-caut", "Cautions", `Short label in tables; full sentence on each insertion page. Held back sorts first on calls lowered from ${V4_SCHEMA ? "P1–P2" : "Tier 1–2"}.`, h("div.m-ct", inp, chips), host);
 }
 
 function viewHelp(route) {

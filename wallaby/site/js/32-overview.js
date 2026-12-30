@@ -251,8 +251,8 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
   const tdCell = (ci, cell, cf, row, lbl, cls = "", exact = false) => {
     if (!cell) return tdEmpty(ci, cls);
     const n = exact ? cell.n : count(cf), bt = cell.best % 9, fill = geneHeatFill(n, bt, maxCell);
-    const link = h("a", { class: "hm-cell", href: listHref(cf), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg }, "aria-label": `${row.label} × ${lbl}: ${plural(n, "insertion")}, best ${tierWord(bt)}` }, number(n));
-    tipOn(link, () => [`${rowTitle(row)} × ${lbl}`, `${plural(n, "insertion")}, best ${tierWord(bt)}`]);
+    const link = h("a", { class: "hm-cell", href: listHref(cf), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg }, "aria-label": `${row.label} × ${lbl}: ${plural(n, "insertion")}, best ${sTierWord(bt)}` }, number(n));
+    tipOn(link, () => [`${rowTitle(row)} × ${lbl}`, `${plural(n, "insertion")}, best ${sTierWord(bt)}`]);
     return h("td", { class: `hm-td${cls}`, "data-col": ci }, link);
   };
 
@@ -334,7 +334,7 @@ function drawFamilyBars(barHost, filter, items, libCounts, explicitW = 0) {
       valText: `${number(row.n)} (${row.samples.size} ${row.samples.size === 1 ? "sample" : "samples"})`,
       tip: () => familyHoverLines(row.family, row.kind, [...row.donors], [
         `${plural(row.n, "insertion")} across ${plural(row.samples.size, "sample")} (${plural(row.studies.size, "study", "studies")})`,
-        `${number(row.donors.size)} of ${number(totalInLib)} library donors hit · best ${tierWord(row.best % 9)}`,
+        `${number(row.donors.size)} of ${number(totalInLib)} library donors hit · best ${sTierWord(row.best % 9)}`,
         topGenes.length ? `Top genes: ${topGenes.join(", ")}` : "",
       ]),
     };
@@ -356,8 +356,9 @@ function drawOverviewFamilies(host, filter, rows) {
     const family = donorFamily(transfer.v.donor);
     const key = `${kind}\0${family}`;
     let cur = byFam.get(key);
-    if (!cur) { cur = { kind, family, donors: new Set(), samples: new Set(), studies: new Set(), genes: new Map(), n: 0, best: 9 }; byFam.set(key, cur); }
+    if (!cur) { cur = { kind, family, donors: new Set(), samples: new Set(), studies: new Set(), genes: new Map(), rows: [], n: 0, best: 9 }; byFam.set(key, cur); }
     cur.n++;
+    cur.rows.push(transfer);
     cur.donors.add(transfer.v.donor);
     for (const sName of transfer.v.samples) {
       cur.samples.add(sName);
@@ -394,7 +395,7 @@ function drawOverviewFamilies(host, filter, rows) {
           row.samples.size,
           row.studies.size,
           h("a", { href: listHref(famFilter), "data-count": n, "data-list": "insertions" }, bold(number(n))),
-          evidence(row.best % 9),
+          bestEvCell(row.rows, row.best),
           ...(ANNOTATED ? [topGenes.length ? h("span", topGenes.flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, askOf(filter)) }, g), () => geneHoverLines(g))])) : "–"] : []),
         ];
       }),
@@ -545,11 +546,11 @@ function drawOverviewScatter(host, filter, rows) {
       t.human_repeat?.inside ? "Known human TE site" : t.outside_known_human_te ? "Outside known human TE" : "",
       (tv === "canonical_transposition" || tv === "canonical_te_insertion") ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk ? "TIR/LTR end matched" : "",
       t.source === "assembled" ? "Ref-free assembled" : "",
-      t.meth?.n_span ? `${t.meth.n_span} long read${t.meth.n_span === 1 ? "" : "s"}${t.meth.cgi_masked ? " · CGI-masked" : t.meth.ok === true ? " · 5mC ✓" : t.meth.ok === false ? " · 5mC ✕" : ""}` : "",
+      t.meth?.n_span ? `${t.meth.n_span} long read${t.meth.n_span === 1 ? "" : "s"}${t.meth.cgi_masked ? " · CpG-island-masked" : t.meth.ok === true ? " · 5mC ✓" : t.meth.ok === false ? " · 5mC ✕" : ""}` : "",
     ].filter(Boolean).join(" · ");
     return [
       `${donorCommonName(t.v.donor)} at ${t.v.locusText}`,
-      `${tierInfo(t.v.tier).label} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
+      `${sTierWord(t.v.tier)} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
       [t.chance ? tidyChance(t.chance) : "", t.v.genes.length ? t.v.genes[0] : ""].filter(Boolean).join(" · "),
       status,
     ].filter(Boolean);
@@ -633,7 +634,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
   const sdCounts = new Map();
   for (const t of rows) {
     const dn = MULTI ? t.v.donor : "";
-    for (const sn of t.v.samples) { const k = `${sn}\0${dn}`; sdCounts.set(k, (sdCounts.get(k) ?? 0) + 1); }
+    for (const sn of t.v.samples) { if (filter.sample && sn !== filter.sample) continue; const k = `${sn}\0${dn}`; sdCounts.set(k, (sdCounts.get(k) ?? 0) + 1); }
   }
   const bodyRows = [];
   const renderSampleRow = (sample, indented) => {

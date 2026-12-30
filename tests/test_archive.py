@@ -235,3 +235,65 @@ def test_numba_filter_matches_python_byte_for_byte():
             st_nb = filter_sam_binary(io.BytesIO(raw_sam.encode("utf-8")), out_nb, q_mode=q_mode, chunk_bytes=chunk_bytes)
             assert st_nb == st_py, f"stats mismatch (q_mode={q_mode}, chunk={chunk_bytes}): {st_nb} != {st_py}"
             assert out_nb.getvalue() == out_py.getvalue().encode("utf-8"), f"bytes mismatch (q_mode={q_mode}, chunk={chunk_bytes})"
+
+
+def test_u7a_and_u7b_uniform_5p_clip_and_cram_level2_commands(tmp_path: Path):
+    from wallaby.archive import (
+        CRAM_LEVEL,
+        build_archive_commands,
+        detect_uniform_5p_clip,
+        probe_5p_clip_from_sam,
+    )
+
+    # U7b: CRAM_LEVEL=2, -K 500M, fused vs fallback command chains
+    assert CRAM_LEVEL == "2"
+    cmds_fused, need_idx_f = build_archive_commands(
+        ["fastp"], 12, "ref.mmi", "st.json", "drop", "d.gz", 4, "sort", "ref.fa", "out.cram", "out.cram.crai", fused=True
+    )
+    assert need_idx_f is False and len(cmds_fused) == 4
+    assert "-K" in cmds_fused[1] and cmds_fused[1][cmds_fused[1].index("-K") + 1] == "500M"
+    assert "--write-index" in cmds_fused[3] and "cram,version=3.1,level=2" in cmds_fused[3]
+
+    cmds_fb, need_idx_fb = build_archive_commands(
+        ["fastp"], 12, "ref.mmi", "st.json", "drop", "d.gz", 4, "sort", "ref.fa", "out.cram", "out.cram.crai", fused=False
+    )
+    assert need_idx_fb is True and len(cmds_fb) == 5
+    assert "level=2" in cmds_fb[4]
+
+    # U7a: pure SAM probe handles + strand leading clips and - strand trailing clips (true 5' end)
+    clean_sam = ["@HD\tVN:1.6\n"]
+    pref_sam = ["@HD\tVN:1.6\n"]
+    for i in range(250):
+        clean_sam.append("\t".join(_sam_rec(f"c{i}", 99, cigar="150M")) + "\n")
+        clean_sam.append("\t".join(_sam_rec(f"c{i}", 147, cigar="150M")) + "\n")
+        # R1 (+ strand, flag 99) has 8S leading; R2 (- strand, flag 147) has 8S trailing = 5' end!
+        pref_sam.append("\t".join(_sam_rec(f"p{i}", 99, cigar="8S142M")) + "\n")
+        pref_sam.append("\t".join(_sam_rec(f"p{i}", 147, cigar="142M8S")) + "\n")
+    assert probe_5p_clip_from_sam(clean_sam) == (0, 0)
+    assert probe_5p_clip_from_sam(pref_sam) == (8, 8)
+
+    if shutil.which("minimap2"):
+        rng = random.Random(42)
+        ref_seq = "".join(rng.choice("ACGT") for _ in range(12_000))
+        rc = lambda s: s.translate(str.maketrans("ACGT", "TGCA"))[::-1]
+        ref_fa = tmp_path / "ref.fa"
+        ref_fa.write_text(f">chr1\n{ref_seq}\n", encoding="utf-8")
+        mmi = tmp_path / "ref.sr.mmi"
+        subprocess.run(["minimap2", "-x", "sr", "-d", str(mmi), str(ref_fa)], check=True, capture_output=True)
+        c1, c2, p1, p2 = [], [], [], []
+        for i in range(260):
+            s = 200 + i * 35
+            r1 = ref_seq[s : s + 150]
+            r2 = rc(ref_seq[s + 200 : s + 350])
+            c1.append(f"@c{i}\n{r1}\n+\n{'F'*150}\n")
+            c2.append(f"@c{i}\n{r2}\n+\n{'F'*150}\n")
+            p1.append(f"@p{i}\nGGGGGGGG{r1[:142]}\n+\n{'F'*150}\n")
+            p2.append(f"@p{i}\nCCCCCCCC{r2[:142]}\n+\n{'F'*150}\n")
+        f_c1, f_c2 = tmp_path / "c1.fq", tmp_path / "c2.fq"
+        f_p1, f_p2 = tmp_path / "p1.fq", tmp_path / "p2.fq"
+        f_c1.write_text("".join(c1), encoding="utf-8")
+        f_c2.write_text("".join(c2), encoding="utf-8")
+        f_p1.write_text("".join(p1), encoding="utf-8")
+        f_p2.write_text("".join(p2), encoding="utf-8")
+        assert detect_uniform_5p_clip(f_c1, f_c2, mmi, threads=2) == (0, 0)
+        assert detect_uniform_5p_clip(f_p1, f_p2, mmi, threads=2) == (8, 8)

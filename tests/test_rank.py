@@ -1356,3 +1356,19 @@ def test_l3_2_l3_7_l3_10_l3_11_l3_16_loop3_backend_regressions():
     rsd = rank_transfers([transfer(msd, chr="chr3", virus="NC_032096.1", discordant=2, split=6)], msd, CALLING, 1, "panel", contigs=contigs)[0]
     assert rsd["tier"] == 5 and rsd["by_sample"][0]["tier"] == 5
 
+
+def test_l4_6_transposon_virus_guard_and_is630_bacterial_is():
+    from wallaby.transposon import family_of
+
+    # Non-retroviral virus contigs must NOT falsely match LINE, LTR retrotransposon, or Chlamydia TE
+    assert family_of("NC_077839.1", "Mammalian orthoreovirus 3 Dearing strain T3D segment L1", kind="virus") is None
+    assert family_of("NC_038521.1", "Eidolon helvum papillomavirus type 1 E6, L2", kind="virus") is None
+    assert family_of("NC_076185.1", "Canine protoparvovirus strain ITA/2015/297", kind="virus") is None
+    assert family_of("NC_001741.1", "phage_Chp1", {"Description": "Chlamydia phage 1"}, kind="virus") is None
+    # Legitimate retroviruses and phages remain classified under kind="virus"
+    assert family_of("K03455.1", "HIV-1", kind="virus")["class"] == "retrovirus"
+    assert family_of("NC_000929.1", "phage_mu", kind="virus")["class"] == "transposable phage"
+    # IS630 is classified as bacterial IS, not eukaryotic DNA transposon
+    is630 = family_of("ISRjo2_IS630_unknown")
+    assert is630["family"] == "IS630" and is630["class"] == "bacterial IS"
+

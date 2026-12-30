@@ -84,8 +84,7 @@ def counted(document, ask):
             rows = [each for each in rows if each.get("ev_grade") in want_e]
         if "disp" not in asked and "ev" not in asked:
             pass_trs = [each for each in rows if each.get("disposition") == "pass"]
-            conf = [each for each in pass_trs if each.get("ev_grade") in ("P1", "P2")]
-            rows = conf if conf else pass_trs if pass_trs else [each for each in rows if each.get("disposition") == "sub_threshold"]
+            rows = pass_trs if pass_trs else [each for each in rows if each.get("disposition") == "sub_threshold"]
     else:
         levels = {each["id"]: 5 if each.get("tier") == 5 else 4 if each.get("tier") and each.get("significant") is False else each.get("tier") for each in rows}
         if any(levels.values()):
@@ -863,20 +862,33 @@ def test_l1_12a_prelude_processed_sample_denominator():
     assert "in 1 of 4 samples" in full and "processed" not in full
 
 
-def test_l3_3_v4_prelude_emits_disp_pass_ev_all():
+def test_u4_v4_prelude_defaults_to_pass_all_grades():
     doc = tiny()
     doc["meta"]["tier_schema"] = 6
     doc["transfers"] = [
         {**doc["transfers"][0], "id": 1, "disposition": "pass", "ev_grade": "P1", "tier": 1},
         {**doc["transfers"][0], "id": 2, "disposition": "pass", "ev_grade": "P3", "tier": 3},
-        {**doc["transfers"][0], "id": 3, "disposition": "artifact", "ev_grade": "P4", "tier": 5},
+        {**doc["transfers"][0], "id": 3, "disposition": "control", "ev_grade": "P2", "tier": 5},
+        {**doc["transfers"][0], "id": 4, "disposition": "artifact", "ev_grade": "P4", "tier": 5},
     ]
     pre = report.prelude(doc)
-    assert 'data-plain="disp=pass&ev=all"' in pre
+    assert 'data-plain="disp=pass"' in pre
+    assert "decoy / vector" in pre
     nums = check_plain_numbers(doc, pre)
-    assert nums[""] == 1  # Confirmatory P1-2 headline
-    assert nums["disp=pass&ev=all"] == 2  # All Pass (P1 + P3)
+    assert nums[""] == 2  # All Pass (P1 + P3) headline
+    assert nums["disp=pass"] == 2
+    assert nums["disp=control"] == 1
     assert nums["disp=artifact"] == 1
+
+
+def test_l4_14_no_h_tag_class_shorthand_collision():
+    bad = []
+    pat = re.compile(r'\bh\(\s*["\'][a-zA-Z0-9_-]+\.[^"\']+["\']\s*,\s*\{[^}]*\bclass\s*:')
+    for path in report.scripts():
+        txt = path.read_text(encoding="utf-8")
+        for m in pat.finditer(txt):
+            bad.append(f"{path.name}: {m.group(0)}")
+    assert not bad, f"h('tag.cls', {{class:...}}) collisions found: {bad}"
 
 
 

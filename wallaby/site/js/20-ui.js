@@ -43,13 +43,15 @@ function evidenceV4(v, more = "") {
     h("span", { class: `ev-pill g-${g} d-${d}` }, h("b", g), " · ", dispMark(d), h("span.w", dLbl)),
     sub ? h("small", sub) : null), tip);
 }
+const T4_NAME = { 1: "Pass (P1)", 2: "Pass (P2)", 3: "Pass (P3)", 4: "Sub-threshold", 5: "Non-pass" };
+const sTierWord = tier => (V4_SCHEMA ? (T4_NAME[tier] ?? "Not graded") : tier ? tierInfo(tier).label : "Not graded");
 function evidence(tier, more) {
-  return tipOn(h("span.ev", strength(tier), h("span.w", tier ? tierInfo(tier).label : "Not graded"), more ? h("small", more) : null),
-    () => tierTip(tier, more ? `Cautions: ${more}` : ""));
+  return tipOn(h("span.ev", strength(tier), h("span.w", sTierWord(tier)), more ? h("small", more) : null),
+    () => (V4_SCHEMA ? [sTierWord(tier), more ? `Cautions: ${more}` : ""].filter(Boolean) : tierTip(tier, more ? `Cautions: ${more}` : "")));
 }
 // The five MECE tiers as a key for charts, with whatever else a chart needs to say
 function levelLegend(...extra) {
-  return h("div.legend", [1, 2, 3, 4, 5].map(tier => h("span", h("i", { class: `sw t${tier}` }), tierInfo(tier).label)), ...extra);
+  return h("div.legend", [1, 2, 3, 4, 5].map(tier => h("span", h("i", { class: `sw t${tier}` }), sTierWord(tier))), ...extra);
 }
 const tierFill = tier => (tier >= 1 && tier <= 5 ? `var(--t${tier})` : "var(--quiet)");
 const kindDot = kind => h("i", { class: `kdot k-${kind || "donor"}`, "aria-hidden": "true" });
@@ -139,7 +141,7 @@ function levelMenu(filter, at) {
   return menu("Count", tierChoices(filter).map(choice => {
     if (V4_SCHEMA) {
       const ds = dispOf(choice), es = evOf(choice);
-      const text = !ds ? "All outcomes (all 6)" : ds.length === 1 && ds[0] === "pass" && es?.join(",") === "P1,P2" ? "Confirmatory (Pass · P1–2)" : ds.length === 1 && !es ? `${DISP_DEF[ds[0]][0]} — ${DISP_DEF[ds[0]][1]}` : upper(tierWords(choice));
+      const text = !ds ? "All verdicts (all 6)" : ds.length === 1 && !es ? `${DISP_DEF[ds[0]][0]} — ${DISP_DEF[ds[0]][1]}` : upper(tierWords(choice));
       return { text, href: at(choice), current: sameFilter(choice, filter) };
     }
     const k = choice.tier === "all" ? "all" : (tiersOf(choice) ?? []).join(",");

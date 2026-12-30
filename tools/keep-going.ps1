@@ -114,12 +114,25 @@ function Clean-StaleReads {
         try {
             $st = Get-Content $sf -Raw | ConvertFrom-Json
             $doneNames = @($st.samples.PSObject.Properties | Where-Object { $_.Value.stage -eq 'done' } | ForEach-Object { $_.Name })
-            $payload = (@{ dataset = $name; done = $doneNames } | ConvertTo-Json -Compress)
+            $activeNames = @()
+            $masterPath = Join-Path $repo $master
+            if (Test-Path $masterPath) {
+                $mTxt = Get-Content $masterPath -Raw -ErrorAction SilentlyContinue
+                if ($mTxt) {
+                    foreach ($mm in [regex]::Matches($mTxt, '(?m)^\s*(?:accession|name)\s*=\s*"([^"]+)"')) {
+                        $val = $mm.Groups[1].Value
+                        if ($val -and $val -ne $name) { $activeNames += $val }
+                    }
+                }
+            }
+            $payload = (@{ dataset = $name; done = $doneNames; active = $activeNames } | ConvertTo-Json -Compress)
             $cleanPy = @'
 import json, shutil, sys
 from pathlib import Path
 data = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-ds, done = data["dataset"], set(data["done"])
+ds = data["dataset"]
+done = set(data.get("done") or ())
+active = set(data.get("active") or ())
 root = Path("/work/reads")
 if not root.exists():
     sys.exit(0)
@@ -136,7 +149,7 @@ for sub in sorted(root.iterdir()):
         removed.append(sub.name)
     else:
         for sdir in sorted(sub.iterdir()):
-            if sdir.is_dir() and sdir.name in done:
+            if sdir.is_dir() and (sdir.name in done or (active and sdir.name not in active)):
                 freed += dir_bytes(sdir)
                 shutil.rmtree(sdir, ignore_errors=True)
                 removed.append(f"{ds}/{sdir.name}")
@@ -237,6 +250,9 @@ while ($true) {
     } elseif ($ArchiveDir) {
         $archArgs = @('--archive-dir', $ArchiveDir)
     }
+    if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present before launch: exiting cleanly'; break }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present after pause: exiting cleanly'; break }
     Say "using threads=$Threads memory_gb=$memBudget (container limit $($env:WALLABY_MEM_LIMIT), pool_gb=$poolGB, host_cap=$hostSafeCap) disk_gb=$DiskGB downloads=$Downloads in_flight=$InFlight image=$($env:WALLABY_ENGINE_IMAGE) archive=$($ArchiveMount)->$($ArchiveDir)"
     try {
         & .\wallaby.ps1 run $master --source sra --reads-dir /work/reads --disk-gb $DiskGB --threads $Threads --memory-gb $memBudget --downloads $Downloads --in-flight $InFlight --gate auto --out "outputs/$name/out" @archArgs 2>&1 | Add-Content (Join-Path $state "$name.log")

@@ -792,7 +792,7 @@ def command_denovo_scan(arguments):
     if arguments.out:
         out_path = Path(arguments.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        results_module.write_json(out_path, payload, indent=2)
         print(f"wrote {len(sites)} denovo site(s) to {out_path}")
     else:
         print(json.dumps(payload, indent=2))
@@ -812,7 +812,7 @@ def command_sentinel_scan(arguments):
     if arguments.out:
         out_path = Path(arguments.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        results_module.write_json(out_path, payload, indent=2)
         print(f"wrote background species report ({rep['checked']:,} reads) to {out_path}")
     else:
         print(json.dumps(payload, indent=2))
@@ -916,7 +916,7 @@ def command_rescan_archive(arguments):
     payload = {"sample": sample_name, "q_mode": effective_q, "totals": totals, "loci": found_loci}
     out_path = Path(arguments.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    results_module.write_json(out_path, payload, indent=2)
     print(f"wrote {len(found_loci)} rescan loci to {out_path}")
     return 0
 
@@ -926,15 +926,15 @@ def command_longread_scan(arguments):
     from . import longread
     bam_path = Path(arguments.input)
     tmp_dir = None
-    if arguments.align:
-        import tempfile
-        work_tmp = Path("/work/longread_tmp") if Path("/work").is_dir() else None
-        if work_tmp is not None:
-            work_tmp.mkdir(parents=True, exist_ok=True)
-        tmp_dir = tempfile.TemporaryDirectory(prefix="wallaby-lr-", dir=str(work_tmp) if work_tmp else None)
-        bam_path = Path(tmp_dir.name) / "aligned.bam"
-        longread.align_long_reads(arguments.input, arguments.recipient, bam_path, platform=arguments.platform, threads=arguments.threads)
     try:
+        if arguments.align:
+            import tempfile
+            work_tmp = Path("/work/longread_tmp") if Path("/work").is_dir() else None
+            if work_tmp is not None:
+                work_tmp.mkdir(parents=True, exist_ok=True)
+            tmp_dir = tempfile.TemporaryDirectory(prefix="wallaby-lr-", dir=str(work_tmp) if work_tmp else None)
+            bam_path = Path(tmp_dir.name) / "aligned.bam"
+            longread.align_long_reads(arguments.input, arguments.recipient, bam_path, platform=arguments.platform, threads=arguments.threads)
         hic_map = json.loads(Path(arguments.hic_json).read_text(encoding="utf-8")) if arguments.hic_json else None
         out = longread.call_insertions_from_bam(
             bam_path,
@@ -956,7 +956,7 @@ def command_longread_scan(arguments):
             tmp_dir.cleanup()
     out_path = Path(arguments.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    results_module.write_json(out_path, out, indent=2)
     print(f"wrote {len(out['calls'])} long-read call(s) to {out_path}")
     return 0
 

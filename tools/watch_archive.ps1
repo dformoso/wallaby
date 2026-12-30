@@ -99,6 +99,10 @@ function Process-OneSample($cramFile) {
         if ($LASTEXITCODE -ne 0) { Say "[$sample] WARN sentinel-scan exit $LASTEXITCODE"; return $false }
     } else { Say "[$sample] 1/4 sentinel-scan (cached)" }
 
+    if (Test-Path $stoppedFile) { return $false }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { return $false }
+
     $dnOut = Join-Path $sdir "denovo.json"
     $contigsPath = Join-Path $sdir "contigs.fa"
     if (-not (Test-Path $dnOut)) {
@@ -111,6 +115,10 @@ function Process-OneSample($cramFile) {
         if ($LASTEXITCODE -ne 0) { Say "[$sample] WARN denovo-scan exit $LASTEXITCODE"; return $false }
     } else { Say "[$sample] 2/4 denovo-scan (cached)" }
 
+    if (Test-Path $stoppedFile) { return $false }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { return $false }
+
     $mmseqsOut = Join-Path $sdir "mmseqs.tsv"
     if ((Test-Path $mmseqsOut) -and (Get-Item $mmseqsOut).Length -gt 0) {
         Say "[$sample] 3/4 mmseqs2 (cached)"
@@ -122,6 +130,10 @@ function Process-OneSample($cramFile) {
     } else {
         Say "[$sample] 3/4 mmseqs2 skipped (no contigs or DB)"
     }
+
+    if (Test-Path $stoppedFile) { return $false }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { return $false }
 
     $rsOut = Join-Path $sdir "rescan_v4.json"
     if ($usesV5 -and $OutRoot -like "*lgt_ageing*") {
@@ -159,6 +171,9 @@ function Rebuild-Enriched {
         $lrFlag = @("--longread", "/wallaby/$outRootRel/addons/merged_longread.json")
     }
     $planFlag = if ($hasCohortPlan -and $OutRoot -like "*lgt_ageing*") { @("--cohort-plan", $cohortPlanIn) } else { @() }
+    if (Test-Path $stoppedFile) { return }
+    Wait-IfPaused
+    if (Test-Path $stoppedFile) { return }
     Say "running wallaby rerank -> out_enriched/index.html"
     docker run --rm --name "wallaby-archive-rerank-$PID" --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
         -v $repoMount -w /wallaby `

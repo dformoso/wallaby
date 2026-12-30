@@ -99,7 +99,7 @@ function insertionColumns(fixed = {}) {
       return h("div.st-list", ...shown.map(b => { const c = studyColor(b.study); return tipOn(h("span", { class: "st-pill", style: { "--stc": c }, tabindex: "0" }, scDot(c), b.study, b.samples.length > 1 ? h("b", `×${b.samples.length}`) : null), () => (ensureColors(), [b.study, stMeta.get(b.study) || "", `${b.samples.length} of ${plural(stTot.get(b.study) ?? b.samples.length, "sample")} in study${bs.length === 1 && t.v.nsamples > 1 ? " (single study)" : ""}`, ...capL(b.samples, 10, sDx)].filter(Boolean))); }), rest.length ? tipOn(h("span", { class: "st-pill st-more", tabindex: "0" }, scDots(rest.slice(0, 3).map(b => studyColor(b.study))), `+${rest.length} more`), () => [`${plural(bs.length, "study", "studies")} (${plural(t.v.nsamples, "sample")})`, ...capL(rest, 12, b => `${b.study}${b.samples.length > 1 ? ` ×${b.samples.length}` : ""}${stMeta.get(b.study) ? ` — ${short(stMeta.get(b.study), 50)}` : ""}`)]) : null);
     }, value: t => { const n = studyBucketsOf(t).filter(b => b.study); return !n.length ? "~~" : n.length === 1 ? n[0].study : `${pad(n.length)}|${n[0].study}`; } }] : []),
     { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
-    { key: "chr", label: "Chr", render: ({ chr }) => [hTip(breakable(chr), () => chrHoverLines(chr)), MITOCHONDRIAL.test(chr) ? [" ", tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "chrM"), V4_SCHEMA ? "Mitochondrial genome (chrM → Compartment outcome, excluded from nuclear Pass)" : "Mitochondrial lane (blocked to Tier 5 · Blocked; candidate foreign→mtDNA)")] : null], value: ({ v }) => v.position },
+    { key: "chr", label: "Chr", render: ({ chr }) => [hTip(breakable(chr), () => chrHoverLines(chr)), MITOCHONDRIAL.test(chr) ? [" ", tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "chrM"), V4_SCHEMA ? "Mitochondrial genome (chrM → Compartment verdict, excluded from nuclear Pass)" : "Mitochondrial lane (blocked to Tier 5 · Blocked; candidate foreign→mtDNA)")] : null], value: ({ v }) => v.position },
     { key: "start", label: "Start", numeric: true, render: ({ start }) => number(start), value: ({ start }) => start },
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
     { key: "pairs", label: "Crossing pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
@@ -183,36 +183,27 @@ const mChip = (label, fld, k, cur, base, at, n, o = {}, all, em = "") => {
 };
 function outcomeChips(filter, at = listHref) {
   if (!V4_SCHEMA || !GRADED) return levelChips(filter, at);
-  const f = tidy(filter), curD = dispOf(f);
-  const baseD = { ...f, disp: "all", ev: "all", reason: "" };
-  const allD = tidy({ ...f, disp: "all", ev: "all", reason: "" });
+  const f = tidy(filter), curD = f.disp === "all" ? [] : (dispOf(f) ?? []);
+  const baseD = { ...f, disp: "all", reason: "" }, allD = tidy(baseD);
   const dCounts = new Map(DISP_ORDER.map(d => [d, 0]));
   for (const t of select(baseD)) dCounts.set(t.v.disp, (dCounts.get(t.v.disp) ?? 0) + 1);
-  return h("div", { class: "choice", role: "group", "aria-label": "Outcome" }, h("span.label", "Outcome"),
-    chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: "All 6 automated outcomes" }),
-    DISP_ORDER.map(d => {
-      const tgt = tidy({ ...f, disp: d, ev: "all", reason: "" });
-      return chip(DISP_DEF[d][0], { href: at(tgt), count: dCounts.get(d) ?? 0, current: !!curD && curD.includes(d), key: `disp-${d}`, val: d, mark: dispMark(d), tip: DISP_DEF[d] });
-    }));
+  return h("div", { class: "choice", role: "group", "aria-label": "Verdict" }, h("span.label", "Verdict"),
+    chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: ["All verdicts (all 6)", "Shows Pass, Sub-threshold, Ambiguous, Compartment, Decoy / Vector, and Artifact.", "Click individual verdicts to multi-select or compare buckets."] }),
+    DISP_ORDER.map(d => mChip(DISP_DEF[d][0], "disp", d, curD, baseD, at, dCounts.get(d) ?? 0, { mark: dispMark(d), tip: dispTip(d) }, DISP_ORDER, "all")));
 }
 function gradeChips(filter, at = listHref) {
   if (!V4_SCHEMA || !GRADED) return null;
-  const f = tidy(filter), curD = dispOf(f), curE = evOf(f) ?? [], baseE = { ...f, ev: "all" };
-  const confF = tidy({ ...f, disp: "pass", ev: "P1,P2", reason: "" });
-  const isConf = curD?.length === 1 && curD[0] === "pass" && curE.length === 2 && curE[0] === "P1" && curE[1] === "P2";
+  const f = tidy(filter), curE = evOf(f) ?? [], baseE = { ...f, ev: "all" };
   const gCounts = new Map(EV_ORDER.map(g => [g, 0]));
   for (const t of select(baseE)) gCounts.set(t.v.evGrade, (gCounts.get(t.v.evGrade) ?? 0) + 1);
-  return h("div.choice-wrap",
-    h("div", { class: "choice", role: "group", "aria-label": "Grade" }, h("span.label", "Grade"),
-      chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: "All physical evidence grades (P1–P4)" }),
-      EV_ORDER.map(g => mChip(g, "ev", g, curE, f, at, gCounts.get(g) ?? 0, { tip: EV_DEF[g] }, EV_ORDER, "all"))),
-    h("span", { class: "preset-sep", "aria-hidden": "true" }),
-    chip("● Confirmatory P1–2", { href: at(confF), count: count(confF), current: isConf, key: "preset-conf", val: "conf", class: "preset", tip: "Default Ageing v2 view: Pass · P1–P2 only (0 primary FPs)" }));
+  return h("div", { class: "choice", role: "group", "aria-label": "Grade" }, h("span.label", "Grade"),
+    chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: ["All physical grades (P1–P4)", "Includes every physical evidence grade matching the selected Verdict(s).", "Click P1–P4 to narrow to specific proof levels."] }),
+    EV_ORDER.map(g => mChip(g, "ev", g, curE, baseE, at, gCounts.get(g) ?? 0, { tip: evTip(g) }, EV_ORDER, "all")));
 }
 function reasonChips(filter, at = listHref) {
   if (!V4_SCHEMA || !GRADED) return t5Chips(filter, at);
   const f = tidy(filter), ds = dispOf(f);
-  if (!ds || ds.length !== 1 || ds[0] === "pass") return null;
+  if ((!ds || !ds.some(d => d !== "pass")) && !f.reason) return null;
   const baseR = { ...f, reason: "" }, rows = select(baseR);
   if (!rows.length && !f.reason) return null;
   const rCounts = new Map();
@@ -220,9 +211,9 @@ function reasonChips(filter, at = listHref) {
   const keys = [...rCounts.keys()].sort((a, b) => (rCounts.get(b) ?? 0) - (rCounts.get(a) ?? 0));
   if (!keys.length) return null;
   const cur = curOf(f.reason);
-  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Reason" }, h("span.label", "Reason"),
-    chip("All", { href: at(baseR), count: rows.length, current: !f.reason, key: "reason-", val: "" }),
-    keys.map(k => mChip(REASON_LABEL[k] ?? k.replaceAll("_", " "), "reason", k, cur, baseR, at, rCounts.get(k) ?? 0, CAUTIONS[k] ? { tip: CAUTIONS[k] } : {}, keys)));
+  return h("div.choice-sub", h("div", { class: "choice wide-choice", role: "group", "aria-label": "Reason" }, h("span.label", "Reason"),
+    chip("All", { href: at(baseR), count: rows.length, current: !f.reason, key: "reason-", val: "", tip: ["All reasons", "Shows every call in the selected Verdict(s) regardless of specific reason.", "Click reason chips to isolate one or more exclusion causes."] }),
+    keys.map(k => mChip(REASON_LABEL[k] ?? k.replaceAll("_", " "), "reason", k, cur, baseR, at, rCounts.get(k) ?? 0, { tip: reasonTip(k) ?? CAUTIONS[k] }, keys))));
 }
 function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
@@ -410,8 +401,8 @@ function datasetLine() {
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div.stack");
   const subTxt = V4_SCHEMA
-    ? (MAIN_DISP === "pass" && MAIN_EV === "P1,P2" ? "Default: Confirmatory (Pass · P1–2). Use Grade or Outcome filters below to view P3 or excluded calls."
-      : MAIN_DISP === "sub_threshold" ? "No passing call found; showing Sub-threshold calls (Artifact & Control stay hidden)." : null)
+    ? (MAIN_DISP === "pass" ? "Default: Pass (Grades P1–P3). Use Verdict or Grade filters below to inspect excluded calls."
+      : MAIN_DISP === "sub_threshold" ? "No passing call found; showing Sub-threshold calls (Artifact & Decoy / Vector stay hidden)." : null)
     : (MAIN?.[0] === 3 ? "No Tier 1–2 call found; showing Tier 3 · Moderate calls."
       : MAIN?.[0] === 4 ? "No Tier 1–3 call found; showing Tier 4 · Low clean calls (Tier 5 · Blocked stays hidden)." : null);
   root.append(h("div.answer", h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),

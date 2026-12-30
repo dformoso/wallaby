@@ -249,8 +249,10 @@ function geneStrip(host, transfer, zoomed = false) {
     svg.append(link);
   });
   dot(svg, px, top0 - 16, transfer.v.tier, 6);
-  const words = `${transfer.v.point ? "" : "~"}${transfer.v.locusText}`, anchor = px + words.length * 7.4 + 14 > width ? "end" : "start", dx = anchor === "end" ? -12 : 12;
-  svg.append(s("text", { x: px + dx, y: top0 - 14, "text-anchor": anchor, class: "strong halo" }, words));
+  const words = `${transfer.v.point ? "" : "~"}${transfer.v.locusText}`, est = words.length * 7.4 + 14;
+  const anchor = px + est <= width - 4 ? "start" : px - est >= 4 ? "end" : "middle";
+  const tx = anchor === "start" ? px + 12 : anchor === "end" ? px - 12 : clamp(px, est / 2 + 4, Math.max(est / 2 + 4, width - est / 2 - 4));
+  svg.append(s("text", { x: tx, y: top0 - 14, "text-anchor": anchor, class: "strong halo" }, words));
   svg.append(s("line", { class: "axis", x1: left, x2: width - right, y1: baseline, y2: baseline }));
   for (const tick of ticks(low, high, plot, 120)) {
     const tx = x(tick);

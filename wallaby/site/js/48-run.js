@@ -48,11 +48,12 @@ function axisMoments(startEpoch, end, pixels) {
 }
 function seriesStep(readings) {
   const s = readings?.length >= 2 ? readings : (RUN.telemetry ?? []);
-  if (s._stepLen === s.length) return s._step;
+  const k = s.length ? `${s.length}|${s[0].t}|${s.at(-1).t}` : "";
+  if (k && seriesStep._k === k) return seriesStep._v;
   const d = [];
   for (let i = 1; i < s.length; i++) if (s[i].t > s[i - 1].t) d.push(s[i].t - s[i - 1].t);
   const v = d.length ? Math.max(5, d.sort((a, b) => a - b)[Math.floor((d.length - 1) * 0.75)] || 5) : 5;
-  if (s.length) { s._step = v; s._stepLen = s.length; }
+  seriesStep._k = k; seriesStep._v = v;
   return v;
 }
 
@@ -197,9 +198,9 @@ function addonsBlock(data) {
   return block("Long-read & offline add-ons", { id: "addons", hint: [lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].join(" · "), actions: en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched report →") : null },
     facts([
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
-      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} region BAMs` : "" } : null,
+      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs` : "" } : null,
       { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: disk },
-      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} archives`), `Background ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · MMseqs2 ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · Add-on rescan ${number(ar.rescan_v4)}` : ""}`) },
+      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} archives`), `Background screen ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · Taxon ID ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · V4 rescan ${number(ar.rescan_v4)}` : ""}`) },
     ]));
 }
 function updateRunAddons() {
@@ -253,7 +254,7 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
   const isLive = liveStages.size > 0 || META.finished === false;
   const dlTile = used.down_mbps_now != null
     ? (isLive
-      ? ["Download", used.down_mbps_now >= 0.1 ? `${fixed(used.down_mbps_now, 1)} Mbps` : "Idle (0 Mbps)", `avg ${fixed(used.down_mbps_mean ?? 0, 1)} · peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps${activeDl ? ` · ${activeDl} active` : ""}`]
+      ? ["Download", used.down_mbps_now >= 0.1 ? `${fixed(used.down_mbps_now, 1)} Mbps` : activeDl ? "Slow (<0.1 Mbps)" : "Idle (0 Mbps)", `avg ${fixed(used.down_mbps_mean ?? 0, 1)} · peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps${activeDl ? ` · ${activeDl} active` : ""}`]
       : ["Download", `${fixed(used.down_mbps_mean ?? 0, 1)} Mbps avg`, `peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps`])
     : ["Download", activeDl ? `${activeDl} downloading` : "Idle", activeDl ? "speed starts on next batch" : "no download data"];
   const tiles = [
@@ -363,7 +364,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const downMax = hasDown ? Math.max(60, Math.ceil(top(readings.map(reading => reading.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
     const panels = [
       { title: threads ? `CPU (${threads} threads)` : "CPU", unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
-      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: 50, lineLabel: "50 Mbps daytime cap" }] : []),
+      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: 50, lineLabel: "50 Mbps daytime cap (07:00–22:00)" }] : []),
       { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
       ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
         { title: "VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),

@@ -280,9 +280,9 @@ const EVIDENCE_FACTORS = [
       if (H("chimera_dup")) a.push(B("Single-start PCR chimera (>4× reads from 1 host start)"));
       if (H("duplicates")) a.push(`Heavy PCR duplication (${number(v.reads)} reads from ${number(v.fragments)} fragments, >4×)`);
       const distinct = Math.max(v.hybrid, s?.distinct ?? 0);
-      if (!a.length && st === "fail") a.push(`${distinct ? `Only ${plural(distinct, "spanning pair")}` : "0 spanning pairs"} across the join (checklist expects ≥2)`);
-      if (st === "pass" && !a.some(Array.isArray)) f.push(`${plural(distinct, "distinct hybrid pair")} span the join${!c.res && s ? ` across ${plural(s.places, "host place")} and ${plural(s.covered, "donor base")}` : ""}`);
-      return evOut(f, a, !f.length && !a.length && st === "na" ? "Reads not stored — spanning pairs cannot be verified" : "");
+      if (!a.length && st === "fail") a.push(`${distinct ? `Only ${plural(distinct, "non-split hybrid pair")}` : "0 non-split hybrid pairs"} across the join${v.chimeric ? ` (${plural(v.chimeric, "split fragment")} counted separately)` : ""} (checklist expects ≥2)`);
+      if (st === "pass" && !a.some(Array.isArray)) f.push(`${plural(distinct, "distinct non-split hybrid pair")} span the join${!c.res && s ? ` across ${plural(s.places, "host place")} and ${plural(s.covered, "donor base")}` : ""}`);
+      return evOut(f, a, !f.length && !a.length && st === "na" ? "Reads not stored — non-split hybrid pairs cannot be verified" : "");
     },
   },
   {
@@ -327,7 +327,7 @@ const EVIDENCE_FACTORS = [
         a.push(B(ex ? `Sample lacks enough donor reads ${ex[0]}` : (dt ? dt.split(/\.\s/)[0] : "Sample lacks enough donor reads")));
       }
       if (H("lab_vector") || k === "vector") a.push(B("Matches a lab vector or plasmid-backbone decoy"));
-      if (H("lab_tool_risk")) a.push(V4_SCHEMA ? "Lab-tool / vector element (internal break blocks Pass → Control)" : "Lab-tool / vector element (internal break blocks to Tier 5)");
+      if (H("lab_tool_risk")) a.push(V4_SCHEMA ? "Lab-tool / vector element (internal break blocks Pass → Decoy / Vector)" : "Lab-tool / vector element (internal break blocks to Tier 5)");
       if (H("negative_control") || k === "control" || k === "negative_control") a.push(B("Negative-control element"));
       if (H("short_n_donor")) a.push(B("Short N-heavy donor (<500 bp, ≥25% N or <150 non-N)"));
       if (H("other_species")) a.push(`Element of ${c.contig?.info?.Organism ?? "another species"} (not human-cell tool)`);

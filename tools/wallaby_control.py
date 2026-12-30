@@ -36,8 +36,8 @@ DEFAULT_PORT = 8771
 DEFAULT_UI_PORT = 8770
 MAX_BODY_BYTES = 8192
 
-ENGINE_CONTAINER_RE = re.compile(r"^(?:wallaby-engine-run|wallaby-longread-scan$|wallaby-archive-(?:sentinel|denovo|rescan|rerank)-\d+$)")
-STOPPABLE_CONTAINER_RE = re.compile(r"^(?:wallaby-engine-run|wallaby-longread-(?:dl|scan)$|wallaby-archive-(?:sentinel|denovo|rescan|rerank)-\d+$)")
+ENGINE_CONTAINER_RE = re.compile(r"^(?:wallaby-engine-run|wallaby-longread-scan$|wallaby-archive-(?:sentinel|denovo|mmseqs2|rescan|rerank)-\d+$)")
+STOPPABLE_CONTAINER_RE = re.compile(r"^(?:wallaby-engine-run|wallaby-longread-(?:dl|scan)$|wallaby-archive-(?:sentinel|denovo|mmseqs2|rescan|rerank)-\d+$)")
 VALID_BANDWIDTH_MODES = frozenset({"scheduled", "full_24_7"})
 
 DAEMON_SPECS: dict[str, dict[str, Any]] = {

@@ -422,19 +422,18 @@ def answer(results):
     samples = results.get("samples") or []
     if v4:
         pass_trs = [each for each in transfers if each.get("disposition") == "pass"]
-        conf = [each for each in pass_trs if each.get("ev_grade") in ("P1", "P2")]
-        shown = conf if conf else pass_trs if pass_trs else [each for each in transfers if each.get("disposition") == "sub_threshold"]
+        shown = pass_trs if pass_trs else [each for each in transfers if each.get("disposition") == "sub_threshold"]
         if not shown:
             title = "No putative insertion found" if not transfers else "No passing biological insertion found"
             return f"<h1>{title}</h1>" + (disps_line(transfers) if transfers else "")
         where = {name for each in shown for name in each.get("samples") or []}
-        kind = "confirmatory" if conf else "passing" if pass_trs else "sub-threshold"
+        kind = "passing" if pass_trs else "sub-threshold"
         done = [each for each in samples if isinstance(each, dict) and each.get("stage") == "done"]
         partial = 0 < len(done) < len(samples)
         denom, word = (len(done), "processed sample") if partial else (len(samples), "sample")
         in_who = f"1 {word}" if denom == 1 else f"{len(where):,} of {plural(denom, word)}" if denom else plural(len(where), "sample")
         title = f"<h1><b data-plain=\"\">{len(shown):,}</b> {kind} insertion{'' if len(shown) == 1 else 's'} in {in_who}</h1>"
-        return title + disps_line(transfers) + donors_line(results, shown, v4_default=bool(conf)) + table(results, shown, lmap)
+        return title + disps_line(transfers) + donors_line(results, shown, v4_default=bool(pass_trs)) + table(results, shown, lmap)
     main = main_levels(transfers, five_tier=five)
     shown = [each for each in transfers if main is None or level(each) in main]
     if not shown:
@@ -461,10 +460,10 @@ def answer(results):
 
 
 def disps_line(transfers):
-    """Single canonical V4 outcome summary (`data-plain="disp=..."`, no duplicated tier= nodes)."""
-    items = (("pass", "pass"), ("sub_threshold", "sub-threshold"), ("ambiguous", "ambiguous"), ("compartment", "compartment"), ("control", "control"), ("artifact", "artifact"))
+    """Single canonical V4 verdict summary (`data-plain="disp=..."`, no duplicated tier= nodes)."""
+    items = (("pass", "pass"), ("sub_threshold", "sub-threshold"), ("ambiguous", "ambiguous"), ("compartment", "compartment"), ("control", "decoy / vector"), ("artifact", "artifact"))
     return "<ul class=\"levels\">" + "".join(
-        f"<li><b data-plain=\"disp={key}{'&ev=all' if key == 'pass' else ''}\">{sum(t.get('disposition') == key for t in transfers):,}</b> {lbl}</li>"
+        f"<li><b data-plain=\"disp={key}\">{sum(t.get('disposition') == key for t in transfers):,}</b> {lbl}</li>"
         for key, lbl in items
     ) + "</ul>"
 
@@ -497,7 +496,7 @@ def donors_line(results, shown, v4_default=False):
     repeated = {label for label, n in label_counts.items() if n > 1}  # an address then says the name of the sequence
     items = []
     sorted_counts = sorted(counts.items(), key=lambda each: -each[1])
-    pfx = "disp=pass&ev=P1,P2&" if v4_default else ""
+    pfx = "disp=pass&" if v4_default else ""
     for name, count in sorted_counts[:10]:
         lbl = labels.get(name, str(name or "unknown"))
         if name is None:

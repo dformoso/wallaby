@@ -217,7 +217,7 @@ async def fetch_file(url, md5, size, folder, connections):
     """One file from ENA, in pieces, checked against its checksum; fetched again once if the checksum fails."""
     path = Path(folder) / url.rsplit("/", 1)[1]
     for attempt in range(2):
-        if not path.exists() or path.stat().st_size != size:
+        if not path.exists() or Path(f"{path}.aria2").exists() or path.stat().st_size != size:
             await run(aria_command(url, folder, connections), folder)
         if await asyncio.to_thread(md5_of, path) == md5:
             return path
@@ -360,7 +360,14 @@ async def download_sra(accession, folder, validate=True):
     folder.mkdir(parents=True, exist_ok=True)
     sra = folder / f"{accession}.sra"
     expected = await sra_bytes(accession)
-    whole = sra.exists() and not Path(f"{sra}.aria2").exists() and expected and sra.stat().st_size == expected
+    whole = False
+    if sra.exists() and not Path(f"{sra}.aria2").exists() and expected:
+        st = sra.stat()
+        blocks = getattr(st, "st_blocks", None)
+        non_sparse = (blocks is None) or (blocks * 512 >= expected * 0.99)
+        whole = (st.st_size == expected) and non_sparse
+        if st.st_size == expected and not non_sparse:
+            sra.unlink(missing_ok=True)
     if not whole:
         await run(["aria2c", "-x", "16", "-s", "64", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",

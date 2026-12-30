@@ -15,7 +15,7 @@ const MECH = {
 const SC_MODS = [
   ["all", "All single-cell", "Clonal + HiFi single-cell assays (ONT adds 0 until duplex)."],
   ["clonal", "Clonal", "Colonies (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.)."],
-  ["hifi", "HiFi", "PacBio HiFi (~10.2×span; incl. senescent, canonical TSD+ends ≤5 kb)."],
+  ["hifi", "HiFi", "PacBio HiFi (~10.2× read span; incl. senescent, canonical TSD+ends ≤5 kb)."],
   ["ont", "ONT", "Nanopore (0 single-mol credit until duplex; clonal ≥2-read hits only)."],
 ];
 const ROLE_L = { trend_eligible: ["Trend-eligible", "ok"], ceiling_only: ["Ceiling-only", "info"], ont_uncalibrated: ["ONT uncal.", "warn"], bulk_clonal_lane: ["Bulk clonal lane", "m"], unaged_single_cell: ["Unaged", "m"], unaged_bulk: ["Unaged bulk", "m"] };
@@ -79,7 +79,7 @@ function ageNorm(ag, mod = "all") {
   return { verdict, cal, kpis, funnel, studyCoverage, bulkLane: ag.bulk_lane ?? { n_samples_aged: bs.length, n_studies: unique(bs.map(x => x.study).filter(Boolean)).length, foreign_k_tier12: 0, vaf_available: false, hits: [] } };
 }
 
-const aVT = () => (V4_SCHEMA ? "Pass · P1–2" : "Tier 1–2"), aVC = () => (V4_SCHEMA ? "Confirmatory" : "Tier 1–2"), aVA = () => (V4_SCHEMA ? "all outcomes" : "Tiers 1–5");
+const aVT = () => (V4_SCHEMA ? "Pass · P1–2" : "Tier 1–2"), aVC = () => (V4_SCHEMA ? "Confirmatory" : "Tier 1–2"), aVA = () => (V4_SCHEMA ? "all verdicts" : "Tiers 1–5");
 function ageRoadmap(v, cal, k, fn) {
   const [qaL, qaC] = QA_B[v.qa_status] ?? ["Pending", "m"], [qbL, qbC] = QB_B[v.qb_status] ?? ["Pending", "m"];
   const svg = s("svg", { class: "ag-rsvg", viewBox: "0 0 960 64", role: "navigation", "aria-label": "Four-step ageing roadmap" });
@@ -101,7 +101,7 @@ function ageSec1(ag, cal, k, fn) {
   const vt = aVT(), cards = [
     aCard("Positive viral controls", vo ? "Passed ✓" : "Pending", vo ? "ok" : "warn", tally({ tier: "1,2", kind: "virus" }, n => `${aN(n)} ${vt} viral`, { none: `0 ${vt} viral` }), "Viral baselines (HIV-1, HPV18, KSHV, HAdV-5, HBV)."),
     aCard("Inherited human TE recall", hm ? (mp ? "Passed ✓" : "Below 85%") : lrP ? scP : "Pending", hm ? (mp ? "ok" : "bad") : lrP ? "info" : "warn", hm ? `${aF(mr * 100, 1)}% (≥85%)` : lrP ? scP : "Pending (≥85%)", lrP ? "Activates with HiFi/ONT; Wave 0 unaffected." : "Mobile-element recall."),
-    aCard("Negative-control false-positive check", neg === 0 ? "Clean (0)" : `${aN(neg)} alarm${neg === 1 ? "" : "s"}`, neg === 0 ? "ok" : "bad", neg === 0 ? `0 raw ${vt} alarms` : `${aN(neg)} raw alarms (bg-adj.)`, "Label-blind archaea & decoys; 0 = clean."),
+    aCard("Negative-control false-positive check", neg === 0 ? "Clean (0)" : `${aN(neg)} alarm${neg === 1 ? "" : "s"}`, neg === 0 ? "ok" : "bad", neg === 0 ? `0 ${V4_SCHEMA ? "unflagged" : "raw"} ${vt} alarms` : `${aN(neg)} ${V4_SCHEMA ? "unflagged" : "raw"} alarms (bg-adj.)`, "Label-blind archaea & decoys; 0 = clean."),
   ];
   const scH = listHref({ tier: "1,2", kind: BIO_K, group: "cohort" }), fd = [
     [`All calls (${aVA()})`, fn[0], "ink-3", listHref({ tier: "all" })],
@@ -121,7 +121,7 @@ function ageSec1(ag, cal, k, fn) {
     ho.append(svg);
   });
   const byM = new Map((ag.power_curve?.by_modality ?? []).map(m => [m.mod, m]));
-  const mods = [["clonal", "Clonal colonies", "~0.85 cells", "ok", "Dividing · all mechanisms incl. NHEJ (WGA excl.)."], ["hifi", "PacBio HiFi", "~10.2×span", "info", "Incl. senescent · canonical TSD+ends ≤5 kb."], ["ont", "ONT long reads", "0 single-mol*", "warn", "0 until duplex; clonal ≥2-read hits only."], ["bulk", "Bulk WGS", "0 single-cell", "m", "≥15% VAF clones (variant allele fraction); Section 3 Clonal-Sweep lane."]].map(([mk, lb, cr, tn, sc]) => {
+  const mods = [["clonal", "Clonal colonies", "~0.85 cells", "ok", "Dividing · all mechanisms incl. NHEJ (WGA excl.)."], ["hifi", "PacBio HiFi", "~10.2× read span", "info", "Incl. senescent · canonical TSD+ends ≤5 kb."], ["ont", "ONT long reads", "0 single-mol*", "warn", "0 until duplex; clonal ≥2-read hits only."], ["bulk", "Bulk WGS", "0 single-cell", "m", "≥15% VAF clones (variant allele fraction); Section 3 Clonal-Sweep lane."]].map(([mk, lb, cr, tn, sc]) => {
     let d = 0, t = 0, wga = 0;
     for (const x of SAMPLES) { const m = SAMPLE_MOD.get(x.name) || "bulk", isW = mk === "clonal" && (m === "wga" || x.wga); if (isW || m === mk) { t++; if (isW) wga++; if (stageOf(x) === "done") d++; } }
     const ne = byM.get(mk)?.n_eff_70 ?? (mk === "clonal" ? k.n_eff_70_clonal : mk === "hifi" ? k.n_eff_70_hifi : 0) ?? 0;
@@ -240,7 +240,7 @@ function ageLocusCard(ag) {
       aK("Within-exon constrained", orT(we.or_essential_vs_nonessential, "Few exons"), `${aN(we.essential_obs ?? 0)}/${aN(we.total_exon_obs ?? 0)} (exp ${aPc(we.expected_essential_frac ?? 0.1451)})${pS(we.p_value)}`),
       aK("Young → Old shift", orT(yo.or_old_vs_young, "Pending"), `Y ${aN(yo.young_essential ?? 0)}/${aN(yo.young_total ?? 0)} vs O ${aN(yo.old_essential ?? 0)}/${aN(yo.old_total ?? 0)}${pS(yo.p_value)}`),
       aK("Blood-clone (CH) drivers", aN(ch), "Excluded from ageing test", "Clonal-hematopoiesis (CH) blood-clone driver genes excluded from selection tests.")),
-      tableFrom({ head: ["GENCODE v50", "Genome", "Obs", "Exp", "Foreign RR", "TE RR", "p"], rows: bins.map(b => [b.label, aPc(b.genome_frac), aN(b.obs), aF(b.exp, 1), b.rr_foreign != null ? aF(b.rr_foreign, 2) : "–", b.rr_endog_te != null ? aF(b.rr_endog_te, 2) : "–", aP0(b.p_adj)]) }));
+      tableFrom({ head: ["GENCODE v50", "Genome", "Obs", "Exp", tipQ("Foreign RR", "Observed / expected foreign enrichment vs genome share"), tipQ("TE RR", "Observed / expected endogenous TE enrichment vs genome share"), "p"], rows: bins.map(b => [b.label, aPc(b.genome_frac), aN(b.obs), aF(b.exp, 1), b.rr_foreign != null ? aF(b.rr_foreign, 2) : "–", b.rr_endog_te != null ? aF(b.rr_endog_te, 2) : "–", aP0(b.p_adj)]) }));
   return aBox("ageing-locus", "Functional gene selection (Method B2)", ls.powered ? `Powered (${aN(hv)})` : `Gated: ${aN(hv)}/${aN(nd)}`, ls.powered ? "ok" : "m", ["GENCODE v50 + gnomAD v4.1 (3,140 constrained genes, LOEUF ≤ 0.35 / pLI ≥ 0.90; 14.5% of exon bp)."], key, body);
 }
 
@@ -255,7 +255,7 @@ function ageAuditSec(ag, st, sc) {
   const mm = ag.mechanism_matrix ?? {}, rows = mm.rows ?? [], cols = mm.cols ?? [], mat = mm[st.mview] ?? mm.all ?? [], mx = Math.max(1, ...mat.flatMap(r => r)), allLbl = aVA(), mT = `Descriptive split across ${allLbl} (never for inference).`, th = (s2, c, k) => h("th", { scope: s2, class: c }, k);
   const matBlk = rows.length && cols.length ? aD("stack-s",
     aD("age-check-top", aH3(`Mechanism × Donor Matrix (${allLbl})`), aCh("Descriptive age split", "Age split", [["all", "All ages", mT], ["young", "Younger (< median)", mT], ["old", "Older (≥ median)", mT]], st.mview, v => aHr({ ...st, mview: v }))),
-    h("p.notice.warn.small", bold(`Descriptive raw counts across ${V4_SCHEMA ? "all outcomes" : "all tiers (Tiers 1–5)"} — never infer age trends from pooled counts. `), "Click any cell for Overview."),
+    h("p.notice.warn.small", bold(`Descriptive raw counts across ${V4_SCHEMA ? "all verdicts" : "all tiers (Tiers 1–5)"} — never infer age trends from pooled counts. `), "Click any cell for Overview."),
     aD("tablewrap", h("table", { class: "heatmap", "aria-label": "Mechanism by donor matrix" },
       h("thead", h("tr", th("col", "hm-row", "Mechanism"), cols.map(c => th("col", "hm-col", aSpn(null, kindName(c)))))),
       h("tbody", rows.map((rk, ri) => h("tr", tipOn(th("row", "hm-row", MECH[rk]?.[0] ?? rk), MECH[rk]?.[1] || ""), cols.map((ck, ci) => {
@@ -264,7 +264,7 @@ function ageAuditSec(ag, st, sc) {
       }))))))) : aPm("No mechanism matrix yet.");
   const pM = new Map((ag.paired_strata ?? []).map(x => [`${x.study}|${x.modality}`, x]));
   const audTbl = sc.length ? aD("stack-s", aH3(`Study & Stratum Audit (${aN(sc.length)} cohorts, biological donors)`), tableFrom({
-    head: ["Study & tissue", "Role", "Modality", "Donors", "Done/plan", "Ages", "Age-70", "Slope/10y", "Confounds"],
+    head: ["Study & tissue", "Role", "Modality", "Donors", "Done/plan", "Ages", tipQ("Age-70 N_eff", "Effective age-70 diploid cell-genomes contributed"), "Slope/10y", "Confounds"],
     rows: sc.map(x => { const ps = pM.get(`${x.study}|${x.modality}`); return [x.label || x.study, ROLE_L[x.role]?.[0] ?? x.role, MOD_LABEL[x.modality] ?? x.modality, `${aN(x.n_donors)}${x.n_donors_done != null ? ` (${aN(x.n_donors_done)} done)` : ""}`, `${aN(x.n_done)}/${aN(x.n_plan)}`, aSp(x), aF(x.n_eff_70 ?? 0, 2), ps?.foreign?.slope_per_10y != null ? `${aS0(ps.foreign.slope_per_10y)} (p=${aP0(ps.foreign.p)})` : "–", aCf(x.confounds) || "clean"]; }),
   })) : null;
   const isOpen = st.mview !== "all" || (typeof openFolds !== "undefined" && Boolean(openFolds.get("ageing-audit-fold")));
@@ -302,7 +302,7 @@ function viewAgeing(route) {
     ]),
     hCard(qbs === "plausible_test_selection" ? "supported" : qbs.startsWith("ruled_out") ? "ruled_out_minor" : "gathering_power", "Question B", qbL, qbC, null, "Could they speed up ageing?", v.qb_headline, [
       aK("0.10/cell · Cell-autonomous driver", dO ? "Ruled out ✓" : "Testing", "10% of cells hit by age 70"),
-      aK("0.01/cell · Paracrine/SASP co-factor", mO ? "Ruled out ✓" : "Testing", "1% of cells hit (senescent fraction)"),
+      aK("0.01/cell · Paracrine/SASP co-factor", mO ? "Ruled out ✓" : "Testing", "1% of cells hit (senescent fraction)", "Senescence-associated secretory phenotype (SASP): whether 1% damaged cells trigger paracrine ageing."),
     ], h("p.ag-bnd.small.muted", bold("Causal scope: "), v.causal_boundary)));
 
   const ruler = aChrt("ageing-ruler", "Biological sufficiency ruler (Method B1 · age-70 events / cell)", `Log scale 10⁻⁴ to 10⁴ at ${pl}% cell loss (toggle in Section 2).`, ho => {
