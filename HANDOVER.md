@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS, `in_flight=6`, CuPy leak fixed, ENA fallback live)** at `2026-12-31 ~06:21 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS, dynamic 50 Mbps cap splitting live, `-InFlight 12` next batch)** at `2026-12-31 ~10:10 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -21,8 +21,8 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **NEVER kill processes by name** (`Stop-Process -Name python` or `-Name node`). The owner's other AI session (**Rollie v2**) and other desktop tools share this PC. Stop only processes you started, by exact PID.
 
 ### Bandwidth & schedule windows (owner-mandated)
-- **Active mode (2026-12-30 20:36):** `outputs\.bandwidth_mode` is **`scheduled`** (`outputs/.download_limit_kbps = 1017`, `50 Mbps` day `07:00–22:00`, uncapped `22:00–07:00`).
-- **Default `scheduled` mode (`07:00–22:00` local time):** Total pipeline downloads capped at **≤ 50 Mbps**. `tools/bandwidth-schedule.ps1` writes `outputs/.download_limit_kbps` (`1017` KB/s per `aria2c` process across 6 concurrent downloads, `~48.82` binary / `49.99` decimal Mbps), reloaded live without dropping connections.
+- **Active mode (2026-12-31 10:10):** `outputs\.bandwidth_mode` is **`scheduled`** (dynamic daytime `50 Mbps` `07:00–22:00`, uncapped `22:00–07:00`).
+- **Default `scheduled` mode (`07:00–22:00` local time):** Total pipeline downloads capped at **≤ 50 Mbps**, **split dynamically across active `reading` downloads** (`tools/bandwidth-schedule.ps1`, `15s` poll with 1-poll step-up confirmation; `tools/wallaby_control.py` matches this via `active_downloads_from_status()`). E.g. `2` active downloads get **`3051 KB/s` each (`~49.99 Mbps` total)** instead of idle-wasting `1017 KB/s`; falls back safely to `6` (`1017 KB/s`) if `status.json` is missing/stale (`>180s`). Reloaded live by `aria2c` without dropping partial `.sra` progress.
 - **Nighttime `22:00–07:00` local time:** Uncapped full speed (`outputs/.download_limit_kbps` removed).
 - **Single unified queue (`keep-going.ps1` → `wallaby run`):** The separate `run_longread_cohort.ps1` second queue was **retired on `2026-12-30`**. `wallaby/pipeline.py` now executes `hifi` and `ont` natively (`Run.process_longread`), automatically migrating any partial `.sra` from `/work/longread_tmp/<acc>/` (preserving the `65.4 GiB` `SRR24181842.sra` download byte-for-byte), reusing `.hifi.mmi`/`.ont.mmi`, serializing heavy `minimap2` with `archive_sem`, writing compact ROI BAMs to `D:\wallaby_archive\longread_roi`, and propagating `longread_summary` + `meth` directly into `results.py`/`ageing.py`.
 
@@ -31,7 +31,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
   - **Active `datasets/lgt_ageing.toml` (`115` runs):** `89` already-`done` runs reused + **`26` pending Clonal + HiFi/ONT runs (`0` unfinished bulk WGS!)** — starting with the `4` previously failed `PRJNA1206464` clonal runs (`SRR31902433`, `SRR31902368`, `SRR31902407`, `SRR31902420`), `2` HBV ONT controls (`SRR24181842` resumed at **`70.2/107.3 GB`**, `SRR24181843` resumed at **`53.3/120.9 GB`**), `2` GIAB 61y solid Revio HiFi (`SRR30646151`, `SRR30646149`), `4` oldest normal `PRJNA1108179` HiFi, and `14` remaining unfinished clonal runs.
   - **Waves 5–17 (`datasets/queue_lgt/lgt_005..017.toml`, `376` runs):** **100% Clonal + HiFi + ONT** (`0` bulk WGS).
   - **Waves 18–29 (`datasets/queue_lgt/lgt_018..029.toml`, `346` runs):** **100% deferred Bulk WGS** (barrier/mucosal/solid first → artery/blood/COVID last) — starts only after Clonal + HiFi/ONT prove consistent and finish.
-  - **Memory & fallback fixes (`2026-12-31`):** `wallaby/gpu_gate.py` chunked GPU upload + `free_all_blocks()` (eliminates `6.3 GiB` CuPy pinned RAM leak); `wallaby/pipeline.py` shares `heavy_sem` across `gate_sem` + `archive_sem` when `memory_gb <= 40` + automatic ENA `.fastq.gz`/`.bam` fallback on `fastq-dump` segfault / exit 3 (both short-read & long-read) + `on_start` waiting state; `wallaby/archive.py` `low_mem = budget.memory_gb <= 36` (`mm2_k="150M"`, `mm2_t<=14`, `arch_most<=20`, slices on disk instead of `/dev/shm`); `keep-going.ps1` **`-InFlight 6`**.
+  - **Memory & fallback fixes (`2026-12-31`):** `wallaby/gpu_gate.py` chunked GPU upload + `free_all_blocks()` (eliminates `6.3 GiB` CuPy pinned RAM leak); `wallaby/pipeline.py` shares `heavy_sem` across `gate_sem` + `archive_sem` when `memory_gb <= 40` + automatic ENA `.fastq.gz`/`.bam` fallback on `fastq-dump` segfault / exit 3 (both short-read & long-read) + `on_start` waiting state (`report()` ticker moved inside `on_start` so waiting scans stay `"waiting for scan slot"`) + bounded `make_pool` (`min(8, max(2, in_flight + 2))`); `wallaby/archive.py` `low_mem = budget.memory_gb <= 36` (`mm2_k="150M"`, `mm2_t<=14`, `arch_most<=20`, slices on disk instead of `/dev/shm`); `wallaby_control.py` `DAEMON_SPECS["keep_going"]` set to **`-InFlight 12 -DiskGB 750`** for upcoming batches (live container `f58e1f597fe2` still finishes on `-InFlight 6`).
 - **Profile B conservative archiving:** Keep non-reference, discordant, soft-clipped, and unmapped pairs as `.wra.cram` + `.wra.json` + 1-kb `uint16` `.wra.depth.gz` coverage tracks on `D:\wallaby_archive` so offline re-screening and local-depth clonality checks work without re-downloading. Delete raw `.sra` files immediately after scanning.
 
 ### Shell, Python & Docker
@@ -40,7 +40,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with unified single-queue UI: **`without_data = 714,329 / 720,000 B`**, **`+5,671 B` free**).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with unified-banner fix `bb0590d`: **`without_data = 714,153 / 720,000 B`**, **`+5,847 B` free**).
 - **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
   - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
   - **Axis 2 — 6 MECE Final Verdicts (UI renamed from `Outcome` → `Verdict`; `Control` chip → `Decoy / Vector`; `Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Decoy / Vector` (internal enum `"control"`), `Artifact` (multi-select `Verdict` chips + animated `.choice-sub` `Reason` row + 3-line plain-English hover popups for all 6 Verdicts, 4 Grades, and 26 Reasons; literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
@@ -66,16 +66,16 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (40GB WSL2, Clonal+HiFi/ONT-first queue, `in_flight=6`, `scheduled` 50 Mbps day / uncapped night)** (`2026-12-31 ~06:21 UTC+11`).
+**ACTIVE (40GB WSL2, Clonal+HiFi/ONT-first queue, live `in_flight=6` / next batch `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps day / uncapped night)** (`2026-12-31 ~10:10 UTC+11`).
 - **Docker containers (`2` running):**
-  - `f58e1f597fe2` — `wallaby-engine-run-c0c38678e7a8` (`lgt_ageing` Clonal+HiFi/ONT validation batch; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, **`in_flight=6`**, CuPy leak fix + shared `heavy_sem` + `mm2_k=150M` + ENA fallback live; `5.0 GiB / 35 GiB` at startup)
+  - `f58e1f597fe2` — `wallaby-engine-run-c0c38678e7a8` (`lgt_ageing` Clonal+HiFi/ONT validation batch; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, **`in_flight=6`**, CuPy leak fix + shared `heavy_sem` + `mm2_k=150M` + ENA fallback live; `19.83 / 35 GiB` during archiving)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`3` active + `wallaby_control.py` + Docker Desktop keep-alive):**
-  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`2476`** (uv launcher `28260`; `ok: true`, exact 3-daemon `DAEMON_SPECS`, `-InFlight 6`)
-  - `keep-going.ps1`: PID **`8500`** (`in_flight=6`, sole queue runner: `lgt_005..029.toml`)
+  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`31720`** (uv launcher `17048`; `ok: true`, exact 3-daemon `DAEMON_SPECS`, dynamic cap, `-InFlight 12 -DiskGB 750` for future restarts)
+  - `keep-going.ps1`: PID **`8500`** (live on `-InFlight 6`, sole queue runner: `lgt_005..029.toml`)
   - `watch_archive.ps1`: PID **`16812`** (Loop 7 `8g` light caps active)
-  - `bandwidth-schedule.ps1`: PID **`20152`**
-- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (`outputs\.download_limit_kbps = 1017`, `50 Mbps` day `07:00–22:00`, uncapped `22:00–07:00`).
+  - `bandwidth-schedule.ps1`: PID **`22652`** (dynamic cap across active downloads, `15s` poll)
+- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (currently **`outputs/.download_limit_kbps = 3051`** across 2 active ONT downloads = `~49.99 Mbps`, `07:00–22:00`; uncapped `22:00–07:00`).
 - **`.wslconfig` active (`Option 1`):** `MemTotal = 42,053,857,280` (**`39.17 GiB`**, `memory=40GB` + `autoMemoryReclaim=gradual` verified live); host RAM **`33.38 / 63.69 GB` free**, **Non-paged pool `1.08 GB`**.
 
 ### Live web URLs

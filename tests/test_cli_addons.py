@@ -102,6 +102,12 @@ def test_l2_16_make_pool_capped_and_broken_pool_shutdown(monkeypatch):
     finally:
         pool.shutdown(wait=False)
 
+    pool_hi = pipeline.make_pool(32, in_flight=12)
+    try:
+        assert pool_hi._max_workers == 8
+    finally:
+        pool_hi.shutdown(wait=False)
+
     shutdown_calls = []
 
     class FakePool:

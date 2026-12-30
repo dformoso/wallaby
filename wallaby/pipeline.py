@@ -948,11 +948,18 @@ class Run:
                                 pct = _progress_pct(prog)
                                 self.stage(name, "scanning", note=prog, **({"pct": pct} if pct is not None else {}))
                                 self._set_job_pct(name, "scan", pct)
-                        ticker = asyncio.create_task(report())
+
+                        def _start_scan():
+                            nonlocal ticker
+                            self.stage(name, "scanning")
+                            ticker = asyncio.create_task(report())
+                    else:
+                        def _start_scan():
+                            self.stage(name, "scanning")
                     found = await scan(
                         name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed,
                         donor_bases=self.donor_bases, gate_sem=self.gate_sem, mm2_index=mm2_index,
-                        on_start=lambda: self.stage(name, "scanning"),
+                        on_start=_start_scan,
                     )
                     break
                 except Exception as error:
@@ -1377,5 +1384,5 @@ class Run:
 
 
 def make_pool(threads, in_flight=0):
-    cap = max(2, in_flight + 2) if in_flight else threads
+    cap = min(8, max(2, in_flight + 2)) if in_flight else threads
     return ProcessPoolExecutor(max_workers=max(1, min(threads, cap)))

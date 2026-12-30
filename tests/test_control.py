@@ -214,6 +214,50 @@ def test_bandwidth_toggle_immediate_day_and_night(tmp_path):
     assert not lim.exists()
 
 
+def test_dynamic_bandwidth_cap_splits_across_active_downloads(tmp_path):
+    import time
+
+    bridge = FakeBridge()
+    clock = [dt.datetime(2026, 12, 29, 14, 0, 0)]  # daytime 14:00
+    engine = wc.ControlEngine(tmp_path, bridge=bridge, now_fn=lambda: clock[0])
+    status_path = tmp_path / "outputs" / "lgt_ageing" / "out" / "status.json"
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Missing status.json -> safe fallback to max_downloads (6 -> 1017 KB/s)
+    assert wc.active_downloads_from_status(status_path, 6) == 6
+    assert engine.set_bandwidth("scheduled")["limit_kbps"] == 1017
+
+    # 2 active reading samples (excluding "waiting for disk") -> 3051 KB/s
+    status_path.write_text(
+        json.dumps({
+            "samples": {
+                "R1": {"stage": "reading", "note": "95.0/107.3 GB"},
+                "R2": {"stage": "reading", "note": "78.1/120.9 GB"},
+                "W1": {"stage": "reading", "note": "waiting for disk"},
+                "S1": {"stage": "scanning", "note": "10/50 slices"},
+                "D1": {"stage": "done"},
+            }
+        }),
+        encoding="utf-8",
+    )
+    assert wc.active_downloads_from_status(status_path, 6) == 2
+    assert engine.set_bandwidth("scheduled")["limit_kbps"] == 3051
+
+    # 1 active reading sample -> 6103 KB/s
+    status_path.write_text(
+        json.dumps({"samples": {"R1": {"stage": "reading", "note": "5.0/20.0 GB"}}}),
+        encoding="utf-8",
+    )
+    assert wc.active_downloads_from_status(status_path, 6) == 1
+    assert engine.set_bandwidth("scheduled")["limit_kbps"] == 6103
+
+    # Stale status.json (>180s old) -> safe fallback to 6 -> 1017 KB/s
+    old = time.time() - 300
+    os.utime(status_path, (old, old))
+    assert wc.active_downloads_from_status(status_path, 6) == 6
+    assert engine.set_bandwidth("scheduled")["limit_kbps"] == 1017
+
+
 def test_http_server_security_origin_host_methods(tmp_path):
     bridge = FakeBridge()
     _seed_pid_files(tmp_path, {"keep_going": 1001})

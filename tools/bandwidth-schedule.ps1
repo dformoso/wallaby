@@ -1,12 +1,13 @@
 # Enforces a daily download bandwidth schedule using application-level aria2c limits via outputs/.download_limit_kbps.
-# Default: 07:00-22:00 local time capped at 50 Mbps total across $Downloads concurrent aria2c processes;
+# Default: 07:00-22:00 local time capped at 50 Mbps total, split dynamically across active aria2c downloads;
 # 22:00-07:00 local time uncapped (full speed). Also clears any legacy tc ingress qdisc on wallaby-engine-run* containers.
 param(
     [int]$DayMbps = 50,
     [int]$Downloads = 6,
     [int]$StartHour = 7,
     [int]$EndHour = 22,
-    [int]$PollSeconds = 30,
+    [int]$PollSeconds = 15,
+    [string]$StatusFile = 'outputs\lgt_ageing\out\status.json',
     [switch]$Run,
     [switch]$Once,
     [switch]$Status,
@@ -26,6 +27,8 @@ $stoppedFile = Join-Path $repo "outputs\.stopped"
 $tcImage = "wallaby-tc:latest"
 $tcChecked = @{}
 $hasTcImage = [bool]((docker images -q $tcImage 2>$null) -join "")
+$script:pendingUpTarget = $null
+$script:pendingUpCount = 0
 
 function Say($msg) {
     $line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $msg
@@ -38,8 +41,27 @@ function Is-Daytime {
     if ($StartHour -lt $EndHour) { return ($h -ge $StartHour) -and ($h -lt $EndHour) }
     return ($h -ge $StartHour) -or ($h -lt $EndHour)
 }
-function Get-TargetKbps {
-    return [math]::Max(100, [int][math]::Floor($DayMbps * 1000000.0 / 8.0 / 1024.0 / [math]::Max(1, $Downloads)))
+function Get-ActiveDownloads {
+    if (-not $StatusFile -or -not (Test-Path $StatusFile)) { return $Downloads }
+    try {
+        $item = Get-Item -Path $StatusFile -ErrorAction Stop
+        if (((Get-Date) - $item.LastWriteTime).TotalSeconds -ge 180) { return $Downloads }
+        $st = (Get-Content -Path $StatusFile -Raw -ErrorAction Stop) | ConvertFrom-Json
+        if (-not $st -or -not $st.samples) { return $Downloads }
+        $active = 0
+        foreach ($prop in $st.samples.PSObject.Properties) {
+            $v = $prop.Value
+            if ($v -and $v.stage -eq 'reading' -and $v.note -ne 'waiting for disk') {
+                $active++
+            }
+        }
+        if ($active -ge 1) { return [math]::Min($Downloads, $active) }
+    } catch {}
+    return $Downloads
+}
+function Get-TargetKbps([int]$activeCount = 0) {
+    $n = if ($activeCount -gt 0) { $activeCount } else { $Downloads }
+    return [math]::Max(100, [int][math]::Floor($DayMbps * 1000000.0 / 8.0 / 1024.0 / [math]::Max(1, $n)))
 }
 function Read-BandwidthMode {
     if (-not (Test-Path $modeFile)) { return "scheduled" }
@@ -90,11 +112,12 @@ if ($Status) {
     $window = if ($mode -eq "full_24_7") { "FULL 24/7 (uncapped)" } elseif (Is-Daytime) { "DAYTIME (${StartHour}:00-${EndHour}:00) -> capped at ${DayMbps} Mbps" } else { "NIGHTTIME (${EndHour}:00-${StartHour}:00) -> uncapped full speed" }
     "bandwidth-schedule: $(if ($alive) { 'running (pid ' + (Get-Content $pidFile) + ')' } else { 'NOT running' }) | mode=$mode | $window"
     $cur = Read-LimitFile
+    $active = Get-ActiveDownloads
     if ($cur -and $cur -match '^\d+$') {
-        $aggMbps = [math]::Round(([int]$cur * 8.0 * [math]::Max(1, $Downloads)) / 1000.0, 2)
-        "aria2c limit file: $cur KB/s per process (~$aggMbps Mbps across $Downloads downloads)"
+        $aggMbps = [math]::Round(([int]$cur * 8.0 * 1024.0 * [math]::Max(1, $active)) / 1000000.0, 2)
+        "aria2c limit file: $cur KB/s per process (~$aggMbps Mbps across $active active / $Downloads max downloads)"
     } else {
-        "aria2c limit file: absent (uncapped full speed)"
+        "aria2c limit file: absent (uncapped full speed; $active active / $Downloads max downloads)"
     }
     $cids = Get-EngineContainers
     if (-not $cids.Count) {
@@ -149,13 +172,42 @@ function Step-Schedule {
         return
     }
     if (Is-Daytime) {
-        $perProcKbps = Get-TargetKbps
+        $active = Get-ActiveDownloads
+        $perProcKbps = Get-TargetKbps $active
         $cur = Read-LimitFile
-        if ($cur -ne "$perProcKbps") {
+        $curInt = if ($cur -and $cur -match '^\d+$') { [int]$cur } else { $null }
+        if ($null -eq $curInt -or $perProcKbps -lt $curInt) {
             Write-LimitFile $perProcKbps
-            Say "[CAP] set outputs/.download_limit_kbps=$perProcKbps KB/s (~${DayMbps} Mbps across $Downloads downloads, ${StartHour}:00-${EndHour}:00)"
+            $script:pendingUpTarget = $null
+            $script:pendingUpCount = 0
+            Say "[CAP] set outputs/.download_limit_kbps=$perProcKbps KB/s (~${DayMbps} Mbps across $active active / $Downloads max downloads, ${StartHour}:00-${EndHour}:00)"
+        } elseif ($perProcKbps -gt $curInt) {
+            if ($Once) {
+                Write-LimitFile $perProcKbps
+                $script:pendingUpTarget = $null
+                $script:pendingUpCount = 0
+                Say "[CAP] set outputs/.download_limit_kbps=$perProcKbps KB/s (~${DayMbps} Mbps across $active active / $Downloads max downloads, ${StartHour}:00-${EndHour}:00)"
+            } else {
+                if ($script:pendingUpTarget -eq $perProcKbps) {
+                    $script:pendingUpCount++
+                } else {
+                    $script:pendingUpTarget = $perProcKbps
+                    $script:pendingUpCount = 1
+                }
+                if ($script:pendingUpCount -ge 2) {
+                    Write-LimitFile $perProcKbps
+                    $script:pendingUpTarget = $null
+                    $script:pendingUpCount = 0
+                    Say "[CAP] set outputs/.download_limit_kbps=$perProcKbps KB/s (~${DayMbps} Mbps across $active active / $Downloads max downloads, ${StartHour}:00-${EndHour}:00)"
+                }
+            }
+        } else {
+            $script:pendingUpTarget = $null
+            $script:pendingUpCount = 0
         }
     } else {
+        $script:pendingUpTarget = $null
+        $script:pendingUpCount = 0
         if (Test-Path $limitFile) {
             Remove-Item -Path $limitFile -Force -ErrorAction SilentlyContinue
             Say "[UNCAP] removed outputs/.download_limit_kbps (full speed ${EndHour}:00-${StartHour}:00)"
@@ -177,7 +229,7 @@ if (-not $Run) {
     # killing the child when that parent exits. Launch with -Run in a persistent/IsDaemon shell instead.
     $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList @(
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"",
-        "-Run", "-DayMbps", $DayMbps, "-Downloads", $Downloads, "-StartHour", $StartHour, "-EndHour", $EndHour, "-PollSeconds", $PollSeconds
+        "-Run", "-DayMbps", $DayMbps, "-Downloads", $Downloads, "-StartHour", $StartHour, "-EndHour", $EndHour, "-PollSeconds", $PollSeconds, "-StatusFile", $StatusFile
     )
     Start-Sleep -Seconds 2
     "started bandwidth-schedule pid $($p.Id); log: $logFile"

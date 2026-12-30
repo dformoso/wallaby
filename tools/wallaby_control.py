@@ -47,7 +47,7 @@ DAEMON_SPECS: dict[str, dict[str, Any]] = {
         "args": [
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\\keep-going.ps1",
             "-Run", "-Dataset", "lgt_ageing", "-QueueDir", "datasets\\queue_lgt",
-            "-Threads", "32", "-DiskGB", "1000", "-Downloads", "6", "-InFlight", "6",
+            "-Threads", "32", "-DiskGB", "750", "-Downloads", "6", "-InFlight", "12",
             "-ArchiveMount", "D:\\wallaby_archive", "-ArchiveDir", "/archive", "-StopWhenEmpty",
         ],
     },
@@ -66,7 +66,7 @@ DAEMON_SPECS: dict[str, dict[str, Any]] = {
         "args": [
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\\bandwidth-schedule.ps1",
             "-Run", "-DayMbps", "50", "-Downloads", "6",
-            "-StartHour", "7", "-EndHour", "22", "-PollSeconds", "30",
+            "-StartHour", "7", "-EndHour", "22", "-PollSeconds", "15",
         ],
     },
 }
@@ -97,6 +97,29 @@ def is_daytime(hour: int, start_hour: int = 7, end_hour: int = 22) -> bool:
 
 def compute_limit_kbps(day_mbps: int = 50, downloads: int = 6) -> int:
     return max(100, math.floor(day_mbps * 1_000_000.0 / 8.0 / 1024.0 / max(1, downloads)))
+
+
+def active_downloads_from_status(status_path: Path, max_downloads: int = 6, max_age_s: float = 180.0) -> int:
+    """Count active reading samples in a fresh status.json, clamped to [1, max_downloads]; default max_downloads."""
+    fallback = max(1, int(max_downloads))
+    try:
+        st_stat = status_path.stat()
+        if (time.time() - st_stat.st_mtime) > max_age_s:
+            return fallback
+        data = json.loads(status_path.read_text(encoding="utf-8"))
+        samples = data.get("samples") if isinstance(data, dict) else None
+        if not isinstance(samples, dict):
+            return fallback
+        active = sum(
+            1
+            for v in samples.values()
+            if isinstance(v, dict) and v.get("stage") == "reading" and v.get("note") != "waiting for disk"
+        )
+        if active >= 1:
+            return min(fallback, active)
+    except (OSError, ValueError, TypeError):
+        pass
+    return fallback
 
 
 class SystemBridge:
@@ -307,7 +330,8 @@ class ControlEngine:
             safe_unlink(self.limit_file)
             limit = None
         else:
-            limit = compute_limit_kbps(self.day_mbps, self.downloads)
+            active = active_downloads_from_status(self.repo / "outputs" / "lgt_ageing" / "out" / "status.json", self.downloads)
+            limit = compute_limit_kbps(self.day_mbps, active)
             atomic_write_text(self.limit_file, f"{limit}\n")
         self._log(f"bandwidth mode={mode} day={day} limit_kbps={limit}")
         return {"bandwidth_mode": mode, "limit_kbps": limit, "in_night_window": not day}
