@@ -97,14 +97,21 @@ def _is_transient_scan_error(error):
     return any(marker in text for marker in ("exit code -9", "exit code 137", "reader of the pipes stopped", "Cannot allocate memory"))
 
 
-def _is_corrupt_sra_error(error):
-    """Whether a scan error indicates mid-stream VDB/.sra corruption (e.g. fastq-dump column 'READ' / exit 3)."""
+def _is_sra_stream_crash(error):
+    """Whether a scan/alignment error indicates a fastq-dump segfault or VDB/.sra corruption."""
     text = failure_text(error)
     return (
-        "failed to resolve column" in text
+        "SIGNAL - Segmentation fault" in text
+        or "failed to resolve column" in text
         or "column 'READ'" in text
-        or bool(re.search(r"fastq-dump[^\n]*exit(?:\s+code)?\s*3\b", text, re.I))
+        or "fastq-dump failed on spots" in text
+        or bool(re.search(r"fastq-dump[^\n]*(?:quit with error code|exit(?:\s+code)?)\s*[13]\b", text, re.I))
     )
+
+
+def _is_corrupt_sra_error(error):
+    """Backward-compatible wrapper for SRA/fastq-dump stream crashes."""
+    return _is_sra_stream_crash(error)
 
 
 def _progress_pct(note):
@@ -401,7 +408,7 @@ def scan_memory_gb(gate=False, donor_bases=0):
     return max(GATE_GB, round(table_gb + 3.5, 1))
 
 
-async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None, mm2_index=None):
+async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None, mm2_index=None, on_start=None):
     """Trims and checks the reads, aligns them to the donor, keeps the pairs with a mate on it.
 
     With the gate the reads are first looked at as they are, and only the pairs that share a stretch with the donor are trimmed and
@@ -419,6 +426,8 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
     auto_trim = (0, 0)
     async with gate_lock, budget.reserve("scan", name, least=min(4 if gate else 8, settings.scan_threads), most=settings.scan_threads,
                                          memory_gb=min(mem_gb, budget.memory_gb)) as granted:
+        if on_start is not None:
+            on_start()
         try:
             first_files = await feed.start(granted) if feed else mates  # the files that fastp looks at first
             if settings.trim and mm2_index:
@@ -646,7 +655,7 @@ class Run:
         self.space = Space(self.settings.disk_gb, self.settings.samples_in_flight)
         self.downloads = asyncio.Semaphore(self.settings.downloads)
         if self.gate and self.donor_bases > 40_000_000:
-            if self.budget.memory_gb > 24:
+            if self.budget.memory_gb > 40:
                 self.heavy_sem = None
                 self.gate_sem = asyncio.Semaphore(1)
                 self.archive_sem = asyncio.Semaphore(1)
@@ -869,6 +878,39 @@ class Run:
             except OSError:
                 pass
 
+    async def _download_ena_fallback(self, sample, folder, ena_files, size):
+        """Fetches paired ENA .fastq.gz files under download semaphore with retry + live progress (bypasses fastq-dump)."""
+        expected_b = sum(int(sz or 0) for _, _, sz in ena_files) or int(size * 1e9)
+
+        async def dl_ticker():
+            while True:
+                await asyncio.sleep(2.0)
+                done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                if denom > 0:
+                    pct = round(min(99.9, 100.0 * done_b / denom), 1)
+                    self.stage(sample.name, "reading", note=f"ENA fallback {done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
+                    self._set_job_pct(sample.name, "download", pct)
+
+        for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
+            try:
+                async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
+                    self.stage(sample.name, "reading", note=f"ENA fallback 0.0/{expected_b / 1e9:.1f} GB", pct=0.0)
+                    ticker = asyncio.create_task(dl_ticker())
+                    try:
+                        return await fetch.fetch_run(sample.accession, folder, files=ena_files)
+                    finally:
+                        ticker.cancel()
+            except Exception as error:
+                if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
+                    raise
+                wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
+                print(f"  {sample.name}: transient ENA fallback error ({failure_text(error)[:160]}); "
+                      f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
+                      file=sys.stderr, flush=True)
+                self.stage(sample.name, "waiting", note=f"retrying ENA fallback ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
+                await asyncio.sleep(wait_s)
+
     async def read_and_scan(self, index, sample, donor, recipient, scratch, key):
         """Fetches the reads when it is the sample's turn and there is room, scans them, archives if asked, and deletes them."""
         name = sample.name
@@ -888,11 +930,12 @@ class Run:
             found = None
             scan_attempt = 0
             sra_redownloaded = False
+            ena_fallback = False
             while True:
                 scan_attempt += 1
                 mates = raw_source
-                self.stage(name, "scanning")
-                feed, ticker, retry_wait, need_redownload = None, None, None, False
+                self.stage(name, "waiting", note="waiting for scan slot")
+                feed, ticker, retry_wait, need_redownload, need_ena = None, None, None, False, None
                 try:
                     if isinstance(mates, fetch.Streamed):
                         feed = await stream.Feed.open(mates.sra, stream.slices_folder(self.settings.work))
@@ -906,16 +949,35 @@ class Run:
                                 self.stage(name, "scanning", note=prog, **({"pct": pct} if pct is not None else {}))
                                 self._set_job_pct(name, "scan", pct)
                         ticker = asyncio.create_task(report())
-                    found = await scan(name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed,
-                                       donor_bases=self.donor_bases, gate_sem=self.gate_sem, mm2_index=mm2_index)
+                    found = await scan(
+                        name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed,
+                        donor_bases=self.donor_bases, gate_sem=self.gate_sem, mm2_index=mm2_index,
+                        on_start=lambda: self.stage(name, "scanning"),
+                    )
                     break
                 except Exception as error:
-                    if isinstance(raw_source, fetch.Streamed) and not sra_redownloaded and _is_corrupt_sra_error(error):
-                        sra_redownloaded = True
-                        need_redownload = True
-                        print(f"  {name}: corrupt .sra mid-stream ({failure_text(error)[:160]}); "
-                              f"deleting .sra and redownloading once",
-                              file=sys.stderr, flush=True)
+                    if isinstance(raw_source, fetch.Streamed) and _is_sra_stream_crash(error):
+                        ena_files = None
+                        if not ena_fallback and sample.accession:
+                            try:
+                                ena_files = await fetch.file_report(sample.accession)
+                            except Exception:
+                                ena_files = None
+                        if ena_files:
+                            ena_fallback = True
+                            need_ena = ena_files
+                            print(f"  {name}: fastq-dump crashed mid-stream ({failure_text(error)[:160]}); "
+                                  f"falling back to ENA paired FASTQ ({len(ena_files)} files)",
+                                  file=sys.stderr, flush=True)
+                        elif not sra_redownloaded:
+                            sra_redownloaded = True
+                            need_redownload = True
+                            print(f"  {name}: corrupt .sra mid-stream ({failure_text(error)[:160]}); "
+                                  f"deleting .sra and redownloading once",
+                                  file=sys.stderr, flush=True)
+                        else:
+                            self.delete_reads(sample, scratch)
+                            raise
                     elif scan_attempt < SCAN_RETRY_ATTEMPTS and _is_transient_scan_error(error):
                         retry_wait = SCAN_RETRY_WAIT_S * scan_attempt
                         print(f"  {name}: transient scan error ({failure_text(error)[:160]}); "
@@ -929,7 +991,15 @@ class Run:
                         ticker.cancel()
                     if feed:
                         feed.close()
-                if need_redownload:
+                if need_ena is not None:
+                    shutil.rmtree(scratch / "scan", ignore_errors=True)
+                    raw_source.sra.unlink(missing_ok=True)
+                    Path(f"{raw_source.sra}.aria2").unlink(missing_ok=True)
+                    folder = self.reads_folder(sample, scratch)
+                    self.stage(name, "waiting", note="falling back to ENA FASTQ")
+                    raw_source = await self._download_ena_fallback(sample, folder, need_ena, size)
+                    scan_attempt = max(0, scan_attempt - 1)
+                elif need_redownload:
                     shutil.rmtree(scratch / "scan", ignore_errors=True)
                     raw_source.sra.unlink(missing_ok=True)
                     Path(f"{raw_source.sra}.aria2").unlink(missing_ok=True)
@@ -1075,24 +1145,49 @@ class Run:
                 lr_most = max(lr_least, min(14, max(4, settings.threads // 2)))
                 lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
                 t0 = time.monotonic()
-                async with self.archive_sem, self.budget.reserve("longread", name, least=lr_least, most=lr_most, memory_gb=lr_mem) as threads:
-                    async with self._mm2_lock:
-                        await asyncio.to_thread(longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
-                    self.stage(name, "aligning", note=f"minimap2 ({sample.modality})")
-                    await asyncio.to_thread(
-                        longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
-                        platform=sample.modality, threads=threads, sort_mem="256M",
-                    )
-                    self.stage(name, "evidence", note="single-molecule + 5mC + MMseqs2")
-                    cpg_map = longread.load_cpg_islands(str(cpg_path)) if cpg_path.exists() else None
-                    out = await asyncio.to_thread(
-                        longread.call_insertions_from_bam, tmp_bam,
-                        platform=sample.modality, cpg_islands=cpg_map,
-                        sample=name, mmseqs_db=mmseqs_path, threads=threads,
-                    )
-                    if settings.archive_dir and out.get("regions"):
-                        roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
-                        await asyncio.to_thread(longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
+                ena_lr_fallback = False
+                while True:
+                    try:
+                        async with self.archive_sem, self.budget.reserve("longread", name, least=lr_least, most=lr_most, memory_gb=lr_mem) as threads:
+                            async with self._mm2_lock:
+                                await asyncio.to_thread(longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
+                            self.stage(name, "aligning", note=f"minimap2 ({sample.modality})")
+                            await asyncio.to_thread(
+                                longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
+                                platform=sample.modality, threads=threads, sort_mem="256M",
+                            )
+                            self.stage(name, "evidence", note="single-molecule + 5mC + MMseqs2")
+                            cpg_map = longread.load_cpg_islands(str(cpg_path)) if cpg_path.exists() else None
+                            out = await asyncio.to_thread(
+                                longread.call_insertions_from_bam, tmp_bam,
+                                platform=sample.modality, cpg_islands=cpg_map,
+                                sample=name, mmseqs_db=mmseqs_path, threads=threads,
+                            )
+                            if settings.archive_dir and out.get("regions"):
+                                roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
+                                await asyncio.to_thread(longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
+                        break
+                    except Exception as error:
+                        if not ena_lr_fallback and sample.accession and Path(raw_path).suffix.lower() == ".sra":
+                            try:
+                                ena_files = await fetch.file_report_any(sample.accession)
+                            except Exception:
+                                ena_files = None
+                            if ena_files:
+                                ena_lr_fallback = True
+                                url, md5, fsize = ena_files[0]
+                                print(f"  {name}: long-read .sra align failed ({failure_text(error)[:160]}); "
+                                      f"falling back to ENA {Path(url).name}",
+                                      file=sys.stderr, flush=True)
+                                Path(raw_path).unlink(missing_ok=True)
+                                Path(f"{raw_path}.aria2").unlink(missing_ok=True)
+                                shutil.rmtree(tmp_dir, ignore_errors=True)
+                                tmp_dir.mkdir(parents=True, exist_ok=True)
+                                self.stage(name, "reading", note=f"ENA fallback {Path(url).name}")
+                                async with self.downloads, self.budget.track("download", name, gb=round(size, 2)):
+                                    raw_path = await fetch.fetch_file(url, md5, fsize, folder, 4)
+                                continue
+                        raise
                 elapsed = round(time.monotonic() - t0, 2)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)

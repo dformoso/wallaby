@@ -47,7 +47,7 @@ DAEMON_SPECS: dict[str, dict[str, Any]] = {
         "args": [
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\\keep-going.ps1",
             "-Run", "-Dataset", "lgt_ageing", "-QueueDir", "datasets\\queue_lgt",
-            "-Threads", "32", "-DiskGB", "1000", "-Downloads", "6", "-InFlight", "12",
+            "-Threads", "32", "-DiskGB", "1000", "-Downloads", "6", "-InFlight", "6",
             "-ArchiveMount", "D:\\wallaby_archive", "-ArchiveDir", "/archive", "-StopWhenEmpty",
         ],
     },

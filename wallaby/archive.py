@@ -1463,12 +1463,12 @@ async def archive_sample(
                 pass
 
     try:
-        low_mem = budget.memory_gb <= 24
+        low_mem = budget.memory_gb <= 36
         arch_least = min(max(6, settings.threads // 2), settings.threads)
         arch_most = (
-            max(arch_least, min(24, settings.threads - 6))
+            max(arch_least, min(20, settings.threads - 6))
             if (not low_mem and settings.threads >= 16)
-            else max(arch_least, min(30, settings.threads))
+            else max(arch_least, min(20, settings.threads))
         )
         arch_mem = budget.memory_gb if budget.memory_gb <= 20 else min(16, budget.memory_gb)
         async with budget.reserve(

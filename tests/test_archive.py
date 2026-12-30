@@ -644,12 +644,12 @@ def test_option2c_high_mem_caps_arch_most_to_24_and_leaves_scan_threads(tmp_path
         FakeHighMemBudget(), SimpleNamespace(threads=32), trim=True, floor_gb=0.0, auto_trim=(0, 0),
     ))
     assert summary is not None
-    assert seen["most"] == 24
+    assert seen["most"] == 20
     assert seen["memory_gb"] == 16
     mm2_cmd = seen["commands"][1]
     sort_cmd = seen["commands"][3]
-    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 20
-    assert mm2_cmd[mm2_cmd.index("-K") + 1] == "250M"
+    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 14
+    assert mm2_cmd[mm2_cmd.index("-K") + 1] == "150M"
     assert sort_cmd[sort_cmd.index("-m") + 1] == "256M"
 
 

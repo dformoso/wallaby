@@ -254,18 +254,19 @@ def test_option2b_split_heavy_sem_above_24gb_and_budget_overlap(tmp_path, monkey
         donor_title="d", recipient_title="h", samples=[], donor_seed=0,
     )
 
-    # Low RAM (<= 24 GB): preserve L6-1 single shared heavy_sem
-    r_lo = pipeline.Run(
-        ds, pipeline.Settings(work=tmp_path / "w1", out=tmp_path / "o1", threads=32, memory_gb=24, gate="on"),
-        SimpleNamespace(memory_gb=24), pool=None,
-    )
-    assert r_lo.heavy_sem is not None
-    assert r_lo.gate_sem is r_lo.archive_sem
+    # <= 40 GB (incl. 33 GB under 40 GB WSL2): share single heavy_sem to prevent 35g cgroup thrash
+    for mem in (24, 33, 40):
+        r_lo = pipeline.Run(
+            ds, pipeline.Settings(work=tmp_path / f"w{mem}", out=tmp_path / f"o{mem}", threads=32, memory_gb=mem, gate="on"),
+            SimpleNamespace(memory_gb=mem), pool=None,
+        )
+        assert r_lo.heavy_sem is not None
+        assert r_lo.gate_sem is r_lo.archive_sem
 
-    # High RAM (> 24 GB, e.g. 33 GB under 40 GB WSL2): split gate_sem and archive_sem for 1+1 overlap
+    # High RAM (> 40 GB, e.g. 48 GB): split gate_sem and archive_sem for 1+1 overlap
     r_hi = pipeline.Run(
-        ds, pipeline.Settings(work=tmp_path / "w2", out=tmp_path / "o2", threads=32, memory_gb=33, gate="on"),
-        SimpleNamespace(memory_gb=33), pool=None,
+        ds, pipeline.Settings(work=tmp_path / "w48", out=tmp_path / "o48", threads=32, memory_gb=48, gate="on"),
+        SimpleNamespace(memory_gb=48), pool=None,
     )
     assert r_hi.heavy_sem is None
     assert r_hi.gate_sem is not None and r_hi.archive_sem is not None

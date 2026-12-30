@@ -64,6 +64,21 @@ def gpu_usable():
         return False
 
 
+def _upload_chunked(cp, arr, chunk_elems=8_388_608):
+    """Uploads a uint64 array to GPU VRAM in bounded host chunks (default 64 MiB) to avoid multi-GB pinned RAM retention."""
+    src = np.asarray(arr, dtype=np.uint64)
+    n = src.size
+    dst = cp.empty(n, dtype=cp.uint64)
+    step = max(1, int(chunk_elems))
+    for i in range(0, n, step):
+        part = np.ascontiguousarray(src[i:i + step], dtype=np.uint64)
+        dst[i:i + part.size].set(part)
+    pool = getattr(cp, "get_default_pinned_memory_pool", None)
+    if callable(pool):
+        pool().free_all_blocks()
+    return dst
+
+
 class GpuGate:
     """Resident GPU k-mer matcher sharing the exact Bloom sieve + hash table layout of wallaby.gate."""
 
@@ -79,8 +94,8 @@ class GpuGate:
         self.k_list = self.mod.get_function("list_lines")
         self.k_gate = self.mod.get_function("gate")
         self.k = int(k)
-        self.d_sieve = cupy.asarray(np.ascontiguousarray(sieve, dtype=np.uint64))
-        self.d_table = cupy.asarray(np.ascontiguousarray(table, dtype=np.uint64))
+        self.d_sieve = _upload_chunked(cupy, sieve)
+        self.d_table = _upload_chunked(cupy, table)
         self.place = 64 - int(np.log2(len(sieve)))
         self.shift = 64 - int(np.log2(len(table)))
 

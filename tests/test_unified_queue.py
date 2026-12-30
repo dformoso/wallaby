@@ -173,3 +173,204 @@ def test_process_longread_and_assemble_propagate_summary_and_meth(tmp_path, monk
     assert doc["samples"][0]["longread_summary"]["n_eff_lr"] == 6.4
     assert doc["transfers"][0]["meth"]["cpg_mean"] == 0.12
     assert doc["ageing"]["kpis"]["n_eff_70_hifi"] > 0
+
+
+def test_gpu_gate_upload_chunked_frees_pinned_pool():
+    import numpy as np
+    from wallaby import gpu_gate
+
+    freed = []
+
+    class FakeGpuArr:
+        def __init__(self, n, dtype):
+            self.data = np.empty(n, dtype=dtype)
+
+        def __setitem__(self, sl, _val):
+            raise AssertionError("should use .set() on slice")
+
+        class _Slice:
+            def __init__(self, parent, sl):
+                self.parent = parent
+                self.sl = sl
+
+            def set(self, val):
+                self.parent.data[self.sl] = val
+
+        def __getitem__(self, sl):
+            return self._Slice(self, sl)
+
+    class FakePool:
+        def free_all_blocks(self):
+            freed.append(True)
+
+    class FakeCp:
+        uint64 = np.uint64
+
+        @staticmethod
+        def empty(n, dtype=np.uint64):
+            return FakeGpuArr(n, dtype)
+
+        @staticmethod
+        def get_default_pinned_memory_pool():
+            return FakePool()
+
+    src = np.arange(100, dtype=np.uint64)
+    dst = gpu_gate._upload_chunked(FakeCp, src, chunk_elems=16)
+    assert np.array_equal(dst.data, src)
+    assert freed == [True]
+
+
+def test_heavy_sem_shared_at_33gb_and_sra_crash_detection(tmp_path, monkeypatch):
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">d\n" + "A" * 1000 + "\n", encoding="utf-8")
+    recip = tmp_path / "recip.fa"
+    recip.write_text(">chr1\n" + "C" * 5000 + "\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "gate_usable", lambda: True)
+    ds = Dataset("test_sem", donor, recip, (Sample("S1", accession="SRR1"),))
+    run = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=33, work=tmp_path, out=tmp_path), Budget(32, 33))
+    run.donor_bases = 100_000_000
+    run = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=33, work=tmp_path, out=tmp_path, gate="on"), Budget(32, 33))
+    assert run.heavy_sem is None or run.gate_sem is run.archive_sem
+
+    # Force >40Mb donor check directly
+    monkeypatch.setattr(pipeline, "fasta_lengths", lambda _p: {"d": 120_000_000})
+    run33 = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=33, work=tmp_path, out=tmp_path, gate="on"), Budget(32, 33))
+    assert run33.heavy_sem is not None
+    assert run33.gate_sem is run33.heavy_sem
+    assert run33.archive_sem is run33.heavy_sem
+
+    run48 = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=48, work=tmp_path, out=tmp_path, gate="on"), Budget(32, 48))
+    assert run48.gate_sem is not run48.archive_sem
+
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump.3.4.1 fatal: SIGNAL - Segmentation fault"))
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3"))
+    assert pipeline._is_sra_stream_crash(RuntimeError("failed to resolve column 'READ' idx '4'"))
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed on spots 213,916,060 to 214,293,336"))
+    assert not pipeline._is_sra_stream_crash(RuntimeError("unrelated error"))
+
+
+def test_read_and_scan_falls_back_to_ena_on_segfault(tmp_path, monkeypatch):
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">d\nACGT\n", encoding="utf-8")
+    recip = tmp_path / "recip.fa"
+    recip.write_text(">chr1\nACGT\n", encoding="utf-8")
+    sample = Sample("SRR_SEG", accession="SRR_SEG", modality="clonal")
+    ds = Dataset("test_fb", donor, recip, (sample,))
+    settings = pipeline.Settings(threads=4, memory_gb=8, work=tmp_path / "work", out=tmp_path / "out", reads=tmp_path / "reads", trim=False, gate="off")
+    run = pipeline.Run(ds, settings, Budget(4, 8))
+
+    sra_file = tmp_path / "reads" / "test_fb" / "SRR_SEG" / "SRR_SEG.sra"
+    fq1 = sra_file.parent / "SRR_SEG_1.fastq.gz"
+    fq2 = sra_file.parent / "SRR_SEG_2.fastq.gz"
+    seen_mates = []
+
+    async def fake_size_of(_s):
+        return 1.0
+
+    async def fake_reads(_s, _scr, _sz):
+        sra_file.parent.mkdir(parents=True, exist_ok=True)
+        sra_file.write_bytes(b"bad_sra")
+        return fetch.Streamed(sra_file)
+
+    class FakeFeed:
+        mates = (sra_file.parent / "r1.pipe", sra_file.parent / "r2.pipe")
+
+        @staticmethod
+        async def open(_sra, _dir):
+            return FakeFeed()
+
+        def progress(self):
+            return "1 of 2"
+
+        def close(self):
+            pass
+
+    async def fake_file_report(_acc):
+        return [("https://example.org/1.fastq.gz", "m1", 10), ("https://example.org/2.fastq.gz", "m2", 10)]
+
+    async def fake_ena_fb(_s, _folder, _files, _sz):
+        fq1.write_bytes(b"fq1")
+        fq2.write_bytes(b"fq2")
+        return (fq1, fq2)
+
+    async def fake_scan(name, mates, *a, **kw):
+        seen_mates.append(mates)
+        if len(seen_mates) == 1:
+            raise RuntimeError("the reads of SRR_SEG could not be streamed: fastq-dump.3.4.1 fatal: SIGNAL - Segmentation fault")
+        return tmp_path / "hits.bam", tmp_path / "fastp.json", []
+
+    monkeypatch.setattr(run, "size_of", fake_size_of)
+    monkeypatch.setattr(run, "reads", fake_reads)
+    monkeypatch.setattr(pipeline.stream, "Feed", FakeFeed)
+    monkeypatch.setattr(fetch, "file_report", fake_file_report)
+    monkeypatch.setattr(run, "_download_ena_fallback", fake_ena_fb)
+    monkeypatch.setattr(pipeline, "scan", fake_scan)
+
+    async def _go():
+        recip_obj = SimpleNamespace(prefix=recip, folder=tmp_path / "ridx", ready=asyncio.get_running_loop().create_future())
+        recip_obj.ready.set_result(None)
+        return await run.read_and_scan(0, sample, None, recip_obj, tmp_path / "scratch", "k")
+
+    out = asyncio.run(_go())
+    assert len(seen_mates) == 2
+    assert seen_mates[1] == (fq1, fq2)
+    assert not sra_file.exists()
+    assert out[0] == tmp_path / "hits.bam"
+
+
+def test_process_longread_falls_back_to_ena_on_sra_failure(tmp_path, monkeypatch):
+    from wallaby import longread
+
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">d\nACGT\n", encoding="utf-8")
+    recip = tmp_path / "recip.fa"
+    recip.write_text(">chr1\n" + "A" * 1000 + "\n", encoding="utf-8")
+    sample = Sample("SRR_LRFB", accession="SRR_LRFB", bytes=1_000_000, modality="ont")
+    ds = Dataset("test_lrfb", donor, recip, (sample,))
+    settings = pipeline.Settings(threads=4, memory_gb=8, work=tmp_path / "work", out=tmp_path / "out", reads=tmp_path / "reads")
+    run = pipeline.Run(ds, settings, Budget(4, 8))
+
+    inputs = []
+
+    async def fake_sra_bytes(_a):
+        return 1_000_000
+
+    async def fake_fetch_lr(acc, folder, connections=8):
+        p = Path(folder) / f"{acc}.sra"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"bad_sra")
+        return p
+
+    async def fake_report_any(_a):
+        return [("https://example.org/reads.fastq.gz", "md5", 500)]
+
+    async def fake_fetch_file(_u, _m, _sz, folder, _c):
+        p = Path(folder) / "reads.fastq.gz"
+        p.write_bytes(b"good_fq")
+        return p
+
+    def fake_align(inp, ref, out_bam, platform="ont", threads=4, sort_mem="256M"):
+        inputs.append(Path(inp).name)
+        if Path(inp).suffix == ".sra":
+            raise RuntimeError("Long-read alignment pipeline failed (codes 1, 0, 0)")
+        Path(out_bam).write_bytes(b"bam")
+
+    monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
+    monkeypatch.setattr(fetch, "fetch_longread", fake_fetch_lr)
+    monkeypatch.setattr(fetch, "file_report_any", fake_report_any)
+    monkeypatch.setattr(fetch, "fetch_file", fake_fetch_file)
+    monkeypatch.setattr(longread, "ensure_minimap2_index", lambda ref, platform="ont", threads=4: str(ref))
+    monkeypatch.setattr(longread, "align_long_reads", fake_align)
+    monkeypatch.setattr(longread, "call_insertions_from_bam", lambda *a, **kw: {
+        "calls": [], "regions": [], "standalone_loci": [],
+        "summary": {"platform": "ont", "n_q20_reads": 100, "total_q20_bp": 500000, "n_eff_lr": 0.0, "mean_q20_read_len": 5000.0},
+    })
+
+    async def _go():
+        recip_obj = SimpleNamespace(prefix=recip, folder=tmp_path / "ridx", ready=asyncio.get_running_loop().create_future())
+        recip_obj.ready.set_result(None)
+        return await run.process_longread(0, sample, recip_obj, tmp_path / "scratch")
+
+    res = asyncio.run(_go())
+    assert inputs == ["SRR_LRFB.sra", "reads.fastq.gz"]
+    assert res["quality"]["sequenced"] == 100
