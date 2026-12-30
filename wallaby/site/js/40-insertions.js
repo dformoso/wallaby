@@ -89,7 +89,7 @@ function insertionColumns(fixed = {}) {
           const bs = studyBucketsOf(t), ns = bs.filter(b => b.study).length || 1;
           return [`${plural(v.nsamples, "sample")} across ${plural(ns, "study", "studies")}`, ...capL(bs, 10, b => `${b.study || "No study"} (${b.samples.length}): ${b.samples.slice(0, 4).map(sDx).join(", ")}${b.samples.length > 4 ? `, +${b.samples.length - 4}` : ""}`)];
         }) : null;
-        const meta = [sn && sampleGroupTag(BY_SAMPLE.get(sn), { quietNormal: true }), sn && sampleModalityTag(sn), sn && sampleContextTag(sn), more, !showSt && st >= 2 && tipOn(h("small.stag", `${st} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean)))].filter(Boolean);
+        const meta = [sn && sampleGroupTag(BY_SAMPLE.get(sn), { quietNormal: true }), sn && sampleModalityTag(sn), more, !showSt && st >= 2 && tipOn(h("small.stag", `${st} studies`), () => unique(v.samples.map(s => BY_SAMPLE.get(s)?.study).filter(Boolean)))].filter(Boolean);
         return [top, meta.length ? h("div.s-meta", meta) : null].filter(Boolean);
       }, value: ({ v }) => (v.nsamples > 1 ? pad(v.nsamples) : v.samples[0] ?? "") },
     ...(showSt ? [{ key: "study", label: "Study", tip: ["BioProject / study", "Color-coded per study; ×N = multiple samples from one study"], render: t => {

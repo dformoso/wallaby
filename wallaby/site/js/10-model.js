@@ -323,7 +323,7 @@ function sampleGroupTag(s, { quietNormal = false } = {}) {
 }
 // Orthogonal modality & barrier/tissue/infection context (keeps the 5 MECE SAMPLE_GROUPS intact)
 const MOD_INFO = { bulk: ["Bulk WGS", "muted", "Standard bulk short-read WGS"], clonal: ["Clonal", "ctx-clonal", "Natural clonal expansion / organoid / crypt"], hifi: ["HiFi", "info", "PacBio HiFi long-read WGS"], ont: ["ONT", "ctx-ont", "Oxford Nanopore R10.4.1 WGS"], wga: ["WGA", "warn", "MDA/PTA/MALBAC amplified (chimera & dropout risk)"] };
-const CTX_RE = [["intracellular", "Intracellular", "ctx-infect", /\b(?:chlamydia|salmonella|mycobacterium|tuberculosis|rickettsia|coxiella|legionella|listeria|intracellular)\b/i], ["mucosal", "Mucosal", "ctx-mucosal", /\b(?:colon|colorectal|rectum|gastric|stomach|pylori|ibd|crohn|ulcerative colitis|cf\b|cystic fibrosis|airway|bronch|mucosal)\b/i], ["oral", "Oral", "ctx-mucosal", /\b(?:saliva|buccal|oral|periodont|gingiv|plaque)\b/i], ["inflamed", "Inflamed", "ctx-mucosal", /\b(?:inflam|colitis|gastritis|ulcer)\b/i]];
+const CTX_RE = [["intracellular", /\b(?:chlamydia|salmonella|mycobacterium|tuberculosis|rickettsia|coxiella|legionella|listeria|intracellular)\b/i], ["mucosal", /\b(?:colon|colorectal|rectum|gastric|stomach|pylori|ibd|crohn|ulcerative colitis|cf\b|cystic fibrosis|airway|bronch|mucosal)\b/i], ["oral", /\b(?:saliva|buccal|oral|periodont|gingiv|plaque)\b/i], ["inflamed", /\b(?:inflam|colitis|gastritis|ulcer)\b/i]];
 function sampleModality(s) {
   if (!s) return "";
   if (s.wga) return "wga";
@@ -348,11 +348,7 @@ function sampleContext(s) {
   const explicit = String(s.tissue_context ?? "").toLowerCase();
   if (CTX_RE.some(([k]) => k === explicit)) return explicit;
   const blob = `${s.tissue ?? ""} ${s.disease ?? ""} ${s.infection ?? ""} ${s.sample_title ?? ""}`;
-  return CTX_RE.find(([,,, re]) => re.test(blob))?.[0] ?? "";
-}
-function sampleContextTag(s) {
-  const rec = typeof s === "string" ? BY_SAMPLE.get(s) : s, k = sampleContext(rec), hit = CTX_RE.find(([id]) => id === k);
-  return hit ? tipOn(h("small", { class: `dtag ${hit[2]}`, tabindex: "0" }, hit[1]), `Barrier / infection context: ${hit[1]}`) : null;
+  return CTX_RE.find(([, re]) => re.test(blob))?.[0] ?? "";
 }
 const CORE_MODS = ["bulk", "clonal", "hifi", "ont"];
 const MOD_ORDER = ["bulk", "clonal", "hifi", "ont", "wga"], MOD_LABEL = Object.fromEntries(MOD_ORDER.map(k => [k, MOD_INFO[k][0]])), MOD_TIPS = Object.fromEntries(MOD_ORDER.map(k => [k, MOD_INFO[k][2]]));
@@ -743,7 +739,6 @@ function sampleDonorFacts(sample, { showMod = true } = {}) {
     sample.disease ? `Disease: ${sample.disease}` : "",
     arm ? `Arm: ${arm}` : "",
     showMod && sampleModality(sample) ? `Modality: ${MOD_INFO[sampleModality(sample)][0]}` : "",
-    sampleContext(sample) ? `Context: ${sampleContext(sample)}` : "",
     sample.ethnicity ? `Ancestry: ${sample.ethnicity}` : "",
   ].filter(Boolean).join(" · ");
 }

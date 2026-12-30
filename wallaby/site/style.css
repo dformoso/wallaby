@@ -628,8 +628,6 @@ td .dtag { white-space: nowrap; }
 .dtag.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .dtag.muted { background: var(--tint-2); color: var(--ink-3); }
 .dtag.info { background: color-mix(in srgb, var(--human) 16%, transparent); color: light-dark(color-mix(in srgb,var(--human) 78%,#000),color-mix(in srgb,var(--human) 72%,#fff)); }
-.dtag.ctx-mucosal { background: color-mix(in srgb, var(--donor) 16%, transparent); color: light-dark(color-mix(in srgb,var(--donor) 62%,#000),var(--donor)); }
-.dtag.ctx-infect { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
 .dtag.ctx-clonal { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .dtag.ctx-ont { background: color-mix(in srgb, var(--k-shared) 16%, transparent); color: light-dark(color-mix(in srgb, var(--k-shared) 82%, #000), color-mix(in srgb, var(--k-shared) 80%, #fff)); }
 .d-tags { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 4px; vertical-align: middle; }
