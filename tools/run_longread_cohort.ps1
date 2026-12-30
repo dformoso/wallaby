@@ -95,9 +95,8 @@ for b in blocks:
     url = ("https://" + chosen) if chosen and not chosen.startswith("http") else chosen
     st_s = st[1] if st else ""
     is_bam = bool(bams)
-    # Priority: HBV positive controls FIRST (SRR24181842/SRR24181843), then HiFi, then native-BAM ONT, then other ONT
-    mod_s = (mod[1] if mod else "ont").lower()
-    prio = 0 if st_s == "PRJNA956059" else (1 if mod_s == "hifi" else (2 if is_bam else 3))
+    # Priority: HBV positive controls FIRST (SRR24181842/SRR24181843), then preserve interleaved manifest order
+    prio = 0 if st_s == "PRJNA956059" else 1
     items.append({
         "accession": acc[1],
         "study": st_s,
@@ -106,8 +105,9 @@ for b in blocks:
         "source_kind": "bam" if is_bam else "fastq",
         "url": url,
         "prio": prio,
+        "idx": len(items),
     })
-items.sort(key=lambda x: (x["prio"], x["bytes"], x["accession"]))
+items.sort(key=lambda x: (x["prio"], x["idx"]))
 print(json.dumps(items))
 '@
 $runs = ($parsePy | python3.14 - (Join-Path $repo $Manifest)) | ConvertFrom-Json

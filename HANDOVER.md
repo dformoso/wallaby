@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE post-reboot** at `2026-12-30 ~13:09 (UTC+11)` · **Branch:** `rewrite-2026-12` (Loop 5 `L5-1`..`L5-14` + `U9` committed locally; `master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE post-reboot** at `2026-12-30 ~13:34 (UTC+11)` · **Branch:** `rewrite-2026-12` (Loop 5 `4eb90c0` + Waves 4+ rebalancing committed locally; `master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -26,7 +26,10 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Long-read cohort (`tools/run_longread_cohort.ps1 -NightOnly`):** Downloads **only** during `22:00–07:00`, pauses cleanly at `07:00`, and retains partial `.sra` files in `/work/longread_tmp/<acc>/` inside Docker volume `wallaby_scratch` to resume at `22:00`.
 
 ### Cohort target & archive policy
-- **Active study: `lgt_ageing` (clean-slate restart from legacy `transposon_hgt_300`):** Phase 1 **`667` WGS** (`12` Wave 0 viral baselines FIRST + `SRR592257` `PRJNA170908` HIV-1 baseline at top of Wave 2 [order `#43`, `datasets/queue_lgt/lgt_002.toml`] + `654` interleaved clonal/bulk WGS across `22` waves in `datasets/queue_lgt/`), Phase 2 **`646` WGS** queued ready in `datasets/queue_lgt_phase2/`, and Phase 1 Long-read **`115` runs** (`SRR24181842`/`SRR24181843` HBV FIRST, then `76` HiFi + `37` ONT) in `datasets/addons/lgt_longread_phase1.toml`.
+- **Active study: `lgt_ageing` (clean-slate restart from legacy `transposon_hgt_300`):** Unified **`842`-row** ordered plan (`datasets/lgt_ageing_plan.json`, backup in `outputs/backups/cohort_before_rebalance_20261230/`):
+  - **Waves 0–3 (`103` preserved runs):** `12` Wave 0 viral baselines FIRST + `SRR592257` HIV-1 baseline (`#43`) + Waves 1–3 currently running in `datasets/lgt_ageing.toml`.
+  - **Waves 4–22 (`564` rebalanced short-read WGS in `datasets/queue_lgt/lgt_004..022.toml`, rebuilt via `tools/rebalance_lgt_waves.py`):** **Every wave `~40%` Clonal (`226`: `113` normal `PRJNA1206464` + `113` `post_chemo`-tagged `PRJNA1058953`) + `~60%` Aged/Barrier Primary Bulk WGS (`338`: `95` mucosal, `83` oral, `66` `80+`, `127` `60–79`, `250` `40–59`, `69` `20–39`, `52` `0–19`, `0` unaged!)** across `13` BioProjects (`PRJNA788492`, `PRJNA799597`, `PRJNA681391`, `PRJNA1053897`, `PRJNA521672`, `PRJNA984762`, `PRJNA985804`, `PRJNA1116808`, `PRJNA284338`, `PRJNA630677`, `PRJNA1173221`). Evicted `258` unaged runs (`240` `PRJEB15299` + `18` `PRJNA1129131`) to `datasets/queue_lgt_phase2/lgt_p2_evicted_unaged.toml`.
+  - **Long-read Waves `LR-0..LR-9` (`175` interleaved runs `>= 5 GB` in `datasets/addons/lgt_longread_phase1.toml`, unified into `lgt_ageing_plan.json`):** `2` HBV controls (`SRR24181842`/`SRR24181843`) FIRST, then **`73` PacBio HiFi + `100` ONT PromethION** (`PRJNA1108179`, `PRJNA1069647`, `PRJNA1233893`, `PRJNA636606` [`40` aged `76–92`], `PRJNA1480032` [`30` primary blood], `PRJNA1083482`, `PRJNA1376494`; `48` `60–79`, `42` `80+`, `0` unaged outside controls). `tools/run_longread_cohort.ps1` preserves interleaved manifest order after `PRJNA956059`.
 - **Profile B conservative archiving:** Keep non-reference, discordant, soft-clipped, and unmapped pairs as `.wra.cram` + `.wra.json` + 1-kb `uint16` `.wra.depth.gz` coverage tracks on `D:\wallaby_archive` so offline re-screening and local-depth clonality checks work without re-downloading. Delete raw `.sra` files immediately after scanning.
 
 ### Shell, Python & Docker

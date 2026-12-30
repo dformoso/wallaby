@@ -149,9 +149,9 @@ function viewSamples(route) {
   const bars = [statusBar, sampleGroupChips(filter, at, "samples"), ageChips(filter, at, "samples"), modChips(filter, at, "samples"), ctxChips(filter, at, "samples")].filter(Boolean);
   root.append(h("div.filters", ...bars));
   if (hasOrder || hasWave) {
-    const lr = addonsOf()?.longread;
-    const lrTxt = lr?.target ? `Separate long-read cohort (${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT, ${number(lr.done ?? 0)}/${number(lr.target)} done)` : "HiFi & ONT long-read runs track separately";
-    root.append(h("p.small.muted.order-note", "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lrTxt, " on the ", h("a", { href: address("run") }, "Run tab →")));
+    const lr = addonsOf()?.longread, hasLr = SAMPLES.some(s => ["hifi", "ont"].includes(SAMPLE_MOD.get(s.name)));
+    const lrTxt = lr?.target ? `${hasLr ? "Long-read lane" : "Separate long-read cohort"} (${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT, ${number(lr.done ?? 0)}/${number(lr.target)} done)` : (hasLr ? "HiFi & ONT long-read lane runs in parallel" : "HiFi & ONT long-read runs track separately");
+    root.append(h("p.small.muted.order-note", hasLr ? "Short-read WGS (Wave 0–22) + interleaved HiFi/ONT (Wave LR-0+). " : "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lrTxt, " on the ", h("a", { href: address("run") }, "Run tab →")));
   }
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);

@@ -5759,6 +5759,19 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.setLiveAddons({ longread: { hifi: 55, ont: 60, done: 3, target: 115 } });
     const sWithLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
     assert.ok(sWithLr.includes("55 HiFi · 60 ONT, 3/115 done") && sWithLr.includes("Run tab →"), `U9d liveAddons note: ${sWithLr}`);
+    // Unified long-read rows inside #/samples show the parallel-lane wording
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { tier_schema: 6, annotated: true, finished: false },
+      donor: { name: "screen_v5", length: 5000, genes: [], contigs },
+      samples: [
+        { name: "SRR31908007", stage: "scanning", modality: "clonal", order: 1, wave: "Wave 3" },
+        { name: "SRR24181842", stage: "queued", modality: "ont", order: 2, wave: "Wave LR-0" },
+      ],
+    });
+    l1.setLiveAddons({ longread: { hifi: 79, ont: 100, done: 1, target: 179 } });
+    const sUnifiedLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(sUnifiedLr.includes("Wave LR-0+") && sUnifiedLr.includes("Long-read lane (79 HiFi · 100 ONT, 1/179 done)"), `Unified LR note: ${sUnifiedLr}`);
     // U9d: pollAddons refreshes #/samples when longread signature changes
     const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
     assert.ok(appSrc.includes('route.name === "samples" && sig !== prevLr'), "U9d: pollAddons triggers renderSoon() on #/samples longread change");

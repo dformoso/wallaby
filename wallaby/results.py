@@ -466,7 +466,7 @@ def _apply_cohort_plan(samples, cohort_plan, failures=None):
     next_order = len(out) + 1
     for each in samples:
         name = each.get("name")
-        if name and name not in seen:
+        if name and name not in seen and each.get("stage") != "queued":
             row = by_name[name]
             row.setdefault("order", next_order)
             next_order += 1

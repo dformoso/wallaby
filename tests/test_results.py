@@ -856,3 +856,25 @@ def test_l4_4_and_u8_keep_reads_atomic_io_fetch_and_source_of(tmp_path, monkeypa
     assert pipeline._is_corrupt_sra_error(RuntimeError("fastq-dump failed to resolve column 'READ' idx '4'")) is True
     assert pipeline._is_corrupt_sra_error(RuntimeError("fastq-dump exit code 3")) is True
 
+
+def test_apply_cohort_plan_drops_stale_queued_rows():
+    from wallaby.results import _apply_cohort_plan
+
+    existing = [
+        {"name": "S_DONE", "stage": "done", "order": 1, "wave": "Wave 0"},
+        {"name": "S_ACTIVE", "stage": "reading", "order": 2, "wave": "Wave 1"},
+        {"name": "S_FAILED", "stage": "failed", "order": 3, "wave": "Wave 1"},
+        {"name": "S_STALE_Q", "stage": "queued", "order": 4, "wave": "Wave 4"},
+    ]
+    new_plan = [
+        {"name": "S_DONE", "order": 1, "wave": "Wave 0", "modality": "bulk"},
+        {"name": "S_NEW", "order": 2, "wave": "Wave 4", "modality": "clonal"},
+        {"name": "S_LR", "order": 3, "wave": "Wave LR-1", "modality": "hifi"},
+    ]
+    merged = _apply_cohort_plan(existing, new_plan)
+    names = {r["name"] for r in merged}
+    assert "S_DONE" in names and "S_ACTIVE" in names and "S_FAILED" in names
+    assert "S_NEW" in names and "S_LR" in names
+    assert "S_STALE_Q" not in names
+
+
