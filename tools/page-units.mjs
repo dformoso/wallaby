@@ -2699,7 +2699,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     domContext.document.createElement = tag => { const n = prevCreate2(tag); if (tag === "canvas") n.getContext = () => ({ scale() {}, fillRect() {}, fillText() {} }); return n; };
     try {
       const rText = dom.viewRun().node.textContent;
-      assert.ok(rText.includes("Long-read & offline add-ons") && rText.includes("2 / 50") && rText.includes("4 files"), `run add-ons panel missing: ${rText.slice(0, 400)}`);
+      assert.ok(rText.includes("Saved archives & offline screening") && rText.includes("4 files"), `run add-ons panel missing: ${rText.slice(0, 400)}`);
       dom.setLiveAddons({ longread: { target: 50, hifi: 13, ont: 37, done: 5, roi_bams: 2, running: true, note: "SRR2: 18 MiB/s" }, archive: { crams: 6, cram_gb: 14.2, disk_total_gb: 3844, watcher_running: true, sentinel: 6, denovo: 6, mmseqs: 6, rescan_v4: 6, screened: 6 }, enriched: { ready: true, updated: "2026-12-27T06:05:00+11:00" } });
       assert.equal(dom.updateRunAddons(), true);
     } finally {
@@ -5750,32 +5750,20 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(dpb && dpb.textContent.includes("modality & stage") && dpb.textContent.includes("42%"), "U9c datasetProgressBlock shows modality hint & 42%");
     l1.setLiveAddons(null);
     const sNoLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
-    assert.ok(sNoLr.includes("Short-read WGS order:") && sNoLr.includes("HiFi & ONT long-read runs track separately") && sNoLr.includes("Run tab →"), `U9d fallback note: ${sNoLr}`);
-    // U9d: liveAddons=null must fall back to META.addons.longread when present
+    assert.ok(sNoLr.includes("Short-read WGS order:") && sNoLr.includes("Run tab →"), `U9d fallback note: ${sNoLr}`);
+    // Unified long-read rows inside #/samples show the single unified queue wording
     l1.adopt({
       ...documentOf(NEW_LEGEND, []),
-      meta: { tier_schema: 6, annotated: true, finished: false, addons: { longread: { hifi: 70, ont: 45, done: 2, target: 115 } } },
-      donor: { name: "screen_v5", length: 5000, genes: [], contigs },
-      samples: [{ name: "SRR31908007", stage: "scanning", modality: "clonal", order: 1 }],
-    });
-    const sMetaLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
-    assert.ok(sMetaLr.includes("70 HiFi · 45 ONT, 2/115 done"), `U9d META.addons fallback when liveAddons=null: ${sMetaLr}`);
-    l1.setLiveAddons({ longread: { hifi: 55, ont: 60, done: 3, target: 115 } });
-    const sWithLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
-    assert.ok(sWithLr.includes("55 HiFi · 60 ONT, 3/115 done") && sWithLr.includes("Run tab →"), `U9d liveAddons note: ${sWithLr}`);
-    // Unified long-read rows inside #/samples show the parallel-lane wording
-    l1.adopt({
-      ...documentOf(NEW_LEGEND, []),
-      meta: { tier_schema: 6, annotated: true, finished: false },
+      meta: { tier_schema: 6, annotated: true, finished: false, cohort_target: 837 },
       donor: { name: "screen_v5", length: 5000, genes: [], contigs },
       samples: [
         { name: "SRR31908007", stage: "scanning", modality: "clonal", order: 1, wave: "Wave 3" },
-        { name: "SRR24181842", stage: "queued", modality: "ont", order: 2, wave: "Wave LR-0" },
+        { name: "SRR24181842", stage: "queued", modality: "ont", order: 2, wave: "Wave 5" },
       ],
     });
-    l1.setLiveAddons({ longread: { hifi: 79, ont: 100, done: 1, target: 179 } });
+    l1.setLiveAddons({ longread: { hifi: 76, ont: 94, done: 1, target: 170, roi_bams: 3, unified: true } });
     const sUnifiedLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
-    assert.ok(sUnifiedLr.includes("Wave LR-0+") && sUnifiedLr.includes("Long-read lane (79 HiFi · 100 ONT, 1/179 done)"), `Unified LR note: ${sUnifiedLr}`);
+    assert.ok(sUnifiedLr.includes("Unified queue order:") && sUnifiedLr.includes("interleaved HiFi, clonal") && sUnifiedLr.includes("3 target-locus BAMs"), `Unified LR note: ${sUnifiedLr}`);
     // U9d: pollAddons refreshes #/samples when longread signature changes
     const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
     assert.ok(appSrc.includes('route.name === "samples" && sig !== prevLr'), "U9d: pollAddons triggers renderSoon() on #/samples longread change");
@@ -5811,11 +5799,11 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(progLinks[1].attrs.href, "#/sample/ACT_SCAN", "L6-5: active scanning sorts second");
     assert.equal(progLinks[2].attrs.href, "#/sample/ACT_FAIL", "L6-5: failed sorts ahead of done");
 
-    // L6-6: isLrSample splits denominators & cohortPaceBlock scopes ETA to SR batch (29 SR, not 31 incl. LR)
+    // Unified queue: isLrSample still classifies modalities & cohortPaceBlock tracks unified cohort progress
     assert.equal(l1.isLrSample(manySamples[0]), false);
     assert.equal(l1.isLrSample(manySamples[29]), true);
     const pace6 = l1.cohortPaceBlock({ seconds: 3600 }, []);
-    assert.ok(pace6.textContent.includes("Short-read progress") && pace6.textContent.includes("26 / 667 WGS") && pace6.textContent.includes("2 left") && pace6.textContent.includes("Cohort ETA (/667)"), `L6-6 cohortPaceBlock: ${pace6.textContent}`);
+    assert.ok(pace6.textContent.includes("Cohort progress") && pace6.textContent.includes("26 / 667 WGS") && pace6.textContent.includes("2 left") && pace6.textContent.includes("Cohort ETA (/667)"), `L6-6 cohortPaceBlock: ${pace6.textContent}`);
 
     // L6-9 + L6-12: post-chemo arm & "24 years" stripped in liveJobTipLines; sampleDonorFacts shows Arm: post-chemo
     const cheTip = [...l1.liveJobTipLines("ACT_CALL", "Calling")];
@@ -5844,7 +5832,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
 
     // L6-13 + L7-11: out_enriched snapshot distinction on datasetLine & addonsBlock (../out/ gated on http + /out_enriched/)
     const dlTxt = l1.datasetLine().textContent;
-    assert.ok(dlTxt.includes("(offline add-on pass)") && !dlTxt.includes("Enriched") && dlTxt.includes("26 / 667 short-read WGS"), `L6-6/L6-13 datasetLine: ${dlTxt}`);
+    assert.ok(dlTxt.includes("(offline add-on pass)") && !dlTxt.includes("Enriched") && dlTxt.includes("26 / 667 samples (29 short-read · 2 HiFi/ONT)"), `L6-6/L6-13 datasetLine: ${dlTxt}`);
     const adMock = { longread: { target: 175, hifi: 73, ont: 100, done: 0 }, archive: { crams: 18, cram_gb: 12, screened: 18 }, enriched: { ready: true } };
     l1.setLoc("file:", "/C:/wallaby/outputs/lgt_ageing/out_enriched/index.html");
     const abFile = l1.addonsBlock(adMock);

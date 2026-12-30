@@ -1080,6 +1080,14 @@ def assemble(found):
         if point:
             transfer["breakpoint_genes"] = point.get("genes", "")
         transfer["gene_models"] = found.genes.models(transfer["chr"], transfer["start"], transfer["stop"]) if found.genes else []
+        if "meth" not in transfer:
+            m_src = next((m for m in members if m.get("meth")), None)
+            if m_src:
+                transfer["meth"] = dict(m_src["meth"])
+        if members and not members[0].get("long_reads"):
+            lr_src = next((m for m in members if m.get("long_reads")), None)
+            if lr_src:
+                members[0]["long_reads"] = list(lr_src["long_reads"])[:10]
     labels = {each["name"]: each["label"] for each in contigs}
     contig_genes = {}
     for g in donor_genes or []:
@@ -1133,6 +1141,8 @@ def assemble(found):
                 donor_depth=done.get("donor_depth"), alone=done["totals"].get("alone"), insertions=[each["id"] for each in insertions[name]],
                 tiers={str(tier): own_tiers[name].count(tier) for tier in LABELS},
             )
+            if done.get("longread_summary"):
+                entry["longread_summary"] = done["longread_summary"]
         samples.append(entry)
     samples = _apply_cohort_plan(samples, getattr(found, "cohort_plan", None), found.failures)
     chromosomes = [(name, length) for name, length in found.chromosomes

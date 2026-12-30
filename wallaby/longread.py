@@ -184,12 +184,12 @@ def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
     return None, mm_cmd
 
 
-def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads=8):
+def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads=8, sort_mem="256M"):
     """Aligns HiFi or ONT reads to `recipient_ref` while preserving `MM`/`ML`/`dx`, coordinate-sorted & indexed."""
     target_ref = ensure_minimap2_index(recipient_ref, platform=platform, threads=threads)
     fq_cmd, mm_cmd = build_align_cmd(input_path, target_ref, platform=platform, threads=threads)
     out_bam = str(out_bam)
-    sort_cmd = ["samtools", "sort", "-@", str(max(1, min(4, threads))), "-m", "384M", "-T", f"{out_bam}.tmp", "-o", out_bam, "-"]
+    sort_cmd = ["samtools", "sort", "-@", str(max(1, min(4, threads))), "-m", str(sort_mem), "-T", f"{out_bam}.tmp", "-o", out_bam, "-"]
     if fq_cmd is not None:
         p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE)
         p2 = subprocess.Popen(mm_cmd, stdin=p1.stdout, stdout=subprocess.PIPE)
@@ -842,6 +842,8 @@ def call_insertions_from_bam(
     summary = {
         "platform": platform,
         "modbase_available": modbase_seen,
+        "n_q20_reads": n_q20_reads,
+        "total_q20_bp": total_q20_bp,
         "n_eff_lr": n_eff_lr,
         "span_geometry_factor": span_factor,
         "mean_q20_read_len": mean_q20_read_len,

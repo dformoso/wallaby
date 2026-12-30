@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE post-rollover (40GB WSL2, Loop 8 live)** at `2026-12-30 ~19:07 (UTC+11)` · **Branch:** `rewrite-2026-12` (Loop 8 `592e3ef` active live; `master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE unified single-queue (`837` WGS, 3 daemons, `scheduled` 50 Mbps day / uncapped night)** at `2026-12-30 ~21:27 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -21,15 +21,20 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **NEVER kill processes by name** (`Stop-Process -Name python` or `-Name node`). The owner's other AI session (**Rollie v2**) and other desktop tools share this PC. Stop only processes you started, by exact PID.
 
 ### Bandwidth & schedule windows (owner-mandated)
-- **Daytime `07:00–22:00` local time:** Total pipeline downloads capped at **≤ 50 Mbps**. `tools/bandwidth-schedule.ps1` writes `outputs/.download_limit_kbps` (`1017` KB/s per `aria2c` process across 6 concurrent downloads, `~48.82` binary / `49.99` decimal Mbps), reloaded live without dropping connections.
+- **Active mode (2026-12-30 20:36):** `outputs\.bandwidth_mode` is **`scheduled`** (`outputs/.download_limit_kbps = 1017`, `50 Mbps` day `07:00–22:00`, uncapped `22:00–07:00`).
+- **Default `scheduled` mode (`07:00–22:00` local time):** Total pipeline downloads capped at **≤ 50 Mbps**. `tools/bandwidth-schedule.ps1` writes `outputs/.download_limit_kbps` (`1017` KB/s per `aria2c` process across 6 concurrent downloads, `~48.82` binary / `49.99` decimal Mbps), reloaded live without dropping connections.
 - **Nighttime `22:00–07:00` local time:** Uncapped full speed (`outputs/.download_limit_kbps` removed).
-- **Long-read cohort (`tools/run_longread_cohort.ps1 -NightOnly`):** Downloads **only** during `22:00–07:00`, pauses cleanly at `07:00`, and retains partial `.sra` files in `/work/longread_tmp/<acc>/` inside Docker volume `wallaby_scratch` to resume at `22:00`.
+- **Single unified queue (`keep-going.ps1` → `wallaby run`):** The separate `run_longread_cohort.ps1` second queue was **retired on `2026-12-30`**. `wallaby/pipeline.py` now executes `hifi` and `ont` natively (`Run.process_longread`), automatically migrating any partial `.sra` from `/work/longread_tmp/<acc>/` (preserving the `65.4 GiB` `SRR24181842.sra` download byte-for-byte), reusing `.hifi.mmi`/`.ont.mmi`, serializing heavy `minimap2` with `archive_sem`, writing compact ROI BAMs to `D:\wallaby_archive\longread_roi`, and propagating `longread_summary` + `meth` directly into `results.py`/`ageing.py`.
 
 ### Cohort target & archive policy
-- **Active study: `lgt_ageing` (clean-slate restart from legacy `transposon_hgt_300`):** Unified **`835`-row** ordered plan (`datasets/lgt_ageing_plan.json`, backup in `outputs/backups/cohort_before_rebalance_20261230/`):
-  - **Waves 0–3 (`103` preserved runs):** `12` Wave 0 viral baselines FIRST + `SRR592257` HIV-1 baseline (`#43`) + Waves 1–3 (`datasets/lgt_ageing.toml` currently has `133` rows across Waves 0–4).
-  - **Waves 4–22 (`564` rebalanced short-read WGS in `datasets/queue_lgt/lgt_004..022.toml`, rebuilt via `tools/rebalance_lgt_waves.py`):** **Every wave `~40%` Clonal (`226`: `113` normal `PRJNA1206464` + `113` `post_chemo`-tagged `PRJNA1058953`) + `~60%` Aged/Barrier Primary Bulk WGS (`338`: `95` mucosal, `83` oral, `66` `80+`, `127` `60–79`, `250` `40–59`, `69` `20–39`, `52` `0–19`, `0` unaged!)** across `13` BioProjects (`PRJNA788492`, `PRJNA799597`, `PRJNA681391`, `PRJNA1053897`, `PRJNA521672`, `PRJNA984762`, `PRJNA985804`, `PRJNA1116808` normalized `oral`, `PRJNA284338`, `PRJNA630677`, `PRJNA1173221` normalized `other`). Evicted `258` unaged runs (`240` `PRJEB15299` + `18` `PRJNA1129131`) to `datasets/queue_lgt_phase2/lgt_p2_evicted_unaged.toml`.
-  - **Long-read Waves `LR-0..LR-9` (`168` AML-free interleaved runs `>= 5 GB` in `datasets/addons/lgt_longread_phase1.toml`, unified into `lgt_ageing_plan.json`):** `2` HBV controls (`SRR24181842`/`SRR24181843`) untouched at rows 1–2 (`Wave LR-0`), then **`74` PacBio HiFi + `92` clean aged primary ONT (`94` ONT total)** (`L6-2` Option A: dropped all `30/30` `PRJNA1480032` De novo AML runs; added `+13 PRJNA636606`, `+2 PRJNA1376494`, `+4 PRJNA284338` KPGP Blood ONT, `+3 PRJNA629858` `CTRL-54` Heart/Hippocampus/Liver ONT, `+1 PRJNA1008626` `mHomSap3` Blood HiFi; `0` tumors/cell lines, `0` duplicate `(modality, biosample)`). `tools/run_longread_cohort.ps1` preserves interleaved manifest order after `PRJNA956059` *(note: live PID `4400` still holds the old 175-run list in memory on `Wave LR-0` `SRR24181842` until restarted before `Wave LR-1`)*.
+- **Active study: `lgt_ageing` (ONE unified interleaved queue, `837` runs):** `datasets/lgt_ageing_plan.json` (backups in `outputs/backups/queue_unify_20261230/`):
+  - **Waves 0–4 (`133` active preserved runs):** Untouched `[[runs]]` blocks in `datasets/lgt_ageing.toml` (`cohort_target = 837`, `dataset_title = "LGT & Human Ageing (837 WGS)"`).
+  - **Waves 5–28 (`704` unified interleaved runs in `datasets/queue_lgt/lgt_005..028.toml`, `23×30 + 14`, zero drops/duplicates, no separate `Wave LR-*`):**
+    - **Wave 5 (`#134–#163`):** `2` HBV ONT controls (`SRR24181842` resumes `65.4 GiB`, `SRR24181843`) + `2` GIAB 61y normal solid-tissue Revio HiFi (`SRR30646151` duodenum STN, `SRR30646149` pancreas STN) + `4` oldest normal `PRJNA1108179` HiFi + `10` normal clonal + `12` aged barrier/mucosal/solid bulk.
+    - **Waves 6–13 (`8×30`):** All remaining `47` normal aged HiFi + `97` normal clonal (`PRJNA1206464`) + `96` barrier/mucosal/solid bulk (all `53` normal HiFi & `107` normal clonal finish by Wave 13!).
+    - **Waves 14–20 (`7×30`):** Interleaved `23` sensitivity HiFi (`uLMS` myometrium + `CAH` blood), `49` normal aged brain cortex ONT, `107` `post_chemo` clonal (`PRJNA1058953`), and remaining `55` barrier/solid bulk.
+    - **Waves 21–28 (`224`):** Remaining `43` AD/PD brain & heart/blood ONT, `44` artery/blood bulk (`PRJNA630677`/`PRJNA284338`), `65` whole blood bulk (`PRJNA788492`), and `48` COVID-19 bulk (`PRJNA1173221`).
+  - Retired `datasets/addons/lgt_longread_phase1.toml` (backed up in `outputs/backups/queue_unify_20261230/`).
 - **Profile B conservative archiving:** Keep non-reference, discordant, soft-clipped, and unmapped pairs as `.wra.cram` + `.wra.json` + 1-kb `uint16` `.wra.depth.gz` coverage tracks on `D:\wallaby_archive` so offline re-screening and local-depth clonality checks work without re-downloading. Delete raw `.sra` files immediately after scanning.
 
 ### Shell, Python & Docker
@@ -38,7 +43,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with Loop 8: **`without_data = 714,396 / 720,000 B`**, **`+5,604 B` free**).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with unified single-queue UI: **`without_data = 714,329 / 720,000 B`**, **`+5,671 B` free**).
 - **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
   - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
   - **Axis 2 — 6 MECE Final Verdicts (UI renamed from `Outcome` → `Verdict`; `Control` chip → `Decoy / Vector`; `Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Decoy / Vector` (internal enum `"control"`), `Artifact` (multi-select `Verdict` chips + animated `.choice-sub` `Reason` row + 3-line plain-English hover popups for all 6 Verdicts, 4 Grades, and 26 Reasons; literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
@@ -64,18 +69,16 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (40GB WSL2 + Options 1–3 + Loop 8 live)** (`2026-12-30 ~19:07 UTC+11`).
-- **Docker containers (`3` running):**
-  - `66cbcf6edea6` — `wallaby-engine-run-450bd49b0291` (`lgt_ageing` short-read wave; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, `pool_gb=1`, `host_cap=42`, Loop 8 `L8-1` `np.memmap` + `mm2_k=250M`/`sort_mem=256M`/`max_dec=6` + `L8-2`–`L8-5` + Options 1–3 active live)
-  - `eaef356d697b` — `wallaby-archive-denovo-16812` (live `watch_archive.ps1` `denovo-scan` on `SRR5282556.wra.cram`; `8g` light caps active for `sentinel`/`rerank`)
+**ACTIVE (40GB WSL2, unified single-queue `837` WGS, `scheduled` 50 Mbps day / uncapped night)** (`2026-12-30 ~21:27 UTC+11`).
+- **Docker containers (`2` running):**
+  - `66cbcf6edea6` — `wallaby-engine-run-450bd49b0291` (`lgt_ageing` active Wave 0–4; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, `pool_gb=1`, `host_cap=42`; Wave 5+ launches fresh container with native `hifi`/`ont` execution + `/work/longread_tmp` auto-migration)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
-- **Host daemons (`5` running as persistent `IsDaemon` tasks + Docker Desktop keep-alive):**
-  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`28088`** (uv launcher `31132`; `ok: true`, `state: "running"`, `bandwidth_mode: "scheduled"`, `limit_kbps: 1017`, `-Threads 10` spec)
-  - `keep-going.ps1`: PID **`32816`** (Loop 7 `$finalStuck <= 6` retry guard active)
+- **Host daemons (`3` active + `wallaby_control.py` + Docker Desktop keep-alive; `run_longread_cohort.ps1` retired):**
+  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`28088`** (uv launcher `31132`; note: restart next safe window so live process picks up 3-daemon `DAEMON_SPECS`)
+  - `keep-going.ps1`: PID **`32816`** (sole queue runner: `lgt_005..028.toml`)
   - `watch_archive.ps1`: PID **`16812`** (Loop 7 `8g` light caps active)
-  - `run_longread_cohort.ps1`: PID **`25684`** (`alive: true`, `runs=168` AML-free, **`threads=10`**, DL+scan overlap + `22 GiB` RAM gate; paused for daytime window under `scheduled`)
   - `bandwidth-schedule.ps1`: PID **`20152`**
-- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (`limit_kbps: 1017`, `50 Mbps` day `07:00–22:00`, uncapped `22:00–07:00`).
+- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (`outputs\.download_limit_kbps = 1017`, `50 Mbps` day `07:00–22:00`, uncapped `22:00–07:00`).
 - **`.wslconfig` active (`Option 1`):** `MemTotal = 42,053,857,280` (**`39.17 GiB`**, `memory=40GB` + `autoMemoryReclaim=gradual` verified live); host RAM **`33.38 / 63.69 GB` free**, **Non-paged pool `1.08 GB`**.
 
 ### Live web URLs

@@ -197,20 +197,20 @@ function updateRunLive() {
 
 function addonsBlock(data) {
   if (!data) return null;
-  const lr = data.longread ?? {}, ar = data.archive ?? {}, en = data.enriched ?? {};
+  const lr = data.longread ?? {}, ar = data.archive ?? {}, en = data.enriched ?? {}, uni = Boolean(lr.unified || SAMPLES.some(isLrSample));
   const lrPct = lr.target ? ` (${fixed(clamp((lr.done ?? 0) / lr.target * 100, 0, 100), 1)}%)` : "";
   const disk = ar.disk_total_gb ? `${fixed(ar.cram_gb ?? 0, 1)} / ${number(ar.disk_total_gb)} GB` : `${fixed(ar.cram_gb ?? 0, 1)} GB`;
   const isHttp = location.protocol === "http:" || location.protocol === "https:", pth = String(location.pathname ?? "");
   const isEnr = Boolean(META.enriched || /\/out_enriched(\/|$)/.test(pth));
   const enHref = isHttp && /\/out(\/|$)/.test(pth) ? "../out_enriched/" : "";
   const liveHref = isHttp && /\/out_enriched(\/|$)/.test(pth) ? "../out/" : "";
-  const hint = [isEnr ? "Offline-enriched snapshot" : "", lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].filter(Boolean).join(" · ");
+  const hint = [isEnr ? "Offline-enriched snapshot" : "", !uni ? (lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle") : "", ar.watcher_running ? "archive watcher active" : "watcher idle"].filter(Boolean).join(" · ");
   const act = isEnr ? (liveHref ? h("a.btn.quiet", { href: liveHref }, "Open live report →") : null) : (en.ready && enHref ? h("a.btn.quiet", { href: enHref }, "Open enriched report →") : null);
-  return block("Long-read & offline add-ons", { id: "addons", hint, actions: act },
+  return block(uni ? "Saved archives & offline screening" : "Long-read & offline add-ons", { id: "addons", hint, actions: act },
     facts([
-      { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
-      lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs` : "" } : null,
-      { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: disk },
+      !uni ? { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` } : null,
+      !uni && lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs` : "" } : null,
+      { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: `${disk}${uni && lr.roi_bams ? ` · ${number(lr.roi_bams)} ROI BAMs` : ""}` },
       { label: "Offline screening", value: tipOn(h("span.tipq", { tabindex: "0" }, `${number(ar.screened ?? 0)} archives`), `Background screen ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · Taxon ID ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · V4 rescan ${number(ar.rescan_v4)}` : ""}`) },
     ]));
 }
@@ -281,14 +281,13 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
 }
 
 function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? []) {
-  const srSamples = SAMPLES.filter(s => !isLrSample(s)), hasLr = srSamples.length < SAMPLES.length;
-  const doneSamples = srSamples.filter(sample => stageOf(sample) === "done");
+  const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
   if (!doneSamples.length) return null;
   const done = doneSamples.length;
-  const failed = srSamples.filter(sample => stageOf(sample) === "failed").length;
-  const batchSamples = liveStages.size ? srSamples.filter(s => liveStages.has(s.name)) : srSamples.filter(s => stageOf(s) !== "queued");
-  const batchTotal = batchSamples.length || srSamples.length;
-  const target = META.cohort_target || srSamples.length;
+  const failed = SAMPLES.filter(sample => stageOf(sample) === "failed").length;
+  const batchSamples = liveStages.size ? SAMPLES.filter(s => liveStages.has(s.name)) : SAMPLES.filter(s => stageOf(s) !== "queued");
+  const batchTotal = batchSamples.length || SAMPLES.length;
+  const target = META.cohort_target || SAMPLES.length;
   const remainingBatch = Math.max(0, batchTotal - done - failed);
   const remainingCohort = Math.max(0, target - done);
   const spans = new Map();
@@ -309,13 +308,13 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
   const etaCohort = target > batchTotal && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
   const items = [
-    { label: hasLr ? "Short-read progress" : "Cohort progress", value: `${number(done)} / ${number(target)} ${META.library === "rna" ? "RNA-seq" : "WGS"}`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
+    { label: "Cohort progress", value: `${number(done)} / ${number(target)} ${META.library === "rna" ? "RNA-seq" : "WGS"}`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
     ratePerHour ? { label: "Throughput", value: `${fixed(ratePerHour, 1)} samples/h`, note: `${duration(elapsedSec)} elapsed` } : null,
     meanWall != null ? { label: "Mean wall / sample", value: duration(meanWall), note: plural(walls.length, "sample") } : null,
     etaBatch != null ? { label: "Batch ETA", value: duration(etaBatch), note: `${number(remainingBatch)} left` } : null,
     etaCohort != null ? { label: `Cohort ETA (/${number(target)})`, value: duration(etaCohort), note: `${number(remainingCohort)} remaining` } : null,
   ];
-  return block("Cohort pace & ETA", { id: "pace", hint: tipQ("batch projection", "Extrapolated from completed short-read samples in this batch.") }, facts(items));
+  return block("Cohort pace & ETA", { id: "pace", hint: tipQ("batch projection", "Extrapolated from completed samples in this batch.") }, facts(items));
 }
 
 function runFacts() {

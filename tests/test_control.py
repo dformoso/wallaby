@@ -108,7 +108,6 @@ def test_control_pause_resume_stop_restart_and_safety(tmp_path):
     _seed_pid_files(tmp_path, {
         "keep_going": 1001,
         "watch_archive": 1002,
-        "longread_runner": 1003,
         "bandwidth_schedule": 1004,
     })
     clock = [dt.datetime(2026, 12, 29, 14, 0, 0)]  # daytime 14:00
@@ -153,7 +152,7 @@ def test_control_pause_resume_stop_restart_and_safety(tmp_path):
     assert s["state"] == "stopped"
     assert (tmp_path / "outputs" / ".stopped").exists()
     assert not (tmp_path / "outputs" / ".paused").exists()
-    assert sorted(bridge.stopped_pids) == [1001, 1002, 1003, 1004]
+    assert sorted(bridge.stopped_pids) == [1001, 1002, 1004]
     assert 9999 not in bridge.stopped_pids
     assert 9999 in bridge.processes
     # Engine container unpaused+stopped, longread-dl stopped, wallaby-static & unrelated untouched
@@ -169,19 +168,18 @@ def test_control_pause_resume_stop_restart_and_safety(tmp_path):
     assert p2["changed"] is False
     assert not (tmp_path / "outputs" / ".paused").exists()
 
-    # Restart from full stop: clears .stopped, spawns exact 4 lgt_ageing daemons
+    # Restart from full stop: clears .stopped, spawns exact 3 unified lgt_ageing daemons
     r2 = engine.resume()
     assert r2["ok"] is True
     assert r2["from_stopped"] is True
     assert not (tmp_path / "outputs" / ".stopped").exists()
-    assert len(bridge.spawned) == 4
+    assert len(bridge.spawned) == 3
     flat = " | ".join(" ".join(args) for args in bridge.spawned)
     assert "-Dataset lgt_ageing" in flat
     assert "-QueueDir datasets\\queue_lgt" in flat
     assert "-ArchiveMount D:\\wallaby_archive" in flat
     assert "-OutRoot outputs\\lgt_ageing" in flat
-    assert "datasets\\addons\\lgt_longread_phase1.toml" in flat
-    assert "-Threads 10" in flat
+    assert "run_longread_cohort.ps1" not in flat
     assert "-DayMbps 50" in flat
     assert wc.STOPPABLE_CONTAINER_RE.match("wallaby-longread-scan")
     assert wc.STOPPABLE_CONTAINER_RE.match("wallaby-longread-dl")

@@ -973,12 +973,174 @@ class Run:
                         pool.shutdown(wait=False, cancel_futures=True)
                         self.pool = make_pool(self.settings.threads, self.settings.samples_in_flight)
 
+    def _migrate_legacy_longread_partial(self, accession, folder):
+        """Moves any partial .sra (+ .aria2) from legacy /work/longread_tmp/<acc>/ into `folder` without losing bytes."""
+        if not accession:
+            return False
+        legacy_dir = self.settings.work / "longread_tmp" / accession
+        src = legacy_dir / f"{accession}.sra"
+        dst = Path(folder) / f"{accession}.sra"
+        if not src.exists() or dst.exists():
+            return False
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        aria_src = legacy_dir / f"{accession}.sra.aria2"
+        if aria_src.exists():
+            shutil.move(str(aria_src), str(Path(folder) / f"{accession}.sra.aria2"))
+        try:
+            legacy_dir.rmdir()
+        except OSError:
+            pass
+        return True
+
+    async def process_longread(self, index, sample, recipient, scratch):
+        """Runs a native PacBio HiFi or ONT sample through download, minimap2, 5mC/MMseqs2 calling, and ROI slicing."""
+        from . import longread
+
+        name, settings = sample.name, self.settings
+        repo_root = Path(__file__).resolve().parent.parent
+        cpg_path = repo_root / "data" / "annotation" / "hg38.cpgIslandExt.bed"
+        mmseqs_base = repo_root / "data" / "mmseqs2_db" / "wallaby_nt_v2"
+        mmseqs_path = str(mmseqs_base) if mmseqs_base.with_suffix(".dbtype").exists() else None
+        cpg_tag = cpg_path.stat().st_size if cpg_path.exists() else 0
+        mmseqs_tag = mmseqs_base.with_suffix(".dbtype").stat().st_size if mmseqs_path else 0
+        source_id = sample.accession or file_key(*sample.fastq)
+        lr_key = digest("longread", SCHEMA, source_id, recipient.folder.name, sample.modality, cpg_tag, mmseqs_tag)
+        earlier = finished(scratch / "result", lr_key) if settings.reuse else None
+        if earlier:
+            self.delete_reads(sample, scratch)
+            await self.space.skip(index)
+            self.stage(name, "done", loci=len(earlier["result"]["loci"]), reused=True)
+            return earlier["result"]
+        if recipient.ready.done() and recipient.ready.exception():
+            raise recipient.ready.exception()
+
+        sra_len = await fetch.sra_bytes(sample.accession) if sample.accession else 0
+        base_bytes = sra_len or int(sample.bytes or 0)
+        if not base_bytes and sample.fastq:
+            base_bytes = sum(Path(p).stat().st_size for p in sample.fastq if Path(p).exists())
+        raw_gb = (base_bytes / 1e9) if base_bytes else float(UNKNOWN_GB)
+        size = min(max(20.0, float(settings.disk_gb) * 0.6), raw_gb * 1.5)
+        self.stage(name, "waiting", note="waiting for disk")
+        tmp_dir = scratch / "longread"
+        folder = self.reads_folder(sample, scratch)
+        try:
+            async with self.space.hold(index, size):
+                self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
+                if sample.accession:
+                    self._migrate_legacy_longread_partial(sample.accession, folder)
+                    expected_b = base_bytes or int(raw_gb * 1e9)
+
+                    async def lr_dl_ticker():
+                        while True:
+                            await asyncio.sleep(2.0)
+                            done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                            denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                            if denom > 0:
+                                pct = round(min(99.9, 100.0 * done_b / denom), 1)
+                                self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
+                                self._set_job_pct(name, "download", pct)
+
+                    raw_path = None
+                    for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
+                        try:
+                            async with self.downloads, self.budget.track("download", name, gb=round(size, 2)):
+                                done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                                denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                                init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
+                                self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
+                                self._set_job_pct(name, "download", init_pct)
+                                ticker = asyncio.create_task(lr_dl_ticker())
+                                try:
+                                    raw_path = await fetch.fetch_longread(sample.accession, folder, connections=8)
+                                finally:
+                                    ticker.cancel()
+                                break
+                        except Exception as error:
+                            if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
+                                raise
+                            wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
+                            print(f"  {name}: transient long-read download error ({failure_text(error)[:160]}); "
+                                  f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
+                                  file=sys.stderr, flush=True)
+                            self.stage(name, "waiting", note=f"retrying download ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
+                            await asyncio.sleep(wait_s)
+                else:
+                    raw_path = Path(sample.fastq[0])
+
+                await recipient.ready
+                tmp_dir.mkdir(parents=True, exist_ok=True)
+                tmp_bam = tmp_dir / "aligned.bam"
+                lr_least = min(4, max(1, settings.threads))
+                lr_most = max(lr_least, min(14, max(4, settings.threads // 2)))
+                lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
+                t0 = time.monotonic()
+                async with self.archive_sem, self.budget.reserve("longread", name, least=lr_least, most=lr_most, memory_gb=lr_mem) as threads:
+                    async with self._mm2_lock:
+                        await asyncio.to_thread(longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
+                    self.stage(name, "aligning", note=f"minimap2 ({sample.modality})")
+                    await asyncio.to_thread(
+                        longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
+                        platform=sample.modality, threads=threads, sort_mem="256M",
+                    )
+                    self.stage(name, "evidence", note="single-molecule + 5mC + MMseqs2")
+                    cpg_map = longread.load_cpg_islands(str(cpg_path)) if cpg_path.exists() else None
+                    out = await asyncio.to_thread(
+                        longread.call_insertions_from_bam, tmp_bam,
+                        platform=sample.modality, cpg_islands=cpg_map,
+                        sample=name, mmseqs_db=mmseqs_path, threads=threads,
+                    )
+                    if settings.archive_dir and out.get("regions"):
+                        roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
+                        await asyncio.to_thread(longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
+                elapsed = round(time.monotonic() - t0, 2)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            self.delete_reads(sample, scratch)
+
+        summary = dict(out.get("summary") or {})
+        loci = list(out.get("standalone_loci") or ())
+        n_loci = len(loci)
+        n_reads = int(summary.get("n_q20_reads") or 0)
+        mean_len = summary.get("mean_q20_read_len")
+        actual_gb = round((base_bytes or 0) / 1e9, 2) or None
+        result = {
+            "name": name,
+            "status": "done",
+            "quality": {
+                "sequenced": n_reads,
+                "trimmed": None,
+                "mean_length": [mean_len, None],
+                "quality": [],
+            },
+            "totals": {
+                "pairs": n_loci,
+                "crossing": n_loci,
+                "split": n_loci,
+                "passing": n_loci,
+                "alone": 0,
+            },
+            "loci": loci,
+            "donor_pairs": sum(int(loc.get("fragments") or 0) for loc in loci),
+            "profile": {"longread": {"platform": sample.modality, "seconds": elapsed, "n_calls": len(out.get("calls") or ())}},
+            "donor_depth": None,
+            "accession": sample.accession,
+            "input_gb": actual_gb,
+            "unpaired": 0,
+            "longread_summary": summary,
+        }
+        (scratch / "result").mkdir(parents=True, exist_ok=True)
+        finish(scratch / "result", lr_key, result=result)
+        return result
+
     async def process(self, index, sample, donor, recipient, scratch):
         """Takes one sample through every step and returns its result."""
         name, settings = sample.name, self.settings
         missing = [str(each) for each in sample.fastq if not Path(each).exists()]
         if missing:
             raise StageError(f"missing read files: {', '.join(missing)}")
+        if getattr(sample, "modality", "bulk") in ("hifi", "ont"):
+            return await self.process_longread(index, sample, recipient, scratch)
         keys = self.keys(sample, donor, recipient)
         earlier = finished(scratch / "result", keys["evidence"]) if settings.reuse else None
         if earlier:  # the whole sample was done by an earlier run with these very settings

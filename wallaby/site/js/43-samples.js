@@ -115,12 +115,12 @@ function viewSamples(route) {
   const queuedCnt = SAMPLES.filter(s => ["queued", "waiting"].includes(stageOf(s))).length;
   const srSamples = SAMPLES.filter(s => !isLrSample(s)), lrSamples = SAMPLES.filter(isLrSample);
   const doneSr = srSamples.filter(s => stageOf(s) === "done").length, doneLr = lrSamples.filter(s => stageOf(s) === "done").length;
-  const srTarget = META.cohort_target || srSamples.length;
+  const totalTarget = Math.max(SAMPLES.length, META.cohort_target || 0);
   const state = done === SAMPLES.length ? "all processed" : [...stages].map(([stage, list]) => `${number(list.length)} ${stageWord(stage)}`).join(", ");
   const target = !lrSamples.length && META.cohort_target > SAMPLES.length ? ` (${number(done)}/${number(META.cohort_target)} target)` : "";
   const sub = !SAMPLES.length ? "No samples."
     : lrSamples.length
-      ? [`${number(srSamples.length)} short-read WGS + ${number(lrSamples.length)} HiFi/ONT · `, tipOn(h("span.tipq", { tabindex: "0" }, `${number(doneSr)}/${number(srTarget)} WGS · ${number(doneLr)}/${number(lrSamples.length)} LR processed`), state)]
+      ? [`${number(done)} of ${number(totalTarget)} processed · `, tipOn(h("span.tipq", { tabindex: "0" }, `${number(srSamples.length)} short-read + ${number(lrSamples.length)} HiFi/ONT`), `${number(doneSr)}/${number(srSamples.length)} short-read · ${number(doneLr)}/${number(lrSamples.length)} HiFi/ONT · ${state}`)]
       : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all processed${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span.tipq", { tabindex: "0" }, `${number(done)} processed${target}`), state)];
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", { ...askOf(filter), ...(statusQ ? { status: statusQ } : {}) }), true], ["Quality Control", qualityHref(), false]]),
     pageHead("Samples", sub, levelMenu(filter, other => at(other, statusQ))));
@@ -155,8 +155,7 @@ function viewSamples(route) {
   root.append(h("div.filters", ...bars));
   if (hasOrder || hasWave) {
     const lr = addonsOf()?.longread, hasLr = SAMPLES.some(isLrSample);
-    const lrTxt = lr?.target ? `${hasLr ? "Long-read lane" : "Separate long-read cohort"} (${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT, ${number(lr.done ?? 0)}/${number(lr.target)} done) tracks` : (hasLr ? "HiFi & ONT long-read lane tracks" : "HiFi & ONT long-read runs track separately");
-    root.append(h("p.small.muted.order-note", hasLr ? "Short-read WGS (Wave 0–22) followed by night-window HiFi/ONT (Wave LR-0+). " : "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lrTxt, " on the ", h("a", { href: address("run") }, "Run tab →")));
+    root.append(h("p.small.muted.order-note", hasLr ? "Unified queue order: positive controls (Wave 0) → interleaved HiFi, clonal, barrier/solid & remaining WGS waves. " : "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lr?.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs · ` : "", h("a", { href: address("run") }, "Run tab →")));
   }
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);

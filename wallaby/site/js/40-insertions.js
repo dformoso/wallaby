@@ -402,7 +402,7 @@ function datasetLine() {
   const dsBase = META.dataset_title || META.dataset;
   const ds = dsBase ? `${dsBase}${isEnr ? " (offline add-on pass)" : ""}` : "";
   const cohTxt = META.cohort_target > 0
-    ? `${number(doneSr)} / ${number(META.cohort_target)} ${lrTot ? "short-read WGS" : "WGS"}${lrTot ? ` · ${number(doneLr)} / ${number(lrTot)} HiFi/ONT` : ""}`
+    ? `${number(doneSr + doneLr)} / ${number(META.cohort_target)} ${lrTot ? `samples (${number(srSamples.length)} short-read · ${number(lrTot)} HiFi/ONT)` : "WGS"}`
     : "";
   return h("dl.dataset", ds ? part("Dataset", ds) : null, cohTxt ? part("Cohort", cohTxt) : null, part("Donor", dDd), part("Host", tipQ(RECIP.name, recipientHoverLines)));
 }

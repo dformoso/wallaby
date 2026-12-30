@@ -26,6 +26,8 @@ FIRST = re.compile(r"(?:_R1|_1)(?:_001)?\.f(?:ast)?q")
 SECOND = re.compile(r"(?:_R2|_2)(?:_001)?\.f(?:ast)?q")
 ENA = ("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={}&result=read_run"
        "&fields=run_accession,fastq_ftp,fastq_md5,fastq_bytes&format=tsv")
+ENA_ANY = ("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={}&result=read_run"
+           "&fields=run_accession,fastq_ftp,fastq_md5,fastq_bytes,submitted_ftp,submitted_md5,submitted_bytes&format=tsv")
 
 
 def parse_report(text, accession):
@@ -263,6 +265,70 @@ async def fetch_file(url, md5, size, folder, connections):
             return path
         path.unlink()
     raise RuntimeError(f"{path.name} still fails its checksum after a second download")
+
+
+def parse_report_any(text, accession):
+    """Primary downloadable file(s) of a long-read run from ENA: prefers submitted .bam/.cram, else fastq.gz."""
+    lines = [line.split("\t") for line in text.strip().splitlines()]
+    if len(lines) < 2:
+        return []
+    row = dict(zip(lines[0], lines[1]))
+    if row.get("run_accession") != accession:
+        return []
+
+    def _unpack(u_col, m_col, b_col):
+        us = [x.strip() for x in (row.get(u_col) or "").split(";") if x.strip()]
+        ms = [x.strip() for x in (row.get(m_col) or "").split(";")]
+        bs = [x.strip() for x in (row.get(b_col) or "").split(";")]
+        out = []
+        for i, u in enumerate(us):
+            md5 = ms[i] if i < len(ms) else ""
+            sz = int(bs[i]) if i < len(bs) and bs[i].isdigit() else 0
+            url = u if u.startswith(("http://", "https://")) else f"https://{u}"
+            out.append((url, md5, sz))
+        return out
+
+    bams = [e for e in _unpack("submitted_ftp", "submitted_md5", "submitted_bytes") if e[0].lower().endswith((".bam", ".cram"))]
+    if bams:
+        return [bams[0]]
+    fqs = _unpack("fastq_ftp", "fastq_md5", "fastq_bytes")
+    return fqs
+
+
+async def file_report_any(accession, attempts=4):
+    """ENA file report preferring submitted BAM/CRAM, else FASTQ (supports single-end long reads)."""
+    def _read_ena():
+        with urllib.request.urlopen(ENA_ANY.format(accession), timeout=60) as response:
+            return response.read().decode()
+
+    for attempt in range(attempts):
+        try:
+            text = await asyncio.to_thread(_read_ena)
+            return parse_report_any(text, accession)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if attempt == attempts - 1 or not transient(error):
+                raise
+            await asyncio.sleep(2 ** (attempt + 1))
+
+
+async def fetch_longread(accession, folder, connections=8):
+    """Downloads a long-read run (preferring NCBI S3 .sra, else ENA BAM/CRAM or FASTQ, else prefetch)."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if await sra_bytes(accession) > 0:
+        return await download_sra(accession, folder, validate=False)
+    files = await file_report_any(accession)
+    if files:
+        url, md5, size = files[0]
+        return await fetch_file(url, md5, size, folder, min(4, max(1, connections)))
+    await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
+    for cand in (folder / accession / f"{accession}.sra", folder / f"{accession}.sra"):
+        if cand.exists():
+            return cand
+    found = sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.endswith(".aria2"))
+    if found:
+        return found[0]
+    raise RuntimeError(f"{accession}: no downloadable long-read file found")
 
 
 async def fetch_run(accession, folder, connections=8, files=None):

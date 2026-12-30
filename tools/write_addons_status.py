@@ -12,6 +12,8 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "datasets" / "addons" / "lgt_longread_phase1.toml"
+PLAN_FILE = REPO / "datasets" / "lgt_ageing_plan.json"
+STATUS_FILE = REPO / "outputs" / "lgt_ageing" / "out" / "status.json"
 LR_ROOT = REPO / "outputs" / "lgt_longread"
 ARCHIVE_DIR = pathlib.Path(r"D:\wallaby_archive")
 ROI_DIR = ARCHIVE_DIR / "longread_roi"
@@ -66,14 +68,26 @@ def _tail_line(path: pathlib.Path, max_len: int = 160) -> str:
         return ""
 
 
-def _parse_manifest() -> tuple[int, int, int]:
-    if not MANIFEST.exists():
-        return 0, 0, 0
-    txt = MANIFEST.read_text(encoding="utf-8", errors="ignore")
-    mods = re.findall(r'(?m)^modality\s*=\s*"([^"]+)"', txt)
-    hifi = sum(1 for m in mods if m.lower() == "hifi")
-    ont = sum(1 for m in mods if m.lower() == "ont")
-    return len(re.findall(r"(?m)^\[\[runs\]\]", txt)), hifi, ont
+def _parse_manifest() -> tuple[int, int, int, bool, set[str]]:
+    if MANIFEST.exists():
+        txt = MANIFEST.read_text(encoding="utf-8", errors="ignore")
+        mods = re.findall(r'(?m)^modality\s*=\s*"([^"]+)"', txt)
+        hifi = sum(1 for m in mods if m.lower() == "hifi")
+        ont = sum(1 for m in mods if m.lower() == "ont")
+        accs = set(re.findall(r'(?m)^accession\s*=\s*"([^"]+)"', txt))
+        return len(re.findall(r"(?m)^\[\[runs\]\]", txt)), hifi, ont, False, accs
+    if PLAN_FILE.exists():
+        try:
+            plan = json.loads(PLAN_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            plan = []
+        if isinstance(plan, list):
+            lr_rows = [r for r in plan if isinstance(r, dict) and str(r.get("modality") or "").lower() in ("hifi", "ont")]
+            hifi = sum(1 for r in lr_rows if str(r.get("modality") or "").lower() == "hifi")
+            ont = sum(1 for r in lr_rows if str(r.get("modality") or "").lower() == "ont")
+            accs = {str(r.get("accession") or r.get("name")) for r in lr_rows if r.get("accession") or r.get("name")}
+            return len(lr_rows), hifi, ont, bool(lr_rows), accs
+    return 0, 0, 0, False, set()
 
 
 def _count_glob(base: pathlib.Path, pattern: str) -> int:
@@ -83,12 +97,25 @@ def _count_glob(base: pathlib.Path, pattern: str) -> int:
 
 
 def build_status() -> dict:
-    target, hifi, ont = _parse_manifest()
-    lr_done = _count_glob(LR_ROOT, "*/longread.json")
-    roi_bams = _count_glob(ROI_DIR, "*.roi.bam")
-    lr_running = _pid_alive(LR_ROOT / "longread-runner.pid", match="run_longread_cohort.ps1")
-    lr_note = _tail_line(LR_ROOT / "longread-runner.log")
+    target, hifi, ont, unified, lr_accs = _parse_manifest()
+    lr_done_names = set()
     if LR_ROOT.exists():
+        for p in LR_ROOT.glob("*/longread.json"):
+            if p.is_file():
+                lr_done_names.add(p.parent.name)
+    if unified and lr_accs and STATUS_FILE.exists():
+        try:
+            st_doc = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+            for name, info in (st_doc.get("samples") or {}).items():
+                if name in lr_accs and isinstance(info, dict) and info.get("stage") == "done":
+                    lr_done_names.add(name)
+        except Exception:
+            pass
+    lr_done = len(lr_done_names)
+    roi_bams = _count_glob(ROI_DIR, "*.roi.bam")
+    lr_running = False if unified else _pid_alive(LR_ROOT / "longread-runner.pid", match="run_longread_cohort.ps1")
+    lr_note = "" if unified else _tail_line(LR_ROOT / "longread-runner.log")
+    if not unified and LR_ROOT.exists():
         active_dl = sorted(LR_ROOT.glob("*/download.log"), key=lambda p: p.stat().st_mtime, reverse=True)
         if active_dl and lr_running:
             dl_tail = _tail_line(active_dl[0], 120)
@@ -120,6 +147,7 @@ def build_status() -> dict:
             "done": lr_done,
             "roi_bams": roi_bams,
             "running": lr_running,
+            "unified": unified,
             "note": lr_note,
         },
         "archive": {

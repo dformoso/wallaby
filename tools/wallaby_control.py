@@ -60,16 +60,6 @@ DAEMON_SPECS: dict[str, dict[str, Any]] = {
             "-Threads", "4",
         ],
     },
-    "longread_runner": {
-        "pid_file": "outputs/lgt_longread/longread-runner.pid",
-        "match": "run_longread_cohort.ps1",
-        "args": [
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\\run_longread_cohort.ps1",
-            "-NightOnly", "-Manifest", "datasets\\addons\\lgt_longread_phase1.toml",
-            "-OutRoot", "outputs\\lgt_longread", "-Threads", "10",
-            "-DayStartHour", "7", "-DayEndHour", "22",
-        ],
-    },
     "bandwidth_schedule": {
         "pid_file": "outputs/queue/bandwidth-schedule.pid",
         "match": "bandwidth-schedule.ps1",
@@ -386,7 +376,7 @@ class ControlEngine:
     ) -> str:
         running_c = [c for c in containers if c.get("state") == "running"]
         paused_c = [c for c in containers if c.get("state") == "paused"]
-        core_alive = any(daemons[k]["alive"] for k in ("keep_going", "watch_archive", "longread_runner"))
+        core_alive = any(daemons[k]["alive"] for k in ("keep_going", "watch_archive"))
         if stopped_flag and not running_c and not paused_c and not core_alive:
             return "stopped"
         if paused_flag or (paused_c and not running_c):
@@ -454,7 +444,7 @@ class ControlEngine:
             daemons = self._inspect_daemons()
             stopped_daemons: dict[str, int] = {}
             errors: list[str] = []
-            for name in ("keep_going", "watch_archive", "longread_runner", "bandwidth_schedule"):
+            for name in ("keep_going", "watch_archive", "bandwidth_schedule"):
                 info = daemons[name]
                 stop_ok = True
                 if info["alive"] and info["pid"] is not None:
@@ -511,7 +501,7 @@ class ControlEngine:
 
             daemons = self._inspect_daemons()
             started_daemons: dict[str, int] = {}
-            for name in ("bandwidth_schedule", "keep_going", "watch_archive", "longread_runner"):
+            for name in ("bandwidth_schedule", "keep_going", "watch_archive"):
                 if not daemons[name]["alive"]:
                     pid = self.bridge.spawn_daemon(DAEMON_SPECS[name]["args"])
                     if pid is not None:
