@@ -66,14 +66,14 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 **ACTIVE (post-reboot)** (`2026-12-30 ~12:03 UTC+11`).
 - **Docker containers (`3` running):**
-  - `80c4d09863a1` — `wallaby-engine-run-cfa7d5b65f4d` (`lgt_ageing` short-read wave; `threads=32`, `memory_gb=19`, container limit `21g`, `pool_gb=1`, `host_cap=42`; Loop 4 Python changes `U7a`/`U7b`/`U8-py`/`L4-4`/`L4-6` activate automatically on next round/container cycle)
-  - `wallaby-longread-dl` — launched on demand by `run_longread_cohort.ps1` (PID `33300`), currently resuming `SRR24181842` (`112.1 GB`) under `full_24_7` mode
+  - `1f4656a98ec8` — `wallaby-engine-run-7073d15ef9a5` (`lgt_ageing` short-read wave; `threads=32`, `memory_gb=19`, container limit `21g`, `pool_gb=1`, `host_cap=42`)
+  - `7726c3f693c6` — `wallaby-longread-dl` — launched by `run_longread_cohort.ps1` (PID `4400`, `runs=175` interleaved HiFi/ONT), resuming `SRR24181842` (`112.1 GB`, `.aria2` intact at `25 GiB / 99 GiB`) under `full_24_7` mode
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`5` running as persistent `IsDaemon` tasks + Docker Desktop keep-alive):**
   - `wallaby_control.py` (`127.0.0.1:8771`): PID **`11276`** (uv launcher `28408`; `ok: true`, `state: "running"`, restarted with Loop 4 `L4-5` `mmseqs2` regexes)
   - `keep-going.ps1`: PID **`14100`** (`L4-5` updates take effect on next restart)
   - `watch_archive.ps1`: PID **`15336`** (`L4-5` updates take effect on next restart)
-  - `run_longread_cohort.ps1`: PID **`33300`** (`alive: true`, restarted with Loop 4 `L4-1`+`L4-2` fixes; 65 empty `SRR*` dirs pruned)
+  - `run_longread_cohort.ps1`: PID **`4400`** (`alive: true`, `runs=175` interleaved HiFi/ONT manifest order preserved, `SRR24181842` resumed cleanly)
   - `bandwidth-schedule.ps1`: PID **`28236`**
 - **State flags:** `outputs\.paused` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = full_24_7`** preserved (`limit_kbps: null`).
 - **`.wslconfig` active (`L2-2`):** `MemTotal = 27,308,806,144` (`25.43 GiB`, `memory=26GB` + `autoMemoryReclaim=gradual` verified live); post-reboot RAM **`31.14 / 63.69 GB` free**, **Non-paged pool `0.61 GB`** (down from `15.7–16.3 GB`).
