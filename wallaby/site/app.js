@@ -276,7 +276,6 @@ function pctOf(each) {
 
 function paintStatus(status) {
   const entries = Object.entries(status.samples ?? {});
-  const isLr = n => typeof isLrSample === "function" && typeof BY_SAMPLE !== "undefined" && isLrSample(BY_SAMPLE.get(n));
   let total = 0, done = 0, failed = 0, different = false, pctMoved = false;
   const workingEntries = [], failedEntries = [], effCounts = new Map(), nextStages = new Map();
   for (const pair of entries) {
@@ -285,7 +284,6 @@ function paintStatus(status) {
     if (prev?.stage !== st) different = true;
     if (prev?.pct !== pct) pctMoved = true;
     nextStages.set(name, { stage: st, since: each.since, message: each.message, note: each.note, pct, reused: Boolean(each.reused) });
-    if (isLr(name)) continue;
     total++;
     effCounts.set(eff, (effCounts.get(eff) ?? 0) + 1);
     if (st === "done") done++;

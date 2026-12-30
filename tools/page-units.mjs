@@ -587,6 +587,21 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
   assert.ok(bar.children[1].attrs.class.includes("ind"), "U9b: indeterminate class set when no pct");
   assert.equal(bar.children[2].lastElementChild.textContent, "scan 42%", "U9a: scanning parses 'of' slices into scan N%");
   assert.equal(bar.children[2].dataset.tip, "SC0 · Clonal · Blood/saliva\nScanning 42% (232 of 552 slices decoded)\nAge 68 · PRJNA1206464 · Wave 3", "U9c: multi-line modality/age/study/wave tooltip");
+
+  // Unified queue: HiFi/ONT samples are counted and shown in the top banner alongside short-read/clonal samples
+  ctx.BY_SAMPLE = new Map([["LR0", { name: "LR0", modality: "ont" }], ["SR0", { name: "SR0", modality: "clonal" }], ["LR1", { name: "LR1", modality: "hifi" }]]);
+  ctx.isLrSample = s => s?.modality === "ont" || s?.modality === "hifi";
+  ctx.__paint({
+    time: Date.now() / 1000, cohort_target: 667,
+    samples: {
+      LR0: { stage: "reading", pct: 87, note: "93.0/107.3 GB" },
+      SR0: { stage: "scanning", pct: 26, note: "20/76 slices" },
+      LR1: { stage: "waiting", note: "waiting for disk" },
+    },
+  });
+  assert.equal(els["live-active"].textContent, "2 active · 1 queued", "unified banner counts ONT/HiFi active and queued");
+  assert.equal(bar.children.length, 2, "unified banner renders ONT/HiFi job pill alongside short-read");
+  assert.ok(els["live-count"].textContent.includes("0 of 3 samples done in batch"), `unified banner batch count includes LR: ${els["live-count"].textContent}`);
 });
 
 // ---------- the stand-in DOM checks for the held UI, the rank panel, the Help block, and the compact fingerprint ----------
