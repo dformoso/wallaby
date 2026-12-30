@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE post-restart (40GB WSL2)** at `2026-12-30 ~18:59 (UTC+11)` · **Branch:** `rewrite-2026-12` (Loop 8 `L8-1`–`L8-17` landed locally; `master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE post-rollover (40GB WSL2, Loop 8 live)** at `2026-12-30 ~19:07 (UTC+11)` · **Branch:** `rewrite-2026-12` (Loop 8 `592e3ef` active live; `master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -38,7 +38,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with Loop 8: **`without_data = 714,396 / 720,000 B`**, **`+5,604 B` free**). *(Note: running `wallaby-engine-run*` container uses pre-Loop-8 in-memory `gate.py`/`archive.py`/`rank.py`/`transposon.py` until next container rollover.)*
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with Loop 8: **`without_data = 714,396 / 720,000 B`**, **`+5,604 B` free**).
 - **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
   - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
   - **Axis 2 — 6 MECE Final Verdicts (UI renamed from `Outcome` → `Verdict`; `Control` chip → `Decoy / Vector`; `Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Decoy / Vector` (internal enum `"control"`), `Artifact` (multi-select `Verdict` chips + animated `.choice-sub` `Reason` row + 3-line plain-English hover popups for all 6 Verdicts, 4 Grades, and 26 Reasons; literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
@@ -64,19 +64,18 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (40GB WSL2 + Options 1–3 live)** (`2026-12-30 ~17:53 UTC+11`).
-- **Docker containers (`4` running):**
-  - `43f92baaf33c` — `wallaby-engine-run-2f14d513a4a7` (`lgt_ageing` short-read wave; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, `pool_gb=2`, `host_cap=41`, `low_mem=False`, independent `gate_sem` + `archive_sem`, `arch_most=24`/`mm2_t=20`, fused cached Numba depth, `-6.44 GB` host sieve+table freed, Loops 6+7 live)
-  - `35da387a6bd1` — `wallaby-longread-dl` — launched by `run_longread_cohort.ps1` (PID `25684`, **`runs=168` AML-free**, **`threads=10`**, DL+scan overlap + `22 GiB` WSL2 RAM gate), resuming `SRR24181842` (`112.1 GB`, `.aria2` intact) under `full_24_7` mode
-  - `4dc7cf5d722e` — `wallaby-archive-denovo-16812` (live `watch_archive.ps1` add-on scan; `8g` light caps active for `sentinel`/`rerank`)
+**ACTIVE (40GB WSL2 + Options 1–3 + Loop 8 live)** (`2026-12-30 ~19:07 UTC+11`).
+- **Docker containers (`3` running):**
+  - `66cbcf6edea6` — `wallaby-engine-run-450bd49b0291` (`lgt_ageing` short-read wave; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, `pool_gb=1`, `host_cap=42`, Loop 8 `L8-1` `np.memmap` + `mm2_k=250M`/`sort_mem=256M`/`max_dec=6` + `L8-2`–`L8-5` + Options 1–3 active live)
+  - `eaef356d697b` — `wallaby-archive-denovo-16812` (live `watch_archive.ps1` `denovo-scan` on `SRR5282556.wra.cram`; `8g` light caps active for `sentinel`/`rerank`)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`5` running as persistent `IsDaemon` tasks + Docker Desktop keep-alive):**
-  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`28088`** (uv launcher `31132`; `ok: true`, `state: "running"`, `bandwidth_mode: "full_24_7"`, `-Threads 10` spec)
+  - `wallaby_control.py` (`127.0.0.1:8771`): PID **`28088`** (uv launcher `31132`; `ok: true`, `state: "running"`, `bandwidth_mode: "scheduled"`, `limit_kbps: 1017`, `-Threads 10` spec)
   - `keep-going.ps1`: PID **`32816`** (Loop 7 `$finalStuck <= 6` retry guard active)
   - `watch_archive.ps1`: PID **`16812`** (Loop 7 `8g` light caps active)
-  - `run_longread_cohort.ps1`: PID **`25684`** (`alive: true`, `runs=168` AML-free, **`threads=10`**, DL+scan overlap + `22 GiB` RAM gate)
+  - `run_longread_cohort.ps1`: PID **`25684`** (`alive: true`, `runs=168` AML-free, **`threads=10`**, DL+scan overlap + `22 GiB` RAM gate; paused for daytime window under `scheduled`)
   - `bandwidth-schedule.ps1`: PID **`20152`**
-- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = full_24_7`** preserved (`limit_kbps: null`).
+- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (`limit_kbps: 1017`, `50 Mbps` day `07:00–22:00`, uncapped `22:00–07:00`).
 - **`.wslconfig` active (`Option 1`):** `MemTotal = 42,053,857,280` (**`39.17 GiB`**, `memory=40GB` + `autoMemoryReclaim=gradual` verified live); host RAM **`33.38 / 63.69 GB` free**, **Non-paged pool `1.08 GB`**.
 
 ### Live web URLs
