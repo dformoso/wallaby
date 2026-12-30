@@ -308,7 +308,7 @@ function paintStatus(status) {
     if (!cohort && bar?.parentElement) {
       const track = h("span.cohort-track", h("b.ct-done"), h("b.ct-work"), h("b.ct-fail"), h("i.ct-batch"));
       if (typeof tipOn === "function") tipOn(track, () => track.dataset?.tip || "");
-      cohort = h("div", { id: "live-cohort", class: "cohort-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(denom) },
+      cohort = h("div.cohort-bar", { id: "live-cohort", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(denom) },
         track,
         h("small.cohort-pct"));
       bar.parentElement.insertBefore(cohort, bar);
@@ -488,7 +488,7 @@ function mountRunControls() {
   const stopBtn = mk("ctrl-stop", "danger", "Stop & free RAM", () => { if (confirm("Stop all Wallaby work and containers to free RAM?")) sendControl("stop"); });
   const resumeBtn = mk("ctrl-resume", "ok", "Resume", () => sendControl("resume"));
   const bwBtn = mk("ctrl-bw", "bw", "Full 10pm–7am", () => sendControl("bandwidth", { mode: liveControl?.bandwidth_mode === "full_24_7" ? "scheduled" : "full_24_7" }), { "aria-pressed": "false" });
-  const note = h("span.ctrl-note.muted"), bar = h("div", { id: "live-ctrl", class: "live-ctrl offline", role: "group", "aria-label": "Run controls" }, note, pauseBtn, stopBtn, resumeBtn, bwBtn);
+  const note = h("span.ctrl-note.muted"), bar = h("div.live-ctrl.offline", { id: "live-ctrl", role: "group", "aria-label": "Run controls" }, note, pauseBtn, stopBtn, resumeBtn, bwBtn);
   if (p) { const hd = h("div.live-head"); wrap.insertBefore(hd, p); hd.append(p, bar); } else wrap.prepend(bar);
   ctrlNodes = { bar, note, pauseBtn, stopBtn, resumeBtn, bwBtn };
   paintRunControls();

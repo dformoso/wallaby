@@ -55,7 +55,7 @@ function wireCrosshair(table) {
 }
 
 function subtabs(label, items) {
-  return h("nav", { class: "subtabs", "aria-label": label },
+  return h("nav.subtabs", { "aria-label": label },
     items.map(([text, href, current]) => h("a", { href, "aria-current": current ? "page" : undefined }, text)));
 }
 
@@ -126,10 +126,10 @@ function overviewBlock(filter) {
   const active = pickOverviewTab(tabs, rows);
   overviewState.tab = active;
   const host = h("div.overview-body");
-  const section = h("section", { class: "block overview", id: "overview", "aria-label": "Summary charts" });
+  const section = h("section.block.overview", { id: "overview", "aria-label": "Summary charts" });
 
   const redraw = () => {
-    const toggle = h("button", { class: "btn quiet small", type: "button", "data-key": "overview-toggle", onclick: () => { overviewState.collapsed = !overviewState.collapsed; redraw(); } }, overviewState.collapsed ? "Show charts" : "Hide");
+    const toggle = h("button.btn.quiet.small", { type: "button", "data-key": "overview-toggle", onclick: () => { overviewState.collapsed = !overviewState.collapsed; redraw(); } }, overviewState.collapsed ? "Show charts" : "Hide");
     const switcher = overviewState.collapsed ? null : seg("Summary chart", tabs, overviewState.tab, key => { overviewState.tab = key; redraw(); });
     const head = h("header.overview-head", h("h2", "Charts"), switcher, h("div.actions", toggle));
     if (overviewState.collapsed) {
@@ -243,34 +243,34 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
     h("span.muted.small",
       allRows.length > shownRows.length ? `${number(shownRows.length)} of ${number(allRows.length)} ${isFam ? "families" : "donors"}` : plural(shownRows.length, isFam ? "family" : "donor", isFam ? "families" : "donors"),
       ANNOTATED ? ` · ${shownGenes.length < allGenes.length ? `${number(shownGenes.length)} of ${plural(allGenes.length, "gene")}` : plural(allGenes.length, "gene")}` : ""),
-    preview && ANNOTATED ? h("a", { class: "small", href: address("genes", askOf(filter)) }, "All genes & options →") : null,
+    preview && ANNOTATED ? h("a.small", { href: address("genes", askOf(filter)) }, "All genes & options →") : null,
     GRADED ? levelLegend() : null);
 
-  const tdEmpty = (ci, cls = "") => h("td", { class: `hm-td${cls}`, "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
-  const tdMuted = (ci, n, title = "", cls = "") => (n ? h("td", { class: `hm-td${cls}`, "data-col": ci }, h("span", { class: "hm-muted-n", title: title || undefined }, number(n))) : tdEmpty(ci, cls));
+  const tdEmpty = (ci, cls = "") => h("td", { class: `hm-td${cls}`, "data-col": ci }, h("span.hm-empty", { "aria-hidden": "true" }));
+  const tdMuted = (ci, n, title = "", cls = "") => (n ? h("td", { class: `hm-td${cls}`, "data-col": ci }, h("span.hm-muted-n", { title: title || undefined }, number(n))) : tdEmpty(ci, cls));
   const tdCell = (ci, cell, cf, row, lbl, cls = "", exact = false) => {
     if (!cell) return tdEmpty(ci, cls);
     const n = exact ? cell.n : count(cf), bt = cell.best % 9, fill = geneHeatFill(n, bt, maxCell);
-    const link = h("a", { class: "hm-cell", href: listHref(cf), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg }, "aria-label": `${row.label} × ${lbl}: ${plural(n, "insertion")}, best ${sTierWord(bt)}` }, number(n));
+    const link = h("a.hm-cell", { href: listHref(cf), "data-count": n, "data-list": "insertions", style: { "--hm-bg": fill.bg, "--hm-fg": fill.fg }, "aria-label": `${row.label} × ${lbl}: ${plural(n, "insertion")}, best ${sTierWord(bt)}` }, number(n));
     tipOn(link, () => [`${rowTitle(row)} × ${lbl}`, `${plural(n, "insertion")}, best ${sTierWord(bt)}`]);
     return h("td", { class: `hm-td${cls}`, "data-col": ci }, link);
   };
 
   const headerCells = ANNOTATED ? [
-    ...shownGenes.map((g, ci) => h("th", { scope: "col", class: "hm-col", "data-col": ci }, tipOn(h("a", { href: geneHref(g.gene, askOf(filter)) }, h("span.hm-rot", short(g.gene, 16)), h("small.hm-tot", number(g.rows.length))), () => geneHoverLines(g.gene)))),
-    ...(interN ? [h("th", { scope: "col", class: "hm-col hm-inter-col", "data-col": shownGenes.length }, tipOn(h("a", { href: listHref(interFilter), "data-count": interN, "data-list": "insertions" }, h("span.hm-rot", "Between genes"), h("small.hm-tot", number(interN))), "Intergenic insertions outside annotated genes"))] : []),
-    ...(restGenes.length ? [h("th", { scope: "col", class: "hm-col hm-rollup-col", "data-col": shownGenes.length + (interN ? 1 : 0) }, tipOn(preview ? h("a", { href: address("genes", askOf(filter)) }, h("span.hm-rot", `+${number(restGenes.length)} more`)) : h("span.hm-rot.muted", `+${number(restGenes.length)} more`), `${plural(restGenes.length, "more gene")} not shown as columns`))] : []),
-  ] : [h("th", { scope: "col", class: "hm-col", "data-col": 0 }, h("span.hm-rot", "All insertions"), h("small.hm-tot", number(rows.length)))];
+    ...shownGenes.map((g, ci) => h("th.hm-col", { scope: "col", "data-col": ci }, tipOn(h("a", { href: geneHref(g.gene, askOf(filter)) }, h("span.hm-rot", short(g.gene, 16)), h("small.hm-tot", number(g.rows.length))), () => geneHoverLines(g.gene)))),
+    ...(interN ? [h("th.hm-col.hm-inter-col", { scope: "col", "data-col": shownGenes.length }, tipOn(h("a", { href: listHref(interFilter), "data-count": interN, "data-list": "insertions" }, h("span.hm-rot", "Between genes"), h("small.hm-tot", number(interN))), "Intergenic insertions outside annotated genes"))] : []),
+    ...(restGenes.length ? [h("th.hm-col.hm-rollup-col", { scope: "col", "data-col": shownGenes.length + (interN ? 1 : 0) }, tipOn(preview ? h("a", { href: address("genes", askOf(filter)) }, h("span.hm-rot", `+${number(restGenes.length)} more`)) : h("span.hm-rot.muted", `+${number(restGenes.length)} more`), `${plural(restGenes.length, "more gene")} not shown as columns`))] : []),
+  ] : [h("th.hm-col", { scope: "col", "data-col": 0 }, h("span.hm-rot", "All insertions"), h("small.hm-tot", number(rows.length)))];
 
   const bodyRows = shownRows.map(row => {
     const rf = rfOf(filter, row), tot = rowTotals.get(row.key) ?? 0, rm = matrix.get(row.key), href = listHref(rf);
-    const rLink = tipOn(h("a", { class: "main", href }, short(row.label, 20)), () => (row.isFamily ? familyHoverLines(row.label, "", [...row.members], [plural(tot, "insertion")]) : [...donorHoverLines(row.contig.name), plural(tot, "insertion")]));
+    const rLink = tipOn(h("a.main", { href }, short(row.label, 20)), () => (row.isFamily ? familyHoverLines(row.label, "", [...row.members], [plural(tot, "insertion")]) : [...donorHoverLines(row.contig.name), plural(tot, "insertion")]));
     const cells = ANNOTATED ? [
       ...shownGenes.map((g, ci) => tdCell(ci, rm?.get(g.gene), rfOf({ ...filter, gene: g.gene }, row), row, g.gene, "", !filter.gene)),
       ...(interN ? [tdCell(shownGenes.length, interByRow.get(row.key), rfOf(interFilter, row), row, "Between genes", " hm-inter-col", true)] : []),
       ...(restGenes.length ? [tdMuted(shownGenes.length + (interN ? 1 : 0), restGeneByRow.get(row.key) ?? 0, `${plural(restGeneByRow.get(row.key) ?? 0, "insertion")} in the other ${number(restGenes.length)} genes`, " hm-rollup-col")] : []),
-    ] : [h("td", { class: "hm-td", "data-col": 0 }, h("a", { class: "hm-cell", href, "data-count": tot, "data-list": "insertions", style: { "--hm-bg": geneHeatFill(tot, 2, Math.max(1, rows.length)).bg, "--hm-fg": geneHeatFill(tot, 2, Math.max(1, rows.length)).fg } }, number(tot)))];
-    return h("tr", h("th", { scope: "row", class: "hm-row" }, h("span.hm-r", kindDot(row.kind), rLink, " ", h("a", { class: "hm-pill", href, "data-count": tot, "data-list": "insertions" }, number(tot)))), cells);
+    ] : [h("td.hm-td", { "data-col": 0 }, h("a.hm-cell", { href, "data-count": tot, "data-list": "insertions", style: { "--hm-bg": geneHeatFill(tot, 2, Math.max(1, rows.length)).bg, "--hm-fg": geneHeatFill(tot, 2, Math.max(1, rows.length)).fg } }, number(tot)))];
+    return h("tr", h("th.hm-row", { scope: "row" }, h("span.hm-r", kindDot(row.kind), rLink, " ", h("a.hm-pill", { href, "data-count": tot, "data-list": "insertions" }, number(tot)))), cells);
   });
 
   if (restRows.length) {
@@ -289,11 +289,11 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
       ...(interN ? [tdMuted(shownGenes.length, restInter, "", " hm-inter-col")] : []),
       ...(restGenes.length ? [tdMuted(shownGenes.length + (interN ? 1 : 0), restOther, "", " hm-rollup-col")] : []),
     ] : [tdMuted(0, restRows.length)];
-    bodyRows.push(h("tr.hm-rollup", h("th", { scope: "row", class: "hm-row" }, h("span.hm-r", preview && ANNOTATED ? h("a", { class: "muted", href: address("genes", askOf(filter)) }, `${number(restRows.length)} more ${noun} →`) : h("span.muted", `${number(restRows.length)} more ${noun}`), " ", h("small.hm-pill", "other"))), rCells));
+    bodyRows.push(h("tr.hm-rollup", h("th.hm-row", { scope: "row" }, h("span.hm-r", preview && ANNOTATED ? h("a.muted", { href: address("genes", askOf(filter)) }, `${number(restRows.length)} more ${noun} →`) : h("span.muted", `${number(restRows.length)} more ${noun}`), " ", h("small.hm-pill", "other"))), rCells));
   }
 
-  const table = h("table", { class: "heatmap", "aria-label": isFam ? "Donor families by genes heatmap" : "Donors by genes heatmap" },
-    h("thead", h("tr", h("th", { scope: "col", class: "hm-row" }, isFam ? "Family" : "Donor"), headerCells)),
+  const table = h("table.heatmap", { "aria-label": isFam ? "Donor families by genes heatmap" : "Donors by genes heatmap" },
+    h("thead", h("tr", h("th.hm-row", { scope: "col" }, isFam ? "Family" : "Donor"), headerCells)),
     h("tbody", bodyRows));
   wireCrosshair(table);
   host.append(controls, h("div.tablewrap.heatmap-wrap", table));
@@ -391,7 +391,7 @@ function drawOverviewFamilies(host, filter, rows) {
         const { famFilter, totalInLib, topGenes } = famInfo(filter, row, libCounts);
         const n = KINDS.includes(row.kind) ? row.n : count(famFilter);
         return [
-          tipOn(h("a", { class: "main", href: listHref(famFilter) }, row.family), () => familyHoverLines(row.family, row.kind, [...row.donors], [`${plural(row.n, "insertion")} · ${plural(row.samples.size, "sample")}`])),
+          tipOn(h("a.main", { href: listHref(famFilter) }, row.family), () => familyHoverLines(row.family, row.kind, [...row.donors], [`${plural(row.n, "insertion")} · ${plural(row.samples.size, "sample")}`])),
           hTip(kindName(row.kind), () => KIND_TIPS[row.kind] || ""),
           `${number(row.donors.size)} / ${number(totalInLib)}`,
           row.samples.size,
@@ -402,7 +402,7 @@ function drawOverviewFamilies(host, filter, rows) {
         ];
       }),
     });
-  host.append(h("div", { class: "fb-layout", style: wide ? { gridTemplateColumns: `${barW}px minmax(0, 1fr)` } : null }, barHost, famTable));
+  host.append(h("div.fb-layout", { style: wide ? { gridTemplateColumns: `${barW}px minmax(0, 1fr)` } : null }, barHost, famTable));
 }
 
 function drawOverviewSignal(host, filter, rows) {
@@ -434,7 +434,7 @@ function drawOverviewSignal(host, filter, rows) {
   ].filter(([, n]) => n > 0);
   const leftPanel = h("div.stack-s.signal-panel",
     h("h3", "Repeat & biological context"),
-    h("div", { class: "ctx-bar", role: "img", "aria-label": ctxItems.map(([lbl, n]) => `${lbl}: ${n}`).join(", ") },
+    h("div.ctx-bar", { role: "img", "aria-label": ctxItems.map(([lbl, n]) => `${lbl}: ${n}`).join(", ") },
       ctxItems.map(([lbl, n, cls, target, action]) => {
         const segEl = target
           ? h("a", { class: cls, href: listHref(target), style: { width: `${(n / total * 100).toFixed(1)}%` }, "aria-label": `${lbl} (${number(n)}) — ${action}` })
@@ -444,7 +444,7 @@ function drawOverviewSignal(host, filter, rows) {
     h("div.legend.small", ctxItems.map(([lbl, n, cls, target, action]) => {
       const text = `${lbl} (${number(n)})`;
       if (!target) return h("span", h("i", { class: `sw ${cls}` }), text);
-      return tipOn(h("a", { class: "reg-link", href: listHref(target) }, h("i", { class: `sw ${cls}` }), text), [lbl, `${plural(n, "insertion")} (${percent(n / total)}) — ${action}`]);
+      return tipOn(h("a.reg-link", { href: listHref(target) }, h("i", { class: `sw ${cls}` }), text), [lbl, `${plural(n, "insertion")} (${percent(n / total)}) — ${action}`]);
     })));
 
   // Panel 2: Top cautions clickable SVG bar chart
@@ -618,7 +618,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
     h("span.muted.small",
       grouped ? `${plural(groups.length, "group")} · ${plural(SAMPLES.length, "sample")}` : plural(SAMPLES.length, "sample"),
       donorTotal > donors.length ? ` · top ${number(donors.length)} of ${number(donorTotal)} donors` : ` · ${plural(donors.length, "donor")}`),
-    SCREEN && MULTI ? h("a", { class: "small", href: address("donors/samples") }, "All donors × samples →") : null);
+    SCREEN && MULTI ? h("a.small", { href: address("donors/samples") }, "All donors × samples →") : null);
   host.append(controls);
 
   if (!grouped && SAMPLES.length > 48) {
@@ -626,11 +626,11 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
     return;
   }
 
-  const head = h("tr", h("th", { scope: "col", class: "cm-row" }, ({ group: "Group / sample", modality: "Modality / sample", context: "Context / sample", study: "Study / sample" })[overviewState.groupBy] ?? "Sample"),
+  const head = h("tr", h("th.cm-row", { scope: "col" }, ({ group: "Group / sample", modality: "Modality / sample", context: "Context / sample", study: "Study / sample" })[overviewState.groupBy] ?? "Sample"),
     donors.map((contig, ci) => {
       const link = h("a", { href: donorHref(contig.name) }, h("span.hm-rot", donorShortLabel(contig.name, 14)));
       tipOn(link, () => donorHoverLines(contig.name));
-      return h("th", { scope: "col", class: "hm-col", "data-col": ci }, link);
+      return h("th.hm-col", { scope: "col", "data-col": ci }, link);
     }));
 
   const sdCounts = new Map();
@@ -644,7 +644,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
     const sDx = formatDepthX(sample);
     tipOn(sLink, () => sampleHoverLines(sample));
     bodyRows.push(h("tr", { class: indented ? "cm-child" : "" },
-      h("th", { scope: "row", class: "cm-row" },
+      h("th.cm-row", { scope: "row" },
         h("span.hm-r",
           sLink,
           sDx ? [" ", h("small.hm-pill", sDx)] : null)),
@@ -652,7 +652,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         const info = READS.get(contig.name)?.get(sample.name);
         const cellFilter = { ...filter, sample: sample.name, donor: MULTI ? [contig.name] : [] };
         const n = sdCounts.get(`${sample.name}\0${MULTI ? contig.name : ""}`) ?? 0;
-        if (!info && !n) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
+        if (!info && !n) return h("td.hm-td", { "data-col": ci }, h("span.hm-empty", { "aria-hidden": "true" }));
         const level = info ? rpmShade(info.per_million) : 0;
         const link = h("a", {
           class: `cm-cell${n ? " joined" : ""}`,
@@ -667,7 +667,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
           info ? `${plural(info.reads, "read")} (${perMillion(info.per_million, info.reads)} per million)` : "only short matches",
           n ? `${plural(n, "insertion")} matching current filter` : "no insertion",
         ].filter(Boolean));
-        return h("td", { class: "hm-td", "data-col": ci }, link);
+        return h("td.hm-td", { "data-col": ci }, link);
       })));
   };
 
@@ -678,13 +678,8 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         continue;
       }
       const isOpen = overviewState.expanded.has(group.key);
-      const toggleBtn = h("button", {
-        type: "button",
-        class: "cm-expand",
-        "aria-expanded": String(isOpen),
-        onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
-      }, h("b", group.label), h("span", { class: "exp-ico", "aria-hidden": "true" }, isOpen ? "−" : "+"));
-      const ages = unique(group.samples.map(s => s.donor_age).filter(Boolean));
+      const toggleBtn = h("button.cm-expand", { type: "button", "aria-expanded": String(isOpen), onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); } }, h("b", group.label), h("span.exp-ico", { "aria-hidden": "true" }, isOpen ? "−" : "+"));
+      const ages = unique(group.samples.map(shortDonorAge).filter(Boolean));
       const sexes = unique(group.samples.map(s => s.donor_sex).filter(Boolean));
       const lines = unique(group.samples.map(s => s.cell_line).filter(Boolean));
       const mods = unique(group.samples.map(s => sampleModality(s)).filter(Boolean));
@@ -695,14 +690,14 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         `${plural(group.samples.length, "sample")}${mods.length ? ` · ${mods.join("/")}` : ""}${ctxs.length ? ` · ${ctxs.join("/")}` : ""}${lines.length ? ` · ${listOf(lines, 3)}` : ""}${sexes.length ? ` · ${sexes.join("/")}` : ""}${ages.length ? ` · Age ${listOf(ages, 4)}` : ""}`,
       ].filter(Boolean));
       bodyRows.push(h("tr.cm-group",
-        h("th", { scope: "row", class: "cm-row" },
+        h("th.cm-row", { scope: "row" },
           h("span.hm-r",
             toggleBtn,
             " ",
             h("small.hm-pill", plural(group.samples.length, "sample")))),
         donors.map((contig, ci) => {
           const stats = cellStatsForSamples(group.samples, contig.name, transfersByDonor.get(contig.name) ?? []);
-          if (!stats.readSamples && !stats.insertions) return h("td", { class: "hm-td", "data-col": ci }, h("span", { class: "hm-empty", "aria-hidden": "true" }));
+          if (!stats.readSamples && !stats.insertions) return h("td.hm-td", { "data-col": ci }, h("span.hm-empty", { "aria-hidden": "true" }));
           const cell = h("button", {
             type: "button",
             class: `cm-cell cm-btn${stats.insertions ? " joined" : ""}`,
@@ -715,13 +710,13 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
             stats.readSamples ? `Reads in ${stats.readSamples} of ${group.samples.length} samples (max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM, mean ${perMillion(stats.meanRpm, stats.readsTotal)})` : "no strong reads",
             stats.insertions ? `${plural(stats.insertions, "insertion")} — click to ${isOpen ? "collapse" : "expand"}` : `no insertion — click to ${isOpen ? "collapse" : "expand"}`,
           ]);
-          return h("td", { class: "hm-td", "data-col": ci }, cell);
+          return h("td.hm-td", { "data-col": ci }, cell);
         })));
       if (isOpen) {
         const cap = 30;
         for (const sample of group.samples.slice(0, cap)) renderSampleRow(sample, true);
         if (group.samples.length > cap) {
-          bodyRows.push(h("tr.cm-child.cm-more", h("th", { scope: "row", class: "cm-row", colspan: donors.length + 1 },
+          bodyRows.push(h("tr.cm-child.cm-more", h("th.cm-row", { scope: "row", colspan: donors.length + 1 },
             h("span.muted.small", tipQ(`+${number(group.samples.length - cap)} more samples`, `Switch to “By sample” for all ${number(group.samples.length)} samples in ${group.label}.`)))));
         }
       }
@@ -730,19 +725,19 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
     for (const sample of SAMPLES) renderSampleRow(sample, false);
   }
 
-  const cohortTable = h("table", { class: "cohort-matrix", "aria-label": "Cohort groups by donors matrix" }, h("thead", head), h("tbody", bodyRows));
+  const cohortTable = h("table.cohort-matrix", { "aria-label": "Cohort groups by donors matrix" }, h("thead", head), h("tbody", bodyRows));
   wireCrosshair(cohortTable);
   host.append(h("div.tablewrap.heatmap-wrap", cohortTable), rpmLegend());
 }
 
 const rpmLegend = (tail = "outlined = putative insertion") => h("div.legend",
   h("span", tipQ("Donor DNA in sample (reads / M):", RPM_TIP)),
-  [0.2, 10, 1000, 100000].map(rate => h("span", h("i", { class: "cell", style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))),
-  h("span", h("i", { class: "cell joined", style: { "--level": 0.4 } }), tail));
+  [0.2, 10, 1000, 100000].map(rate => h("span", h("i.cell", { style: { "--level": rpmShade(rate) } }), rate < 1 ? "<1" : number(rate))),
+  h("span", h("i.cell.joined", { style: { "--level": 0.4 } }), tail));
 
 function drawCohortCanvas(host, filter, donors) {
   const wrap = h("div.matrixwrap");
-  const canvas = h("canvas", { class: "cohort-canvas", role: "img", "aria-label": `${plural(SAMPLES.length, "sample")} by ${plural(donors.length, "donor")} cohort canvas.` });
+  const canvas = h("canvas.cohort-canvas", { role: "img", "aria-label": `${plural(SAMPLES.length, "sample")} by ${plural(donors.length, "donor")} cohort canvas.` });
   wrap.append(canvas);
   host.append(wrap, rpmLegend(tipQ("dot = putative insertion", "Outlined dot marks a putative insertion into human DNA. Click any tile to open.")));
 
@@ -877,7 +872,7 @@ function drawOverviewChromosomes(host, filter, rows) {
   const peak = Math.max(1, top(ordered.map(([, n]) => n)));
   const makeBar = ([chr, n]) => {
     const chrFilter = { ...filter, chr };
-    const link = h("a", { class: "chr-bar", href: listHref(chrFilter), "data-count": n, "data-list": "insertions" },
+    const link = h("a.chr-bar", { href: listHref(chrFilter), "data-count": n, "data-list": "insertions" },
       h("span.chr-name", chromosomeLabel(chr)), " ",
       h("span.chr-track", h("i", { style: { width: `${Math.max(4, Math.round(n / peak * 100))}%` } })), " ",
       h("span.chr-n", number(n)));
@@ -886,15 +881,15 @@ function drawOverviewChromosomes(host, filter, rows) {
   };
   const main = ordered.filter(([chr]) => CANON_CHR.test(chr));
   const extra = ordered.filter(([chr]) => !CANON_CHR.test(chr));
-  if (main.length) host.append(h("div", { class: "chr-bars", "aria-label": "Insertions per chromosome" }, main.map(makeBar)));
+  if (main.length) host.append(h("div.chr-bars", { "aria-label": "Insertions per chromosome" }, main.map(makeBar)));
   if (extra.length) {
     const extraTotal = extra.reduce((acc, [, n]) => acc + n, 0);
     host.append(h("details.chr-unplaced",
       h("summary", `Unplaced & alt contigs (${plural(extra.length, "contig")} · ${plural(extraTotal, "insertion")})`),
-      h("div", { class: "chr-bars chr-bars-extra", "aria-label": "Insertions on unplaced and alt contigs" }, extra.map(makeBar))));
+      h("div.chr-bars.chr-bars-extra", { "aria-label": "Insertions on unplaced and alt contigs" }, extra.map(makeBar))));
   }
   const heightNote = rows.length > 250 ? "height = log density" : "height = samples";
-  host.append(h("div.overview-foot", levelLegend(h("span", heightNote), h("span", h("i.sw.hotspot-sw"), "50 kb hotspot")), h("a", { class: "small", href: address("genome", askOf(filter)) }, "Full chromosome map →")));
+  host.append(h("div.overview-foot", levelLegend(h("span", heightNote), h("span", h("i.sw.hotspot-sw"), "50 kb hotspot")), h("a.small", { href: address("genome", askOf(filter)) }, "Full chromosome map →")));
 }
 
 // ---------- Tab 4: Recurrence & Hotspots ----------
@@ -938,7 +933,7 @@ function drawOverviewHotspots(host, filter, rows) {
 // ---------- Tab: Age Analysis ----------
 
 function drawOverviewAge(host) {
-  const ag = DOC?.ageing, cta = h("a", { class: "btn", href: address("ageing") }, "Open Ageing tab →");
+  const ag = DOC?.ageing, cta = h("a.btn", { href: address("ageing") }, "Open Ageing tab →");
   if (!ag) { host.append(h("div.age-ov", h("div.age-ov-head", h("p.small.muted", "Within-study age trends and single-cell ceilings live on the Ageing tab."), cta))); return; }
   const { verdict: v, cal, kpis: k, bulkLane: bulk } = typeof ageNorm === "function" ? ageNorm(ag, "all") : { verdict: ag.verdict ?? {}, cal: ag.calibration ?? {}, kpis: ag.kpis ?? {}, bulkLane: ag.bulk_lane ?? {} };
   const [qaL, qaC] = (typeof QA_B !== "undefined" && QA_B[v.qa_status]) || ["Gathering power", "info"];
@@ -954,7 +949,7 @@ function drawOverviewAge(host) {
     h("div.age-ov-grid",
       h("div.stack-s", h("h3", "Biological sufficiency preview (age-70 load)"), ruler, h("small.muted", "15% cell-loss sensitivity · Bulk WGS tracked separately in Section 3.")),
       h("div.age-ov-stats",
-        row("Single-cell progress", h("span.num.small", `${fixed(ne, 1)} / ${number(tgt)} age-70`), h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(Math.round(ne)), "aria-valuemax": String(tgt) }, h("i", { style: { width: `${clamp(ne / tgt * 100, 0, 100).toFixed(1)}%` } })), h("small.muted", `Clonal ${fixed(k.n_eff_70_clonal ?? 0, 1)} · HiFi ${fixed(k.n_eff_70_hifi ?? k.n_eff_70_direct_lr ?? 0, 1)} · Age 60+: ${fixed(k.n_eff_60plus ?? 0, 1)}`)),
+        row("Single-cell progress", h("span.num.small", `${fixed(ne, 1)} / ${number(tgt)} age-70`), h("div.ds-prog-track", { role: "progressbar", "aria-valuenow": String(Math.round(ne)), "aria-valuemax": String(tgt) }, h("i", { style: { width: `${clamp(ne / tgt * 100, 0, 100).toFixed(1)}%` } })), h("small.muted", `Clonal ${fixed(k.n_eff_70_clonal ?? 0, 1)} · HiFi ${fixed(k.n_eff_70_hifi ?? k.n_eff_70_direct_lr ?? 0, 1)} · Age 60+: ${fixed(k.n_eff_60plus ?? 0, 1)}`)),
         row("Assay calibration", h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending"), h("small.muted", `Viral ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · ${cal.germline_mei_recall != null ? `Human TE recall ${fixed(cal.germline_mei_recall * 100, 1)}%` : "Human TE recall scoped to long reads"} · ${number(cal.neg_ctrl_raw_k ?? 0)} raw negative-control hits`)),
         row("De novo signal & bulk lane", h("span.num.small", `${number(k.foreign_k ?? 0)} single-cell · ${number(bulk.foreign_k_tier12 ?? 0)} bulk`), h("small.muted", `${number(k.n_samples_aged ?? 0)} aged single-cell · ${number(bulk.n_samples_aged ?? 0)} aged bulk · ${plural(k.n_studies_paired ?? 0, "paired cohort")}`))))));
 }

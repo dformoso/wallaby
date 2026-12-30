@@ -31,6 +31,14 @@ _COND_WORDS = frozenset({"if", "while", "for", "with"})
 _REGEX_AFTER_PUNCT = frozenset("([{,;:=!?~&|^+-*%<>}")
 _JS_COMPACT_PUNCT = frozenset(",=:&|?(<>+-*/%!~^{}") | frozenset(";[])")
 _JS_OP_GUARD = frozenset("+-*/%<>&|^!?=.")
+_JS_TWO_CHAR_OPS = frozenset({
+    "++", "--", "**", "//", "/*", "*/", "&&", "||", "??", "?.", "..",
+    "==", "!=", "<=", ">=", "=>", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<!",
+})
+
+
+def _js_pair_needs_space(prev, after):
+    return (prev + after) in _JS_TWO_CHAR_OPS or (after == "=" and prev in _JS_OP_GUARD)
 
 
 def _line_blank_before(out):
@@ -158,8 +166,18 @@ def strip_js_comments(text):
         if state == "code":
             if ch == "\n":
                 indent = ""
-                if not line_start and _last_char(out) not in ";,{[(":
-                    out.append("\n")
+                if not line_start:
+                    last = _last_char(out)
+                    if last not in ";,{[(":
+                        k = i + 1
+                        while k < n and text[k] in " \t\r":
+                            k += 1
+                        collapse_brace = last == "}" and (
+                            (k < n and text[k] == "}")
+                            or (text.startswith("else", k) and (k + 4 >= n or not (text[k + 4].isalnum() or text[k + 4] in "_$")))
+                        )
+                        if not collapse_brace:
+                            out.append("\n")
                 line_start = True
                 i += 1
             elif ch in " \t\r":
@@ -174,7 +192,7 @@ def strip_js_comments(text):
                     after = text[j] if j < n else ""
                     if after in ("", "\n"):
                         pass
-                    elif (prev in _JS_COMPACT_PUNCT or after in _JS_COMPACT_PUNCT) and not (prev in _JS_OP_GUARD and after in _JS_OP_GUARD):
+                    elif (prev in _JS_COMPACT_PUNCT or after in _JS_COMPACT_PUNCT) and not _js_pair_needs_space(prev, after):
                         pass
                     else:
                         out.append(" ")
@@ -194,7 +212,7 @@ def strip_js_comments(text):
                 end = n if end == -1 else end + 2
                 prev = _last_char(out)
                 after = text[end] if end < n else ""
-                if not line_start and prev and after and ((prev.isalnum() or prev in "_$") and (after.isalnum() or after in "_$") or (prev in _JS_OP_GUARD and after in _JS_OP_GUARD)):
+                if not line_start and prev and after and ((prev.isalnum() or prev in "_$") and (after.isalnum() or after in "_$") or _js_pair_needs_space(prev, after)):
                     out.append(" ")
                 i = end
             elif ch == "'":
@@ -568,7 +586,7 @@ def write_page(results, path):
         "style": strip_css_comments((SITE / "style.css").read_text(encoding="utf-8")), "script": script.replace("</script", "<\\/script"),
         "data": base64.b64encode(packed).decode(),
     }
-    page = (SITE / "index.html").read_text(encoding="utf-8")
+    page = re.sub(r">\n+<", "><", (SITE / "index.html").read_text(encoding="utf-8"))
     # One pass, so that text put into the page is never searched for more slots
     Path(path).write_text(SLOT.sub(lambda slot: parts[slot[1]], page), encoding="utf-8", newline="\n")
     return path

@@ -21,7 +21,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .stages import run_chain
+from .stages import free_gb as _free_gb, run_chain
 
 CLIP_BP = 8
 MAX_TLEN = 1500
@@ -1020,13 +1020,6 @@ async def ensure_mm2_index(recipient_prefix, budget, lock):
                 tmp_mmi.unlink(missing_ok=True)
                 raise
         return mmi
-
-
-def _free_gb(path):
-    path = Path(path)
-    while not path.exists() and path != path.parent:
-        path = path.parent
-    return shutil.disk_usage(path).free / 1e9
 
 
 def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2, max_trim_bp=40):

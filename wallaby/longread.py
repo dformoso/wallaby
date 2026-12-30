@@ -487,13 +487,19 @@ def _find_large_insertions(rec, min_insert_bp, min_flank_bp):
 
 def _local_bam_depth(bam, chrom, pos, window=20):
     try:
-        s0 = max(0, int(pos) - 1 - window)
-        e0 = int(pos) + window
+        p = int(pos)
+        s0 = max(0, p - 1 - window)
+        e0 = p + window
         cnt = 0
         for r in bam.fetch(chrom, s0, e0):
             if r.is_unmapped or r.is_secondary or r.is_supplementary or r.is_duplicate:
                 continue
-            if r.mapping_quality >= 20 and r.reference_start < int(pos) and (r.reference_end or 0) >= int(pos):
+            if r.mapping_quality < 20:
+                continue
+            end = r.reference_end or 0
+            if r.reference_start < p and end >= p:
+                cnt += 1
+            elif r.has_tag("SA") and (abs(end - p) <= 35 or abs(r.reference_start - p) <= 35):
                 cnt += 1
         return cnt
     except (ValueError, OSError):
@@ -576,7 +582,7 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4):
         except (OSError, subprocess.TimeoutExpired):
             return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
         hits = denovo.parse_mmseqs_tsv(tsv, min_pident=85.0, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0)
-        h_te_som = g_mei = neg_k = 0
+        h_te_som = g_mei = 0
         for i, c in enumerate(calls):
             hit = hits.get(f"lr_{i}")
             if not hit:
@@ -593,10 +599,8 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4):
                         h_te_som += 1
                     elif depth is not None and depth >= 8 and (n_span / depth) >= 0.25:
                         g_mei += 1
-            elif _is_lr_neg_ctrl_target(tgt):
-                if is_low_vaf:
-                    neg_k += 1
-        return {"human_te_somatic_k": h_te_som, "germline_mei_hits": g_mei, "neg_ctrl_k": neg_k}
+        # Negative-control alarms are counted strictly from standalone_loci in ageing.py (VAF-unbiased, no 2x double-count)
+        return {"human_te_somatic_k": h_te_som, "germline_mei_hits": g_mei, "neg_ctrl_k": 0}
 
 
 def call_insertions_from_bam(
@@ -699,6 +703,8 @@ def call_insertions_from_bam(
             mid_pos = sorted(it["pos"] for it in items)[len(items) // 2]
             med_delta = sorted(int(it["host_delta"]) for it in items)[len(items) // 2]
             local_depth = _local_bam_depth(bam_depth, chrom, mid_pos) if bam_depth is not None else None
+            if local_depth is not None:
+                local_depth = max(local_depth, len(items))
             n_duplex = sum(it["dx"] for it in items)
             n_simplex_q20 = len(items) - n_duplex
             all_host = [p for it in items for p in it["host_probs"]]
@@ -781,7 +787,10 @@ def call_insertions_from_bam(
         if hit and not hit["target"].startswith("HUMAN_SELF|"):
             tgt = hit["target"]
             d_start, d_end = int(hit.get("tstart", 1)), int(hit.get("tend", entry["ins_len"]))
-            orient = "+" if d_start <= d_end else "-"
+            qs, qe = hit.get("qstart"), hit.get("qend")
+            q_fwd = (qs <= qe) if (isinstance(qs, int) and isinstance(qe, int)) else True
+            orient = "+" if (q_fwd == (d_start <= d_end)) else "-"
+            d_left, d_right = (d_start, d_end) if q_fwd else (d_end, d_start)
             n_sp = entry["meth"]["n_span"]
             reach = [entry["meth"]["min_flank"], entry["ins_len"]]
             standalone_loci.append({
@@ -808,12 +817,12 @@ def call_insertions_from_bam(
                 "breakpoints": [
                     {
                         "recipient": left_rec, "flank": "L", "orientation": orient,
-                        "donor_chrom": tgt, "donor": d_start, "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "donor_chrom": tgt, "donor": d_left, "reads": n_sp, "split": n_sp, "clipped": 0,
                         "fragments": n_sp, "microhomology": 0, "reach": reach,
                     },
                     {
                         "recipient": right_rec, "flank": "R", "orientation": orient,
-                        "donor_chrom": tgt, "donor": d_end, "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "donor_chrom": tgt, "donor": d_right, "reads": n_sp, "split": n_sp, "clipped": 0,
                         "fragments": n_sp, "microhomology": 0, "reach": reach,
                     },
                 ],

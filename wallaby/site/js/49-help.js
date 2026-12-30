@@ -87,10 +87,10 @@ function mD(w, hh, lbl, ops, cls = "", arrow = "") {
   }
   return s("svg", { class: `m-svg ${cls}`.trim(), viewBox: `0 0 ${w} ${hh}`, style: { maxWidth: `${Math.round(w * 1.08)}px` }, role: "img", "aria-label": lbl }, kids);
 }
-const mSec = (id, t, lead, ...k) => h("section", { class: "block m-sec", id, "aria-labelledby": `${id}-t` }, h("header.m-sh", h("h2", { id: `${id}-t` }, t), lead ? h("p.m-lead", lead) : null), k);
+const mSec = (id, t, lead, ...k) => h("section.block.m-sec", { id, "aria-labelledby": `${id}-t` }, h("header.m-sh", h("h2", { id: `${id}-t` }, t), lead ? h("p.m-lead", lead) : null), k);
 const mFold = (t, ...k) => h("details.m-fold", h("summary", t), h("div.m-fb", k));
 const mPill = (t, c = "muted") => h("span", { class: `m-b ${c}` }, t);
-const mJump = (id, t) => h("button", { class: "m-p", type: "button", onclick: () => $(id)?.scrollIntoView({ behavior: "smooth", block: "start" }) }, t);
+const mJump = (id, t) => h("button.m-p", { type: "button", onclick: () => $(id)?.scrollIntoView({ behavior: "smooth", block: "start" }) }, t);
 const mLI = (b, t) => h("li", bold(b), t);
 const mArr = id => ({ "stroke-width": 1.6, "marker-end": `url(#${id})` });
 const mDash = { "stroke-dasharray": "3 2" };
@@ -122,8 +122,8 @@ function mHero(m, host) {
     ["Cohort", `${number(lrN ? srDone : m.done.length)} / ${number(m.target)}`, lrN ? `${number(srN)} short-read + ${number(lrN)} HiFi/ONT${lrDone ? ` (${number(lrDone)} LR done)` : ""}` : m.target > SAMPLES.length ? `${number(SAMPLES.length)} in batch` : plural(SAMPLES.length, "sample")],
     ["Median depth", m.medDepth || (META.library === "rna" ? "RNA-seq" : "pending"), m.medDepth ? "reported / read len / est." : "pending reads"],
   ];
-  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", "Levels"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-ageing", "Ageing test"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
-  return [h("div", { class: "m-ctx", role: "region", "aria-label": "Live run context" }, tiles.map(([k, v, d]) => h("div.m-tile", h("span.m-tk", k), h("b.m-tv", v), h("small.m-td", d)))), h("nav", { class: "m-nav", "aria-label": "Methods sections" }, nav.map(([id, t]) => mJump(id, t)))];
+  const nav = [["m-pipe", "Pipeline"], ["m-donors", "Donors"], ["m-reads", "Reads"], ["m-flanks", "1 vs 2 ends"], ["m-chance", "Chance"], ["m-tiers", V4_SCHEMA ? "2-Axis" : "Levels"], ["m-traps", "8 traps"], ["m-te", "TE scars"], ["m-addons", "Add-ons"], ["m-longread", "5mC & archive"], ["m-ageing", "Ageing test"], ["m-groups", "Groups & depth"], ["m-thr", "Thresholds"], ["m-caut", "Cautions"], ["m-words", "Glossary"], ["keys", "Keys"]];
+  return [h("div.m-ctx", { role: "region", "aria-label": "Live run context" }, tiles.map(([k, v, d]) => h("div.m-tile", h("span.m-tk", k), h("b.m-tv", v), h("small.m-td", d)))), h("nav.m-nav", { "aria-label": "Methods sections" }, nav.map(([id, t]) => mJump(id, t)))];
 }
 
 function mPipe(m, host) {
@@ -141,7 +141,7 @@ function mPipe(m, host) {
     mFold("Exact stage parameters, tools & reference", h("ul.plain.small",
       mLI("Fetch/stream: ", "SRA fallback if ENA <1.5 MB/s; 250 MB slices (≥200k spots)."),
       mLI("K-mer gate: ", "auto_seed k∈[15,31] (≤0.5% FP), Bloom + exact table (CPU/CUDA)."),
-      mLI("fastp: ", "200k sample; trims adapters, poly-G, Q3, Q20 window, min 10 bp."),
+      mLI("fastp: ", "200k-read probe; trims adapters, poly-G, Q3, Q20 window, min 10 bp."),
       mLI("Align: ", "short reads: bwa mem (-T 20, +500 bp pad); long reads: minimap2; host hg38 no-EBV, GENCODE v50."),
       mLI("Filter & reads: ", `5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "Pass/Ambiguous/P1–2" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
       mLI("Saved archives: ", "ref-free assembly, background screen & re-ranking."))));
@@ -165,7 +165,7 @@ function mDonors(m) {
     ["t", 20, 152, "Refs: hg38 + hs1, mammalian Dfam 4.0, GENCODE v50 CDS; k = 25, SDUST ≥ 2.0.", "n"],
   ], "", "ma-m");
   return mSec("m-donors", "2. Donor panel & shared 25-mer masking", "Human-like stretches inside viruses, vectors, and bacterial MGEs are masked to N so human DNA cannot mimic donor DNA.", cat,
-    h("div.m-row", present.map(k => { const n = m.byKind.get(k) ?? 0; return h("span.m-leg", h("i", { class: "m-dot", style: { background: V(K_VAR[k]) } }), `${kLbl(k)}: `, bold(number(n)), ` (${percent(n / tot)})`); })),
+    h("div.m-row", present.map(k => { const n = m.byKind.get(k) ?? 0; return h("span.m-leg", h("i.m-dot", { style: { background: V(K_VAR[k]) } }), `${kLbl(k)}: `, bold(number(n)), ` (${percent(n / tot)})`); })),
     mask, mFold("Masking drop thresholds & 3-layer firewall", h("ul.plain.small",
       mLI("3-layer non-viral firewall (screen_v5): ", "poly-A/T (≥10 bp) + SDUST ≥2, 25-mers vs hg38+hs1, 150 bp bwa -T 30 vs hg38/Dfam/CDS; drops non-viral >50% masked."),
       mLI("Human TE / shared TEs: ", "keeps low-copy sequence for RepeatMasker scoring."),
@@ -266,7 +266,7 @@ function mTiers() {
   const svg = mD(860, 210, "Automated 2-Axis Evidence Grade × Disposition model", [
     ["r", 10, 14, 240, 182, "t", "t1", { rx: 8 }],
     ["t", 130, 36, "Axis 1 · Physical Grade", "b", "m"],
-    ["t", 130, 52, "label & noise-blind", "n", "m"],
+    ["t", 130, 52, "donor-label & noise-blind", "n", "m"],
     ...[["P1", 66, "t1", "Complete (TE/NHEJ/2+LR)"], ["P2", 100, "t2", "Strong (2-end/5f+2p/1LR)"], ["P3", 134, "t3", "Moderate (3f/2s+1p/5p/asm)"], ["P4", 168, "t4", "Low (sparse / <35 bp)"]].flatMap(([g, y, c, d]) => [
       ["r", 22, y, 216, 26, "bg", c, { rx: 5 }], ["t", 30, y + 17, `${g} · ${d}`, "s"],
     ]),
@@ -306,7 +306,7 @@ function mAddons() {
     ["5mC & Hi-C", "Strict mammalian 5mC CpG (no 6mA/4mC, CpG-island-masked) + optional cis Hi-C hook. Background screening feeds re-ranking."],
   ];
   return mSec("m-addons", "Cross-species transposon add-ons & clonality math", "At 37.3× bulk WGS (150 bp, ≥35 bp overhangs), rare somatic jumps are mostly invisible unless sampled clonally or with long reads.", svg,
-    mTbl(["Gap", "Plain-English upgrade"], rows));
+    mTbl(["Limitation", "Plain-English upgrade"], rows));
 }
 
 function mLongRead() {
@@ -344,7 +344,7 @@ function mAgeing() {
     ["r", 588, 96, 258, 38, "t", "e", { rx: 8, "stroke-dasharray": "4 2" }], ["t", 717, 119, "Bulk WGS → Ageing Sec 3", "s", "m"],
   ], "", "ma-ag");
   const rows = [
-    ["Strict lock & MECE tiers", `Only ${V4_SCHEMA ? "Pass · P1–P2" : "Tier 1 · Complete and Tier 2 · Strong"} non-viral biological calls in aged primary cells with effective cell exposure (n_eff > 0) count (excl. positive/negative controls, lab tools, NUMTs & joins shared across ≥2 donors or studies). ${V4_SCHEMA ? "All verdicts" : "Tiers 1–5"} stay in Ageing Sec 4.`],
+    [V4_SCHEMA ? "Strict lock & V4 verdicts" : "Strict lock & MECE tiers", `Only ${V4_SCHEMA ? "Pass · P1–P2" : "Tier 1 · Complete and Tier 2 · Strong"} non-viral biological calls in aged primary cells with effective cell exposure (n_eff > 0) count (excl. positive/negative controls, lab tools, NUMTs & joins shared across ≥2 donors or studies). ${V4_SCHEMA ? "All verdicts" : "Tiers 1–5"} stay in Ageing Sec 4.`],
     ["Assay scope & ONT", "Clonal (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.); PacBio HiFi (~10.2 × span; incl. senescent, canonical TSD+ends ≤5 kb); ONT = 0 single-mol credit until duplex; Bulk → Ageing Sec 3."],
     ["Q-A (Age trend & ceiling)", "Within-study exact stratified Poisson trend score on background-adjusted foreign calls (k_f − k_neg) with donor permutation (handles k=0), paired with dual Age-70 & Age 60+ upper bounds (no linearity assumed)."],
     ["Q-B (Impact & selection)", "Sufficiency ruler vs 0.10 cell-autonomous & 0.01 paracrine/SASP bars (×1.18/×2.0 cell-loss sensitivity) + purifying selection (k≥30) on GENCODE v50 + gnomAD v4.1 (3,140 LOEUF ≤ 0.35 / pLI ≥ 0.90 genes; 26 clonal-hematopoiesis drivers quarantined)."],
@@ -451,9 +451,9 @@ function mCautions(m) {
     })));
   };
   const inp = h("input", { type: "search", placeholder: "Filter cautions (vector, chrM, overhang)…", "aria-label": "Filter cautions", oninput: e => { st.q = e.target.value; draw(); } });
-  const chips = h("div", { class: "m-row", role: "group", "aria-label": "Caution groups" }, [["all", "All"], ...Object.entries(CG_NAME)].map(([k, l]) => { const b = h("button", { class: "m-p", type: "button", "aria-pressed": String(k === "all"), onclick: () => { st.grp = k; if (chips.children) for (const ch of chips.children) ch.setAttribute("aria-pressed", String(ch === b)); draw(); } }, l); return b; }));
+  const chips = h("div.m-row", { role: "group", "aria-label": "Caution groups" }, [["all", "All"], ...Object.entries(CG_NAME)].map(([k, l]) => { const b = h("button.m-p", { type: "button", "aria-pressed": String(k === "all"), onclick: () => { st.grp = k; if (chips.children) for (const ch of chips.children) ch.setAttribute("aria-pressed", String(ch === b)); draw(); } }, l); return b; }));
   draw();
-  return mSec("m-caut", "Cautions", `Short label in tables; full sentence on each insertion page. Held back sorts first on calls lowered from ${V4_SCHEMA ? "P1–P2" : "Tier 1–2"}.`, h("div.m-ct", inp, chips), host);
+  return mSec("m-caut", "Cautions", `Short label in tables; full sentence on each insertion page. Held back sorts first on calls lowered from ${V4_SCHEMA ? "P1–P2 (excluded by a gate)" : "Tier 1–2"}.`, h("div.m-ct", inp, chips), host);
 }
 
 function viewHelp(route) {

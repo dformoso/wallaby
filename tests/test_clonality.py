@@ -75,3 +75,31 @@ def test_round5_local_ref_depth_near_chrom_start_and_diversity_chrom_side(tmp_pa
     pysam.index(str(bam_p))
     assert local_ref_depth(bam_p, "chr1", pos=5, window=20) == 1
     assert local_ref_depth(bam_p, "chr1", pos=1, window=20) == 0
+
+
+def test_l7_5_is_archive_cram_recognizes_nested_filter_reasons_beside_cram_and_wra_cram(tmp_path):
+    import json
+    from wallaby.clonality import is_archive_cram
+
+    # Nested meta["filter"]["reasons"] beside plain .cram
+    cram1 = tmp_path / "SRR11714478.cram"
+    cram1.write_bytes(b"")
+    (tmp_path / "SRR11714478.wra.json").write_text(
+        json.dumps({"schema": 2, "filter": {"reasons": {"unmapped": 100}}}), encoding="utf-8"
+    )
+    assert is_archive_cram(cram1) is True
+
+    # Nested meta["filter"]["reasons"] beside .wra.cram
+    cram2 = tmp_path / "SRR11714479.wra.cram"
+    cram2.write_bytes(b"")
+    (tmp_path / "SRR11714479.wra.json").write_text(
+        json.dumps({"schema": 2, "filter": {"reasons": {"split": 5}}}), encoding="utf-8"
+    )
+    assert is_archive_cram(cram2) is True
+
+    # Unrelated .wra.json without reasons stays False
+    cram3 = tmp_path / "SRR_RAW.cram"
+    cram3.write_bytes(b"")
+    (tmp_path / "SRR_RAW.wra.json").write_text(json.dumps({"schema": 2, "other": 1}), encoding="utf-8")
+    assert is_archive_cram(cram3) is False
+

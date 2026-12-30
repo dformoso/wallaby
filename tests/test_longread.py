@@ -383,3 +383,109 @@ def test_l5_14_slice_roi_bam_dedups_pads_and_indexes(tmp_path):
         names = [r.query_name for r in chk.fetch(until_eof=True)]
     assert names == ["inside_1", "inside_2"]
 
+
+def test_l7_2_sa_depth_includes_clipped_reads_and_neg_ctrl_not_precounted(tmp_path):
+    from wallaby.longread import _classify_lr_inserts, _local_bam_depth
+
+    pysam = pytest.importorskip("pysam")
+    bam_p = tmp_path / "sa.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 50000}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        # Coordinate-sorted: SA-split reads at 700 first (ending at 1000 -> ref_1 = 1001), then spanning reads at 800
+        for i in range(2):
+            r = pysam.AlignedSegment(out.header)
+            r.query_name = f"sa_{i}"
+            r.reference_id = 0
+            r.reference_start = 700
+            r.flag = 0
+            r.mapping_quality = 60
+            r.cigar = [(0, 300), (4, 300)]
+            r.query_sequence = "A" * 600
+            r.query_qualities = pysam.qualitystring_to_array("?" * 600)
+            r.set_tag("SA", "chr1,1001,+,300S300M,60,0;")
+            out.write(r)
+        for i in range(10):
+            r = pysam.AlignedSegment(out.header)
+            r.query_name = f"ref_{i}"
+            r.reference_id = 0
+            r.reference_start = 800
+            r.flag = 0
+            r.mapping_quality = 60
+            r.cigar = [(0, 400)]
+            r.query_sequence = "A" * 400
+            r.query_qualities = pysam.qualitystring_to_array("?" * 400)
+            out.write(r)
+    pysam.index(str(bam_p))
+    with pysam.AlignmentFile(str(bam_p), "rb") as bam:
+        # Must count both the 10 spanning reads AND the 2 SA-split variant reads -> 12
+        assert _local_bam_depth(bam, "chr1", 1001) == 12
+
+    # _classify_lr_inserts leaves neg_ctrl_k == 0 (single source of truth is standalone_loci in ageing.py)
+    # and preserves depth >= 12 for somatic human_te_somatic_k
+    fake_db = tmp_path / "wallaby_nt_v2"
+    fake_db.write_text("", encoding="utf-8")
+    calls_test = [
+        {"chr": "chr1", "pos": 1000, "local_depth": 20, "meth": {"n_span": 1}, "_ins_seq": "ACGT" * 75},  # neg_ctrl
+        {"chr": "chr1", "pos": 2000, "local_depth": 10, "meth": {"n_span": 1}, "_ins_seq": "TGCA" * 75},  # AluY depth 10 (<12)
+        {"chr": "chr1", "pos": 3000, "local_depth": 15, "meth": {"n_span": 1}, "_ins_seq": "GCTA" * 75},  # AluY depth 15 (>=12)
+    ]
+    from types import SimpleNamespace
+    from wallaby import longread
+
+    def fake_mm(cmd, capture_output=True, text=True, timeout=600):
+        tsv_path = tmp_path / cmd[4] if not str(cmd[4]).startswith("/") else __import__("pathlib").Path(cmd[4])
+        tsv_path.write_text(
+            "lr_0\tV5|NC_005213.1|Nanoarchaeum_equitans\t99.0\t300\t1e-80\t500\t1\t300\t300\t1\t300\n"
+            "lr_1\tHUMAN_SELF|AluY\t99.0\t300\t1e-80\t500\t1\t300\t300\t1\t300\n"
+            "lr_2\tHUMAN_SELF|AluY\t99.0\t300\t1e-80\t500\t1\t300\t300\t1\t300\n",
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    orig_run = longread.subprocess.run
+    longread.subprocess.run = fake_mm
+    try:
+        cls_out = _classify_lr_inserts(calls_test, mmseqs_db=fake_db)
+    finally:
+        longread.subprocess.run = orig_run
+    assert cls_out["neg_ctrl_k"] == 0, "L7-2: neg_ctrl_k must not be pre-counted in summary"
+    assert cls_out["human_te_somatic_k"] == 1, "L7-2: depth>=12 gate preserved (lr_1 skipped, lr_2 counted)"
+
+
+def test_l7_4_longread_mmseqs_reverse_qstart_sets_minus_strand_and_swaps_donor_bps(tmp_path, monkeypatch):
+    from wallaby import longread
+
+    pysam = pytest.importorskip("pysam")
+    bam_p = tmp_path / "lr_rev.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 50000}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        for i in range(3):
+            r = pysam.AlignedSegment(out.header)
+            r.query_name = f"lr_{i}"
+            r.reference_id = 0
+            r.reference_start = 4700
+            r.flag = 0
+            r.mapping_quality = 60
+            r.cigar = [(0, 300), (1, 500), (0, 300)]
+            r.query_sequence = "A" * 300 + "C" * 500 + "G" * 300
+            r.query_qualities = pysam.qualitystring_to_array("?" * 1100)
+            out.write(r)
+    pysam.index(str(bam_p))
+
+    def fake_cls(calls, mmseqs_db, threads=4):
+        for c in calls:
+            c["classification"] = {
+                "target": "V5|NC_001526.4|HPV16", "pident": 99.0, "alnlen": 500,
+                "qstart": 500, "qend": 1, "tstart": 100, "tend": 600, "evalue": 1e-100, "bits": 900.0,
+            }
+        return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+
+    monkeypatch.setattr(longread, "_classify_lr_inserts", fake_cls)
+    res = longread.call_insertions_from_bam(bam_p, sample="S_LR", platform="hifi", mmseqs_db="fake_db")
+    loci = res["standalone_loci"]
+    assert len(loci) == 1
+    bps = {bp["flank"]: bp for bp in loci[0]["breakpoints"]}
+    assert bps["L"]["orientation"] == "-" and bps["R"]["orientation"] == "-"
+    assert bps["L"]["donor"] == 600 and bps["R"]["donor"] == 100
+
+

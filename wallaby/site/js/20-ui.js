@@ -92,6 +92,7 @@ function chip(label, { href, count: found, current = false, key, val, mark, titl
     : h("a", { class: cName, href, "aria-current": current ? "true" : undefined, "data-key": key, "data-val": val, title: tip ? undefined : (title || undefined), ...(found != null && exactCount ? { "data-count": found, "data-list": list } : {}) }, inside);
   return tip ? tipOn(node, tip) : node;
 }
+const choiceRow = (aria, lbl, cls, ...kids) => h("div", { class: cls ? `choice ${cls}` : "choice", role: "group", "aria-label": aria }, h("span.label", lbl), ...kids);
 // A menu whose entries are addresses. options: [{text, href, current, count, title, group}]
 function menu(label, options, { key, wide, list = "insertions" } = {}) {
   const makeOpt = option => h("option", { value: option.href, selected: option.current, title: option.title || undefined, ...(option.count != null ? { "data-count": option.count, "data-list": list } : {}) }, option.count != null ? `${option.text} (${number(option.count)})` : option.text);
@@ -116,7 +117,7 @@ function menu(label, options, { key, wide, list = "insertions" } = {}) {
 }
 // The same kind of choice for what only changes a drawing: nothing is counted, so it stays out of the address
 function seg(label, options, value, onChange) {
-  const box = h("div", { class: "seg", role: "group", "aria-label": label });
+  const box = h("div.seg", { role: "group", "aria-label": label });
   for (const [key, text] of options) box.append(h("button", { type: "button", "aria-pressed": String(key === value), onclick: () => onChange(key) }, text));
   return box;
 }
@@ -160,7 +161,7 @@ function block(title, { id, hint, actions, class: name = "" } = {}, ...body) {
 // `counted`: there are numbers in it that lead to lists, so the check of the numbers looks inside although it is closed.
 function fold(title, inside, { id, hint, open = false, remember, counted = false } = {}) {
   const isOpen = remember ? store.get(`fold.${remember}`, open) : (id && openFolds.has(id) ? openFolds.get(id) : open);
-  const box = h("details", { class: "fold", id, open: isOpen }, h("summary", h("span.t", title), hint ? h("span.hint", hint) : null));
+  const box = h("details.fold", { id, open: isOpen }, h("summary", h("span.t", title), hint ? h("span.hint", hint) : null));
   const body = h("div.inside");
   let made = false;
   const make = () => { if (!made) { made = true; fillNode(body, [typeof inside === "function" ? inside() : inside]); if (box.isConnected) later(redrawAll); } };
@@ -200,7 +201,7 @@ const notFound = (title, text, back, tab) => finish("Not found", h("div.stack", 
 const chartMode = new Map(); // which of the two each chart shows, kept across a redraw
 // `draw(host)` draws into host; `table()` gives {head: [..], rows: [[..]], note?}
 function chart(id, title, { hint, note, draw, table, actions, legend, level = "h2" }) {
-  const host = h("div.chartbody"), box = h("section", { class: "block chartblock", id, "aria-labelledby": `${id}-title` });
+  const host = h("div.chartbody"), box = h("section.block.chartblock", { id, "aria-labelledby": `${id}-title` });
   let mode = chartMode.get(id) ?? "chart", toggle = null;
   const redraw = () => { host.replaceChildren(); if (mode === "table" && table) host.append(tableFrom(table())); else draw(host); };
   const makeToggle = () => seg(`${title}: chart or table`, [["chart", "Chart"], ["table", "Table"]], mode, key => {
@@ -269,8 +270,8 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
     if (ordered.length > state.limit) {
       const more = Math.min(limit, ordered.length - state.limit);
       wrap.append(h("div.pager", h("span", `${number(state.limit)} of ${number(ordered.length)} rows drawn`),
-        h("button", { class: "btn", type: "button", onclick: () => { state.limit += limit; draw(); } }, `Show ${number(more)} more`),
-        ordered.length > state.limit + limit ? h("button", { class: "btn quiet", type: "button", "data-all": "", onclick: () => { state.limit = ordered.length; draw(); } }, "Show all") : null));
+        h("button.btn", { type: "button", onclick: () => { state.limit += limit; draw(); } }, `Show ${number(more)} more`),
+        ordered.length > state.limit + limit ? h("button.btn.quiet", { type: "button", "data-all": "", onclick: () => { state.limit = ordered.length; draw(); } }, "Show all") : null));
     }
     shownOrder.set(id, ordered);
   };

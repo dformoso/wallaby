@@ -238,3 +238,33 @@ def test_l6_4_excludes_queue_lgt_collisions_evicted_and_unaged_and_updates_plan(
     assert swapped[0]["donor_age_years"] == 64.0
     assert not any(r["accession"] == "SRR_BULK1" for r in plan_after)
 
+
+def test_l7_1_reserve_meta_filters_nonbulk_tumor_wga_lcl_pbsc_keeps_matched_pbmcs(tmp_path):
+    _setup_repo(tmp_path)
+    candidates = [
+        ("SRR_PBSC", {"study": "PRJNA1058953", "modality": "bulk", "donor_age_years": 55.0, "tissue": "PBSC", "disease_arm": "normal"}),
+        ("SRR_CRC", {"study": "PRJNA662695", "modality": "bulk", "donor_age_years": 62.0, "tissue": "colorectal cancer", "disease_arm": "normal"}),
+        ("SRR_AML", {"study": "PRJNA1435821", "modality": "bulk", "donor_age_years": 60.0, "tissue": "bone marrow", "disease": "acute myeloid leukemia", "study_title": "AML paired tumor and normal PBMC WGS"}),
+        ("SRR_HCC", {"study": "PRJNA273421", "modality": "bulk", "donor_age_years": 58.0, "tissue": "hepatocellular carcinoma"}),
+        ("SRR_WGA", {"study": "PRJNA245456", "modality": "bulk", "donor_age_years": 42.0, "tissue": "brain", "study_title": "Single-neuron MDA WGA"}),
+        ("SRR_LCL", {"study": "PRJNA489865", "modality": "bulk", "donor_age_years": 45.0, "tissue": "lymphoblastoid cell line"}),
+        ("SRR_CELL", {"study": "PRJNA1452926", "modality": "bulk", "donor_age_years": 35.0, "cell_line": "HDF3", "tissue": "skin"}),
+        ("SRR_MSC", {"study": "PRJNA481756", "modality": "bulk", "donor_age_years": 50.0, "tissue": "passaged mesenchymal stem cells"}),
+        ("SRR_MIX", {"study": "PRJNA489865", "modality": "bulk", "donor_age_years": 40.0, "tissue": "DNA mix", "study_title": "SEQC2 benchmark"}),
+        ("SRR_PBMC_OK", {"study": "PRJNA1435821", "modality": "bulk", "donor_age_years": 64.0, "tissue": "PBMC", "disease": "normal control", "study_title": "AML paired tumor and normal PBMC WGS"}),
+    ]
+    blocks = ["# Reserve\n"]
+    for acc, m in candidates:
+        blocks.append(f'[[runs]]\naccession = "{acc}"\nstudy = "{m["study"]}"\nmodality = "bulk"\n')
+    (tmp_path / "datasets" / "queue_lgt_phase2" / "lgt_p2_001.toml").write_text("\n".join(blocks), encoding="utf-8")
+    (tmp_path / "datasets" / "sample_metadata.json").write_text(
+        json.dumps(dict(candidates)), encoding="utf-8"
+    )
+    (tmp_path / "outputs" / "queue" / "lgt_ageing_failed_counts.json").write_text(
+        json.dumps({"SRR_BULK1": 1}), encoding="utf-8"
+    )
+    res = rfl.process_failed("lgt_ageing", tmp_path, reserve_dir="datasets/queue_lgt_phase2", max_fails=2)
+    assert len(res["replaced"]) == 1
+    assert res["replaced"][0]["new_accession"] == "SRR_PBMC_OK"
+
+

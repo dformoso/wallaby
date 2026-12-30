@@ -54,10 +54,10 @@ function sequenceBlock(contig, o, ready) {
   const bySite = new Map();
   for (const join of o.junctions) bySite.set(join.pos, [...(bySite.get(join.pos) ?? []), join]);
 
-  const status = h("p", { class: "seqstatus", role: "status" });
-  const preview = h("div", { class: "seqpreview", hidden: true });
-  const view = h("div", { class: "seqview", tabindex: "0", role: "region", "aria-label": `The ${plural(length, "base")} of ${contig.label}. Scroll to read; the buttons above copy a region or all of it.` });
-  const spacer = h("div.seqspacer"), ruler = h("div", { class: "seqruler", "aria-hidden": "true" });
+  const status = h("p.seqstatus", { role: "status" });
+  const preview = h("div.seqpreview", { hidden: true });
+  const view = h("div.seqview", { tabindex: "0", role: "region", "aria-label": `The ${plural(length, "base")} of ${contig.label}. Scroll to read; the buttons above copy a region or all of it.` });
+  const spacer = h("div.seqspacer"), ruler = h("div.seqruler", { "aria-hidden": "true" });
   view.append(ruler, spacer);
   const lines = new Map(); // line number: element, for the lines in view
   let per = 80, total = 1;
@@ -97,7 +97,7 @@ function sequenceBlock(contig, o, ready) {
     return `<span class="gut" aria-hidden="true">${number(first)}</span><span class="bases" style="left:${SEQ_GUTTER}ch">${html}</span>${bars}${wrapNote}`;
   }
   const lineNode = index => {
-    const node = h("div", { class: "seqline", style: { top: `${index * lineH}px`, height: `${lineH}px` } });
+    const node = h("div.seqline", { style: { top: `${index * lineH}px`, height: `${lineH}px` } });
     node.innerHTML = lineHtml(index);
     return node;
   };
@@ -121,7 +121,7 @@ function sequenceBlock(contig, o, ready) {
     per = clamp(Math.floor((fit + 1) / 11) * 10, 20, 100);
     total = Math.ceil(length / per);
     spacer.style.height = `${total * lineH}px`;
-    ruler.replaceChildren(h("span.gut", "base"), ...Array.from({ length: per / 10 }, (_, group) => h("span", { class: "tick", style: { left: `${SEQ_GUTTER + colEdge(group * 10 + 9)}ch` } }, h("b", String((group + 1) * 10)))));
+    ruler.replaceChildren(h("span.gut", "base"), ...Array.from({ length: per / 10 }, (_, group) => h("span.tick", { style: { left: `${SEQ_GUTTER + colEdge(group * 10 + 9)}ch` } }, h("b", String((group + 1) * 10)))));
     if (state.per !== per) { const keep = Math.floor(view.scrollTop / lineH) * state.per; state.per = per; view.scrollTop = Math.floor(keep / per) * lineH; }
     redraw();
   }
@@ -150,10 +150,9 @@ function sequenceBlock(contig, o, ready) {
     preview.hidden = !(state.rc && state.region);
     if (!preview.hidden) { const text = regionText(); preview.replaceChildren(h("b", `Reverse complement of ${number(state.region[0])}–${number(state.region[1])}`), h("code", text.length > 4000 ? `${text.slice(0, 4000)}…` : text)); }
   };
-  const goInput = h("input", { class: "small", type: "number", min: 1, max: length, placeholder: "Base", "aria-label": "Go to a base", style: { width: "110px" },
-    onkeydown: event => { if (event.key === "Enter") { jump(Number(goInput.value)); event.preventDefault(); } } });
-  const from = h("input", { class: "small", type: "number", min: 1, max: length, placeholder: "From", "aria-label": "Region from base", style: { width: "96px" }, onchange: () => { if (from.value && to.value) setRegion(Number(from.value), Number(to.value)); } });
-  const to = h("input", { class: "small", type: "number", min: 1, max: length, placeholder: "To", "aria-label": "Region to base", style: { width: "96px" }, onchange: () => { if (from.value && to.value) setRegion(Number(from.value), Number(to.value)); } });
+  const goInput = h("input.small", { type: "number", min: 1, max: length, placeholder: "Base", "aria-label": "Go to a base", style: { width: "110px" }, onkeydown: event => { if (event.key === "Enter") { jump(Number(goInput.value)); event.preventDefault(); } } });
+  const from = h("input.small", { type: "number", min: 1, max: length, placeholder: "From", "aria-label": "Region from base", style: { width: "96px" }, onchange: () => { if (from.value && to.value) setRegion(Number(from.value), Number(to.value)); } });
+  const to = h("input.small", { type: "number", min: 1, max: length, placeholder: "To", "aria-label": "Region to base", style: { width: "96px" }, onchange: () => { if (from.value && to.value) setRegion(Number(from.value), Number(to.value)); } });
   const pick = (label, options, onChange) => { const control = h("select", { "aria-label": label, onchange: event => onChange(event.target.value) }, options.map(([value, words]) => h("option", { value }, words))); return control; };
   const sortedGenes = contig.genes.length ? [...contig.genes].sort((a, b) => a.start - b.start || b.end - a.end) : [];
   const geneSelect = sortedGenes.length ? pick("Go to a gene and select it", [["", "A gene…"], ...sortedGenes.map((gene, at) => [String(at), `${gene.name} (${number(gene.start)}–${number(gene.end)})`])], value => {
@@ -190,20 +189,19 @@ function sequenceBlock(contig, o, ready) {
     const fwd = motifHits.filter(h_ => h_.strand === "+").length, rev = motifHits.length - fwd;
     say(motifStatus, `${number(motifHits.length)}${motifHits.length >= 500 ? "+" : ""} hits (${fwd} +, ${rev} −)`);
   };
-  const motifInput = h("input", { class: "small", type: "search", placeholder: "DNA motif (≥3 bp, e.g. ATGC)", "aria-label": "Find a DNA motif on either strand", style: { width: "210px" },
-    oninput: runMotif, onkeydown: event => { if (event.key === "Enter") { runMotif(); if (motifHits.length) goHit(1); event.preventDefault(); } } });
-  const dlRegionBtn = h("button", { class: "btn quiet", type: "button", disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region");
+  const motifInput = h("input.small", { type: "search", placeholder: "DNA motif (≥3 bp, e.g. ATGC)", "aria-label": "Find a DNA motif on either strand", style: { width: "210px" }, oninput: runMotif, onkeydown: event => { if (event.key === "Enter") { runMotif(); if (motifHits.length) goHit(1); event.preventDefault(); } } });
+  const dlRegionBtn = h("button.btn.quiet", { type: "button", disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region");
   const tools = h("div.seqtools",
-    h("div.line", h("span.label", "Go to"), goInput, h("button", { class: "btn", type: "button", onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
+    h("div.line", h("span.label", "Go to"), goInput, h("button.btn", { type: "button", onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
     h("div.line", h("span.label", "Find"), motifInput,
-      h("button", { class: "btn quiet", type: "button", onclick: () => goHit(-1) }, "Prev"),
-      h("button", { class: "btn quiet", type: "button", onclick: () => goHit(1) }, "Next"), motifStatus),
+      h("button.btn.quiet", { type: "button", onclick: () => goHit(-1) }, "Prev"),
+      h("button.btn.quiet", { type: "button", onclick: () => goHit(1) }, "Next"), motifStatus),
     h("div.line", h("span.label", "Region"), from, "–", to,
-      h("button", { class: "btn", type: "button", onclick: () => { if (state.region) copy(regionText(), `${plural(state.region[1] - state.region[0] + 1, "base")}${state.rc ? " (reverse complement)" : ""}`); else toast("Choose a region first: shift-click two bases, or fill in From and To."); } }, icon("copy"), "Copy region"),
+      h("button.btn", { type: "button", onclick: () => { if (state.region) copy(regionText(), `${plural(state.region[1] - state.region[0] + 1, "base")}${state.rc ? " (reverse complement)" : ""}`); else toast("Choose a region first: shift-click two bases, or fill in From and To."); } }, icon("copy"), "Copy region"),
       h("label.check", h("input", { type: "checkbox", checked: state.rc, onchange: event => { state.rc = event.target.checked; syncInputs(); } }), "reverse complement"),
-      h("button", { class: "btn quiet", type: "button", onclick: () => { state.region = null; redraw(); syncInputs(); } }, "Clear")),
-    h("div.line", h("button", { class: "btn", type: "button", onclick: () => copy(sequence, plural(length, "base")) }, icon("copy"), "Copy the whole sequence"),
-      h("button", { class: "btn", type: "button", onclick: () => download(`${contig.name.replace(/[^\w.-]+/g, "_")}.fasta`, fastaOf(contig.name, contig.label, sequence), "text/plain") }, icon("download"), "Download as FASTA"),
+      h("button.btn.quiet", { type: "button", onclick: () => { state.region = null; redraw(); syncInputs(); } }, "Clear")),
+    h("div.line", h("button.btn", { type: "button", onclick: () => copy(sequence, plural(length, "base")) }, icon("copy"), "Copy the whole sequence"),
+      h("button.btn", { type: "button", onclick: () => download(`${contig.name.replace(/[^\w.-]+/g, "_")}.fasta`, fastaOf(contig.name, contig.label, sequence), "text/plain") }, icon("download"), "Download as FASTA"),
       dlRegionBtn,
       h("label.check", h("input", { type: "checkbox", checked: state.colour, onchange: event => { state.colour = event.target.checked; view.classList.toggle("plain", !state.colour); } }), "colour the bases")));
   // a click marks a base, a shift-click ends a region
@@ -221,7 +219,7 @@ function sequenceBlock(contig, o, ready) {
   const debounced = debounce(layout, 80);
 
   box.append(tools, status, view, preview,
-    h("p.note.small", "Click a base to mark · Shift-click to select a range · colored underline = join · gray N = masked", contig.circular ? ` · circular (${number(length)} → 1)` : ""));
+    h("p.note.small", "Click a base to mark · Shift-click to select a range · colored underline = join · gray N = human-shared 25-mer masked", contig.circular ? ` · circular (${number(length)} → 1)` : ""));
   ready({ jump, setRegion });
   later(() => {
     layout();

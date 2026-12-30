@@ -166,7 +166,7 @@ if removed:
 }
 Set-Content $pidFile $PID -Encoding ascii
 Say "keep-going started (pid $PID)"
-$attempts = 0; $giveUp = $false
+$attempts = 0; $giveUp = $false; $finalStuck = 0
 while ($true) {
     if (Test-Path $stoppedFile) { Say 'stopped flag (outputs/.stopped) present: exiting cleanly'; break }
     Wait-IfPaused
@@ -184,6 +184,20 @@ while ($true) {
     if ($giveUp -or -not (Pending)) {
         $next = Get-ChildItem $queuePath -Filter *.toml -File | Sort-Object Name | Select-Object -First 1
         if (-not $next) {
+            if (Pending) {
+                $finalStuck++
+                if ($finalStuck -le 6) {
+                    Say "final queue batch still has pending/protected runs (retry round $finalStuck/6): sleeping 120s"
+                    $giveUp = $false; $attempts = 0
+                    Start-Sleep -Seconds 120
+                    continue
+                }
+                if ($StopWhenEmpty) { Say 'final batch still had pending runs after 6 retry rounds (-StopWhenEmpty): stopping'; break }
+                Say 'final batch stuck after 6 retry rounds: sleeping 12 hours'
+                $giveUp = $false; $attempts = 0; $finalStuck = 0
+                Start-Sleep -Seconds 43200
+                continue
+            }
             if ($StopWhenEmpty) { Say 'the queue is empty and -StopWhenEmpty is set: milestone complete'; break }
             Say 'the queue is empty: looking for more runs'
             if (Test-Path tools\find_wgs.py) { & python3.14 tools\find_wgs.py --out $QueueDir --max 100 2>&1 | ForEach-Object { Say "  find_wgs: $_" } }
@@ -192,7 +206,7 @@ while ($true) {
         }
         Say ('adding ' + $next.Name + ' to the dataset: ' + ((& python3.14 tools\append_runs.py $master $next.FullName) -join ' '))
         Move-Item $next.FullName (Join-Path $queuePath "done\$($next.Name)") -Force
-        $attempts = 0; $giveUp = $false
+        $attempts = 0; $giveUp = $false; $finalStuck = 0
     }
     $attempts++
     Say "starting the run of $name (attempt $attempts of this round)"
@@ -295,14 +309,14 @@ while ($true) {
     if ((Pending) -or $retryNeeded) {
         if ($swappedCount -gt 0) {
             Say "replaced $swappedCount failed sample(s) with reserve accession(s): resetting attempt counter and retrying"
-            $attempts = 0
+            $attempts = 0; $finalStuck = 0
             Start-Sleep -Seconds 30
         } elseif ($attempts -ge 3) {
             Say 'samples still unfinished after 3 attempts: moving on to the next batch'; $giveUp = $true
         } else {
             Say 'the run did not complete: trying again'; Start-Sleep -Seconds 60
         }
-    } else { Say 'the round is complete' }
+    } else { $finalStuck = 0; Say 'the round is complete' }
 }
 Remove-Item $pidFile -ErrorAction SilentlyContinue
 Say 'keep-going ended'

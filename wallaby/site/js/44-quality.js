@@ -47,11 +47,11 @@ function viewQuality(route) {
   if (!known.length) return finish("Quality control", root, "samples");
   if (known.length >= 2) root.append(qcSummaryFacts(known, odd));
   root.append(sortableTable([
-    { key: "name", label: "Sample", render: sample => tipOn(h("a", { class: "main", href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
+    { key: "name", label: "Sample", render: sample => tipOn(h("a.main", { href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
     ...(HAS_SENTINEL ? [{ key: "sentinel", label: "Background", tip: "Background species & reagent-kit DNA (kitome) screen", render: sample => { const sb = sentinelBadge(sample); return sb ? tipOn(h("small", { class: `dtag ${sb.cls}`, tabindex: "0" }, sb.label), sb.tip) : "–"; }, value: sample => ({ kitome_high: 3, kitome_mod: 2, flora: 1, clean: 0 })[sample.sentinel?.status] ?? -1 }] : []),
     ...cols.map(column => { const isR = column.key === "viral_fraction", sr = isR && SCREEN?.cells, show = column.cell ?? column.format, txt = s => (isR ? rpmPair(s)[0] : show(s[column.key])); return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: s => (isR ? rpmPair(s)[1] : s[column.key] ?? -1),
-      render: s => (isOdd(s, column.key) ? h("span", { class: "oddone", title: `${sr ? "Strong RPM shown; unlike" : "Unlike"} most samples, whose ${sr ? "all-pair " : ""}median is ${show(qcReport()[column.key].median)}` }, icon("warn"), txt(s)) : txt(s)) }; }),
+      render: s => (isOdd(s, column.key) ? h("span.oddone", { title: `${sr ? "Strong RPM shown; unlike" : "Unlike"} most samples, whose ${sr ? "all-pair " : ""}median is ${show(qcReport()[column.key].median)}` }, icon("warn"), txt(s)) : txt(s)) }; }),
   ], known, { id: "quality", limit: 60, rowHref: sample => qualityHref(sample.name), label: "Quality figures of every sample" }));
   if (known.length >= 6) root.append(chart("qc", "The samples side by side", { hint: tipQ("colored = outlier", "One bar per sample; highlighted bars lie >4 MAD from the median."), draw: host => qcStrip(host, known), table: () => qcTable(known) }));
   root.append(h("div.folds", fold("What these figures mean", () => h("dl.words", ["q30", "duplication", "insert", "viral", "alone"].flatMap(key => [h("dt", GLOSSARY[key][0]), h("dd", GLOSSARY[key][1])])), { id: "qc-words" })));
@@ -65,19 +65,22 @@ function viewQualityOf(route) {
   fillNode(root, [sampleSteps(sample, qualityHref, qualityHref(), "All samples"), h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, "Quality control of ", hTip(name, () => sampleHoverLines(sample))), h("p.sub", formatDepthX(sample) ? `${formatDepthX(sample)} WGS · ` : null, h("a", { href: sampleHref(name) }, "Sample overview"))), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(`Quality of ${name}`, root, "samples");
 
-  const kept = sample.trimmed != null && sample.sequenced ? `${number(sample.trimmed)} after trimming (${percent(sample.trimmed / sample.sequenced)})` : "";
+  const lr = isLrSample(sample), u = lr ? "read" : "pair", kept = sample.trimmed != null && sample.sequenced ? `${number(sample.trimmed)} after trimming (${percent(sample.trimmed / sample.sequenced)})` : "";
   const dx = SAMPLE_DEPTH.get(name) ?? sampleDepthX(sample);
-  root.append(block("Sequencing", { id: "fastq" }, facts([dx ? { label: "WGS depth", value: formatDepthX(dx), note: dx.exact ? "read len × pairs / genome" : "from metadata" } : null, fact("sequenced", kept), fact("q30", ""), fact("duplication", ""), fact("gc", "~41% human"), fact("insert_peak", "peak length"),
-    { label: "Adapters trimmed", value: sample.adapter_trimmed != null ? plural(sample.adapter_trimmed, "pair") : null }, { label: "Downloaded", value: sample.input_gb ? size(sample.input_gb) : null, note: sample.accession }]),
+  root.append(block("Sequencing", { id: "fastq" }, facts([dx ? { label: "WGS depth", value: formatDepthX(dx), note: dx.exact ? `read len × ${u}s / genome` : "from metadata" } : null, { ...fact("sequenced", kept), label: `Total ${u}s` }, fact("q30", ""), fact("duplication", ""), fact("gc", "~41% human"), fact("insert_peak", "peak length"),
+    { label: "Adapters trimmed", value: sample.adapter_trimmed != null ? plural(sample.adapter_trimmed, u) : null }, { label: "Downloaded", value: sample.input_gb ? size(sample.input_gb) : null, note: sample.accession }]),
     sample.quality?.length ? qualityCurves(sample) : null));
 
-  const donorsCount = SAMPLE_READS.get(name)?.size ?? 0;
-  root.append(block("Donor reads", { id: "to-donor" }, facts([{ ...fact("viral_fraction", `${plural(sample.donor_pairs ?? 0, "pair")}`), label: "All donor pairs" }, MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)}` } : null])), ...depthCharts(sample));
+  const donorsCount = SAMPLE_READS.get(name)?.size ?? 0, sr = SCREEN?.cells ? sampleStrongRpm(sample) : null;
+  const allD = { ...fact("viral_fraction", plural(sample.donor_pairs ?? 0, u)), label: `All donor ${u}s` };
+  if (allD.odd) allD.note = `all-${u} outlier (${allD.note.slice(allD.note.indexOf("median"))})`;
+  root.append(block("Donor reads", { id: "to-donor" }, facts([sr ? { label: "Strong donor RPM", term: "rpm", value: sr.reads ? perMillion(sr.rpm, sr.reads) : "0", note: `${plural(sr.reads, "read")} ≥30 bp / M` } : null, allD, MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)}` } : null])), ...depthCharts(sample));
 
+  const mC = count({ sample: name }), aC = count({ sample: name, tier: "all" });
   root.append(block("Host alignment", { id: "to-human" }, facts([
     { label: "Crossing pairs", term: "crossing", value: number(sample.crossing) }, { label: "Chimeric reads", term: "chimeric", value: number(sample.split), note: "pre-calling" },
     fact("alone", "stray hits"), { label: "Candidate loci", value: number(sample.loci) },
-    { label: "Putative insertions", value: tally({ sample: name }), note: tierWords({}) }])));
+    { label: "Putative insertions", value: tally({ sample: name }), note: aC > mC ? `${tierWords({})} · ${number(aC)} total` : tierWords({}) }])));
   const senBlk = sentinelBlock(sample);
   if (senBlk) root.append(senBlk);
   return finish(`Quality of ${name}`, root, "samples");
@@ -104,7 +107,7 @@ function depthCharts(sample) {
   const draw = ({ contig, reads, mean, joins }, at) => {
     const sLabel = donorShortLabel(contig.name, 32);
     return chart(`depth-${at}`, `Read depth along ${sLabel}`, { level: "h3", hint: `${reads ? plural(reads.reads, "read") : "Short matches"}${joins.length ? ` · ${plural(joins.length, "join")} marked` : ""}`,
-      actions: h("a", { class: "btn", href: donorHref(contig.name, { sample: sample.name }) }, "This donor"), legend: joins.length ? levelLegend() : undefined,
+      actions: h("a.btn", { href: donorHref(contig.name, { sample: sample.name }) }, "This donor"), legend: joins.length ? levelLegend() : undefined,
       draw: host => donorTrack(host, { junctions: joins.length ? joins : null, depth: { bin: depth.bin, mean }, lanes: 4, depthLabel: "mean depth", contig, aria: `Read depth of ${sample.name} along ${sLabel} with genes${joins.length ? " and insertion joins" : ""}.` }),
       table: () => ({ head: ["Bases", "Mean depth"], rows: mean.map((value, bin) => [`${number(bin * depth.bin + 1)}–${number(Math.min(contig.length, (bin + 1) * depth.bin))}`, value]) }) });
   };

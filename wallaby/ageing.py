@@ -1177,6 +1177,8 @@ def _build_study_coverage(samples, n_eff_map):
         # Assign honest analysis role
         if mod == "bulk":
             role = "bulk_clonal_lane" if all_ages else "unaged_bulk"
+        elif all(not _is_normal_arm(s) for s in items):
+            role = "sensitivity_only"
         elif mod == "ont" and not any(n_eff_map.get(s["name"], 0.0) > 0.0 for s in done_items):
             role = "ont_uncalibrated"
         elif not all_ages:
@@ -1222,7 +1224,7 @@ def _build_study_coverage(samples, n_eff_map):
             "confounds": confounds,
         })
 
-    role_order = {"trend_eligible": 0, "ceiling_only": 1, "ont_uncalibrated": 2, "bulk_clonal_lane": 3, "unaged_single_cell": 4, "unaged_bulk": 5}
+    role_order = {"trend_eligible": 0, "ceiling_only": 1, "sensitivity_only": 2, "ont_uncalibrated": 3, "bulk_clonal_lane": 4, "unaged_single_cell": 5, "unaged_bulk": 6}
     rows.sort(key=lambda r: (role_order.get(r["role"], 9), -r["n_plan"], r["study"]))
     return rows
 

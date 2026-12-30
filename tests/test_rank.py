@@ -1372,3 +1372,27 @@ def test_l4_6_transposon_virus_guard_and_is630_bacterial_is():
     is630 = family_of("ISRjo2_IS630_unknown")
     assert is630["family"] == "IS630" and is630["class"] == "bacterial IS"
 
+
+def test_l7_3_locus_max_dmatch_per_contig_and_legacy_cap_after_detail_pruned():
+    from wallaby.rank import locus_max_dmatch
+
+    # 1. Explicit max_dmatch_by_chrom isolates co-donor 31 bp from 151 bp sibling contig
+    m_by_chrom = [{
+        "viruses": {"DF007625749": 3, "NC_009333.1": 8},
+        "donor_spans": {"DF007625749": [10, 40], "NC_009333.1": [100, 250]},
+        "max_dmatch": 151,
+        "max_dmatch_by_chrom": {"DF007625749": 31, "NC_009333.1": 151},
+    }]
+    assert locus_max_dmatch(m_by_chrom, "DF007625749") == (31, True)
+    assert locus_max_dmatch(m_by_chrom, "NC_009333.1") == (151, True)
+
+    # 2. Legacy locus lacking max_dmatch_by_chrom caps scalar by donor_spans[donor_chrom] length
+    #    and skips sibling loci whose donor_spans/viruses exclude donor_chrom
+    m_legacy = [
+        {"viruses": {"IS1221A": 2, "NC_009333.1": 5}, "donor_spans": {"IS1221A": [100, 134], "NC_009333.1": [1, 151]}, "max_dmatch": 151},
+        {"viruses": {"NC_009333.1": 10}, "donor_spans": {"NC_009333.1": [1, 200]}, "max_dmatch": 151},
+    ]
+    assert locus_max_dmatch(m_legacy, "IS1221A") == (35, True)
+    assert locus_max_dmatch([m_legacy[1]], "IS1221A") == (0, False)
+
+

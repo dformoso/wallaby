@@ -16,7 +16,8 @@ function donorTrack(host, o = {}) {
   host.replaceChildren();
   const contig = o.contig ?? CONTIGS[0], length = contig?.length != null ? contig.length : DONOR.length, label = contig?.label ?? DONOR.name;
   if (!length) { host.append(h("p.muted", "Donor length unavailable.")); return; }
-  const width = widthOf(host), left = o.junctions || o.depth ? 42 : o.pins ? 34 : 10, right = o.pins ? 34 : 12, plot = width - left - right;
+  const dMax = o.depth?.mean?.length ? `${compact(o.depthMax ?? (top(o.depth.mean) || 1))}×` : "";
+  const width = widthOf(host), left = o.junctions || o.depth ? Math.max(42, Math.ceil(dMax.length * 7.5 + 12)) : o.pins ? 34 : 10, right = o.pins ? 34 : 12, plot = width - left - right;
   const x = base => left + (base - 0.5) / length * plot;
   const svg = s("svg", { class: "chart", width, role: "img", "aria-label": o.aria ?? `${label} (${plural(length, "base")}) with genes. See Table view for rows.` });
   const behind = svg.appendChild(s("g")), over = svg.appendChild(s("g")), pinLines = [];
@@ -95,7 +96,7 @@ function donorTrack(host, o = {}) {
     svg.append(s("path", { d: `M${x(bin / 2)} ${y + tall}L${line}L${x(Math.min(length, (mean.length - 0.5) * bin))} ${y + tall}Z`, fill: "var(--donor)", "fill-opacity": 0.18 }),
       s("path", { d: `M${line}`, fill: "none", stroke: "var(--donor)", "stroke-width": 1.75, "stroke-linejoin": "round" }),
       s("line", { class: "axis", x1: left, x2: width - right, y1: y + tall, y2: y + tall }),
-      s("text", { x: left - 6, y: y + 10, "text-anchor": "end", class: "num" }, `${compact(peak)}×`), s("text", { x: left - 6, y: y + tall + 3, "text-anchor": "end", class: "num" }, "0"));
+      s("text", { x: left - 6, y: y + 10, "text-anchor": "end", class: "num" }, dMax), s("text", { x: left - 6, y: y + tall + 3, "text-anchor": "end", class: "num" }, "0"));
     svg.append(s("text", { x: left + 2, y: y + 10 }, o.depthLabel ?? "depth"));
     const dCursor = s("line", { class: "depth-cursor", x1: left, x2: left, y1: y, y2: y + tall, hidden: "" });
     const dHit = s("rect", { class: "depth-hit", x: left, y, width: Math.max(1, plot), height: tall, fill: "transparent" });
@@ -134,26 +135,27 @@ function donorTrack(host, o = {}) {
     else drawn.push({ gene, pieces, extra: false });
   }
   for (const { gene, pieces, extra } of drawn.sort((a, b) => a.pieces[0][0] - b.pieces[0][0] || b.pieces.at(-1)[1] - a.pieces.at(-1)[1])) {
-    const first = pieces[0][0], last = pieces.at(-1)[1];
-    const x0 = x(first), x1 = x(last + 1), span = Math.max(3, x1 - x0), label = gene.name.length * 7.2 + (o.arrows && gene.strand ? 24 : 10), inside = span >= label;
-    let lane = taken.findIndex(end => end + 4 <= x0);
+    const first = pieces[0][0], last = pieces.at(-1)[1], text = extra ? `${gene.name} …` : gene.name;
+    const x0 = x(first), x1 = x(last + 1), span = Math.max(3, x1 - x0), label = text.length * 7.2 + (o.arrows && gene.strand ? 24 : 10);
+    const wide = pieces.reduce((best, each) => (each[1] - each[0] > best[1] - best[0] ? each : best));
+    const centre = (x(wide[0]) + x(wide[1] + 1)) / 2, pIn = (pieces.length === 1 && span >= label) || (x(wide[1] + 1) - x(wide[0])) >= label;
+    const pR = !pIn && x1 + label <= width, pL = !pIn && !pR && x0 - label >= left;
+    let lane = taken.findIndex(end => end + 4 <= (pL ? x0 - label : x0));
     if (lane < 0) lane = taken.length;
     if (lane >= limit) { hidden++; continue; }
-    taken[lane] = inside ? x0 + span : x0 + span + label;
+    taken[lane] = pR ? x0 + span + label : x0 + span;
     const top1 = geneTop + lane * 22, isLtr = gene.kind === "LTR", isIs = gene.kind === "IS", isPhage = gene.kind === "phage";
     const style = isLtr ? { fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1 } : isIs ? { fill: "color-mix(in srgb, var(--k-bact) 22%, var(--bg))", stroke: "var(--k-bact)", "stroke-width": 1 } : isPhage ? { fill: "color-mix(in srgb, var(--k-virus) 22%, var(--bg))", stroke: "var(--k-virus)", "stroke-width": 1 } : { fill: "var(--quiet)" };
     const part = (a, b) => svg.append(s("rect", { x: x(a), y: top1, width: Math.max(2, x(b + 1) - x(a)), height: 18, rx: 4, ...style }));
     if (pieces.length > 1) svg.append(s("line", { x1: x(pieces[0][1] + 1), x2: x(pieces.at(-1)[0]), y1: top1 + 9, y2: top1 + 9, stroke: "var(--ink-3)", "stroke-width": 1.2 }));
     pieces.forEach(([a, b]) => part(a, b));
-    const wide = pieces.reduce((best, each) => (each[1] - each[0] > best[1] - best[0] ? each : best));
-    const centre = (x(wide[0]) + x(wide[1] + 1)) / 2, fits = (x(wide[1] + 1) - x(wide[0])) >= label;
     if (o.arrows && gene.strand && span > 16) { // the strand: a small arrowhead at the end that the gene reads towards
       const plus = gene.strand !== "-", tip = plus ? x1 - 1 : x0 + 1, dir = plus ? -1 : 1;
       svg.append(s("path", { d: `M${tip} ${top1 + 9}L${tip + dir * 7} ${top1 + 3}L${tip + dir * 7} ${top1 + 15}Z`, fill: "var(--ink-2)", opacity: 0.8 }));
     }
-    const text = extra ? `${gene.name} …` : gene.name;
-    if (inside || fits) svg.append(s("text", { x: centre, y: top1 + 13, "text-anchor": "middle", class: "strong" }, text));
-    else if (x1 + label <= width) svg.append(s("text", { x: x1 + 4, y: top1 + 13 }, text));
+    if (pIn) svg.append(s("text", { x: centre, y: top1 + 13, "text-anchor": "middle", class: "strong" }, text));
+    else if (pR) svg.append(s("text", { x: x1 + 4, y: top1 + 13 }, text));
+    else if (pL) svg.append(s("text", { x: x0 - 4, y: top1 + 13, "text-anchor": "end" }, text));
     const area = s("rect", { x: x0, y: top1, width: span, height: 18, fill: "transparent" });
     tipOn(area, () => [gene.name, `${isLtr ? "long terminal repeat" : isIs ? "IS / transposon cassette" : isPhage ? "phage / prophage" : "gene"}, bases ${number(gene.start)}–${number(gene.end)}${gene.wraps ? ", wraps end→1" : ""}${gene.spliced ? `, in ${gene.parts.length} parts` : ""}`]);
     over.append(area);

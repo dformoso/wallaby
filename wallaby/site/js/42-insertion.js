@@ -8,19 +8,19 @@ function mechBadge(tr) {
   if (mc === "human_paralog") {
     const hasParalog = Boolean(tr.numt_paralog || tr.human_repeat?.inside || tr.v.flagCodes.some(c => c === "numt_paralog" || c === "known_human_te_site" || c === "masked_patch" || c === "short_n_donor" || c === "long_homology_cap"));
     if (!hasParalog) {
-      if (tr.v.flagCodes.includes("donor_absent")) return tipOn(h("small", { class: "dtag warn", tabindex: "0" }, "Donor absent"), "Sample lacks sufficient donor reads to support this insertion.");
+      if (tr.v.flagCodes.includes("donor_absent")) return tipOn(h("small.dtag.warn", { tabindex: "0" }, "Donor absent"), "Sample lacks sufficient donor reads to support this insertion.");
       return null;
     }
   }
   const m = typeof MECH !== "undefined" ? MECH[mc] : null;
   const l = res ? (sr ? "Short-reach join" : "Mechanism unclear") : (m?.[0] || mc.replaceAll("_", " "));
   const t = res ? (sr ? "Split join resolved, overhang <35 bp." : "Resolved join; mechanism unclear.") : (m?.[1] || "");
-  return t ? tipOn(h("small", { class: "dtag info", tabindex: "0" }, l), t) : h("small.dtag.info", l);
+  return t ? tipOn(h("small.dtag.info", { tabindex: "0" }, l), t) : h("small.dtag.info", l);
 }
 function readsStatusTag(tr) {
   const b = statusTag(tr), fp = resolveTeFp(tr), tx = b?.textContent ?? "";
   if (!fp || fp.terminal === "none" || fp.vector_risk || (b && !/^(TIR\/LTR end|TIR end|LTR end|1 end|TSD \+ (?:TIR|LTR) ✓)$/.test(tx))) return b;
-  const mk = (s_, tp) => tipOn(h("small", { class: "dtag ok", tabindex: "0" }, s_), tp);
+  const mk = (s_, tp) => tipOn(h("small.dtag.ok", { tabindex: "0" }, s_), tp);
   if (/^canonical_/.test(fp.verdict ?? "")) return mk(`TSD + ${fp.terminal === "LTR" || fp.terminal === "TIR" ? fp.terminal : "5'/3' end"} ✓`, `Canonical (${termLbl(fp.terminal)})`);
   if (fp.verdict === "terminus_matched" || fp.termini_ok) {
     const { left: l, right: r } = resolvedEndsOf(tr.v.joins, tr.v.point), j = fp.left_at_end && !fp.right_at_end ? l : fp.right_at_end && !fp.left_at_end ? r : null;
@@ -50,7 +50,7 @@ function verdict(transfer) {
     ? [h("span.ev-lbl", `Against (${number(agItems.length)}):`),
       ...agItems.map(it => tipOn(h("button", { class: `ev-chip ${it.block ? "bad" : "warn"}`, type: "button", onclick: showWhy }, it.block ? "✕ " : "⚠ ", brief(it.text)), () => [it.label, it.text]))]
     : [h("span.ev-chip.ok", "✓ No issues found"),
-      neutRow?.id === "structure" && /Only one end/.test(neutRow.note) ? tipOn(h("span", { class: "ev-chip neut", tabindex: "0" }, "1 end only · neutral"), () => [neutRow.label, neutRow.note]) : null];
+      neutRow?.id === "structure" && /Only one end/.test(neutRow.note) ? tipOn(h("span.ev-chip.neut", { tabindex: "0" }, "1 end only · neutral"), () => [neutRow.label, neutRow.note]) : null];
   const nDone = SAMPLES.filter(s => stageOf(s) === "done").length || SAMPLES.length;
   const ec = (c, tx, tp) => { const n = h("span", { class: `ev-chip ${c}`, ...(tp ? { tabindex: "0" } : {}) }, tx); return tp ? tipOn(n, tp) : n; };
   const v4Rail = V4_SCHEMA ? h("div.ev-rail",
@@ -67,7 +67,7 @@ function verdict(transfer) {
       v4Rail,
       h("div.ev-brief",
         ...chips.filter(Boolean),
-        h("button", { class: "link ev-more", type: "button", onclick: showWhy }, "Full breakdown ↓")),
+        h("button.link.ev-more", { type: "button", onclick: showWhy }, "Full breakdown ↓")),
       bal.tension && !v.held ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", bal.tension)) : null));
 }
 function verdictWhy(t) {
@@ -107,7 +107,7 @@ function sharedSamplesInline(tr) {
   if (ids.length < 2) return null;
   const sh = ids.slice(0, ids.length <= 5 ? ids.length : 4), rest = ids.slice(sh.length);
   return h("div.ev-samples", "Seen in: ", ...sh.flatMap((id, i) => [i ? ", " : "", tipOn(h("a", { href: sampleHref(id) }, id), () => sampleHoverLines(id))]),
-    rest.length ? [" ", tipOn(h("button", { class: "link ev-smore", type: "button", onclick: () => showFold("samples") }, `(+${number(rest.length)} more)`),
+    rest.length ? [" ", tipOn(h("button.link.ev-smore", { type: "button", onclick: () => showFold("samples") }, `(+${number(rest.length)} more)`),
       () => [`${number(ids.length)} samples`, ...rest.slice(0, 15).map(id => `${id}${formatDepthX(id) ? ` (${formatDepthX(id)})` : ""}`), ...(rest.length > 15 ? [`…+${number(rest.length - 15)}`] : [])])] : null);
 }
 function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
@@ -120,7 +120,7 @@ function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
     : cautN > 0 ? [" · ", h("span.ev-blk-note", plural(blkN, "hard block")), `, ${plural(cautN, "caution")}`]
       : [" · ", h("span.ev-blk-note", plural(blkN, "hard block"))];
   return h("div.ev-box",
-    h("div.tablewrap.ev-wrap", h("table", { class: "ev-bal", "aria-label": "Evidence for and against this insertion" },
+    h("div.tablewrap.ev-wrap", h("table.ev-bal", { "aria-label": "Evidence for and against this insertion" },
       h("thead", h("tr", h("th", { scope: "col" }, "Check"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(agN)})`) : null)),
       h("tbody", rows.map(r => h("tr", h("th", { scope: "row" }, r.label),
         h("td.ev-for", r.forText ? h("div.ev-fi", mk("ok", "✓"), h("span", r.forText)) : !r.againstText && r.note ? h("span.ev-neut", r.note) : h("span.ev-dash", "–")),
@@ -128,7 +128,7 @@ function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
       h("tfoot", h("tr", h("th", { scope: "row" }, "Result"),
         h("td", { colspan: ag ? 2 : 1 }, h("div.ev-res",
           h("span", ...(v.tier ? [h("b", { class: V4_SCHEMA ? (v.disp === "artifact" || v.disp === "control" ? "ev-t5" : "") : (v.tier === 5 ? "ev-t5" : "") }, evTag(v)), " — ", verdictWhy(tr)] : ["Not graded"]), ...status),
-          h("a", { class: "ev-rules-link", href: address("help", { part: "m-tiers" }) }, V4_SCHEMA ? "Scoring rules →" : "Tier rules →"))))))));
+          h("a.ev-rules-link", { href: address("help", { part: "m-tiers" }) }, V4_SCHEMA ? "Scoring rules →" : "Tier rules →"))))))));
 }
 
 // ---------- The reads ----------
@@ -137,7 +137,7 @@ const READ_VIEWS = [["", "Across join"], ["human", "Host"], ["donor", "Donor"], 
 const readState = new Map(); // for each place: the rows of identical copies that were opened one by one, and whether all rows are drawn
 // View-tab strip with horizontal scroll arrows on narrow screens
 function viewStrip(links) {
-  const strip = h("nav", { class: "views", "aria-label": "Ways to look at the reads" }, links), box = h("div.viewstrip", strip);
+  const strip = h("nav.views", { "aria-label": "Ways to look at the reads" }, links), box = h("div.viewstrip", strip);
   const arrow = (side, way) => h("button", { class: `more ${side}`, type: "button", tabindex: "-1", "aria-hidden": "true", onclick: () => { strip.scrollLeft += way * strip.clientWidth * 0.7; edges(); } }, icon(side));
   const edges = () => { box.classList.toggle("before", strip.scrollLeft > 4); box.classList.toggle("after", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4); };
   box.append(arrow("left", -1), arrow("right", 1));
@@ -152,7 +152,7 @@ function viewStrip(links) {
 }
 // Reads graph block (`at(view)` builds URLs; `key` keeps open state)
 function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies = false, weak = "" }) {
-  const box = h("section", { class: "block reads", id: "reads", "aria-labelledby": "reads-title" }), st = readState.get(key) ?? { more: false, spread: new Set() }, host = h("div.graphhost"), foot = h("div.graphfoot"), hu = HOST();
+  const box = h("section.block.reads", { id: "reads", "aria-labelledby": "reads-title" }), st = readState.get(key) ?? { more: false, spread: new Set() }, host = h("div.graphhost"), foot = h("div.graphfoot"), hu = HOST();
   readState.set(key, st);
   box.append(h("header", h("h2", { id: "reads-title" }, title), choice ?? null,
     r.pairs.length ? viewStrip(READ_VIEWS.map(([nm, tx]) => { const el = h("a", { href: at(nm), "aria-current": nm === view ? "true" : undefined, "data-key": `view-${nm}` }, nm === "human" ? `${tx}: ${hu}` : nm === "donor" ? `${tx}: ${donorShortLabel(r.donor, 16)}` : tx); return nm === "human" ? tipOn(el, recipientHoverLines) : nm === "donor" ? tipOn(el, () => donorHoverLines(r.donor)) : el; })) : null), host, foot);
@@ -178,7 +178,7 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     const cN = !mrg ? "" : stl === mrg ? "merged into ×N rows" : !stl ? "expanded one by one" : `${number(stl)} merged into ×N rows, ${number(mrg - stl)} expanded`;
     const sK = new Set(str.map(i => i.key)).size, sCh = new Set(str.filter(i => i.group === "chimeric").map(i => i.key)).size, sO = sK - sCh, sD = Math.max(0, sum(str, "n") - sK), cT = sK + sD + fP;
     const segs = cT ? [["strong chimeric", sCh, "rs-chim"], ["strong hybrid/other", sO, "rs-hyb"], ["PCR copies", sD, "rs-dup"], ["weak pairs", fP, "rs-weak"]].filter(([, n]) => n > 0) : [];
-    const rsBar = segs.length ? tipOn(h("div", { class: "rs-bar", "aria-hidden": "true" }, segs.map(([, n, c]) => h("i", { class: c, style: { width: `${(n / cT * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...segs.map(([l, n]) => `${l}: ${number(n)} (${percent(n / cT)})`)]) : null;
+    const rsBar = segs.length ? tipOn(h("div.rs-bar", { "aria-hidden": "true" }, segs.map(([, n, c]) => h("i", { class: c, style: { width: `${(n / cT * 100).toFixed(1)}%` } }))), () => ["Read-support composition", ...segs.map(([l, n]) => `${l}: ${number(n)} (${percent(n / cT)})`)]) : null;
     const cP = [
       tipOn(h("span", { tabindex: "0" }, bold(mrg > 0 || r.pairs.length > 1 ? `${number(dist)} distinct pairs` : plural(dist, "read pair"))), [plural(r.pairs.length, "stored pair"), mrg > 0 ? `${plural(mrg, "identical PCR copy", "identical PCR copies")} ${cN}` : "All stored pairs are distinct"]),
       mrg > 0 ? tipQ(`+${plural(mrg, "PCR copy", "PCR copies")}${!stl ? " (expanded)" : stl < mrg ? ` (${number(stl)} merged)` : ""}`, `Identical PCR copies ${cN}. ${stl ? "Click ×N or Expand copies to show each." : "Click Merge copies to collapse."}`) : null,
@@ -190,9 +190,9 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     host.prepend(...[h("p.rcount", cP.flatMap((p, i) => (i ? ["·", p] : [p]))), rsBar].filter(Boolean));
     const btns = [], dr = new Set(pairs), lf = ranked.filter(i => !dr.has(i));
     const lO = [...Object.keys(GROUPS).map(nm => [`${number(lf.filter(i => !i.weak && i.group === nm).length)} ${GROUPS[nm].many}`, lf.some(i => !i.weak && i.group === nm)]), [`${number(lf.filter(i => i.weak).length)} weak`, lf.some(i => i.weak)]].filter(([, a]) => a).map(([tx]) => tx);
-    if (pairs.length < ranked.length) btns.push(h("button", { class: "btn", type: "button", onclick: () => { st.more = true; draw(); } }, r.kept < r.crossing ? `Show ${number(ranked.length)} kept` : `Show all ${number(ranked.length)} rows`));
-    if (mrg > 0 || copies) btns.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
-    const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(r.kept)}/${number(r.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
+    if (pairs.length < ranked.length) btns.push(h("button.btn", { type: "button", onclick: () => { st.more = true; draw(); } }, r.kept < r.crossing ? `Show ${number(ranked.length)} kept` : `Show all ${number(ranked.length)} rows`));
+    if (mrg > 0 || copies) btns.push(h("a.btn", { href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
+    const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipOn(h("span.tipq", { tabindex: "0" }, `${number(r.kept)}/${number(r.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
       r.others.length ? `Also matches ${listOf(r.others.map(d => donorShortLabel(d, 22)), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; individual contig tags not stored"}` : null].filter(Boolean);
     const lg = lo ? { hasHuman: true, hasDonor: true, hasMates: lo.hasMates, hasRest: lo.hasRest, hasJoin: lo.hasJoin, joinDonor: lo.joinDonor, weak: dW > 0, farOther: Boolean(lo.farOther), farAway: Boolean(lo.farAway), farPast: Boolean(lo.farPast), farGuess: Boolean(lo.farGuess), farHuman: Boolean(lo.farL || lo.farR), copies: mrg > 0 && !copies, pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd ?? null, terms: lo.terms ?? null }
       : pl && !pl.empty ? { ...pl, weak: dW > 0 } : null;
@@ -204,9 +204,9 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
 }
 function readsLegend(r, view, { hasHuman = true, hasDonor = view !== "human", hasMates = false, hasRest = false, hasCutOther = false, hasMate = false, hasHollow = false, hasJoin = true, joinDonor = null, weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null, terms = null } = {}) {
   const pile = view === "human" || view === "donor", sk = view === "sketch", hu = HOST(), dId = joinDonor ?? r.donor, lbl = donorLabel(dId), dLbl = donorShortLabel(dId, 18), dShort = donorShortLabel(dId, 14);
-  const it = (mk, tx, tp) => h("li", mk, tp ? tipOn(h("span", { class: "tipq", tabindex: "0" }, tx), tp) : h("span", tx)), sm = nm => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
+  const it = (mk, tx, tp) => h("li", mk, tp ? tipOn(h("span.tipq", { tabindex: "0" }, tx), tp) : h("span", tx)), sm = nm => { const svg = s("svg", { class: "key", width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
   const tl = [terms?.left, terms?.right].filter(Boolean), tOk = tl.find(t => t.atEnd), oth = view === "human" ? "donor" : "human";
-  return h("ul", { class: "legend keys", "aria-label": "Key to the graph" },
+  return h("ul.legend.keys", { "aria-label": "Key to the graph" },
     hasHuman ? it(sm("human"), hu) : null, hasDonor ? it(sm("donor"), dLbl) : null,
     pile && hasCutOther ? it(h("i", { class: `k cut-${oth}` }), view === "human" ? `overhang on ${dShort}` : `overhang on ${hu}`, view === "human" ? `Soft-clipped part of a chimeric read that extends past the join and maps to ${lbl} instead of ${hu}` : `Soft-clipped part of a chimeric read that extends past the join and maps to ${hu} instead of ${lbl}`) : null,
     hasRest ? it(h("i", { class: pile ? "k cut-rest" : "k rest" }), "unmapped overhang", "Soft-clipped read bases extending past the match that did not align to either genome") : null,
@@ -235,7 +235,7 @@ function joinsTable(js, chr, d, tr) {
   const sup = j => {
     const sp = j.split ?? 0, cl = j.clipped ?? 0, fr = j.fragments ?? 0;
     const tx = sp > 0 ? (sp === fr && cl === sp ? `${number(sp)} split` : `${number(sp)} split / ${number(fr)}`) : cl > 0 ? `${number(cl)} clipped / ${number(fr)}` : plural(fr, "frag");
-    return tipOn(h("span", { class: "tipq", tabindex: "0" }, tx), `${number(sp)} split · ${number(cl)} clipped · ${plural(fr, "fragment")} total`);
+    return tipOn(h("span.tipq", { tabindex: "0" }, tx), `${number(sp)} split · ${number(cl)} clipped · ${plural(fr, "fragment")} total`);
   };
   const tw = tr?.v?.where ?? tr?.where ?? "", tg = tr?.genes ?? "", reg = Boolean(tr) && js.some(j => ((j.where ?? "") && j.where !== tw) || ((j.genes ?? "") && j.genes !== tg));
   const hd = [["End"], ["Host base"], ["Donor base"], ["Orientation"], ["Support", 1], ["Reach (host / donor)", 1], [term("overlap", "Shared bases")], ...(reg ? [["Region"]] : [])];
@@ -257,7 +257,7 @@ function samplesTable(tr, at, cur = "") {
     { key: "fragments", label: "Fragments", numeric: true, render: r => h("span", number(r.fragments), h("small", `${number(r.split)} split · ${number(r.discordant)} hybrid`)), value: r => r.fragments },
     { key: "join", label: "Join", render: r => (r.breakpoint ? `${number(r.breakpoint.recipient)}${r.breakpoint.donor != null ? ` | ${donorShortLabel(tr.v.donor, 18)} ${number(r.breakpoint.donor)}` : ""}` : "–"), value: r => r.breakpoint?.recipient ?? 0 },
     { key: "chance", label: "By chance", render: r => (r.log10_e != null ? chanceWords(r.log10_e) : "–"), value: r => r.log10_e ?? 99 },
-    { key: "reads", label: "", render: r => (r.sample === cur ? h("span.muted", "Viewing") : h("a", { class: "see", href: at(r.sample) }, "See its reads")) },
+    { key: "reads", label: "", render: r => (r.sample === cur ? h("span.muted", "Viewing") : h("a.see", { href: at(r.sample) }, "See its reads")) },
   ], tr.v.rows, { id: `samples-of-${tr.id}`, limit: 40, rowClass: r => (r.sample === cur ? "here" : ""), label: "The samples that have this insertion" });
 }
 function genesPanel(tr) {
@@ -265,11 +265,11 @@ function genesPanel(tr) {
   const tb = v.genes.length
     ? [h("h3", "Host genes"), h("span.loc-meta", ...v.genes.flatMap((g, i) => [i ? ", " : "", tipOn(h("a", { href: geneHref(g, { tier: MAIN?.includes(v.tier) ? "" : "all" }) }, g), () => geneHoverLines(g))]), v.where ? ` (${WHERE[v.where] ?? v.where})` : "")]
     : [h("h3", "Host genes"), ms.length && sp ? h("span.loc-meta", sp) : null];
-  if (!ms.length) return h("div", { class: "loc-panel", id: "genes" }, h("div.loc-head", h("div.row", ...tb)), !v.genes.length ? h("p.note", sp || "Intergenic — no gene within 100 kb.") : null);
+  if (!ms.length) return h("div.loc-panel", { id: "genes" }, h("div.loc-head", h("div.row", ...tb)), !v.genes.length ? h("p.note", sp || "Intergenic — no gene within 100 kb.") : null);
   let cl = false;
   const pk = () => seg("How much of the genes to draw", [["whole", "Whole genes"], ["close", "Close up"]], cl ? "close" : "whole", k => { cl = k === "close"; hd.replaceChildren(pk()); geneStrip(host, tr, cl); }), hd = h("div", pk());
   registerDraw(() => geneStrip(host, tr, cl), host);
-  return h("div", { class: "loc-panel", id: "genes" }, h("div.loc-head", h("div.row", ...tb), hd), host, h("p.note", `${v.genes.length ? "" : "Intergenic: nearest gene each side. "}Boxes = exons · line = intron · arrows = strand`));
+  return h("div.loc-panel", { id: "genes" }, h("div.loc-head", h("div.row", ...tb), hd), host, h("p.note", `${v.genes.length ? "" : "Intergenic: nearest gene each side. "}Boxes = exons · line = intron · arrows = strand`));
 }
 function donorPanel(tr) {
   const { left: l, right: r, stretch: st, towards: tw, contig: cg } = joinsOf(tr), host = h("div"), lb = donorShortLabel(cg?.name ?? tr.v.donor, 28);
@@ -280,13 +280,13 @@ function donorPanel(tr) {
   const pins = [l, r].filter(j => j?.donor != null).map(j => ({ pos: j.donor, flank: j.flank, towards: tw(j), label: number(j.donor) }));
   registerDraw(() => donorTrack(host, { pins, stretch: st, lanes: 3, contig: cg }), host);
   const note = st?.kind === "wrap" ? `Spans circular end→1 of ${lb} (ends shaded; inner gap unknown)` : st?.kind === "rough" ? `Shaded: read matches on ${lb} (full span unknown)` : st ? `Shaded: inserted ${lb} stretch${genesInStretch(st, cg).length ? ` (${listOf(genesInStretch(st, cg).map(g => g.name))})` : ""}` : "";
-  return h("div", { class: "loc-panel", id: "donor" },
-    h("div.loc-head", h("h3", `On ${donorShortLabel(cg?.name ?? tr.v.donor, 28)}`), h("a", { class: "small", href: donorHref(cg?.name ?? tr.v.donor, { at: l?.donor ?? r?.donor, site: tr.id }) }, "All genes & joins →")),
+  return h("div.loc-panel", { id: "donor" },
+    h("div.loc-head", h("h3", `On ${donorShortLabel(cg?.name ?? tr.v.donor, 28)}`), h("a.small", { href: donorHref(cg?.name ?? tr.v.donor, { at: l?.donor ?? r?.donor, site: tr.id }) }, "All genes & joins →")),
     host, note ? h("p.note", note) : null);
 }
 function nearbyStrip(tr, near, hd = true) {
   const sp = (DOC?.hotspots ?? []).find(e => e.transfers?.includes(tr.id));
-  return h("div", { class: "loc-near", id: "near" },
+  return h("div.loc-near", { id: "near" },
     hd ? h("h3", `Nearby insertions (${number(near.length)} within 50 kb)`) : null,
     sp ? h("p.note", term("hotspot", "Hotspot"), ": ", insertionTally({ region: `${sp.chr}:${sp.start}-${sp.stop}`, tier: "all" }), ` of ${plural(sp.n_samples, "sample")} within ${distance(sp.stop - sp.start)}.`) : null,
     h("ul.plain", near.slice(0, 12).map(o => h("li", tipOn(h("a", { href: insertionHref(o) }, `${donorShortLabel(o.v.donor, 28)} at ${o.v.locusText}`), () => insertionTip(o)), `, ${distance(Math.abs(o.v.at - tr.v.at))} away, ${evTag(o.v)}, ${plural(o.v.nsamples, "sample")}`))),
@@ -301,10 +301,10 @@ function stepper(tr) {
   if (!ord.includes(tr)) { ord = select({}); lastList = { filter: tidy({}), href: listHref({}) }; }
   if (!ord.includes(tr)) { const f = V4_SCHEMA ? { disp: tr.v.disp, ev: "all" } : { tier: String(tr.v.tier || "all") }; ord = select(f); lastList = { filter: tidy(f), href: listHref(f) }; }
   shownOrder.set("insertions", ord);
-  const i = ord.indexOf(tr), st = (o, l, k) => { const x = ord[i + o]; return h("a", { class: "btn", href: x ? insertionHref(x) : undefined, "aria-disabled": x ? undefined : "true", "data-key": `step${o}`, "aria-label": `${l} insertion (key ${k})`, title: `${l} (${k})` }, o < 0 ? icon("left") : null, l, o > 0 ? icon("right") : null); };
+  const i = ord.indexOf(tr), st = (o, l, k) => { const x = ord[i + o]; return h("a.btn", { href: x ? insertionHref(x) : undefined, "aria-disabled": x ? undefined : "true", "data-key": `step${o}`, "aria-label": `${l} insertion (key ${k})`, title: `${l} (${k})` }, o < 0 ? icon("left") : null, l, o > 0 ? icon("right") : null); };
   const fr = clamp(i - 60, 0, Math.max(0, ord.length - 120)), jp = h("select", { "aria-label": "Jump to another insertion of the list", "data-key": "jump", onchange: e => goTo(insertionHref(BY_ID.get(Number(e.target.value)))) }, ord.slice(fr, fr + 120).map(e => h("option", { value: e.id, selected: e === tr }, `${e.id} · ${MULTI ? `${donorShortLabel(e.v.donor, 14)} · ` : ""}${e.v.point ? "join at " : "about "}${e.v.locusText}`)));
   jp.value = String(tr.id);
-  return h("div.stepper", h("a", { class: "back", href: lastList.href, "data-count": ord.length === count(lastList.filter) ? ord.length : undefined, "data-list": "insertions" }, icon("left"), `List (${number(ord.length)})`),
+  return h("div.stepper", h("a.back", { href: lastList.href, "data-count": ord.length === count(lastList.filter) ? ord.length : undefined, "data-list": "insertions" }, icon("left"), `List (${number(ord.length)})`),
     h("div.steps", h("span.muted", `${number(i + 1)} of ${number(ord.length)}`), st(-1, "Prev", "k"), jp, st(1, "Next", "j")));
 }
 

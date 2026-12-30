@@ -13,11 +13,11 @@ function donorKindBar(ask, at, countOf, tipOf, { list = null, clearFam = false }
     const inside = [kind ? kindDot(kind) : null, h("span.l", lbl), " ", h("span.n", number(n))];
     const props = { class: !n && !cur ? "chip zero" : "chip", "data-key": `kind-${kind}` };
     const el = !n && !cur
-      ? h("span", { ...props, title: tip ? undefined : "None under these conditions" }, inside)
+      ? h("span", { ...props, tabindex: tip ? "0" : undefined, title: tip ? undefined : "None under these conditions" }, inside)
       : h("a", { ...props, href: at(clearFam ? { kind, family: "" } : { kind }), "aria-current": cur ? "true" : undefined, ...(list ? { "data-count": n, "data-list": list } : {}) }, inside);
     return tip ? tipOn(el, tip) : el;
   };
-  return h("div", { class: "choice", role: "group", "aria-label": "Category" }, h("span.label", "Category"), item("Any", ""), KINDS.map(kind => item(kindName(kind), kind)));
+  return choiceRow("Category", "Category", "", item("Any", ""), KINDS.map(kind => item(kindName(kind), kind)));
 }
 function selectDonors({ q = "", kind = "", family = "", all = false } = {}) {
   const text = q.trim().toLowerCase(), fam = family.trim().toLowerCase();
@@ -35,7 +35,7 @@ function viewDonors(route) {
     insByKind.set(kind, (insByKind.get(kind) ?? 0) + 1);
   }
   const rows = selectDonors(ask).map(contig => ({ contig, ...donorReads(contig.name), found: donorCounts.get(contig.name) ?? 0 })).sort((a, b) => b.found - a.found || b.perMillion - a.perMillion || a.contig.index - b.contig.index);
-  const root = h("div.stack"), joined = donorCounts.size, choice = more => ({ ...ask, ...more }), donorChip = (label, more, current, key, tip) => { const other = choice(more), n = selectDonors(other).length; if (!n && !current) return null; const el = h("a", { class: "chip", href: at(more), "aria-current": current ? "true" : undefined, "data-key": key, "data-count": n, "data-list": "donors" }, h("span.l", label), " ", h("span.n", number(n))); return tip ? tipOn(el, tip) : el; };
+  const root = h("div.stack"), joined = donorCounts.size, choice = more => ({ ...ask, ...more }), donorChip = (label, more, current, key, tip) => { const other = choice(more), n = selectDonors(other).length; if (!n && !current) return null; const el = h("a.chip", { href: at(more), "aria-current": current ? "true" : undefined, "data-key": key, "data-count": n, "data-list": "donors" }, h("span.l", label), " ", h("span.n", number(n))); return tip ? tipOn(el, tip) : el; };
   if (SCREEN && MULTI) root.append(subtabs("Donors views", [["Donors & Library", address("donors", scopeOf(ask)), true], ["All Donors × Samples", address("donors/samples", scopeOf(ask)), false]]));
   root.append(pageHead("Donors", CONTIGS.length ? `${number(DONOR_TOTAL || CONTIGS.length)} sequences${DONOR_TOTAL > CONTIGS.length ? ` (${number(CONTIGS.length)} cataloged)` : ""} · ${number(READS.size)} with reads · ${number(joined)} with calls` : "No donor metadata.", levelMenu(tidy(scopeOf(ask)), other => at(scopeOf(other)))));
   if (!CONTIGS.length) return finish("Donors", root, "donors");
@@ -72,16 +72,16 @@ function viewDonors(route) {
       donorKindBar(ask, at, kind => (kind ? kindCounts.get(kind) ?? 0 : baseDonors.length), kind => (kind ? kindTip(kind) : null), { list: "donors", clearFam: true }),
       h("div.menus.line", famMenu, donorSearch(ask, at))));
   root.append(rows.length ? sortableTable([
-    { key: "name", label: "Donor", render: row => tipOn(h("a", { class: "main", href: donorHref(row.contig.name, scopeOf(ask)) }, donorShortLabel(row.contig.name, 42)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
+    { key: "name", label: "Donor", render: row => tipOn(h("a.main", { href: donorHref(row.contig.name, scopeOf(ask)) }, donorShortLabel(row.contig.name, 42)), () => donorHoverLines(row.contig.name)), value: row => row.contig.label },
     { key: "kind", label: "Kind", render: row => hTip(upper(KIND_WORD[row.contig.kind] ?? row.contig.kind), () => KIND_TIPS[row.contig.kind] || ""), value: row => row.contig.kind },
-    { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.found, { ...scopeOf(ask), donor: [row.contig.name] }), value: row => row.found },
+    { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions of this donor", render: row => tallyLink(row.found, { ...scopeOf(ask), donor: [row.contig.name] }), value: row => row.found },
     { key: "samples", label: "Samples", numeric: true, tip: `Samples with reads. Reads without calls mean unjoined DNA (episome, vector, or contamination).`, render: row => (row.samples ? number(row.samples) : h("span.muted", SAMPLES.some(sample => onlyShort(row.contig.name, sample.name)) ? "only short matches" : "none")), value: row => row.samples },
     { key: "rate", label: "Peak RPM", numeric: true, tip: "Most donor DNA in any sample (≥30 bp reads / million sequenced pairs). High without insertions = free or background DNA, not inserted.", render: row => perMillion(row.peak, row.reads), value: row => row.peak },
     { key: "length", label: "Length", numeric: true, render: row => (row.contig.length ? `${number(row.contig.length)} bp` : "–"), value: row => row.contig.length },
     { key: "shape", label: "Shape", render: row => (row.contig.circular ? "circular" : "linear"), value: row => (row.contig.circular ? 1 : 0) },
     { key: "genes", label: "Genes", numeric: true, render: row => (row.contig.genes.length ? number(row.contig.genes.length) : "–"), value: row => row.contig.genes.length },
   ], rows, { id: "donors", list: "donors", rowHref: row => donorHref(row.contig.name, scopeOf(ask)), label: "Donor sequences" })
-    : h("div", { "data-list": "donors", "data-rows": 0 }, empty("No donor by that name", h("p.ways", h("a", { class: "btn", href: address("donors", { all: true }) }, `Show all ${number(CONTIGS.length)}`)))));
+    : h("div", { "data-list": "donors", "data-rows": 0 }, empty("No donor by that name", h("p.ways", h("a.btn", { href: address("donors", { all: true }) }, `Show all ${number(CONTIGS.length)}`)))));
   return finish("Donors", root, "donors");
 }
 
@@ -95,13 +95,13 @@ function donorSearch(ask, at) {
 // What to say of a donor that has reads and no insertion
 function unjoinedNote(contig) {
   const words = Object.entries(contig.info ?? {}).map(([key, value]) => `${key} ${value}`).join(" ").toLowerCase();
-  if (/hhv.?6|herpesvirus 6|herpesvirus type 6/i.test(`${contig.label} ${words}`)) return "look-alike: matches human telomeres";
+  if (/hhv.?6|herpesvirus 6|herpesvirus type 6/i.test(`${contig.label} ${words}`)) return "matches human telomeres, look-alike";
   if (/(tool|vector).*(yes|true|known|works)|(yes|true).*(tool|vector)/i.test(words)) return "likely lab vector";
-  return "unjoined DNA";
+  return "free or background DNA";
 }
 function unjoinedTag(contig) {
   const note = unjoinedNote(contig);
-  return tipOn(h("small.hm-pill", note.startsWith("look-alike") ? "telomere" : note.includes("vector") ? "vector" : "unjoined"), note);
+  return tipOn(h("small.hm-pill", note.includes("telomere") ? "telomere" : note.includes("vector") ? "vector" : "unjoined"), note);
 }
 function viewMatrix(route) {
   const ask = donorAskFrom(route.query), at = more => address("donors/samples", donorAsk({ ...ask, ...more })), rank = new Map((SCREEN?.by_donor ?? []).map((each, i) => [each.donor, i]));
@@ -140,11 +140,11 @@ function viewMatrix(route) {
   };
   const limit = matrixAll ? rows.length : 60, cols = SAMPLES.slice(0, 80);
   root.append(rows.length ? h("div.tablewrap", h("table", { class: `squares${cols.length > 24 ? " many" : ""}`, "aria-label": "Each donor in each sample" },
-    h("thead", h("tr", h("th", { scope: "col" }, "Donor"), cols.map(sample => h("th", { class: "turned", scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th", { class: "r", scope: "col" }, "Samples"), h("th", { class: "r", scope: "col" }, "Insertions"))),
-    h("tbody", rows.slice(0, limit).map(row => h("tr", h("th", { scope: "row" }, h("span.hm-r", tipOn(h("a", { class: "main", href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? [" ", unjoinedTag(row.contig)] : null)),
-      cols.map(sample => h("td.sq", square(row.contig, sample))), h("td.r", row.samples ? number(row.samples) : "–"), h("td.r", tallyLink(row.found, { ...scopeOf(ask), donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p.ways", h("a", { class: "btn", href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
+    h("thead", h("tr", h("th", { scope: "col" }, "Donor"), cols.map(sample => h("th.turned", { scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th.r", { scope: "col" }, "Samples"), h("th.r", { scope: "col" }, "Insertions"))),
+    h("tbody", rows.slice(0, limit).map(row => h("tr", h("th", { scope: "row" }, h("span.hm-r", tipOn(h("a.main", { href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? [" ", unjoinedTag(row.contig)] : null)),
+      cols.map(sample => h("td.sq", square(row.contig, sample))), h("td.r", row.samples ? number(row.samples) : "–"), h("td.r", tallyLink(row.found, { ...scopeOf(ask), donor: [row.contig.name] }))))))) : empty("No such donor in these samples", h("p.ways", h("a.btn", { href: at({ q: "", kind: "" }) }, "Show every donor that was found"))));
   if (SAMPLES.length > 80) root.append(h("p.note", `Showing 80 of ${number(SAMPLES.length)} samples.`));
-  if (rows.length > limit) root.append(h("div.pager", h("span", `${number(limit)} of ${number(rows.length)} shown`), h("button", { class: "btn", type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
+  if (rows.length > limit) root.append(h("div.pager", h("span", `${number(limit)} of ${number(rows.length)} shown`), h("button.btn", { type: "button", onclick: () => { matrixAll = true; render({ keep: true }); } }, "Show all")));
   root.append(rpmLegend());
   return finish("Every donor in every sample", root, "donors");
 }
@@ -178,7 +178,7 @@ function joinBalanceStrip(joins) {
     if (!tot) return null;
     return h("div.jb-item",
       h("span.muted.small", label),
-      h("div", { class: "jb-bar", role: "img", "aria-label": `${label}: ${aLbl} ${a}, ${bLbl} ${b}` },
+      h("div.jb-bar", { role: "img", "aria-label": `${label}: ${aLbl} ${a}, ${bLbl} ${b}` },
         a ? h("i", { class: aCls, style: { width: `${(a / tot * 100).toFixed(1)}%` } }) : null,
         b ? h("i", { class: bCls, style: { width: `${(b / tot * 100).toFixed(1)}%` } }) : null),
       h("div.legend.small",
@@ -186,7 +186,7 @@ function joinBalanceStrip(joins) {
         h("span", h("i", { class: `sw ${bCls}` }), `${bLbl} (${number(b)})`)));
   };
   const items = [bar("Orientation", "Forward (+)", fwd, "jb-fwd", "Reversed (−)", rev, "jb-rev"), bar("Insertion ends", "Left end (L)", left, "jb-left", "Right end (R)", right, "jb-right")].filter(Boolean);
-  return items.length ? h("div", { class: "join-balance", "aria-label": "Join orientation and end balance" }, items) : null;
+  return items.length ? h("div.join-balance", { "aria-label": "Join orientation and end balance" }, items) : null;
 }
 
 function viewDonor(route) {
@@ -195,12 +195,12 @@ function viewDonor(route) {
   const name = contig.name, label = contig.label, shortLabel = donorShortLabel(name, 48), query = route.query, fixed_ = { donor: MULTI ? [name] : [] }, filter = tidy({ ...filterFrom(query), ...fixed_ }), at = other => address(`donor/${encodeURIComponent(name)}`, { ...askOf(other), donor: [] });
   const reads = donorReads(name), info = Object.entries(contig.info ?? {}).filter(([key]) => !["length", "accession", "name"].includes(key.toLowerCase())), sample = BY_SAMPLE.has(query.get("sample")) ? query.get("sample") : "", site = BY_ID.get(Number(query.get("site"))), root = h("div.stack");
   const listed = tidy({ ...filter, sample: "" }); // "sample" says here whose reads come first; it does not narrow the list
-  if (MULTI) root.append(h("div.stepper", h("a", { class: "back", href: address("donors") }, icon("left"), "All donors"), site ? h("a", { class: "back", href: insertionHref(site) }, `Back to insertion ${site.id}`) : null));
+  if (MULTI) root.append(h("div.stepper", h("a.back", { href: address("donors") }, icon("left"), "All donors"), site ? h("a.back", { href: insertionHref(site) }, `Back to insertion ${site.id}`) : null));
   const cassetteCnt = contig.genes.filter(g => g.kind === "IS" || g.kind === "phage").length;
-  root.append(h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, "Donor ", hTip(shortLabel, () => donorHoverLines(name))), h("p.sub", [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), contig.length ? plural(contig.length, "base") : "", contig.circular ? "circular" : "linear", cassetteCnt ? `${cassetteCnt} IS/phage feature${cassetteCnt === 1 ? "" : "s"}` : "", name !== label ? name : ""].filter(Boolean).join(" · "))));
+  root.append(h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, "Donor ", hTip(shortLabel, () => donorHoverLines(name))), h("p.sub", [donorCommonName(name) !== shortLabel ? donorCommonName(name) : "", contig.kind === "donor" ? "" : upper(KIND_WORD[contig.kind] ?? ""), contig.length ? plural(contig.length, "base") : "", contig.circular ? "circular" : "linear", cassetteCnt ? `${cassetteCnt} bacterial IS/phage feature${cassetteCnt === 1 ? "" : "s"}` : "", name !== label ? name : ""].filter(Boolean).join(" · "))));
   const all = count({ ...fixed_, tier: "all" }), mainOnes = count(fixed_), doneN = SAMPLES.filter(s => stageOf(s) === "done").length;
   const partial = doneN > 0 && doneN < SAMPLES.length, denom = partial ? doneN : SAMPLES.length, sWord = partial ? "processed sample" : "sample";
-  root.append(h("p.sentence", reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(denom, sWord)}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? `, but no insertion: ${unjoinedNote(contig)}.` : "."));
+  root.append(h("p.sentence", reads.samples ? `Reads of it were found in ${number(reads.samples)} of ${plural(denom, sWord)}` : SAMPLES.some(each => onlyShort(name, each.name)) ? "The samples have only short matches to it" : "No sample has reads of it", mainOnes ? `, and it has ${number(mainOnes)} ${levelled({}, mainOnes)} in ${HOST()} DNA.` : all ? `. It has no ${levelled({}, 1)}; the places with weaker evidence are below.` : reads.samples ? ` — unjoined DNA only (${unjoinedNote(contig)}).` : "."));
 
   // where along it the joins lie, and how deep the reads
   let viewer = null;
@@ -212,10 +212,10 @@ function viewDonor(route) {
   const noteParts = [];
   if (joins.length && !balance) noteParts.push(plural(joins.length, "join"));
   if (unread) noteParts.push(tipQ(`${unread} without split join`, `${plural(unread, "insertion")} lack a split read crossing the donor join.`));
-  if (contig.genes.length) noteParts.push("boxes = genes, tinted = LTR");
-  if (ltrs.length >= 2 && ltrs[0].start <= 10 && ltrs.at(-1).end >= contig.length - 10) noteParts.push(tipQ("RNA-form ref", `Reference spans ${ltrs[0].name}–${ltrs.at(-1).name}; proviral joins cluster near ${number(ltrs.at(-1).start)} and ${number(ltrs[0].end)}.`));
+  if (contig.genes.length) noteParts.push("boxes = genes, tinted = LTR ends");
+  if (ltrs.length >= 2 && ltrs[0].start <= 10 && ltrs.at(-1).end >= contig.length - 10) noteParts.push(tipQ("Retroviral RNA ref", `Reference spans ${ltrs[0].name}–${ltrs.at(-1).name}; proviral joins cluster near ${number(ltrs.at(-1).start)} and ${number(ltrs[0].end)}.`));
   const map = chart("donor-map", `${shortLabel}: genes, joins & depth`, { hint: contig.sequence ? "Click map for sequence." : "",
-    actions: h("div.menus", joins.length ? choose("Joins", [["none", "Combined"], ["flank", "By end (L/R)"], ["orientation", "By strand (+/−)"]], donorState.split, value => { donorState.split = value; map.redraw(); }) : null, whose.length > 2 ? choose("Reads of", whose, depthPick, value => { donorState.depth = depthPick = value; map.redraw(); }) : null),
+    actions: h("div.menus", joins.length ? choose("Joins", [["none", "Combined"], ["flank", "By end (L/R)"], ["orientation", "By strand (+/−)"]], donorState.split, value => { donorState.split = value; map.redraw(); }) : null, whose.length > 2 ? choose("Depth curve", whose, depthPick, value => { donorState.depth = depthPick = value; map.redraw(); }) : null),
     legend: joins.length ? levelLegend() : undefined,
     draw: host => donorTrack(host, { junctions: joins.length ? joins : null, split: donorState.split, depth: depthOfDonor(name, depthPick), depthLabel: depthPick === "sum" ? "summed depth" : "mean depth", lanes: 8, contig, arrows: true, onPick: contig.sequence ? base => viewer?.jump(base) : null,
       aria: `${shortLabel} (${plural(contig.length, "base")}) with genes, ${plural(joins.length, "join")} and read depth. See Table view for joins.` }),
@@ -223,7 +223,7 @@ function viewDonor(route) {
     note: noteParts.length ? noteParts.flatMap((part, i) => (i ? [" · ", part] : [part])) : "" });
   root.append(map);
 
-  if (all) root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", `Putative insertions of ${shortLabel}`), h("div.filters", gradeChips(listed, at), outcomeChips(listed, at), reasonChips(listed, at), tsdChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
+  if (all) root.append(h("section.stack-s", { "aria-label": "Its putative insertions" }, h("h2", `Putative insertions of ${shortLabel}`), h("div.filters", gradeChips(listed, at), outcomeChips(listed, at), reasonChips(listed, at), tsdChips(listed, at)), listHead(listed, { at, fixed: fixed_ }), insertionsTable(listed, { at, fixed: fixed_, limit: 25 }),
     genesHit ? h("p.note", "Genes hit: ", tally(ofMap(listed), found => plural(found, `${HOST()} gene`), { list: "genes" })) : null));
 
   const foundBySample = new Map();
@@ -232,8 +232,8 @@ function viewDonor(route) {
   if (holders.length) {
     const drawn = holders.filter(row => depthOfDonor(name, row.sample)).slice(0, 16);
     root.append(block("Samples", { id: "holders" }, sortableTable([
-      { key: "sample", label: "Sample", render: row => tipOn(h("a", { class: "main", href: sampleHref(row.sample) }, row.sample), () => sampleHoverLines(row.sample)), value: row => row.sample },
-      { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.found, { ...fixed_, ...scopeOf(listed), sample: row.sample }), value: row => row.found },
+      { key: "sample", label: "Sample", render: row => tipOn(h("a.main", { href: sampleHref(row.sample) }, row.sample), () => sampleHoverLines(row.sample)), value: row => row.sample },
+      { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions of this donor", render: row => tallyLink(row.found, { ...fixed_, ...scopeOf(listed), sample: row.sample }), value: row => row.found },
       { key: "reads", label: "Reads", numeric: true, render: row => readsCell(name, row.sample), value: row => row.reads?.reads ?? 0 },
       { key: "rate", label: "RPM", tip: "Donor DNA in this sample (reads / million, depth-adjusted)", numeric: true, render: row => perMillion(row.reads?.per_million, row.reads?.reads), value: row => row.reads?.per_million ?? 0 },
     ], holders, { id: `holders-${name}`, limit: 10, rowHref: row => sampleHref(row.sample), rowClass: row => (row.sample === sample ? "here" : ""), label: `Samples with reads of ${label}` }),

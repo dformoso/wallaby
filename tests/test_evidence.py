@@ -267,3 +267,36 @@ def test_round9_dedup_sample_counts_requires_unique_and_nonzero_kind():
     lc = {"chr": "chr1", "start": 100, "stop": 200, "sample": "S1", "key": "S1:c", "reads": 1, "fragments": 1, "split": 0, "discordant": 1, "detail": [[1, "x", [], [], 3]]}
     ld = {"chr": "chr1", "start": 250, "stop": 350, "sample": "S1", "key": "S1:d", "reads": 1, "fragments": 1, "split": 1, "discordant": 0, "detail": [[1, "x", [], [], 3]]}
     assert dedup_sample_counts([lc, ld])["split"] == 1
+
+
+def test_l7_3_summarise_persists_max_dmatch_by_chrom_on_multi_contig_locus():
+    from types import SimpleNamespace
+    from wallaby.loci import summarize
+
+    def seg(chrom, start, end, strand="+"):
+        return SimpleNamespace(chrom=chrom, start=start, end=end, length=end - start + 1, before=0, after=0, strand=strand, primary=True, mapq=60)
+
+    pairs = [
+        SimpleNamespace(
+            name="r1", fragment="f1", kind="1Md_1Mr", junctions=[], unique=True,
+            baseq_mean=35.0, mismatch_rate=0.0,
+            recipient=((seg("chr1", 1000, 1149),), ()),
+            donor=((), (seg("DF007625749", 10, 40),)),
+        ),
+        SimpleNamespace(
+            name="r2", fragment="f2", kind="1Md_1Mr", junctions=[], unique=True,
+            baseq_mean=35.0, mismatch_rate=0.0,
+            recipient=((seg("chr1", 1010, 1159),), ()),
+            donor=((), (seg("NC_009333.1", 100, 250),)),
+        ),
+        SimpleNamespace(
+            name="r3", fragment="f3", kind="1Md_1Mr", junctions=[], unique=True,
+            baseq_mean=35.0, mismatch_rate=0.0,
+            recipient=((seg("chr1", 1020, 1169),), ()),
+            donor=((), (seg("NC_009333.1", 110, 255),)),
+        ),
+    ]
+    loc = summarize("chr1", 1000, 1169, [0, 1, 2], pairs, Calling())
+    assert loc["max_dmatch"] == 151
+    assert loc["max_dmatch_by_chrom"] == {"DF007625749": 31, "NC_009333.1": 151}
+

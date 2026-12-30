@@ -1248,12 +1248,15 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
         if new_loci:
             from .loci import best_join, dedup_sample_counts, pool_breakpoints
             by_loc_all = {each.get("key"): each for each in loci}
+            tr_by_chr = {}
+            for tr in transfers:
+                tr_by_chr.setdefault(tr.get("chr"), []).append(tr)
             rank_conf = {"low": 0, "medium": 1, "high": 2}
             standalone = []
             for loc in new_loci:
                 hit_tr = next(
-                    (tr for tr in transfers if tr.get("chr") == loc.get("chr")
-                     and loc["start"] <= tr["stop"] + calling.merge_gap
+                    (tr for tr in tr_by_chr.get(loc.get("chr"), ())
+                     if loc["start"] <= tr["stop"] + calling.merge_gap
                      and loc["stop"] >= tr["start"] - calling.merge_gap),
                     None,
                 )
@@ -1306,7 +1309,20 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                     tr.pop("id", None)
                 transfers.extend(added_transfers)
             document["transfers"] = transfers
-    def _find_sidecar(sc, tr, tol=50):
+    def _index_sidecar(sc):
+        by_chr = {}
+        for k, val in sc.items():
+            if ":" not in k:
+                continue
+            chrom, rest = k.split(":", 1)
+            try:
+                pos = int(rest)
+            except ValueError:
+                continue
+            by_chr.setdefault(chrom, []).append((pos, val))
+        return by_chr
+
+    def _find_sidecar(sc, by_chr, tr, tol=50):
         tid = tr.get("id")
         keys = (*([str(tid)] if tid is not None else []), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
         hit = next((sc[k] for k in keys if k in sc), None)
@@ -1315,29 +1331,28 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
         chrom = tr.get("chr")
         if not chrom:
             return None
-        prefix = f"{chrom}:"
+        cand = by_chr.get(chrom)
+        if not cand:
+            return None
         anchor = (tr.get("breakpoint") or {}).get("recipient")
         if anchor is None:
             lo, hi = tr.get("start", 0) - tol, tr.get("stop", 0) + tol
+            mid = (tr.get("start", 0) + tr.get("stop", 0)) // 2
         else:
             lo, hi = anchor - tol, anchor + tol
+            mid = anchor
         best = None
-        for k, val in sc.items():
-            if not k.startswith(prefix):
-                continue
-            try:
-                pos = int(k[len(prefix):])
-            except ValueError:
-                continue
+        for pos, val in cand:
             if lo <= pos <= hi:
-                dist = abs(pos - (anchor if anchor is not None else (tr.get("start", 0) + tr.get("stop", 0)) // 2))
+                dist = abs(pos - mid)
                 if best is None or dist < best[0]:
                     best = (dist, val)
         return best[1] if best else None
     if longread_sidecar:
         by_locus = {each["key"]: each for each in loci}
+        lr_by_chr = _index_sidecar(longread_sidecar)
         for tr in transfers:
-            hit = _find_sidecar(longread_sidecar, tr)
+            hit = _find_sidecar(longread_sidecar, lr_by_chr, tr)
             if not hit:
                 continue
             if "meth" in hit:
@@ -1349,8 +1364,9 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 if target_locus is not None:
                     target_locus["long_reads"] = list(hit["long_reads"])[:10]
     if hic_sidecar:
+        hic_by_chr = _index_sidecar(hic_sidecar)
         for tr in transfers:
-            hit = _find_sidecar(hic_sidecar, tr)
+            hit = _find_sidecar(hic_sidecar, hic_by_chr, tr)
             if hit:
                 tr["hic"] = hit
     aliases = _load_donor_aliases()
@@ -1409,7 +1425,12 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     document["hotspots"] = tables["hotspots"]
     document["donor_junctions"] = tables["donor_junctions"]
 
-    insertions = {each["name"]: [t for t in transfers if each["name"] in t["samples"]] for each in samples}
+    insertions = {each["name"]: [] for each in samples}
+    for t in transfers:
+        for sn in t["samples"]:
+            bucket = insertions.get(sn)
+            if bucket is not None:
+                bucket.append(t)
     for sample in samples:
         name = sample["name"]
         if sample.get("stage") == "done" or "insertions" in sample or "tiers" in sample:

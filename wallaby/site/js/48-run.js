@@ -166,7 +166,7 @@ function datasetProgressBlock() {
       h("i", { style: { width: `${clamp(p, 0, 100).toFixed(1)}%`, background: col } }),
       h("span.ds-prog-pct", lbl));
     const stLine = `${upper(stageWord(e.stage))}${hasPct ? ` ${Math.round(p)}%` : ""}${e.note ? ` (${e.note})` : ""}`;
-    return tipOn(h("a", { class: "ds-prog-row", href: sampleHref(e.name) }, track), liveJobTipLines(e.name, stLine));
+    return tipOn(h("a.ds-prog-row", { href: sampleHref(e.name) }, track), liveJobTipLines(e.name, stLine));
   });
   return block("Active sample progress", { id: "dataset-progress", hint: "Hover or click any bar for sample ID, modality & stage" }, h("div.ds-prog-grid", items));
 }
@@ -199,14 +199,15 @@ function addonsBlock(data) {
   const isHttp = location.protocol === "http:" || location.protocol === "https:", pth = String(location.pathname ?? "");
   const isEnr = Boolean(META.enriched || /\/out_enriched(\/|$)/.test(pth));
   const enHref = isHttp && /\/out(\/|$)/.test(pth) ? "../out_enriched/" : "";
+  const liveHref = isHttp && /\/out_enriched(\/|$)/.test(pth) ? "../out/" : "";
   const hint = [isEnr ? "Offline-enriched snapshot" : "", lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle", ar.watcher_running ? "archive watcher active" : "watcher idle"].filter(Boolean).join(" · ");
-  const act = isEnr ? h("a", { class: "btn quiet", href: "../out/" }, "Open live report →") : (en.ready && enHref ? h("a", { class: "btn quiet", href: enHref }, "Open enriched report →") : null);
+  const act = isEnr ? (liveHref ? h("a.btn.quiet", { href: liveHref }, "Open live report →") : null) : (en.ready && enHref ? h("a.btn.quiet", { href: enHref }, "Open enriched report →") : null);
   return block("Long-read & offline add-ons", { id: "addons", hint, actions: act },
     facts([
       { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` },
       lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs` : "" } : null,
       { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: disk },
-      { label: "Offline screening", value: tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(ar.screened ?? 0)} archives`), `Background screen ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · Taxon ID ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · V4 rescan ${number(ar.rescan_v4)}` : ""}`) },
+      { label: "Offline screening", value: tipOn(h("span.tipq", { tabindex: "0" }, `${number(ar.screened ?? 0)} archives`), `Background screen ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · Taxon ID ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · V4 rescan ${number(ar.rescan_v4)}` : ""}`) },
     ]));
 }
 function updateRunAddons() {
@@ -243,7 +244,7 @@ function viewRun() {
       { key: "step", label: "Step", render: row => row.step, value: row => row.step },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.count), value: row => row.count },
       { key: "mean", label: "Mean time", numeric: true, render: row => duration(row.mean), value: row => row.mean },
-      { key: "total", label: "Total time", numeric: true, render: row => h("span.step-total", h("span", { class: "step-bar", "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(2, row.total / totalStepSec * 100).toFixed(1)}%` } })), duration(row.total)), value: row => row.total },
+      { key: "total", label: "Total time", numeric: true, render: row => h("span.step-total", h("span.step-bar", { "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(2, row.total / totalStepSec * 100).toFixed(1)}%` } })), duration(row.total)), value: row => row.total },
       { key: "cpu", label: "Processor time", numeric: true, render: row => (row.cpu ? duration(row.cpu) : "–"), value: row => row.cpu },
       { key: "memory", label: "Peak memory", numeric: true, render: row => (row.memory ? `${fixed(row.memory * 1048576 / 1e9)} GB` : "–"), value: row => row.memory },
     ], steps, { initial: { key: "total", descending: true }, limit: 30, label: "Time by step", id: "steps-table" })));
@@ -350,10 +351,10 @@ function stepTimes() {
 
 function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const holder = block("Machine usage", { id: "machine" });
-  const readout = h("output", { class: "readout", "aria-live": "polite" }, "Hover or use ←/→ to inspect.");
-  const stack = h("div", { class: "rungraph", tabindex: "0", role: "group", "aria-label": "Run charts over time (use arrow keys to inspect)" });
+  const readout = h("output.readout", { "aria-live": "polite" }, "Hover or use ←/→ to inspect.");
+  const stack = h("div.rungraph", { tabindex: "0", role: "group", "aria-label": "Run charts over time (use arrow keys to inspect)" });
   const lines = s("svg", { role: "img", "aria-label": "Machine usage over the run" }), gantt = s("svg", { role: "img", "aria-label": "Jobs timeline" });
-  const legend = h("ul", { class: "legend", style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Run time" }), cursor = h("div", { class: "cursor", hidden: "" });
+  const legend = h("ul.legend", { style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Run time" }), cursor = h("div.cursor", { hidden: "" });
   stack.append(lines, gantt, legend, heat, axis, cursor);
   holder.append(readout, stack);
   let frame = null, cursorAt = 0;

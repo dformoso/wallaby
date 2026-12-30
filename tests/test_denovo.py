@@ -407,3 +407,23 @@ def test_l2_14_denovo_reach_no_reverse_merge_20n_spacer_and_clip_end_guard(tmp_p
     loc_bam = sites_to_loci("S1", found)[0]
     bps_bam = {bp["flank"]: bp for bp in loc_bam["breakpoints"]}
     assert bps_bam["L"]["reach"][0] == 60 and bps_bam["R"]["reach"][0] == 53
+
+
+def test_l7_4_denovo_mmseqs_reverse_qstart_sets_minus_strand():
+    from wallaby.denovo import sites_to_loci
+
+    site = {
+        "chr": "chr1", "pos": 1000, "left_pos": 1000, "right_pos": 1005,
+        "left_clips": 5, "right_clips": 5, "total_clips": 10, "left_contig": "A" * 55, "right_contig": "C" * 55,
+        "left_host_len": 70, "right_host_len": 65,
+        "merged": True, "merged_contig": "G" * 80,
+        "classification": {
+            "status": "known_match", "top_hit": "VIRAL|REV",
+            "qstart": 80, "qend": 1, "qlen": 80, "tstart": 300, "tend": 380,
+        },
+    }
+    loc = sites_to_loci("S1", [site])[0]
+    bps = {bp["flank"]: bp for bp in loc["breakpoints"]}
+    assert bps["L"]["orientation"] == "-" and bps["R"]["orientation"] == "-"
+    assert bps["L"]["donor"] == 380 and bps["R"]["donor"] == 300
+

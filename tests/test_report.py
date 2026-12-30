@@ -903,4 +903,24 @@ def test_l4_14_no_h_tag_class_shorthand_collision():
     assert not bad, f"h('tag.cls', {{class:...}}) collisions found: {bad}"
 
 
+def test_l7_8_minifier_op_guard_and_else_word_boundary():
+    # Word-boundary guard: `}\nelse {` collapses to `}else{`, while `}\nelsewhere()` MUST keep newline (ASI-safe!)
+    assert report.strip_js_comments("if(a){\n  x()\n}\nelse {\n  y()\n}\n") == "if(a){x()\n}else{y()\n}\n"
+    keep_elsewhere = report.strip_js_comments("function f(){\n  return 1\n}\nelsewhere()\n")
+    assert "}\nelsewhere()" in keep_elsewhere, keep_elsewhere
+    assert report.strip_js_comments("if(a){\n  if(b){\n    x()\n  }\n}\n") == "if(a){if(b){x()\n}}\n"
+
+    # Adversarial operator pairs: adjacent tokens that would form a different JS token/comment MUST keep a space
+    assert "+ +" in report.strip_js_comments("const x = a + +b;")
+    assert "- -" in report.strip_js_comments("const x = a - -b;")
+    assert "/ /" in report.strip_js_comments("const x = a / /re/;")
+    assert "< !" in report.strip_js_comments("const x = a < !b;")
+    assert "? ." in report.strip_js_comments("const x = ok ? .5 : -1;")
+    assert "?.5" not in report.strip_js_comments("const x = ok ? .5 : -1;")
+    # Safe non-combining pairs collapse space
+    assert report.strip_js_comments("const x = a & !b;").strip() == "const x=a&!b;"
+    assert report.strip_js_comments("const x = a = -1;").strip() == "const x=a=-1;"
+
+
+
 

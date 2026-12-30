@@ -123,7 +123,7 @@ async function wallabyCheck({ most = 1500, progress = () => {} } = {}) {
 window.wallabyCheck = wallabyCheck;
 
 function viewCheck() {
-  const root = h("div.stack.prose"), out = h("div", { class: "stack-s", role: "status" });
+  const root = h("div.stack.prose"), out = h("div.stack-s", { role: "status" });
   const run = async most => {
     const report = await wallabyCheck({ most, progress: (done, left, bad) => say(note, `${number(done)} pages visited, ${number(left)} to go${bad ? `, ${number(bad)} problems so far` : ""}…`) });
     lastCheck = report;

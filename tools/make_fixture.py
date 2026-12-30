@@ -692,7 +692,6 @@ def usage_of(series, seconds):
 # ---------- The document ----------
 
 STAGE_OF = {"download": "reading", "unpack": "reading", "scan": "scanning", "recipient": "aligning", "evidence": "evidence"}
-LAST_JOB = {"download": "download", "unpack": "unpack", "scan": "scan", "recipient": "recipient", "evidence": "evidence"}
 
 
 def make_document(rng, donor, samples, wanted, dataset, genes=CROWD, often=(), shared=(), library="dna", warnings=(), wgs=True, uncounted=0,

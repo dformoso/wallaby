@@ -162,8 +162,8 @@ function tipOn(node, content) {
   node.addEventListener("blur", hideTip);
   return node;
 }
-const tipQ = (label, lines) => tipOn(h("span", { class: "tipq", tabindex: "0" }, label), lines);
-const hTip = (label, lines) => tipOn(h("span", { class: "h-tip", tabindex: "0" }, label), lines);
+const tipQ = (label, lines) => tipOn(h("span.tipq", { tabindex: "0" }, label), lines);
+const hTip = (label, lines) => tipOn(h("span.h-tip", { tabindex: "0" }, label), lines);
 
 // ---------- The few words that need explaining ----------
 
@@ -188,11 +188,14 @@ const GLOSSARY = {
   assembled: ["Ref-free contig", "An insertion discovered directly from opposing soft-clip overhangs in saved archives without pre-selecting a donor reference, then classified with MMseqs2/BLAST."],
   five_mc: ["5mC CpG", "Mammalian DNA methylation on CG dinucleotides measured by native PacBio HiFi or ONT reads. Real integrated DNA adopts flanking host methylation; bacterial 6mA/4mC are excluded."],
   wra: ["Saved archives (Profile B)", "Lossless cleaned read archive keeping both mates of unmapped, split, discordant, clipped (≥8 bp; ≥5 bp at MAPQ=0), indel (≥3 bp), or NM > 3.5% pairs; drops Q-scores and clean ref pairs."],
+  tsd: ["TSD (target site duplication)", "Short (1–30 bp) host sequence duplicated on both sides of an active transposon or retrovirus insertion."],
+  numt: ["NUMT (nuclear mtDNA)", "Ancient mitochondrial segment already embedded in the human nuclear reference; mimics mtDNA insertion unless filtered."],
+  kitome: ["Kitome (reagent DNA)", "Trace microbial or vector DNA from extraction kits and reagents rather than the biological tissue."],
 };
 // A word with its explanation: a button, so that touch and the keyboard get it as the pointer does. The text opens in place, below.
 function term(key, label) {
   const [, text] = GLOSSARY[key] ?? ["", ""];
-  const button = h("button", { class: "term", type: "button", "aria-expanded": "false", onclick: event => {
+  const button = h("button.term", { type: "button", "aria-expanded": "false", onclick: event => {
     event.preventDefault();
     event.stopPropagation();
     const open = button.getAttribute("aria-expanded") === "true";
@@ -224,7 +227,7 @@ function announce(message) {
 let toastTimer = 0;
 function toast(message) {
   document.querySelectorAll(".toast").forEach(node => node.remove());
-  document.body.append(h("div", { class: "toast", role: "status" }, message));
+  document.body.append(h("div.toast", { role: "status" }, message));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => document.querySelectorAll(".toast").forEach(node => node.remove()), 2200);
 }

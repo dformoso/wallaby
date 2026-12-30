@@ -33,6 +33,28 @@ RUN_BLOCK_RE = re.compile(r"(?ms)^\[\[runs\]\].*?(?=^\[\[runs\]\]|\Z)")
 RUN_HEADER_RE = re.compile(r"(?m)^\[\[runs\]\]")
 ACCESSION_RE = re.compile(r'(?m)^accession\s*=\s*"([^"]+)"')
 MODALITY_RE = re.compile(r'(?m)^modality\s*=\s*"([^"]+)"')
+RESERVE_EXCLUDED_STUDIES = frozenset({"PRJNA1058953"})
+_RESERVE_NORMAL_STRIP_RE = re.compile(
+    r"\b(?:non[- ]?cancer(?:ous)?|non[- ]?tumou?r|paracancer(?:ous)?|tumor[- ]?free|cancer[- ]?free|"
+    r"adjacent\s+normal|matched\s+normal|benign)\b",
+    re.I,
+)
+_RESERVE_TUMOR_RE = re.compile(
+    r"\b(?:tumou?r\w*|cancer\w*|\w*carcinoma|\w*leuka?emia|\w*lymphoma|\w*melanoma|\w*myeloma|"
+    r"\w*glioma|glioblastoma|\w*sarcoma|neoplasm|malignant|metasta\w*|hcc(?:_|\b)|pdac|crc|aml|cll|mds|nsclc)\b",
+    re.I,
+)
+_RESERVE_NONBULK_RE = re.compile(
+    r"\b(?:lcl|lymphoblast\w*|cell\s+line|ffpe|formalin|paraffin|dna\s+mix|seqc2|wga|mda|pta|malbac|"
+    r"single[- ]?(?:cell|neuron)|culture[ds]?|passaged|mesenchymal\s+(?:stromal|stem\s+cell\w*)|msc|fibroblast\w*|"
+    r"ipsc|organoid|colon(?:y|ies)|pbsc|apheresis|chemo(?:therapy)?|post[-_ ]?chemo)\b",
+    re.I,
+)
+_RESERVE_STUDY_EXCLUDE_RE = re.compile(
+    r"\b(?:wga|mda|pta|malbac|single[- ]?(?:cell|neuron)|cultured|cell\s+line|"
+    r"progeria|cockayne|werner|hutchinson|premature\s+aging|ipsc)\b",
+    re.I,
+)
 
 
 def atomic_write(path, text):
@@ -174,13 +196,32 @@ def process_failed(dataset, repo_root, reserve_dir=None, max_fails=2, dry_run=Fa
             return False
         if not _has_age(m):
             return False
+        if str(m.get("study") or "").strip() in RESERVE_EXCLUDED_STUDIES:
+            return False
+        if str(m.get("cell_line") or "").strip():
+            return False
         mod = str(m.get("modality") or "").strip().lower()
         if mod not in ("", "bulk"):
             return False
         if m.get("wga") or m.get("is_tumor"):
             return False
+        if str(m.get("disease_arm") or "").strip().lower() == "post_chemo":
+            return False
         sg = str(m.get("sample_group") or "").strip().lower()
         if sg.startswith("control") or sg == "primary_tumor":
+            return False
+        sample_fields = " ".join(
+            str(m.get(k) or "") for k in ("tissue", "disease", "sample_title", "cell_type", "treatment")
+        )
+        desc = str(m.get("description") or "")
+        if _RESERVE_NONBULK_RE.search(f"{sample_fields} {desc}"):
+            return False
+        cleaned_sample = _RESERVE_NORMAL_STRIP_RE.sub(" ", sample_fields)
+        if _RESERVE_TUMOR_RE.search(cleaned_sample):
+            return False
+        if re.search(r"\bprimary\s+tumou?r\b", desc, re.I):
+            return False
+        if _RESERVE_STUDY_EXCLUDE_RE.search(f"{m.get('study_title') or ''} {desc}"):
             return False
         return True
 

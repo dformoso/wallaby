@@ -39,9 +39,9 @@ function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
   const recurrent = genes.filter(g => g.samples >= 2).length;
   const leftCard = h("div.cs-card",
     h("h3", "Regions"),
-    h("div", { class: "reg-bar", role: "img", "aria-label": regItems.map(([, lbl, n]) => `${lbl}: ${n}`).join(", ") },
+    h("div.reg-bar", { role: "img", "aria-label": regItems.map(([, lbl, n]) => `${lbl}: ${n}`).join(", ") },
       regItems.map(([, , n, cls]) => h("i", { class: cls, style: { width: `${(n / wTot * 100).toFixed(1)}%` } }))),
-    h("div", { class: "reg-rows", role: "list", "aria-label": "Insertion counts by genomic region" }, regItems.map(([key, lbl, n, cls]) =>
+    h("div.reg-rows", { role: "list", "aria-label": "Insertion counts by genomic region" }, regItems.map(([key, lbl, n, cls]) =>
       barRow(lbl, cls, n / wTot * 100, `${number(n)} (${percent(n / wTot)})`, key ? listHref({ ...filter, where: key }) : null))),
     h("div.reg-stats",
       h("span", "Genes hit ", h("b", number(genes.length))),
@@ -50,11 +50,11 @@ function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
 
   const topGenes = [...genes].sort((a, b) => b.samples - a.samples || b.rows.length - a.rows.length || a.best - b.best || a.gene.localeCompare(b.gene)).slice(0, 8);
   const maxS = Math.max(1, top(topGenes.map(g => g.samples)));
-  const gList = h("div", { class: "top-genes-chart", role: "list", "aria-label": `Top ${plural(topGenes.length, "gene")} by sample count` },
+  const gList = h("div.top-genes-chart", { role: "list", "aria-label": `Top ${plural(topGenes.length, "gene")} by sample count` },
     topGenes.map(row => {
-      const link = h("a", { class: "tg-row", role: "listitem", href: geneHref(row.gene, askOf(filter)) },
+      const link = h("a.tg-row", { role: "listitem", href: geneHref(row.gene, askOf(filter)) },
         h("span.tg-lbl", short(row.gene, 18)),
-        h("span", { class: "tg-track", "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(4, row.samples / maxS * 100).toFixed(1)}%`, background: tierFill(row.best) } })),
+        h("span.tg-track", { "aria-hidden": "true" }, h("i", { style: { width: `${Math.max(4, row.samples / maxS * 100).toFixed(1)}%`, background: tierFill(row.best) } })),
         h("span.tg-val", `${number(row.samples)} (${number(row.rows.length)})`));
       tipOn(link, () => geneHoverLines(row.gene));
       return link;
@@ -62,7 +62,7 @@ function genesOverviewStrip(filter, genes, whereCounts, spots = []) {
   const rightCard = h("div.cs-card",
     h("h3", "Top genes ", tipQ("(samples / calls)", "Bar length = distinct samples; parentheses = putative insertions.")),
     gList);
-  return h("section", { class: "cohort-summary genes-summary", "aria-label": "Gene region breakdown and top genes" }, leftCard, rightCard);
+  return h("section.cohort-summary.genes-summary", { "aria-label": "Gene region breakdown and top genes" }, leftCard, rightCard);
 }
 
 const genesMatrixState = { collapsed: false, geneLimit: 20, donorLimit: 0, donorMode: "auto" };
@@ -70,9 +70,9 @@ const genesMatrixState = { collapsed: false, geneLimit: 20, donorLimit: 0, donor
 function genesMatrixBlock(filter, rows) {
   if (!ANNOTATED || !rows.length) return null;
   const host = h("div.overview-body");
-  const section = h("section", { class: "block overview", id: "genes-matrix", "aria-label": "Genes by donors heatmap" });
+  const section = h("section.block.overview", { id: "genes-matrix", "aria-label": "Genes by donors heatmap" });
   const redraw = () => {
-    const toggle = h("button", { class: "btn quiet small", type: "button", onclick: () => { genesMatrixState.collapsed = !genesMatrixState.collapsed; redraw(); } }, genesMatrixState.collapsed ? "Show chart" : "Hide");
+    const toggle = h("button.btn.quiet.small", { type: "button", onclick: () => { genesMatrixState.collapsed = !genesMatrixState.collapsed; redraw(); } }, genesMatrixState.collapsed ? "Show chart" : "Hide");
     const head = h("header.overview-head", h("h2", MULTI ? "Genes × Donors" : "Genes"), h("div.actions", toggle));
     if (genesMatrixState.collapsed) { section.replaceChildren(head); return; }
     host.replaceChildren();
@@ -104,7 +104,7 @@ function viewGenes(route) {
     }
     root.append(h("div.listhead", h("p", { role: "status", "data-total": genes.length }, bold(number(genes.length)), ` ${genes.length === 1 ? "gene" : "genes"} hit by ${levelled(filter)}`)));
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([
-      { key: "gene", label: "Gene", render: row => tipOn(h("a", { class: "main", href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },
+      { key: "gene", label: "Gene", render: row => tipOn(h("a.main", { href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },
       { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, gene: row.gene }), value: row => row.rows.length },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
       ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => donorNameList(row.donorIds, 3), value: row => row.donors.join() }] : []),
@@ -115,7 +115,7 @@ function viewGenes(route) {
   if (SAMPLES.length > 1) root.append(block(ANNOTATED ? "Hotspots" : null, { id: "hotspots", hint: tipQ("50 kb clusters", "A hotspot groups insertions from 2+ samples with ≤50 kb between neighbours.") },
     !spots.length ? h("p", { "data-list": "hotspots", "data-rows": 0 }, all ? ["None here. At all levels: ", tally({ tier: "all" }, n => plural(n, "hotspot"), { list: "hotspots", at }), "."]
       : ["None in this run. ", !TRANSFERS.length ? null : tally(count(filter) ? filter : { tier: "all" }, n => `Show ${plural(n, "insertion")}`)]) : sortableTable([
-      { key: "area", label: "Stretch", render: row => h("a", { class: "main", href: listHref({ ...filter, region: row.area }) }, region(row.spot.chr, row.spot.start, row.spot.stop)), value: row => genomePosition(row.spot.chr, row.spot.start) ?? 0 },
+      { key: "area", label: "Stretch", render: row => h("a.main", { href: listHref({ ...filter, region: row.area }) }, region(row.spot.chr, row.spot.start, row.spot.stop)), value: row => genomePosition(row.spot.chr, row.spot.start) ?? 0 },
       { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
       { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, region: row.area }), value: row => row.rows.length },
       { key: "span", label: "Length", numeric: true, render: row => distance(row.spot.stop - row.spot.start), value: row => row.spot.stop - row.spot.start },
@@ -131,7 +131,7 @@ function noGenes(filter, at) {
   const found = count(filter), wide = { ...filter, disp: "all", ev: "all", tier: "all" }, whose = filter.donor.length ? ` of ${listOf(filter.donor.map(donorLabel))}` : "", where = filter.sample ? ` in ${filter.sample}` : "";
   return h("div", { "data-list": "genes", "data-rows": 0 }, empty("No gene is hit", found === 1 ? `The one ${levelled(filter, 1)}${whose}${where} ${select(filter)[0]?.v.where === "intergenic" ? "lies between genes." : "is unannotated."}` : found ? `None of the ${number(found)} ${levelled(filter)}${whose}${where} lies in a gene.` : `There is no ${levelled(filter, 1)}${whose}${where}.`,
     h("p.ways", found ? tally(filter, n => `Show the ${plural(n, "insertion")}`, { class: "btn" }) : null,
-      selectGenes(wide).length ? tally(wide, n => `Show ${plural(n, "gene")} at every evidence level`, { list: "genes", at, class: "btn" }) : count(wide) ? tally(wide, n => `Show the ${plural(n, "insertion")} at every evidence level`, { class: "btn" }) : h("a", { class: "btn", href: at({}) }, "Show the genes of every donor and sample"))));
+      selectGenes(wide).length ? tally(wide, n => `Show ${plural(n, "gene")} at every evidence level`, { list: "genes", at, class: "btn" }) : count(wide) ? tally(wide, n => `Show the ${plural(n, "insertion")} at every evidence level`, { class: "btn" }) : h("a.btn", { href: at({}) }, "Show the genes of every donor and sample"))));
 }
 
 function viewGene(route) {
@@ -142,9 +142,9 @@ function viewGene(route) {
   const gInfo = geneInfoOf(sym);
   const idParts = [gInfo?.ncbi ? `NCBI Gene ${gInfo.ncbi}` : "", gInfo?.ensembl ? `Ensembl ${gInfo.ensembl}` : ""].filter(Boolean);
   const shown = select(filter), maxS = Math.max(1, top(shown.map(t => t.v.nsamples)));
-  root.append(h("div.stepper", h("a", { class: "back", href: address("genes", scopeOf(filter)) }, icon("left"), "All genes hit")),
+  root.append(h("div.stepper", h("a.back", { href: address("genes", scopeOf(filter)) }, icon("left"), "All genes hit")),
     h("div.title", h("h1", { id: "view-title", tabindex: "-1" }, "Gene ", hTip(sym, () => geneHoverLines(sym, { link: false }))),
-      h("p.sub", [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
+      h("p.sub", [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location ? `band ${gInfo.location}` : ""].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p.sub.small", gInfo.group) : null,
       idParts.length ? h("p.sub.small", idParts.join(" · ")) : null),
     h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),
@@ -158,6 +158,6 @@ function viewGenome(route) {
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), false], ["Along the Chromosomes", address("genome", askOf(filter)), true]]),
     pageHead("Along the chromosomes", [rows.length ? insertionTally(filter) : "No insertions", " · ", tipQ("map guide", "Hover a mark to inspect, click to open reads, or click a chromosome to filter.")], levelMenu(filter, at)), mapFilters(filter, at));
   if (rows.length) root.append(genomeChart(rows, filter));
-  root.append(h("section", { class: "stack-s", "aria-label": "Insertions on chromosomes" }, listHead(filter, { at }), insertionsTable(filter, { at, limit: 25 })));
+  root.append(h("section.stack-s", { "aria-label": "Insertions on chromosomes" }, listHead(filter, { at }), insertionsTable(filter, { at, limit: 25 })));
   return finish("Along the chromosomes", root, "genome");
 }

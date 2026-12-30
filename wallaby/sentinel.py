@@ -11,8 +11,9 @@ import re
 _BASE_CODE = {ord("A"): 0, ord("C"): 1, ord("G"): 2, ord("T"): 3,
               ord("a"): 0, ord("c"): 1, ord("g"): 2, ord("t"): 3}
 
-# Ordered most-specific first so pathogen/niche markers beat generic IS/Tn patterns.
+# Ordered most-specific first so lab vectors & pathogen/niche markers beat generic IS/Tn patterns.
 _SPECIES_PATTERNS = [
+    (r"\bpuc\d|\bplasmid\b|\bvector\b|\bunivec\b|\bpegfp|\bplko|\blenticrispr|\bpcdna|gnl\|uv\|", "vector"),
     (r"\bmus musculus\b|\bmouse\b|\biap\b|\bmusd\b|\betn\b|\bb1[_ ]mm\b|\bb2[_ ]mm\b|\bl1md\b", "mouse"),
     (r"\brattus\b|\brat\b", "rat"),
     (r"\bsaccharomyces\b|\bschizosaccharomyces\b|\byeast\b|\bty[1-5]\b|\btf[12]\b", "yeast"),
@@ -32,7 +33,6 @@ _SPECIES_PATTERNS = [
     (r"\btriticum\b|\boryza\b|\bglycine\b|\bwheat\b|\brice\b|\bsoybean\b", "dietary_plant"),
     (r"\baedes\b|\banopheles\b|\bixodes\b|\bmosquito\b|\btick\b", "arthropod_vector"),
     (r"\bzea mays\b|\bmaize\b|\btobacco\b|\bbarley\b|\barabidopsis\b|\bbare-?1\b|\btnt1\b|\bhelitron\b", "plant"),
-    (r"\bpuc\d|\bplasmid\b|\bvector\b|\bunivec\b|\bpegfp|\bplko|\blenticrispr|\bpcdna", "vector"),
 ]
 _COMPILED_SPECIES = [(re.compile(pat, re.IGNORECASE), sp) for pat, sp in _SPECIES_PATTERNS]
 
@@ -134,6 +134,8 @@ def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=5
 def species_of_donor(donor_label, info=None):
     """Maps a donor element (label + info dict) to its sentinel organism bucket, or None."""
     info = info or {}
+    if str(info.get("sub_kind") or "").strip().lower() == "lab_vector":
+        return "vector"
     text = " ".join(
         str(x) for x in (donor_label, info.get("Organism", ""), info.get("Family", ""), info.get("Class", ""), info.get("Notes", ""))
         if x

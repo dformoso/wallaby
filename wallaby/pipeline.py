@@ -36,7 +36,7 @@ from .evidence import Rules, read_evidence
 from .loci import Calling, alone_fragments, find_loci
 from .results import Findings
 from .scheduler import Space
-from .stages import StageError, run_chain
+from .stages import StageError, free_gb, run_chain
 from .versions import package_versions
 import math
 
@@ -184,14 +184,6 @@ def auto_seed(donor_bases, share=0.005):
     while 2 * 136 * 2 * donor_bases / 4 ** seed > share and seed < 31:
         seed += 1
     return seed
-
-
-def free_gb(path):
-    """Free space in gigabytes on the disk that holds `path`, which need not exist yet."""
-    path = Path(path)
-    while not path.exists() and path != path.parent:
-        path = path.parent
-    return shutil.disk_usage(path).free / 1e9
 
 
 async def shell(command, log, label):

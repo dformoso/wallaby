@@ -372,10 +372,11 @@ function sampleArmLabel(s) {
   const raw = String(s?.disease_arm ?? "").trim();
   return !raw || /^(?:normal|healthy)$/i.test(raw) ? "" : raw.replace(/_/g, "-");
 }
+const shortDonorAge = s => (s?.donor_age ? String(s.donor_age).replace(/\s*(?:years?|yrs?)\s*$/i, "") : "");
 function liveSampleMeta(name) {
   const s = BY_SAMPLE.get(name), modKey = SAMPLE_MOD.get(name) ?? (s ? sampleModality(s) || "bulk" : "");
   const mod = modKey ? (MOD_LABEL[modKey] ?? modKey) : "", grp = sampleGroupInfo(SAMPLE_GROUP.get(name) ?? classifySampleGroup(s))?.short ?? "";
-  const age = s?.donor_age ? `Age ${String(s.donor_age).replace(/\s*years?$/i, "")}` : (s?.donor_age_years != null ? `Age ${formatAgeShort(s.donor_age_years)}` : "");
+  const da = shortDonorAge(s), age = da ? `Age ${da}` : (s?.donor_age_years != null ? `Age ${formatAgeShort(s.donor_age_years)}` : "");
   return { mod, grp, arm: sampleArmLabel(s), age, study: s?.study || "", wave: s?.wave || "" };
 }
 function liveJobTipLines(name, stageLine) {
@@ -532,8 +533,8 @@ function donorNameList(names, max = 3) {
   const uniq = unique((names ?? []).filter(Boolean));
   if (!uniq.length) return "–";
   const shown = uniq.slice(0, max), rest = uniq.slice(max);
-  const parts = shown.flatMap((n, i) => [i ? ", " : "", tipOn(h("span", { class: "tipq", tabindex: "0" }, donorShortLabel(n, 20)), () => donorHoverLines(n))]);
-  if (rest.length) parts.push(", ", tipOn(h("span", { class: "tipq", tabindex: "0" }, `+${number(rest.length)} more`), () => rest.map(donorCommonName)));
+  const parts = shown.flatMap((n, i) => [i ? ", " : "", tipOn(h("span.tipq", { tabindex: "0" }, donorShortLabel(n, 20)), () => donorHoverLines(n))]);
+  if (rest.length) parts.push(", ", tipOn(h("span.tipq", { tabindex: "0" }, `+${number(rest.length)} more`), () => rest.map(donorCommonName)));
   return h("span", parts);
 }
 function chrHoverLines(chr) {
@@ -717,8 +718,10 @@ function geneHoverLines(geneName, { link = true } = {}) {
     const sampleSet = new Set(hits.flatMap(t => t.v.samples));
     const studySet = new Set([...sampleSet].map(s => BY_SAMPLE.get(s)?.study || s));
     const best = least(hits.map(t => t.v.tier || 9)) % 9;
+    const bestHit = hits.reduce((b, x) => ((x.rank || 9e9) < (b.rank || 9e9) || ((x.rank || 9e9) === (b.rank || 9e9) && (x.v.tier || 9) < (b.v.tier || 9)) ? x : b), hits[0]);
+    const bestLbl = V4_SCHEMA && best && bestHit?.v.evGrade ? evTag(bestHit.v) : sTierWord(best);
     const wheres = unique(hits.map(t => WHERE[t.v.where] ?? t.v.where).filter(Boolean));
-    lines.push(`${plural(hits.length, "putative insertion")} in ${plural(sampleSet.size, "sample")}${studySet.size > 1 ? ` (${plural(studySet.size, "study", "studies")})` : ""} · best ${sTierWord(best)}${wheres.length ? ` · ${wheres.join("/")}` : ""}`);
+    lines.push(`${plural(hits.length, "putative insertion")} in ${plural(sampleSet.size, "sample")}${studySet.size > 1 ? ` (${plural(studySet.size, "study", "studies")})` : ""} · best ${bestLbl}${wheres.length ? ` · ${wheres.join("/")}` : ""}`);
     if (MULTI) {
       const donors = unique(hits.map(t => t.v.donor));
       if (donors.length) lines.push(`Donors: ${listOf(donors.map(d => donorShortLabel(d, 20)), 4)}`);
@@ -730,9 +733,9 @@ function geneHoverLines(geneName, { link = true } = {}) {
 }
 function sampleDonorFacts(sample, { showMod = true } = {}) {
   if (!sample) return "";
-  const arm = sampleArmLabel(sample);
+  const arm = sampleArmLabel(sample), da = shortDonorAge(sample);
   return [
-    sample.donor_age ? `Age ${sample.donor_age}` : "",
+    da ? `Age ${da}` : "",
     sample.donor_sex ? upper(sample.donor_sex) : "",
     sample.cell_line ? `Cell line ${sample.cell_line}` : "",
     sample.tissue ? `Tissue: ${sample.tissue}` : "",

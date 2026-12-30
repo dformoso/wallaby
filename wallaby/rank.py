@@ -28,11 +28,9 @@ LABELS = {
     4: "Tier 4 · Low",
     5: "Tier 5 · Blocked",
 }
-EV_GRADES = ("P1", "P2", "P3", "P4")
 EV_RANK = {"P1": 1, "P2": 2, "P3": 3, "P4": 4}
 DISP_ORDER = ("pass", "sub_threshold", "ambiguous", "compartment", "control", "artifact")
 DISP_RANK = {d: i for i, d in enumerate(DISP_ORDER)}
-ORIGIN_ORDER = ("lab_tool", "dietary_mt", "viral_episome_risk", "viral_provirus", "bacterial_mge", "foreign_euk_te", "other")
 _DIETARY_MT_RE = re.compile(r"(?:^|_)mt(?:$|_)|mitochondri|NC_001224|NC_006853|NC_000845|NC_002084", re.IGNORECASE)
 _CHREBV_RE = re.compile(r"^(?:chr)?EBV$", re.IGNORECASE)
 _CELL_LINE_RE = re.compile(r"\b(?:hela|hek293|293t?|bc-?3|jurkat|k562|hap1|positive.?control|wave.?0)\b", re.IGNORECASE)
@@ -396,6 +394,31 @@ def locus_max_dmatch(members, donor_chrom=None):
                         dlen = int(b - a + 1)
                         if dlen > best:
                             best = dlen
+            continue
+        if donor_chrom:
+            dm_by = loc.get("max_dmatch_by_chrom")
+            if isinstance(dm_by, dict):
+                val = dm_by.get(donor_chrom)
+                if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                    has_data = True
+                    if val > best:
+                        best = val
+                continue
+            ds = loc.get("donor_spans")
+            if isinstance(ds, dict) and donor_chrom not in ds:
+                continue
+            vir = loc.get("viruses")
+            if isinstance(vir, dict) and vir and donor_chrom not in vir:
+                continue
+            dm = loc.get("max_dmatch")
+            if isinstance(dm, int) and not isinstance(dm, bool) and dm > 0:
+                if isinstance(ds, dict) and donor_chrom in ds:
+                    sp = ds[donor_chrom]
+                    if isinstance(sp, (list, tuple)) and len(sp) == 2 and sp[1] >= sp[0] > 0:
+                        dm = min(dm, int(sp[1] - sp[0] + 1))
+                has_data = True
+                if dm > best:
+                    best = dm
             continue
         dm = loc.get("max_dmatch")
         if isinstance(dm, int) and not isinstance(dm, bool) and dm > 0:

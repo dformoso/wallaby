@@ -91,7 +91,7 @@ function Process-OneSample($cramFile) {
     $sentOut = Join-Path $sdir "sentinel.json"
     if (-not (Test-Path $sentOut)) {
         Say "[$sample] 1/4 sentinel-scan"
-        docker run --rm --name "wallaby-archive-sentinel-$PID" --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+        docker run --rm --name "wallaby-archive-sentinel-$PID" --cpus=$Threads --memory=8g -e PYTHONPATH=/wallaby `
             -v $repoMount -v $archMount -v $workMount -w /wallaby `
             --entrypoint python3 $engineImg `
             -m wallaby sentinel-scan --input $cramIn --reference $refInContainer `
@@ -175,7 +175,7 @@ function Rebuild-Enriched {
     Wait-IfPaused
     if (Test-Path $stoppedFile) { return }
     Say "running wallaby rerank -> out_enriched/index.html"
-    docker run --rm --name "wallaby-archive-rerank-$PID" --cpus=$Threads --memory=16g -e PYTHONPATH=/wallaby `
+    docker run --rm --name "wallaby-archive-rerank-$PID" --cpus=$Threads --memory=8g -e PYTHONPATH=/wallaby `
         -v $repoMount -w /wallaby `
         --entrypoint python3 $engineImg `
         -m wallaby rerank "/wallaby/$outRootRel/out/results.json" `

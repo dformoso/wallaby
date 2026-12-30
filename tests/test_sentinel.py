@@ -94,3 +94,14 @@ def test_round3_sentinel_specific_elements_before_catchall():
     # L2-18: generic unannotated IS/Tn elements (e.g. Vibrio Tn6677_VchCAST) must not be blindly routed to enterobacterales
     assert species_of_donor("Tn6677_VchCAST", {"Organism": "Vibrio cholerae"}) is None
     assert species_of_donor("IS1234", {}) is None
+
+
+def test_l7_6_lab_vector_and_univec_priority_over_organism_patterns():
+    # Lab vector contigs mentioning E. coli / yeast / UniVec must route to "vector", never enterobacterales/yeast
+    assert species_of_donor("pUC19", {"Organism": "Escherichia coli", "sub_kind": "lab_vector"}) == "vector"
+    assert species_of_donor("YCp50", {"Organism": "Saccharomyces cerevisiae", "sub_kind": "lab_vector"}) == "vector"
+    assert species_of_donor("pBR322 cloning vector", {"Organism": "Escherichia coli"}) == "vector"
+    assert species_of_donor("gnl|uv|J01636.1:1-4000", {"Description": "Enterobacteria phage lambda"}) == "vector"
+    # Genuine bacterial MGEs without vector markers keep their organism bucket
+    assert species_of_donor("Tn10", {"Organism": "Escherichia coli"}) == "enterobacterales"
+

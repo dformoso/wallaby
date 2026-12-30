@@ -818,7 +818,7 @@ function drawSketch(host, r) {
   if (!rows.length) return null;
   const rc = (sd, g) => top(rows.filter(q => q.end.side === sd && q[g]).map(q => q[g][1])), hi = 34, bar = 15;
   const lo = layoutOf([], fr, W, { hl: rc("left", "human"), dl: rc("left", "donor"), dr: rc("right", "donor"), hr: rc("right", "human") }), k = lo.k;
-  const gr = h("div", { class: "rgraph", role: "group", "aria-label": `${headWords(fr, r)} ${rows.map(q => `${q.title}: ${q.n} ${q.words}`).join(". ")}.` });
+  const gr = h("div.rgraph", { role: "group", "aria-label": `${headWords(fr, r)} ${rows.map(q => `${q.title}: ${q.n} ${q.words}`).join(". ")}.` });
   lo.tsd = tsdOf(fr, r); lo.terms = frameTerms(fr, r); backdrop(gr, lo, fr); gr.append(genomeHead(lo, fr, r));
   for (const { end, human: hu, donor: dn, pair, hR, title, n, words } of rows) {
     const rt = end.side === "right", y = 17, svg = s("svg", { class: "rrows", width: W, height: hi, viewBox: `0 0 ${W} ${hi}`, "aria-hidden": "true" }), fl = arrows(svg, hi, bar);
@@ -828,7 +828,7 @@ function drawSketch(host, r) {
     if (!dn) svg.append(s("line", { x1: rt ? h0 - 60 * k : h1, x2: rt ? h0 : h1 + 60 * k, y1: y, y2: y, class: "rest", "stroke-width": 5 }));
     readBar(svg, { x0: h0, x1: h1, y, bar, genome: "human", fill: fl(!rt), hollow: pair, bases: pair || !hR ? 0 : hu[1] - hu[0] });
     if (dn) readBar(svg, { x0: d0, x1: d1, y, bar, genome: "donor", fill: fl(!rt), hollow: pair, bases: pair || !hR ? 0 : dn[1] - dn[0] });
-    gr.append(h("h3.rgroup", tipOn(h("span", { class: "t tipq", tabindex: "0" }, title), [title, words]), h("span.n", number(n))), svg);
+    gr.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, title), [title, words]), h("span.n", number(n))), svg);
   }
   host.append(gr);
   return { hasHuman: true, hasDonor: rows.some(q => q.donor), hasMates: rows.some(q => q.pair), hasRest: rows.some(q => !q.donor), hasHollow: rows.some(q => q.pair), hasJoin: [fr.left, fr.right].some(e => e && e.state !== "near"), pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd, terms: lo.terms, joinDonor: fr.joinDonor ?? r.donor };

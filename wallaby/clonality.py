@@ -139,16 +139,20 @@ def is_archive_cram(bam_path):
     from pathlib import Path
     path = Path(bam_path)
     name = path.name
-    if name.lower().endswith(".wra.cram"):
+    low = name.lower()
+    if low.endswith(".wra.cram"):
         return True
     sidecars = [path.with_suffix(".wra.json")]
-    if name.lower().endswith(".cram"):
-        sidecars.insert(0, path.with_name(name[:-len(".cram")] + ".wra.json"))
+    if low.endswith(".cram"):
+        stem = name[:-len(".wra.cram")] if low.endswith(".wra.cram") else name[:-len(".cram")]
+        sidecars.insert(0, path.with_name(stem + ".wra.json"))
     for sc in sidecars:
         if sc.exists():
             try:
                 meta = json.loads(sc.read_text(encoding="utf-8"))
-                if "schema" in meta and "reasons" in meta:
+                if "schema" in meta and (
+                    "reasons" in meta or isinstance((meta.get("filter") or {}).get("reasons"), dict)
+                ):
                     return True
             except (OSError, ValueError):
                 pass

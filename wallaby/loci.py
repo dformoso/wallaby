@@ -103,6 +103,7 @@ def summarize(chrom, start, stop, indexes, usable, calling):
     best = points[0]["fragments"] if points else 0
     donor_by_chrom = {}
     max_dmatch = 0
+    max_dmatch_by_chrom = {}
     for each in pairs:
         for mate in each.donor:
             for segment in mate:
@@ -110,6 +111,8 @@ def summarize(chrom, start, stop, indexes, usable, calling):
                 dlen = segment.end - segment.start + 1
                 if dlen > max_dmatch:
                     max_dmatch = dlen
+                if dlen > max_dmatch_by_chrom.get(segment.chrom, 0):
+                    max_dmatch_by_chrom[segment.chrom] = dlen
     donor_spans = {}
     for dc, coords in donor_by_chrom.items():
         coords.sort()
@@ -162,6 +165,7 @@ def summarize(chrom, start, stop, indexes, usable, calling):
         **({"donor_spans": donor_spans} if len(donor_spans) > 1 else {}),
         **({"clipped_stats_all": [k_mol_clip, n_mol_clip]} if n_mol_clip > 0 else {}),
         **({"max_dmatch": max_dmatch} if max_dmatch > 0 else {}),
+        **({"max_dmatch_by_chrom": max_dmatch_by_chrom} if len(max_dmatch_by_chrom) > 1 else {}),
         "score": 2 * split + discordant + 0.5 * shared,
         "confidence": confidence(best, discordant, split, calling),
         "detail": detail(pairs, chrom, calling, start, stop),

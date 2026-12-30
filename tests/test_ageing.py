@@ -902,5 +902,30 @@ def test_l6_7_disease_arm_quarantine_and_l6_8_biological_donor_ids():
     assert sens["all_arms_kpis"]["foreign_k"] == 3
     assert sens["all_arms_kpis"]["n_eff_70_direct_lr"] > 0.0
 
+    # L7-9: all-non-normal single-cell/LR cohorts receive role="sensitivity_only" (never trend_eligible)
+    cov_by_st = {c["study"]: c for c in ag["study_coverage"]}
+    assert cov_by_st["PRJNA1058953"]["role"] == "sensitivity_only"
+    assert cov_by_st["PRJNA1069647"]["role"] == "sensitivity_only"
+    assert cov_by_st["PRJNA1206464"]["role"] == "trend_eligible"
+
+
+def test_l7_2_longread_neg_ctrl_single_counted_vaf_unbiased():
+    # High-VAF (or <12x) negative-control FP emitted via standalone_loci -> transfer is counted ONCE (not 2x, not hidden)
+    samples = [
+        {"name": "CTL", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000},
+        {
+            "name": "H1", "stage": "done", "study": "PRJ_LR", "biosample": "BL1",
+            "modality": "hifi", "donor_age_years": 60.0, "sample_group": "primary_blood",
+            "longread_summary": {"n_eff_lr": 6.6, "germline_mei_recall": 0.90, "neg_ctrl_k": 0},
+        },
+    ]
+    transfers = [
+        {"id": 1, "tier": 1, "virus": "v1", "samples": ["CTL"]},
+        {"id": 2, "tier": 5, "raw_tier": 1, "virus": "nc1", "samples": ["H1"]},
+    ]
+    ag = compute_ageing(_base_doc(samples, transfers))
+    assert ag["kpis"]["neg_ctrl_k"] == 1
+    assert ag["calibration"]["neg_ctrl_raw_k"] == 1
+
 
 

@@ -6,6 +6,7 @@ a run can say how many CPU seconds each step took, which is what shows where a p
 """
 import asyncio
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -15,6 +16,14 @@ from pathlib import Path
 
 class StageError(RuntimeError):
     pass
+
+
+def free_gb(path):
+    """Free space in gigabytes on the disk that holds `path`, which need not exist yet."""
+    path = Path(path)
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return shutil.disk_usage(path).free / 1e9
 
 
 @dataclass

@@ -5368,13 +5368,13 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     findAll(fn, out = []) { if (fn(this)) out.push(this); for (const c of this.children) c.findAll(fn, out); return out; }
     scrollIntoView() {}
   }
-  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "41-ageing", "42-insertion", "43-samples", "45-genes", "46-donors", "47-sequence", "48-run", "49-help"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
+  const files = ["00-core", "05-pack", "10-model", "11-filter", "12-search", "13-checks", "20-ui", "30-charts", "31-donor", "32-overview", "35-reads", "40-insertions", "41-ageing", "42-insertion", "43-samples", "44-quality", "45-genes", "46-donors", "47-sequence", "48-run", "49-help"].map(n => readFileSync(join(root, "wallaby/site/js", `${n}.js`), "utf8"));
   const ctx = { console, performance, URL, URLSearchParams, Intl, structuredClone, setTimeout, clearTimeout, Node: StrictN, innerWidth: 1280, innerHeight: 800, requestAnimationFrame: f => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { querySelector: () => null, getElementById: () => null, createElement: t => new StrictN(t), createElementNS: (_, t) => new StrictN(t), createTextNode: tx => new StrictN("#text", tx), body: new StrictN("body"), documentElement: Object.assign(new StrictN("html"), { dataset: {} }), addEventListener() {} },
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5506,7 +5506,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.match(cssSrc, /\.rgraph\s*>\s*svg\.lr-rows\s*\{\s*background:\s*var\(--bg\)/, "L2-11: .lr-rows masks short-read backdrop");
     assert.match(cssSrc, /\.dtag:is\(\.sg-ctl-cell[^}]*color-mix\(in srgb,var\(--sg\) 72%,#fff\)/, "L2-9: dark .dtag.sg-* lightened for WCAG AA");
     const seqSrc = readFileSync(join(root, "wallaby/site/js/47-sequence.js"), "utf8");
-    assert.ok(seqSrc.includes("gray N = masked") && !seqSrc.includes("tinted = repeat"), "L2-20: sequence footer says gray N = masked");
+    assert.ok(seqSrc.includes("gray N = human-shared 25-mer masked") && !seqSrc.includes("tinted = repeat"), "L7-13: sequence footer says gray N = human-shared 25-mer masked");
     const chSrc = readFileSync(join(root, "wallaby/site/js/30-charts.js"), "utf8");
     assert.ok(chSrc.includes(", 12, 24)"), "L2-19: matrixChart fit clamps square >= 12px");
 
@@ -5842,14 +5842,99 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(!l1.geneHoverLines("MYC").join("\n").includes("Tier 1 · Complete"), `L6-12 geneHoverLines: ${l1.geneHoverLines("MYC")}`);
     assert.ok(!l1.donorTable([{ pos: 10, contig: "hiv1", flank: "L", orientation: "+", fragments: 5, tier: 1, transfer: 1 }]).rows[0][5].includes("Tier 1 · Complete"), "L6-12 donorTable uses evTag on V4");
 
-    // L6-13: out_enriched snapshot distinction on datasetLine & addonsBlock
+    // L6-13 + L7-11: out_enriched snapshot distinction on datasetLine & addonsBlock (../out/ gated on http + /out_enriched/)
     const dlTxt = l1.datasetLine().textContent;
     assert.ok(dlTxt.includes("(offline add-on pass)") && !dlTxt.includes("Enriched") && dlTxt.includes("26 / 667 short-read WGS"), `L6-6/L6-13 datasetLine: ${dlTxt}`);
-    const ab6 = l1.addonsBlock({ longread: { target: 175, hifi: 73, ont: 100, done: 0 }, archive: { crams: 18, cram_gb: 12, screened: 18 }, enriched: { ready: true } });
-    assert.ok(ab6.textContent.includes("Offline-enriched snapshot") && ab6.textContent.includes("Open live report →"), `L6-13 addonsBlock: ${ab6.textContent}`);
+    const adMock = { longread: { target: 175, hifi: 73, ont: 100, done: 0 }, archive: { crams: 18, cram_gb: 12, screened: 18 }, enriched: { ready: true } };
+    l1.setLoc("file:", "/C:/wallaby/outputs/lgt_ageing/out_enriched/index.html");
+    const abFile = l1.addonsBlock(adMock);
+    assert.ok(abFile.textContent.includes("Offline-enriched snapshot") && !abFile.textContent.includes("Open live report →"), `L7-11 file:// hides ../out/: ${abFile.textContent}`);
+    l1.setLoc("http:", "/lgt_ageing/out_enriched/index.html");
+    const abHttp = l1.addonsBlock(adMock);
+    assert.ok(abHttp.textContent.includes("Offline-enriched snapshot") && abHttp.textContent.includes("Open live report →"), `L7-11 http out_enriched shows ../out/: ${abHttp.textContent}`);
+    l1.setLoc("http:", "/lgt_ageing/out/");
 
     // L6-14: Methods & Ageing copy polish
     assert.ok(l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("Pass/Ambiguous/P1–2"), "L6-14 Methods Pass/Ambiguous/P1–2");
+
+    // Loop 7 regressions (L7-8..L7-14)
+    // L7-9: sensitivity_only role + ageSensCard + Section 2 quarantined pointer
+    same([...l1.ROLE_L.sensitivity_only], ["Sensitivity arm", "warn"]);
+    const ag7 = {
+      schema_version: 2,
+      verdict: { status: "gathering_power", qa_status: "gathering_power", qb_status: "gathering_power", qa_headline: "G", qb_headline: "G" },
+      calibration: { passed: true, viral_pos_ctrl_ok: true, mei_scope: "longread_pending", neg_ctrl_raw_k: 0 },
+      kpis: { n_eff_70: 6.2, n_eff_70_target: 600, foreign_k: 0, ub95_70_lethal_adj: 0.569 },
+      funnel: [10, 2, 0, 0, 0],
+      study_coverage: [{ study: "PRJNA1058953", tissue: "PBSC", modality: "clonal", role: "sensitivity_only", n_donors: 5, n_done: 0, n_plan: 113, age_min: 20, age_max: 70, done_ages: [], confounds: ["disease_arm"] }],
+      sensitivity: {
+        quarantined_samples_plan: 220, quarantined_samples_done: 0,
+        non_normal_arms: [{ disease_arm: "post_chemo", study: "PRJNA1058953", modality: "clonal", n_samples_done: 0, n_samples_plan: 113, n_donors: 5, n_eff_70: 0, foreign_k: 0, ub95_70_lethal_adj: null }],
+        all_arms_kpis: { n_eff_70: 6.2, foreign_k: 0, ub95_70_lethal_adj: 0.569 },
+      },
+      mechanism_matrix: { rows: ["canonical_te"], cols: ["virus"], all: [[1]], young: [[0]], old: [[1]] },
+      power_curve: { points: [{ n_eff_70: 6.2, ub95_70_lethal_adj: 0.569 }], target: { n_eff_70: 600, ub95_70_lethal_adj: 0.005 } },
+    };
+    l1.adopt({ ...documentOf(NEW_LEGEND, []), samples: [{ name: "S1", stage: "done", donor_age_years: 65, modality: "clonal" }], ageing: ag7 });
+    l1.clearDraws();
+    const va7 = l1.viewAgeing({ query: new URLSearchParams() }).node;
+    for (const n of va7.findAll(() => true)) n.isConnected = true;
+    l1.redrawAll();
+    assert.ok(va7.textContent.includes("0/220 quarantined") && va7.textContent.includes("Quarantined non-normal & disease arms") && va7.textContent.includes("Post chemo") && va7.textContent.includes("Sensitivity arm"), "L7-9: ageSensCard + swimlane pointer + Sensitivity arm role");
+
+    // L7-10: donorTrack spliced E1^E4 outside narrow exons, right-edge E6/E7 left-fallback, dynamic left for 5,346×
+    const hpvHost = new StrictN("div"); hpvHost.clientWidth = 390;
+    const hpvContig = {
+      name: "NC_001526.4", label: "HPV16", length: 7906, circular: true,
+      genes: [
+        { name: "E1^E4", start: 865, end: 3619, parts: [[865, 880], [3358, 3619]], spliced: true, strand: "+" },
+        { name: "E6", start: 7100, end: 7550, strand: "+" },
+        { name: "E7", start: 7560, end: 7850, strand: "+" },
+      ],
+    };
+    l1.donorTrack(hpvHost, { contig: hpvContig, depth: { bin: 50, mean: [5346, 1200, 50] }, arrows: true, lanes: 6 });
+    const dtTexts = hpvHost.findAll(n => n.tag === "text");
+    const dMaxT = dtTexts.find(t => t.textContent === "5,346×");
+    assert.ok(dMaxT && Number(dMaxT.attrs.x) >= 48, `L7-10 dynamic left for 5,346×: x=${dMaxT?.attrs?.x}`);
+    const e1e4 = dtTexts.find(t => t.textContent === "E1^E4");
+    assert.ok(e1e4 && e1e4.attrs["text-anchor"] !== "middle", `L7-10 spliced E1^E4 not centered inside narrow exon: anchor=${e1e4?.attrs?.["text-anchor"]}`);
+    const e7 = dtTexts.find(t => t.textContent === "E7");
+    assert.ok(e7 && e7.attrs["text-anchor"] === "end", `L7-10 right-edge E7 uses left fallback: ${e7?.attrs?.["text-anchor"]}`);
+
+    // L7-11: shortDonorAge strips "years" & "yrs"
+    assert.equal(l1.shortDonorAge({ donor_age: "25 years" }), "25");
+    assert.equal(l1.shortDonorAge({ donor_age: "61 yrs" }), "61");
+    assert.equal(l1.sampleDonorFacts({ donor_age: "61 yrs" }), "Age 61");
+
+    // L7-12 & L7-13: sentinelBlock singular/spaces/risk, viewQualityOf Strong RPM & LR reads, donorKindBar tabindex, unjoinedNote no double colon, evTag in geneHoverLines, band prefix, GLOSSARY terms
+    const senNode = l1.sentinelBlock({ name: "S1", sentinel: { status: "kitome_mod", checked: 1000, unexpected: [{ sp: "arthropod_vector", reads: 1, frac: 0.00002, risk: "low" }], expected: [] } });
+    assert.ok(senNode.textContent.includes("arthropod vector") && senNode.textContent.includes("1 read (") && !senNode.textContent.includes("1 reads") && senNode.textContent.includes("low contam. risk"), `L7-12 sentinelBlock: ${senNode.textContent}`);
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 2 }), id: 1, rank: 1, disposition: "pass", ev_grade: "P2", virus: "hhv6", genes: "MYC", where: "intron", samples: ["LR1"], n_samples: 1 },
+        { ...engineCall(2, { tier: 5 }), id: 2, rank: 2, disposition: "artifact", ev_grade: "P4", virus: "hhv6", genes: "MYC", where: "intron", samples: ["LR1"], n_samples: 1 },
+      ]),
+      meta: { tier_schema: 5, v4_schema: true, annotated: true, finished: true, graded: true },
+      donor: { name: "p", length: 5000, contigs: [
+        { name: "hhv6", label: "HHV-6B", kind: "virus", length: 5000, genes: [], info: {} },
+        { name: "bact1", label: "IS1", kind: "bacterial_mge", length: 1000, genes: [], info: {} },
+      ] },
+      samples: [{ name: "LR1", stage: "done", modality: "hifi", sequenced: 500000, donor_pairs: 120, viral_fraction: 0.00024, q30: 0.95, duplication: 0.01, alone: 2, read_length: 15000, estimated_depth_x: 30 }],
+      screen: { donors: [{ name: "hhv6", label: "HHV-6B", kind: "virus", length: 5000 }], cells: [{ sample: "LR1", donor: "hhv6", reads: 40, per_million: 80 }] },
+      genes_info: { MYC: { name: "MYC proto-oncogene", type: "protein-coding", location: "8q24.21" } },
+    });
+    const qoLr = l1.viewQualityOf({ args: ["LR1"], query: new URLSearchParams() }).node;
+    assert.ok(qoLr.textContent.includes("Strong donor RPM") && qoLr.textContent.includes("All donor reads") && qoLr.textContent.includes("Total reads") && qoLr.textContent.includes("2 total"), `L7-12 viewQualityOf LR: ${qoLr.textContent.slice(0, 450)}`);
+    const kb = l1.donorKindBar({ kind: "" }, x => `#${x.kind}`, k => (k === "virus" ? 1 : 0), k => `tip ${k}`);
+    assert.ok(kb.findAll(n => n.tag === "span" && (n.attrs.class ?? "").includes("zero") && n.attrs.tabindex === "0").length >= 1, "L7-13 zero donorKindBar chip has tabindex=0");
+    assert.ok(l1.geneHoverLines("MYC").some(l => l.includes("P2 · Pass")), `L7-13 geneHoverLines uses V4 evTag: ${l1.geneHoverLines("MYC")}`);
+    const vg7 = l1.viewGene({ args: ["MYC"], query: new URLSearchParams() }).node;
+    assert.ok(vg7.textContent.includes("band 8q24.21"), `L7-13 viewGene band prefix: ${vg7.textContent.slice(0, 200)}`);
+    assert.ok(l1.GLOSSARY.tsd && l1.GLOSSARY.numt && l1.GLOSSARY.kitome, "L7-13 GLOSSARY includes tsd/numt/kitome");
+    const vd7 = l1.viewDonor({ args: ["hhv6"], query: new URLSearchParams() }).node;
+    assert.ok(!vd7.textContent.includes(": look-alike:"), "L7-13 no double colon on HHV-6");
+    assert.ok(l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("200k-read probe") && l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("2-Axis"), "L7-13 Methods copy polish");
+
     l1.setLiveStages(new Map());
   });
 }

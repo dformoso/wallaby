@@ -687,8 +687,9 @@ def sites_to_loci(sample_name, sites, start_id=1):
         tend = cls.get("tend")
         has_coords = isinstance(tstart, int) and isinstance(tend, int) and tstart >= 1 and tend >= 1
         if has_coords:
-            orient = "+" if tstart <= tend else "-"
             qs, qe = cls.get("qstart"), cls.get("qend")
+            q_fwd = (qs <= qe) if (isinstance(qs, int) and isinstance(qe, int)) else True
+            orient = "+" if (q_fwd == (tstart <= tend)) else "-"
             if isinstance(qs, int) and isinstance(qe, int) and qs >= 1 and qe >= 1:
                 qlo, qhi = min(qs, qe), max(qs, qe)
                 t_lo, t_hi = (tstart, tend) if qs <= qe else (tend, tstart)
