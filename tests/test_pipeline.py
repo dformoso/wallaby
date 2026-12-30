@@ -277,3 +277,87 @@ def test_option2b_split_heavy_sem_above_24gb_and_budget_overlap(tmp_path, monkey
     arch_mem = min(16, 33)
     assert scan_mem + arch_mem <= 33
 
+
+def test_process_resumes_archive_after_scan_without_rescan(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from wallaby import archive, fetch, pipeline
+
+    donor_fa = tmp_path / "d.fa"
+    recip_fa = tmp_path / "r.fa"
+    donor_fa.write_text(">d1\nACGT\n", encoding="utf-8")
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "fasta_lengths", lambda p: {"d1": 10_000})
+    monkeypatch.setattr(pipeline, "gate_usable", lambda: False)
+    ds = SimpleNamespace(
+        name="d", donor=donor_fa, recipient=recip_fa, donor_annotation=None,
+        donor_title="d", recipient_title="h", samples=[], donor_seed=0,
+    )
+    arch_dir = tmp_path / "arch"
+    reads_dir = tmp_path / "reads"
+    settings = pipeline.Settings(
+        work=tmp_path / "w", out=tmp_path / "o", threads=8, memory_gb=16,
+        reads=reads_dir, archive_dir=arch_dir, reuse=True, gate="off",
+    )
+    r = pipeline.Run(ds, settings, SimpleNamespace(memory_gb=16), pool=None)
+    sample = SimpleNamespace(name="SRR999", accession="SRR999", fastq=(), bytes=100, modality="clonal")
+    scratch = tmp_path / "scr"
+    (scratch / "scan").mkdir(parents=True)
+    (scratch / "scan" / "donor_hits.bam").write_bytes(b"")
+    (scratch / "scan" / "fastp.json").write_text("{}", encoding="utf-8")
+    donor = SimpleNamespace(folder=tmp_path / "di", prefix=donor_fa, ready=None)
+    recip = SimpleNamespace(folder=tmp_path / "ri", prefix=recip_fa, ready=None, aligner="bwa")
+    keys = r.keys(sample, donor, recip)
+    pipeline.finish(scratch / "scan", keys["scan"], stages=[], gate=False, auto_trim=[6, 0])
+
+    sra_folder = r.reads_folder(sample, scratch)
+    sra_folder.mkdir(parents=True)
+    sra_path = sra_folder / "SRR999.sra"
+    sra_path.write_bytes(b"sra")
+
+    archived_calls = []
+    deleted_calls = []
+    scanned_calls = []
+
+    async def fake_skip(idx):
+        return None
+
+    async def fake_maybe_archive(smp, raw_src, recip, scr, rep, sz, *, auto_trim=None):
+        archived_calls.append((smp.name, isinstance(raw_src, fetch.Streamed), raw_src.sra, auto_trim))
+
+    async def fake_read_and_scan(*a, **kw):
+        scanned_calls.append(True)
+        raise AssertionError("should not re-scan")
+
+    async def fake_flagstat(hits):
+        return {"total": 0, "mapped": 0, "paired": 0, "primary": 0}
+
+    async def fake_evidence(*a, **kw):
+        return {"loci": [], "totals": {}, "alone": 0}
+
+    monkeypatch.setattr(r.space, "skip", fake_skip)
+    monkeypatch.setattr(r, "maybe_archive", fake_maybe_archive)
+    monkeypatch.setattr(r, "delete_reads", lambda smp, scr: deleted_calls.append(smp.name))
+    monkeypatch.setattr(r, "read_and_scan", fake_read_and_scan)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: False)
+    monkeypatch.setattr(pipeline, "read_quality", lambda p: {})
+    monkeypatch.setattr(pipeline, "flagstat", fake_flagstat)
+    monkeypatch.setattr(pipeline, "check_pairing", lambda n, c: 0)
+    monkeypatch.setattr(pipeline, "finish", lambda *a, **kw: None)
+    monkeypatch.setattr(r, "evidence", fake_evidence)
+    monkeypatch.setattr(r, "stage", lambda *a, **kw: None)
+
+    async def _run():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        recip.ready = fut
+        await r.process(0, sample, donor, recip, scratch)
+
+    asyncio.run(_run())
+
+    assert scanned_calls == []
+    assert archived_calls == [("SRR999", True, sra_path, (6, 0))]
+    assert "SRR999" in deleted_calls
+
+

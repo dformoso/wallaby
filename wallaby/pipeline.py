@@ -1259,6 +1259,13 @@ class Run:
             hits, profile = scratch / "scan" / "donor_hits.bam", scanned["stages"]
             report = scratch / "scan" / ("gate.json" if scanned.get("gate") and (scratch / "scan" / "gate.json").exists() else "fastp.json")
             size = 0.0
+            if settings.archive_dir and not archive.already_archived(settings.archive_dir, name):
+                folder = self.reads_folder(sample, scratch)
+                sra_path = folder / f"{sample.accession}.sra" if sample.accession else None
+                if sra_path is not None and sra_path.exists() and not Path(f"{sra_path}.aria2").exists():
+                    detected_trim = tuple(scanned["auto_trim"]) if "auto_trim" in scanned else None
+                    await self.maybe_archive(sample, fetch.Streamed(sra_path), recipient, scratch, report, size, auto_trim=detected_trim)
+                self.delete_reads(sample, scratch)
         else:
             hits, report, profile, size = await self.read_and_scan(index, sample, donor, recipient, scratch, keys["scan"])
         quality = read_quality(report)
