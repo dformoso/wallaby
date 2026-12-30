@@ -388,14 +388,16 @@ def _has_nonlabel_hard_artifact(tr, contig=None):
     return False
 
 
+def _is_pass_p12(tr):
+    """Top high-confidence calls (V4: Pass P1-2 + coh_sig not False; legacy: Tier 1-2)."""
+    if tr.get("disposition"):
+        return tr.get("disposition") == "pass" and tr.get("ev_grade") in ("P1", "P2") and tr.get("coh_sig") is not False
+    return (tr.get("tier") or 5) <= 2
+
+
 def _is_tier12_nonviral_bio(tr, contig=None):
     """Top high-confidence biological calls (V4: Pass P1-2 + coh_sig; legacy: Tier 1-2), non-viral foreign, excl. artifacts/lab tools/NUMTs."""
-    if tr.get("disposition"):
-        if tr.get("disposition") != "pass" or tr.get("ev_grade") not in ("P1", "P2"):
-            return False
-        if tr.get("coh_sig") is False:
-            return False
-    elif (tr.get("tier") or 5) > 2:
+    if not _is_pass_p12(tr):
         return False
     if tr.get("mechanism_class") in ("chimera_artifact", "human_paralog"):
         return False
@@ -847,8 +849,8 @@ def _compute_slice_kpis(
                     neg_ctrl_k_lr += 1
             continue
 
-        # Endogenous human TE positive-rate reference (Tier 1-2 in sc_aged_names)
-        if ck == "human_te_control" and (tr.get("tier") or 5) <= 2 and tr.get("mechanism_class") not in ("chimera_artifact", "human_paralog"):
+        # Endogenous human TE positive-rate reference (Pass P1-2 + coh_sig in sc_aged_names)
+        if ck == "human_te_control" and _is_pass_p12(tr) and tr.get("mechanism_class") not in ("chimera_artifact", "human_paralog"):
             for sn in tr_samples:
                 if sn in sc_aged_names:
                     human_te_by_s[sn] += 1
@@ -1265,15 +1267,13 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
     y_ess = y_tot = o_ess = o_tot = 0
 
     for tr in transfers:
-        if (tr.get("tier") or 5) > 2 or tr.get("mechanism_class") in ("chimera_artifact", "human_paralog"):
-            continue
-        if tr.get("is_vector") or tr.get("is_control"):
-            continue
         c = by_contig.get(tr.get("virus") or "") or {}
-        if _is_lab_tool(tr, c) or is_numt_paralog(tr, c):
-            continue
         ck = canonical_kind(c.get("kind"), c.get("info"))
-        if ck not in (*NONVIRAL_FOREIGN_KINDS, "human_te_control"):
+        if ck == "human_te_control":
+            if (not _is_pass_p12(tr) or tr.get("mechanism_class") in ("chimera_artifact", "human_paralog")
+                    or tr.get("is_vector") or tr.get("is_control") or _is_lab_tool(tr, c) or is_numt_paralog(tr, c)):
+                continue
+        elif not _is_tier12_nonviral_bio(tr, c):
             continue
         if ck != "human_te_control" and _is_cross_donor_shared(tr, all_sample_by_name):
             continue

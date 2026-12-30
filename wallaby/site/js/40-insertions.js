@@ -176,6 +176,7 @@ const barRow = (lbl, cls, pct, val, href, barCls = cls) => h(href ? "a" : "div",
   h("span", { class: "tg-track", "aria-hidden": "true" }, h("i", { class: barCls, style: { width: `${Math.max(3, pct).toFixed(1)}%` } })),
   h("span.tg-val", val));
 const DONOR_CHIPS = 5, toggleIn = (l, x) => (l.includes(x) ? l.filter(y => y !== x) : [...l, x]), curOf = (v, ...p) => (!v || p.includes(v) ? [] : v.split(","));
+const choiceRow = (aria, lbl, cls, ...kids) => h("div", { class: cls ? `choice ${cls}` : "choice", role: "group", "aria-label": aria }, h("span.label", lbl), ...kids);
 const mChip = (label, fld, k, cur, base, at, n, o = {}, all, em = "") => {
   const nx = toggleIn(cur, k), single = tidy({ ...base, [fld]: fld === "donor" ? [k] : k });
   const tgt = tidy({ ...base, [fld]: fld === "donor" ? nx : !nx.length || (all && nx.length === all.length && all.every(x => nx.includes(x))) ? em : nx.join(",") });
@@ -187,7 +188,7 @@ function outcomeChips(filter, at = listHref) {
   const baseD = { ...f, disp: "all", reason: "" }, allD = tidy(baseD);
   const dCounts = new Map(DISP_ORDER.map(d => [d, 0]));
   for (const t of select(baseD)) dCounts.set(t.v.disp, (dCounts.get(t.v.disp) ?? 0) + 1);
-  return h("div", { class: "choice", role: "group", "aria-label": "Verdict" }, h("span.label", "Verdict"),
+  return choiceRow("Verdict", "Verdict", "",
     chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: ["All verdicts (all 6)", "Shows Pass, Sub-threshold, Ambiguous, Compartment, Decoy / Vector, and Artifact.", "Click individual verdicts to multi-select or compare buckets."] }),
     DISP_ORDER.map(d => mChip(DISP_DEF[d][0], "disp", d, curD, baseD, at, dCounts.get(d) ?? 0, { mark: dispMark(d), tip: dispTip(d) }, DISP_ORDER, "all")));
 }
@@ -196,7 +197,7 @@ function gradeChips(filter, at = listHref) {
   const f = tidy(filter), curE = evOf(f) ?? [], baseE = { ...f, ev: "all" };
   const gCounts = new Map(EV_ORDER.map(g => [g, 0]));
   for (const t of select(baseE)) gCounts.set(t.v.evGrade, (gCounts.get(t.v.evGrade) ?? 0) + 1);
-  return h("div", { class: "choice", role: "group", "aria-label": "Grade" }, h("span.label", "Grade"),
+  return choiceRow("Grade", "Grade", "",
     chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: ["All physical grades (P1–P4)", "Includes every physical evidence grade matching the selected Verdict(s).", "Click P1–P4 to narrow to specific proof levels."] }),
     EV_ORDER.map(g => mChip(g, "ev", g, curE, baseE, at, gCounts.get(g) ?? 0, { tip: evTip(g) }, EV_ORDER, "all")));
 }
@@ -211,14 +212,14 @@ function reasonChips(filter, at = listHref) {
   const keys = [...rCounts.keys()].sort((a, b) => (rCounts.get(b) ?? 0) - (rCounts.get(a) ?? 0));
   if (!keys.length) return null;
   const cur = curOf(f.reason);
-  return h("div.choice-sub", h("div", { class: "choice wide-choice", role: "group", "aria-label": "Reason" }, h("span.label", "Reason"),
+  return h("div.choice-sub", choiceRow("Reason", "Reason", "wide-choice",
     chip("All", { href: at(baseR), count: rows.length, current: !f.reason, key: "reason-", val: "", tip: ["All reasons", "Shows every call in the selected Verdict(s) regardless of specific reason.", "Click reason chips to isolate one or more exclusion causes."] }),
     keys.map(k => mChip(REASON_LABEL[k] ?? k.replaceAll("_", " "), "reason", k, cur, baseR, at, rCounts.get(k) ?? 0, { tip: reasonTip(k) ?? CAUTIONS[k] }, keys))));
 }
 function levelChips(filter, at = listHref) {
   if (!GRADED) return null;
   const f = tidy(filter), cur = f.tier === "all" ? [] : (tiersOf(f) ?? []).map(String), allC = tidy({ ...f, tier: "all" });
-  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Evidence level" }, h("span.label", "Evidence"),
+  return choiceRow("Evidence level", "Evidence", "wide-choice",
     chip("All", { href: at(allC), count: count(allC), current: f.tier === "all", key: "tier-all", val: "all", tip: "Show all 5 tiers (including Tier 5 · Blocked)" }),
     [1, 2, 3, 4, 5].map(n => { const info = tierInfo(n); return mChip(info.label, "tier", String(n), cur, f, at, count(tidy({ ...f, tier: String(n) })), { mark: strength(n), tip: tierTip(n) }); }));
 }
@@ -232,8 +233,7 @@ function t5Chips(filter, at = listHref) {
   for (const t of base) counts.set(t.v.t5Bucket, (counts.get(t.v.t5Bucket) ?? 0) + 1);
   const only5 = ts?.length === 1 && ts[0] === 5, rest5 = { ...rest, tier: "5" };
   const heldCnt = f.caution && f.caution !== "held" ? count({ ...rest5, caution: "held" }) : base.filter(t => t.v.held > 0).length;
-  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Block reason" },
-    h("span.label", "Block reason"),
+  return choiceRow("Block reason", "Block reason", "wide-choice",
     chip("All blocked", { href: at(rest5), count: base.length, current: only5 && !f.t5 && f.caution !== "held", key: "t5-", val: "", exactCount: true }),
     T5_BUCKETS.map(([k, lbl, tip]) => mChip(lbl, "t5", k, cur, rest5, at, counts.get(k) ?? 0, { tip }, allKeys)),
     heldCnt ? chip("Held (T1–2)", { href: at({ ...rest5, caution: f.caution === "held" ? "" : "held" }), count: heldCnt, current: only5 && f.caution === "held", key: "t5-held", val: "held", tip: "Pre-gate Tier 1–2 calls lowered to Tier 5 (reads kept)", exactCount: f.caution !== "held" }) : null);
@@ -265,14 +265,14 @@ function kindChips(filter, at = listHref, list = "insertions") {
   const chips = [chip("All", { href: at(b), count: sizeOf(list, b), current: !f.kind, key: "kind-", val: "", list })];
   if (KINDS.some(k => !isBioKind(k))) { const bf = { ...b, kind: "bio" }, nb = sizeOf(list, bf); chips.push(chip("Biological only", { href: at(bf), count: nb, current: f.kind === "bio", key: "kind-bio", val: "bio", list, tip: KIND_TIPS.bio })); }
   for (const k of KINDS) { const n = sizeOf(list, { ...b, kind: k }); chips.push(mChip(kindName(k), "kind", k, cur, b, at, n, { mark: kindDot(k), list, tip: kindTip(k) })); }
-  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Category" }, h("span.label", "Category"), chips);
+  return choiceRow("Category", "Category", "wide-choice", chips);
 }
 function donorChips(filter, at = listHref, list = "insertions") {
   if (!MULTI || byDonor.size < 2) return null;
   const f = tidy(filter), rest = without(f, "donor"), all = donorChoices(f, list), rows = all.filter(r => r.count || r.usual), shown = rows.slice(0, DONOR_CHIPS);
   for (const name of f.donor) if (!shown.some(r => r.name === name)) shown.push(rows.find(r => r.name === name) ?? { name, count: sizeOf(list, { ...rest, donor: [name] }) });
   const more = all.filter(r => r.count && !shown.some(e => e.name === r.name)), multi = f.donor.length > 0;
-  return h("div", { class: "choice wide-choice", role: "group", "aria-label": "Donor" }, h("span.label", "Donor"),
+  return choiceRow("Donor", "Donor", "wide-choice",
     chip("All", { href: at(rest), count: sizeOf(list, rest), current: !multi, key: "donor-", val: "", list }),
     shown.map(r => { const node = mChip(donorShortLabel(r.name), "donor", r.name, f.donor, f, at, r.count, { title: "", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => [...donorHoverLines(r.name), ...(!r.count ? ["None under these conditions"] : [])]) : node; }),
     more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(r => ({ text: donorShortLabel(r.name, 28) + (multi ? ` (${number(r.count)})` : ""), title: donorCommonName(r.name), group: kindName(CONTIG.get(r.name)?.kind ?? "donor"), href: at({ ...f, donor: toggleIn(f.donor, r.name) }), count: multi ? null : r.count }))], { key: "donor-more", list }) : null);
@@ -283,10 +283,10 @@ function sampleGroupChips(f, at = listHref, list = "insertions") {
   const p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || cur.includes(g.key));
   const base = isS ? SAMPLES : list === "insertions" ? select(rest) : null;
   const nOf = c => (isS ? SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", c)).length : base ? base.filter(t => t.v.samples.some(n => sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", c))).length : sizeOf(list, { ...rest, group: c }));
-  return h("div", { class: "choice", role: "group", "aria-label": "Sample group" }, h("span.label", "Group"),
+  return choiceRow("Sample group", "Group", "",
     chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f.group, key: "group-", val: "", ...ex }),
     p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", val: "cohort", tip: SG_TIPS.cohort, ...ex }) : null,
-    f.group === "control" ? chip("Controls only", { href: at(rest), count: nOf("control"), current: true, key: "group-control", val: "control", ...ex }) : null,
+    f.group === "control" ? chip("Pos. controls only", { href: at(rest), count: nOf("control"), current: true, key: "group-control", val: "control", ...ex }) : null,
     p.map(g => mChip(g.label, "group", g.key, cur, rest, at, nOf(g.key), { mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), tip: SG_TIPS[g.key], ...ex })));
 }
 function ageChips(filter, at = listHref, list = "insertions") {
@@ -298,7 +298,7 @@ function ageChips(filter, at = listHref, list = "insertions") {
   else if (list === "insertions") { const base = select(rest); total = base.length; for (const t of base) { const ages = t.v.samples.map(n => SAMPLE_AGE.get(n) ?? null); if (ages.some(a => ageMatches(a, "known"))) nKnown++; for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1); } }
   else { total = sizeOf(list, rest); if (f.age === "known") nKnown = sizeOf(list, { ...rest, age: "known" }); for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k })); }
   const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
-  return h("div", { class: "choice", role: "group", "aria-label": "Donor age" }, h("span.label", "Age"),
+  return choiceRow("Donor age", "Age", "",
     chip("All", { href: at(rest), count: total, current: !f.age, key: "age-", val: "", ...ex }), f.age === "known" ? chip(lbl("known"), { href: at(rest), count: nKnown, current: true, key: "age-known", val: "known", ...ex }) : null, keys.map(k => mChip(lbl(k), "age", k, cur, rest, at, counts.get(k) ?? 0, ex, std)));
 }
 // A menu of one field of the filter: everything, then each value with the rows it would leave
@@ -363,7 +363,7 @@ function facetChips(enabled, label, fld, order, labels, tips, f, at, list, match
   if (present.length < (fld === "proof" ? 1 : 2) && !cur.length) return null;
   const base = isS ? SAMPLES : list === "insertions" ? select(rest) : null;
   const nOf = k => (base ? base.filter(x => matchFn(x, k)).length : sizeOf(list, { ...rest, [fld]: k }));
-  return h("div", { class: "choice", role: "group", "aria-label": label }, h("span.label", label === "Tissue context" ? "Context" : label),
+  return choiceRow(label, label === "Tissue context" ? "Context" : label, "",
     chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f[fld], key: `${fld}-`, val: "", ...ex }),
     present.map(k => mChip(labels[k] ?? k, fld, k, cur, rest, at, nOf(k), { tip: tips?.[k], ...ex }, fld === "proof" ? null : present)));
 }
@@ -401,8 +401,7 @@ function datasetLine() {
 function viewInsertions(route) {
   const filter = filterFrom(route.query), root = h("div.stack");
   const subTxt = V4_SCHEMA
-    ? (MAIN_DISP === "pass" ? "Default: Pass (Grades P1–P3). Use Verdict or Grade filters below to inspect excluded calls."
-      : MAIN_DISP === "sub_threshold" ? "No passing call found; showing Sub-threshold calls (Artifact & Decoy / Vector stay hidden)." : null)
+    ? (!(filter.disp || filter.ev) && MAIN_DISP === "sub_threshold" ? "No passing call found; showing Sub-threshold calls (Artifact & Decoy / Vector stay hidden)." : null)
     : (MAIN?.[0] === 3 ? "No Tier 1–2 call found; showing Tier 3 · Moderate calls."
       : MAIN?.[0] === 4 ? "No Tier 1–3 call found; showing Tier 4 · Low clean calls (Tier 5 · Blocked stays hidden)." : null);
   root.append(h("div.answer", h("h1", { id: "view-title", tabindex: "-1", "data-answer": count({}) }, headline()), datasetLine(),

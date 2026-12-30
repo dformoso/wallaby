@@ -29,7 +29,7 @@ LEGACY_LEVELS = {1: "Confirmed", 2: "Probable", 3: "Possible", 4: "Weak"}
 _REGEX_PREFIX_WORDS = frozenset({"return", "throw", "case", "delete", "void", "typeof", "yield", "await", "in", "instanceof", "new", "of", "do", "else", "export", "default", "extends"})
 _COND_WORDS = frozenset({"if", "while", "for", "with"})
 _REGEX_AFTER_PUNCT = frozenset("([{,;:=!?~&|^+-*%<>}")
-_JS_COMPACT_PUNCT = frozenset(",=:&|?(<>") | frozenset(";[])")
+_JS_COMPACT_PUNCT = frozenset(",=:&|?(<>+-*/%!~^{}") | frozenset(";[])")
 _JS_OP_GUARD = frozenset("+-*/%<>&|^!?=.")
 
 
@@ -95,11 +95,19 @@ def strip_css_comments(text):
             out.append(ch)
             i += 1
     css = "".join(out)
-    # Collapse redundant whitespace outside quoted strings while keeping spaces before `:`, and around `+`, `-`, `(`, `)`.
+    # Collapse redundant whitespace and leading zero decimals (0.x -> .x) outside quoted strings.
     comp, j, m = [], 0, len(css)
+    plain = []
+
+    def flush_plain():
+        if plain:
+            comp.append(re.sub(r"(?<![\d.])0\.(\d)", r".\1", "".join(plain)))
+            plain.clear()
+
     while j < m:
         ch = css[j]
         if ch in ("'", '"'):
+            flush_plain()
             quote, start = ch, j
             j += 1
             while j < m:
@@ -115,19 +123,20 @@ def strip_css_comments(text):
             k = j
             while k < m and css[k] in " \t\r\n":
                 k += 1
-            prev = comp[-1][-1] if comp and comp[-1] else ""
+            prev = plain[-1][-1] if plain and plain[-1] else (comp[-1][-1] if comp and comp[-1] else "")
             nxt = css[k] if k < m else ""
             if prev not in "{};,>:" and nxt not in "{};,>" and prev and nxt:
-                comp.append(" ")
+                plain.append(" ")
             j = k
         elif ch == "}":
-            while comp and comp[-1] == ";":
-                comp.pop()
-            comp.append(ch)
+            while plain and plain[-1] == ";":
+                plain.pop()
+            plain.append(ch)
             j += 1
         else:
-            comp.append(ch)
+            plain.append(ch)
             j += 1
+    flush_plain()
     return "".join(comp)
 
 
@@ -149,7 +158,7 @@ def strip_js_comments(text):
         if state == "code":
             if ch == "\n":
                 indent = ""
-                if not (line_start and not brace_stack) and not (not brace_stack and _last_char(out) in ";,{["):
+                if not line_start and _last_char(out) not in ";,{[(":
                     out.append("\n")
                 line_start = True
                 i += 1
@@ -165,7 +174,7 @@ def strip_js_comments(text):
                     after = text[j] if j < n else ""
                     if after in ("", "\n"):
                         pass
-                    elif (prev in _JS_COMPACT_PUNCT or after in _JS_COMPACT_PUNCT) and not (prev in _JS_OP_GUARD and after in _JS_OP_GUARD) and not (prev == ";" and after == "}") and not (prev == ")" and after == "{"):
+                    elif (prev in _JS_COMPACT_PUNCT or after in _JS_COMPACT_PUNCT) and not (prev in _JS_OP_GUARD and after in _JS_OP_GUARD):
                         pass
                     else:
                         out.append(" ")

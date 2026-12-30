@@ -71,7 +71,7 @@ function sequenceBlock(contig, o, ready) {
       const letter = sequence[p - 1], safe = /^[A-Za-z]$/.test(letter) ? letter.toUpperCase() : "x", shown = safe === "X" || safe === "x" ? "·" : letter;
       const joins = bySite.get(p);
       let cls = safe + (region && p >= region[0] && p <= region[1] ? " sel" : "") + (state.mark === p ? " mark" : "");
-      if (joins) { const best = Math.min(...joins.map(join => join.tier || 9)) % 9; html += `<a class="${cls} j j${best}" href="${insertionHref({ id: joins[0].transfer })}" title="${joins.slice(0, 6).map(join => `insertion ${join.transfer}, ${tierWord(join.tier)}, ${join.flank === "L" ? "left" : "right"} end`).join("; ")}${joins.length > 6 ? ` and ${joins.length - 6} more` : ""}">${shown}</a>`; }
+      if (joins) { const best = Math.min(...joins.map(join => join.tier || 9)) % 9; html += `<a class="${cls} j j${best}" href="${insertionHref({ id: joins[0].transfer })}" title="${joins.slice(0, 6).map(join => `insertion ${join.transfer}, ${sTierWord(join.tier)}, ${join.flank === "L" ? "left" : "right"} end`).join("; ")}${joins.length > 6 ? ` and ${joins.length - 6} more` : ""}">${shown}</a>`; }
       else html += `<i class="${cls}">${shown}</i>`;
       if ((p - first) % 10 === 9 || p === last) html += "</span>";
     }
@@ -165,7 +165,7 @@ function sequenceBlock(contig, o, ready) {
     geneSelect.value = "";
   }) : null;
   const sortedJoins = o.junctions.length ? [...o.junctions].sort((a, b) => a.tier - b.tier || a.pos - b.pos).slice(0, 300) : [];
-  const joinSelect = sortedJoins.length ? pick("Go to a join found on this sequence", [["", "A join…"], ...sortedJoins.map((join, at) => [String(at), `base ${number(join.pos)}: insertion ${join.transfer}, ${tierWord(join.tier)}`])], value => {
+  const joinSelect = sortedJoins.length ? pick("Go to a join found on this sequence", [["", "A join…"], ...sortedJoins.map((join, at) => [String(at), `base ${number(join.pos)}: insertion ${join.transfer}, ${sTierWord(join.tier)}`])], value => {
     if (value === "") return;
     jump(sortedJoins[Number(value)].pos);
     joinSelect.value = "";

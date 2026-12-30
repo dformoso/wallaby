@@ -266,6 +266,13 @@ function poll(first, every, use, { ask = false, instead = "" } = {}) {
   setTimeout(tick, first.endsWith("status.json") ? 0 : every);
 }
 
+function pctOf(each) {
+  if (each?.stage === "waiting" || each?.stage === "queued") return null;
+  if (finite(each?.pct)) return clamp(each.pct, 0, 100);
+  const m = /(?<!\.)\b(\d+)\s*(?:of|\/)\s*(\d+)\b(?!\.)/.exec(each?.note ?? "");
+  return m && Number(m[2]) > 0 ? clamp(100 * Number(m[1]) / Number(m[2]), 0, 100) : null;
+}
+
 function paintStatus(status) {
   const entries = Object.entries(status.samples ?? {}), total = entries.length;
   let done = 0, failed = 0, different = false, pctMoved = false;
@@ -276,9 +283,9 @@ function paintStatus(status) {
     if (st === "done") done++;
     else if (st === "failed") { failed++; failedEntries.push(pair); }
     else if (st !== "queued" && st !== "waiting" && !qd) workingEntries.push(pair);
-    const prev = liveStages.get(name), pct = finite(each.pct) ? each.pct : null;
+    const prev = liveStages.get(name), pct = pctOf(each);
     if (prev?.stage !== st) different = true;
-    if (prev?.pct !== each.pct) pctMoved = true;
+    if (prev?.pct !== pct) pctMoved = true;
     nextStages.set(name, { stage: st, since: each.since, message: each.message, note: each.note, pct, reused: Boolean(each.reused) });
   }
   if (status.time !== lastTime) { moving = lastTime != null; [lastTime, changed] = [status.time, performance.now()]; }
@@ -332,7 +339,7 @@ function paintStatus(status) {
   const items = [];
   if (failed > 0 && failed <= 3) {
     for (const [name, each] of failedEntries) {
-      items.push({ key: `f:${name}`, stage: "failed", ind: false, fillPct: 100, href: sampleHref(name), label: "! failed", tip: `${name}: failed${each.message ? ` — ${each.message}` : ""}` });
+      items.push({ key: `f:${name}`, stage: "failed", ind: false, fillPct: 100, href: sampleHref(name), label: "! failed", tip: liveJobTipLines(name, `Failed${each.message ? ` — ${each.message}` : ""}`).join("\n") });
     }
   } else if (failed > 3) {
     const names = failedEntries.map(([name]) => name);
@@ -341,27 +348,28 @@ function paintStatus(status) {
   const sortedWork = [...workingEntries].sort(([an, ae], [bn, be]) => {
     const pa = stagePri[ae.stage] ?? 9, pb = stagePri[be.stage] ?? 9;
     if (pa !== pb) return pa - pb;
-    const qa = finite(ae.pct) ? ae.pct : -1, qb = finite(be.pct) ? be.pct : -1;
+    const qa = pctOf(ae) ?? -1, qb = pctOf(be) ?? -1;
     return (qb - qa) || an.localeCompare(bn);
   });
   for (const [name, each] of sortedWork) {
-    const hasPct = finite(each.pct), pct = hasPct ? clamp(each.pct, 0, 100) : 0;
+    const p = pctOf(each), hasPct = p != null, pct = hasPct ? p : 0;
     const label = each.stage === "reading" ? `↓ ${Math.round(pct)}%`
       : each.stage === "scanning" ? (hasPct ? `scan ${Math.round(pct)}%` : "scanning")
-        : each.stage === "archiving" ? "archiving"
+        : each.stage === "archiving" ? (hasPct ? `archive ${Math.round(pct)}%` : "archiving")
           : each.stage === "aligning" ? "aligning"
             : each.stage === "evidence" ? "calling"
               : stageWord(each.stage);
     const ind = !hasPct && each.stage !== "reading";
     const fillPct = hasPct ? pct : (each.stage === "reading" ? 0 : 100);
-    items.push({ key: `w:${name}`, stage: each.stage, ind, fillPct, href: sampleHref(name), label, tip: `${name} · ${stageWord(each.stage)}${hasPct ? ` ${Math.round(pct)}%` : ""}${each.note ? ` (${each.note})` : ""}` });
+    const stLine = `${upper(stageWord(each.stage))}${hasPct ? ` ${Math.round(pct)}%` : ""}${each.note ? ` (${each.note})` : ""}`;
+    items.push({ key: `w:${name}`, stage: each.stage, ind, fillPct, href: sampleHref(name), label, tip: liveJobTipLines(name, stLine).join("\n") });
   }
   bar.hidden = items.length === 0;
   const sig = items.map(it => it.key).join("|");
   if ((bar.dataset?.sig ?? "") !== sig) {
     bar.replaceChildren(...items.map(it => {
       const el = h("a", { class: `live-job st-${it.stage}${it.ind ? " ind" : ""}`, href: it.href }, h("i"), h("span", it.label));
-      if (typeof tipOn === "function") tipOn(el, () => el.dataset?.tip || "");
+      if (typeof tipOn === "function") tipOn(el, () => (el.dataset?.tip || "").split("\n").filter(Boolean));
       return el;
     }));
     if (bar.dataset) bar.dataset.sig = sig;
@@ -447,13 +455,20 @@ drawFoot();
 render();
 function pollAddons() {
   if (!served) return;
+  let prevLr = "";
   const tick = async () => {
     if (document.hidden) return onVis(tick);
     try {
       const en = /\/out_enriched(\/|$)/.test(String(location.pathname ?? "")), url = en ? "../out/addons_status.json" : "addons_status.json";
       let r = await fetch(url, { cache: "no-store" });
       if (!r.ok && en) r = await fetch("addons_status.json", { cache: "no-store" });
-      if (r.ok) { liveAddons = await r.json(); if (route.name === "run" && typeof updateRunAddons === "function") updateRunAddons(); }
+      if (r.ok) {
+        liveAddons = await r.json();
+        const lr = liveAddons?.longread, sig = lr ? `${lr.done}|${lr.target}|${lr.hifi}|${lr.ont}` : "";
+        if (route.name === "run" && typeof updateRunAddons === "function") updateRunAddons();
+        else if (route.name === "samples" && sig !== prevLr) renderSoon();
+        prevLr = sig;
+      }
     } catch { /* optional file */ }
     setTimeout(tick, 15000);
   };

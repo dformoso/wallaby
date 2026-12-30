@@ -107,6 +107,19 @@ def _is_corrupt_sra_error(error):
     )
 
 
+def _progress_pct(note):
+    """Extracts a 0..99.9% progress percentage from a stream/stage note like '120 of 500 slices decoded'."""
+    if not note:
+        return None
+    mp = re.search(r"(?<!\.)\b(\d+)\s*(?:of|/)\s*(\d+)\b(?!\.)", note)
+    if mp and int(mp.group(2)) > 0:
+        return round(min(99.9, 100.0 * int(mp.group(1)) / int(mp.group(2))), 1)
+    mp2 = re.search(r"(\d+(?:\.\d+)?)\s*%", note)
+    if mp2:
+        return round(min(99.9, float(mp2.group(1))), 1)
+    return None
+
+
 @dataclass
 class Settings:
     threads: int
@@ -396,7 +409,7 @@ def scan_memory_gb(gate=False, donor_bases=0):
     return max(GATE_GB, round(table_gb + 3.5, 1))
 
 
-async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None):
+async def scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None, mm2_index=None):
     """Trims and checks the reads, aligns them to the donor, keeps the pairs with a mate on it.
 
     With the gate the reads are first looked at as they are, and only the pairs that share a stretch with the donor are trimmed and
@@ -411,10 +424,16 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
     mem_gb = scan_memory_gb(gate=gate, donor_bases=donor_bases)
     from contextlib import nullcontext
     gate_lock = gate_sem if (gate and gate_sem is not None) else nullcontext()
+    auto_trim = (0, 0)
     async with gate_lock, budget.reserve("scan", name, least=min(4 if gate else 8, settings.scan_threads), most=settings.scan_threads,
                                          memory_gb=min(mem_gb, budget.memory_gb)) as granted:
         try:
             first_files = await feed.start(granted) if feed else mates  # the files that fastp looks at first
+            if settings.trim and mm2_index:
+                auto_trim = await asyncio.to_thread(
+                    archive.detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, max(1, granted // 2))
+                )
+            trim_front = archive.trim_front_flags(auto_trim)
             if gate:
                 reading, trimming, aligning, writing = gate_threads(granted)
                 first = ["fastp", "-i", first_files[0], "-I", first_files[1], "--reads_to_process", FIRST, "--thread", max(2, reading), "--json",
@@ -426,11 +445,11 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
                     [sys.executable, "-m", "wallaby.gate", mates[0], mates[1], "--donor", donor.prefix, "-k", settings.donor_seed,
                      "--threads", reading, "--out", "-", "--stats", folder / "gate.json"],
                     ["fastp", "--stdin", "--interleaved_in", "--stdout", "--thread", trimming, "--dont_eval_duplication", "--json",
-                     "/dev/null", "--html", "/dev/null", *extra, *kept]]
+                     "/dev/null", "--html", "/dev/null", *extra, *trim_front, *kept]]
             else:
                 trimming, aligning, writing = split_threads(granted)
                 commands = [["fastp", "-i", mates[0], "-I", mates[1], "--stdout", "--thread", trimming, "--json", folder / "fastp.json",
-                             "--html", "/dev/null", *slim]]
+                             "--html", "/dev/null", *trim_front, *slim]]
             stages = await run_chain([
                 *commands,
                 aligner_command(settings.aligner, aligning, donor.prefix, settings.donor_seed, settings.donor_score),
@@ -451,7 +470,7 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
     if not gate:
         check_scan_log(folder / "scan.log", name)
     profile = [each.summary() for each in stages]
-    finish(folder, key, stages=profile, gate=gate)
+    finish(folder, key, stages=profile, gate=gate, auto_trim=list(auto_trim))
     return folder / "donor_hits.bam", folder / ("gate.json" if gate else "fastp.json"), profile
 
 
@@ -824,7 +843,7 @@ class Run:
                 return await fetch.unpack(sample.fastq[0], folder)
         return sample.fastq
 
-    async def maybe_archive(self, sample, raw_source, recipient, scratch, report_path, size):
+    async def maybe_archive(self, sample, raw_source, recipient, scratch, report_path, size, *, auto_trim=None):
         """Archive a Wallaby-lossless cleaned .wra.cram for `sample` without ever failing the sample."""
         name = sample.name
         archive_dir = self.settings.archive_dir
@@ -833,6 +852,7 @@ class Run:
         try:
             self.stage(name, "archiving")
             await recipient.ready
+            self.stage(name, "archiving", note="waiting for slot")
             async with self.archive_sem:
                 mm2_index = await archive.ensure_mm2_index(recipient.prefix, self.budget, self._mm2_lock)
                 src_bytes = self.sra.get(sample.accession) or int(sample.bytes or 0)
@@ -840,7 +860,8 @@ class Run:
                     name, raw_source, recipient.prefix, mm2_index, archive_dir, self.settings.work,
                     scratch / "scan", report_path, self.budget, self.settings,
                     trim=self.settings.trim, floor_gb=self.settings.archive_floor_gb,
-                    accession=sample.accession, source_bytes=src_bytes,
+                    accession=sample.accession, source_bytes=src_bytes, auto_trim=auto_trim,
+                    on_progress=lambda p, n: (self.stage(name, "archiving", note=n, pct=p), self._set_job_pct(name, "archive", p)),
                 )
         except Exception as error:
             msg = failure_text(error)
@@ -859,6 +880,14 @@ class Run:
         async with self.space.hold(index, size):
             self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
             raw_source = await self.reads(sample, scratch, size)  # a download that fails keeps its pieces, to carry on from
+            mm2_index = None
+            if self.settings.trim:
+                mmi, marker = archive.mm2_index_paths(recipient.prefix)
+                if marker.exists() and mmi.exists() and mmi.stat().st_size > 0:
+                    mm2_index = mmi
+                elif self.settings.archive_dir:
+                    await recipient.ready
+                    mm2_index = await archive.ensure_mm2_index(recipient.prefix, self.budget, self._mm2_lock)
             found = None
             scan_attempt = 0
             sra_redownloaded = False
@@ -876,19 +905,12 @@ class Run:
                             while True:
                                 await asyncio.sleep(5)
                                 prog = feed.progress()
-                                pct = None
-                                mp = re.search(r"(\d+)\s*/\s*(\d+)", prog or "")
-                                if mp and int(mp.group(2)) > 0:
-                                    pct = round(min(99.9, 100.0 * int(mp.group(1)) / int(mp.group(2))), 1)
-                                elif mp is None:
-                                    mp2 = re.search(r"(\d+(?:\.\d+)?)\s*%", prog or "")
-                                    if mp2:
-                                        pct = round(min(99.9, float(mp2.group(1))), 1)
+                                pct = _progress_pct(prog)
                                 self.stage(name, "scanning", note=prog, **({"pct": pct} if pct is not None else {}))
                                 self._set_job_pct(name, "scan", pct)
                         ticker = asyncio.create_task(report())
                     found = await scan(name, mates, donor, self.budget, self.settings, scratch / "scan", key, self.gate, feed=feed,
-                                       donor_bases=self.donor_bases, gate_sem=self.gate_sem)
+                                       donor_bases=self.donor_bases, gate_sem=self.gate_sem, mm2_index=mm2_index)
                     break
                 except Exception as error:
                     if isinstance(raw_source, fetch.Streamed) and not sra_redownloaded and _is_corrupt_sra_error(error):
@@ -922,7 +944,9 @@ class Run:
                     self.stage(name, "waiting", note=f"retrying scan ({scan_attempt + 1}/{SCAN_RETRY_ATTEMPTS})")
                     await asyncio.sleep(retry_wait)
             if self.settings.archive_dir:
-                await self.maybe_archive(sample, raw_source, recipient, scratch, found[1], size)
+                scan_meta = finished(scratch / "scan", key)
+                detected_trim = tuple(scan_meta["auto_trim"]) if (scan_meta and "auto_trim" in scan_meta and mm2_index) else None
+                await self.maybe_archive(sample, raw_source, recipient, scratch, found[1], size, auto_trim=detected_trim)
             self.delete_reads(sample, scratch)  # a run that is stopped keeps them, to carry on from
         return (*found, size)
 

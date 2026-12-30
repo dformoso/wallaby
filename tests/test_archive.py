@@ -297,3 +297,213 @@ def test_u7a_and_u7b_uniform_5p_clip_and_cram_level2_commands(tmp_path: Path):
         f_p2.write_text("".join(p2), encoding="utf-8")
         assert detect_uniform_5p_clip(f_c1, f_c2, mmi, threads=2) == (0, 0)
         assert detect_uniform_5p_clip(f_p1, f_p2, mmi, threads=2) == (8, 8)
+
+
+def test_l5_2_multichunk_header_depth_parity_and_l5_3_5_archive_controls(tmp_path: Path, monkeypatch):
+    import asyncio
+    import gzip
+    import json
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from wallaby import archive
+
+    # L5-2: @SQ lines spanning multiple small chunks must all appear in depth track with exact parity
+    sam_lines = [
+        "@HD\tVN:1.6\tSO:unsorted",
+        "@SQ\tSN:chr1\tLN:3000",
+        "@SQ\tSN:chr2\tLN:3000",
+        "@SQ\tSN:chrX\tLN:3000",
+        "@PG\tID:mm2\tPN:minimap2",
+        "\t".join(_sam_rec("q1", 99, rname="chr1", pos=100, tlen=300)),
+        "\t".join(_sam_rec("q1", 147, rname="chr1", pos=250, tlen=-300)),
+        "\t".join(_sam_rec("q2", 99, rname="chr2", pos=500, tlen=300)),
+        "\t".join(_sam_rec("q2", 147, rname="chr2", pos=650, tlen=-300)),
+        "\t".join(_sam_rec("q3", 99, rname="chrX", pos=1200, tlen=300)),
+        "\t".join(_sam_rec("q3", 147, rname="chrX", pos=1350, tlen=-300)),
+    ]
+    raw_sam = "\n".join(sam_lines) + "\n"
+    d_py = tmp_path / "py.depth.gz"
+    d_nb = tmp_path / "nb.depth.gz"
+    st_py = filter_sam_stream(io.StringIO(raw_sam), io.StringIO(), depth_out=d_py, bin_bp=1000)
+    # 40-byte chunk forces @SQ lines for chr1/chr2/chrX across separate chunks before alignments arrive
+    st_nb = filter_sam_binary(io.BytesIO(raw_sam.encode("utf-8")), io.BytesIO(), depth_out=d_nb, bin_bp=1000, chunk_bytes=40)
+    assert st_nb == st_py
+    with gzip.open(d_py, "rb") as f1, gzip.open(d_nb, "rb") as f2:
+        b_py, b_nb = f1.read(), f2.read()
+    assert b_nb == b_py
+    hdr = json.loads(b_nb.split(b"\n", 1)[0].decode("utf-8"))
+    assert hdr["chroms"] == [["chr1", 3], ["chr2", 3], ["chrX", 3]]
+
+    # L5-3 + L5-5: trim_front_flags, auto_trim reuse skips re-probing, and <=20 GB budget reserves full memory_gb
+    assert archive.trim_front_flags((10, 0)) == ["--trim_front1", "10"]
+    assert archive.trim_front_flags((9, 11)) == ["--trim_front1", "9", "--trim_front2", "11"]
+    assert archive.trim_front_flags(None) == []
+
+    recorded = {}
+
+    class FakeBudget:
+        memory_gb = 19
+
+        @asynccontextmanager
+        async def reserve(self, kind, name, *, least=1, most=1, memory_gb=1):
+            recorded["mem_gb"] = memory_gb
+            yield 16
+
+    async def fake_run_chain(commands, log_path, label):
+        recorded["commands"] = commands
+        st_idx = commands[2].index("--stats") + 1
+        Path(commands[2][st_idx]).write_text(json.dumps({"total_pairs": 10, "kept_pairs": 1, "kept_fraction": 0.1}), encoding="utf-8")
+        cram_out = commands[-1][commands[-1].index("-o") + 1]
+        if "##idx##" in str(cram_out):
+            c_p, i_p = str(cram_out).split("##idx##", 1)
+            Path(c_p).write_bytes(b"CRAM")
+            Path(i_p).write_bytes(b"CRAI")
+        else:
+            Path(cram_out).write_bytes(b"CRAM")
+
+    monkeypatch.setattr(archive, "detect_uniform_5p_clip", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not re-probe")))
+    monkeypatch.setattr(archive, "run_chain", fake_run_chain)
+    monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
+    r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    summary = asyncio.run(archive.archive_sample(
+        "S_TAG", (r1, r2), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
+        tmp_path / "arch", tmp_path / "work", tmp_path / "scan", None,
+        FakeBudget(), SimpleNamespace(threads=16), trim=True, floor_gb=0.0, auto_trim=(10, 10),
+    ))
+    assert summary is not None
+    assert recorded["mem_gb"] == 19, "L5-5: archive must reserve full budget.memory_gb when <= 20 GB"
+    assert "--trim_front1" in recorded["commands"][0] and "10" in recorded["commands"][0]
+    sidecar = json.loads((tmp_path / "arch" / "S_TAG.wra.json").read_text(encoding="utf-8"))
+    assert sidecar["auto_trim_front"] == [10, 10]
+
+
+def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path, monkeypatch):
+    import asyncio
+    import json
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from wallaby import archive, fetch, stream
+
+    class FakeBudget:
+        memory_gb = 24
+
+        @asynccontextmanager
+        async def reserve(self, *a, **k):
+            yield 16
+
+    # 1. Non-streamed FASTQ checkpoints (probing 5' clip -> aligning & filtering -> indexing CRAM -> saving to archive)
+    seen_fq = []
+
+    async def fake_run_chain_fq(commands, log_path, label):
+        if len(commands) > 1:
+            st_idx = commands[2].index("--stats") + 1
+            Path(commands[2][st_idx]).write_text(json.dumps({"total_pairs": 10, "kept_pairs": 1, "kept_fraction": 0.1}), encoding="utf-8")
+            cram_out = commands[-1][commands[-1].index("-o") + 1]
+            Path(cram_out).write_bytes(b"CRAM")
+        else:
+            # samtools index fallback
+            Path(f"{commands[0][-1]}.crai").write_bytes(b"CRAI")
+
+    monkeypatch.setattr(archive, "detect_uniform_5p_clip", lambda *a, **k: (0, 0))
+    monkeypatch.setattr(archive, "run_chain", fake_run_chain_fq)
+    monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: False)
+    r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
+    r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    asyncio.run(archive.archive_sample(
+        "S_FQ", (r1, r2), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
+        tmp_path / "arch1", tmp_path / "work1", tmp_path / "scan1", None,
+        FakeBudget(), SimpleNamespace(threads=16), trim=True, floor_gb=0.0,
+        on_progress=lambda p, n: seen_fq.append((p, n)),
+    ))
+    assert (5.0, "probing 5' clip") in seen_fq
+    assert (15.0, "aligning & filtering") in seen_fq
+    assert (97.0, "indexing CRAM") in seen_fq
+    assert (99.0, "saving to archive") in seen_fq
+
+    # 2. Streamed .sra ticker is strictly monotonic across probing -> (0,12) -> (1,14) -> (total,total) -> saving
+    seen_sra = []
+    total_slices = 20
+    ev_ready = [asyncio.Event() for _ in range(total_slices)]
+    for i in range(12):
+        ev_ready[i].set()
+
+    class FakeArchiveFeed:
+        def __init__(self):
+            self.mates = (r1, r2)
+            self.ranges = [(1, 100)] * total_slices
+            self._ready = ev_ready
+            self._consumed = [0] * total_slices
+
+        async def start(self, threads):
+            return (r1, r2)
+
+        async def finish(self):
+            return {"pairs": 10}
+
+        async def abort(self):
+            pass
+
+        def close(self):
+            pass
+
+    feed_box = []
+
+    async def fake_open(sra, folder):
+        f = FakeArchiveFeed()
+        feed_box.append(f)
+        return f
+
+    orig_sleep = asyncio.sleep
+    tick_steps = 0
+
+    async def fast_sleep(delay):
+        nonlocal tick_steps
+        if delay == 5:
+            tick_steps += 1
+            f = feed_box[0]
+            if tick_steps == 1:
+                f._consumed[0] = 2
+                f._ready[12].set()
+                f._ready[13].set()
+            elif tick_steps == 2:
+                for idx in range(total_slices):
+                    f._ready[idx].set()
+                    f._consumed[idx] = 2
+            await orig_sleep(0)
+        else:
+            await orig_sleep(delay)
+
+    async def fake_run_chain_sra(commands, log_path, label):
+        for _ in range(6):
+            await orig_sleep(0)
+        st_idx = commands[2].index("--stats") + 1
+        Path(commands[2][st_idx]).write_text(json.dumps({"total_pairs": 10, "kept_pairs": 1, "kept_fraction": 0.1}), encoding="utf-8")
+        c_p, i_p = str(commands[-1][commands[-1].index("-o") + 1]).split("##idx##", 1)
+        Path(c_p).write_bytes(b"CRAM")
+        Path(i_p).write_bytes(b"CRAI")
+
+    monkeypatch.setattr(stream.Feed, "open", staticmethod(fake_open))
+    monkeypatch.setattr(archive, "run_chain", fake_run_chain_sra)
+    monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    monkeypatch.setattr(asyncio, "sleep", fast_sleep)
+    sra_f = tmp_path / "S_SRA.sra"
+    sra_f.write_bytes(b"SRA")
+    scan_d = tmp_path / "scan2"
+    scan_d.mkdir()
+    (scan_d / "fastp.json").write_text(json.dumps({"adapter_cutting": {}}), encoding="utf-8")
+    asyncio.run(archive.archive_sample(
+        "S_SRA", fetch.Streamed(sra_f), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
+        tmp_path / "arch2", tmp_path / "work2", scan_d, None,
+        FakeBudget(), SimpleNamespace(threads=16), trim=True, floor_gb=0.0, auto_trim=None,
+        on_progress=lambda p, n: seen_sra.append((p, n)),
+    ))
+    pcts = [p for p, _ in seen_sra]
+    assert pcts == sorted(pcts), f"U9b progress must be monotonic, got {seen_sra}"
+    assert (1.0, "probing 5' clip") in seen_sra
+    assert any("0 of 20 slices (12 decoded)" in n and p == 13.8 for p, n in seen_sra), seen_sra
+    assert any("1 of 20 slices archived" in n and p == 19.6 for p, n in seen_sra), seen_sra
+    assert any(p == 94.0 and "sorting" in n for p, n in seen_sra), seen_sra
+    assert (99.0, "saving to archive") in seen_sra

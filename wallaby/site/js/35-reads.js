@@ -544,7 +544,7 @@ function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
 function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, farL, farR, zone, tsd: pT, terms: pM }, fr, r) {
   const tsd = pT ?? tsdOf(fr, r), tm = pM ?? frameTerms(fr, r), y = 24, bar = 12, low = 52, tight = fr.left && fr.right && x.right - x.left < 150;
   const wid = w => w.length * 6.6 + 2, ins = (a, an, w) => (an === "end" ? Math.max(a, wid(w)) : an === "start" ? Math.min(a, W - wid(w)) : a);
-  const lbl = donorLabel(fr.joinDonor ?? r.donor), f0 = farL ? zone : 0, t0 = farR ? W - zone : W, ex = typeof expBp === "function" ? expBp(tsd?.expected) : "";
+  const lbl = donorShortLabel(fr.joinDonor ?? r.donor, nr ? 12 : 30), f0 = farL ? zone : 0, t0 = farR ? W - zone : W, ex = typeof expBp === "function" ? expBp(tsd?.expected) : "";
   const pTx = tsd ? (tsd.match === false && ex ? `${number(tsd.bp)} bp dup (exp ${ex})` : `TSD ${number(tsd.bp)} bp${tsd.seq && !nr ? ` (${tsd.seq})` : ""}${tsd.match ? " ✓" : ""}`) : "", pw = tsd ? pTx.length * 6.4 + 14 : 0;
   const oOf = e => (e ? (e.donor != null ? number(e.donor) : "unknown") : ""), lO = oOf(fr.left), rO = oOf(fr.right);
   const lEx = fr.left ? ins(x.donorL + 5, "start", lO) + wid(lO) : 0, rSx = fr.right ? ins(x.donorR - 5, "end", rO) - wid(rO) : W;
@@ -576,7 +576,7 @@ function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, f
   if (fr.whole) st(x.donorL, x.donorR); else { if (fr.left) st(x.donorL, x.middle0); if (fr.right) st(x.middle1, x.donorR); st(x.middle0, x.middle1, "gap"); }
   const cW = Math.min(5, Math.max(3, (x.donorR - x.donorL) / 6));
   for (const [m, cx] of [[tm.left, x.donorL], [tm.right, x.donorR - cW]]) if (m && x.donorR > x.donorL) svg.append(tipOn(s("rect", { x: cx, y, width: cW, height: bar, rx: 1, class: `genome ${m.atEnd ? "term-ok" : "term-warn"}` }), () => termTip(m)));
-  tipOn(tx((x.left + x.right) / 2, 15, short(lbl, nr ? 12 : 30), "middle", "strong"), dTip);
+  tipOn(tx((x.left + x.right) / 2, 15, lbl, "middle", "strong"), dTip);
   const nt = (a, w, rm) => { for (let i = 100; i < rm; i += 100) svg.append(s("line", { x1: a + w * i * k, x2: a + w * i * k, y1: 32, y2: 36, class: "notch" })); };
   if (has.hl) nt(hL, -1, (hL - f0) / k); if (has.hr) nt(hR, 1, (t0 - hR) / k);
   if (fr.whole) nt(x.donorL, 1, fr.whole); else { if (fr.left) nt(x.donorL, 1, (x.middle0 - x.donorL) / k); if (fr.right) nt(x.donorR, -1, (x.donorR - x.middle1) / k); }
@@ -595,7 +595,7 @@ function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, f
   return svg;
 }
 function headWords(frame, reads) {
-  const label = donorLabel(frame.joinDonor ?? reads.donor), tsd = tsdOf(frame, reads), side = (end, name) => (!end ? `the ${name} end was not found` : `at the ${name} end ${HOST()} base ${number(end.at)}${end.state === "near" ? ", about," : ""} meets ${end.donor != null ? `${label} base ${number(end.donor)}` : `${label} at a base that is not known`}`);
+  const label = donorShortLabel(frame.joinDonor ?? reads.donor, 30), tsd = tsdOf(frame, reads), side = (end, name) => (!end ? `the ${name} end was not found` : `at the ${name} end ${HOST()} base ${number(end.at)}${end.state === "near" ? ", about," : ""} meets ${end.donor != null ? `${label} base ${number(end.donor)}` : `${label} at a base that is not known`}`);
   return `${upper(HOST())} ${reads.chr}, ${label}, ${HOST()} again: ${side(frame.left, "left")}, ${side(frame.right, "right")}${tsd ? `, with a ${number(tsd.bp)} bp target site duplication${tsd.seq ? ` (${tsd.seq})` : ""}` : ""}.`;
 }
 

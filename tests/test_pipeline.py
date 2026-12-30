@@ -82,3 +82,158 @@ def test_large_donor_gate_reserves_headroom_and_shares_heavy_semaphore(tmp_path,
     settings = pipeline.Settings(work=tmp_path / "work", out=tmp_path / "out", threads=8, memory_gb=24, gate="on")
     r = pipeline.Run(dataset, settings, SimpleNamespace(memory_gb=24), pool=None)
     assert r.gate_sem is not None and r.archive_sem is r.gate_sem
+
+
+def test_l5_3_scan_auto_trims_5p_clip_and_l5_14_corrupt_sra_redownload(tmp_path, monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from pathlib import Path
+    from types import SimpleNamespace
+    from wallaby import archive, fetch, pipeline, stream
+
+    class FakeBudget:
+        memory_gb = 24
+
+        @asynccontextmanager
+        async def reserve(self, *a, **k):
+            yield 8
+
+    # 1. L5-3: scan() detects uniform 5' clip via mm2_index, passes --trim_front1/--trim_front2 to fastp, records auto_trim
+    seen_cmds = []
+
+    async def fake_run_chain(commands, log_path, label):
+        seen_cmds.append(commands)
+        Path(log_path).write_text("ok\n", encoding="utf-8")
+        return []
+
+    monkeypatch.setattr(pipeline, "run_chain", fake_run_chain)
+    monkeypatch.setattr(archive, "detect_uniform_5p_clip", lambda *a, **k: (10, 9))
+    r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
+    r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    mmi = tmp_path / "hg38.sr.mmi"
+    mmi.write_bytes(b"MMI")
+    settings = pipeline.Settings(work=tmp_path / "work", out=tmp_path / "out", threads=8, memory_gb=24, trim=True)
+    donor = SimpleNamespace(prefix=tmp_path / "donors.fa")
+    scan_dir = tmp_path / "scan"
+    asyncio.run(pipeline.scan("S1", (r1, r2), donor, FakeBudget(), settings, scan_dir, "k1", gate=False, mm2_index=mmi))
+    fastp_cmd = seen_cmds[0][0]
+    assert "--trim_front1" in fastp_cmd and fastp_cmd[fastp_cmd.index("--trim_front1") + 1] == "10"
+    assert "--trim_front2" in fastp_cmd and fastp_cmd[fastp_cmd.index("--trim_front2") + 1] == "9"
+    done_meta = json.loads((scan_dir / "done.json").read_text(encoding="utf-8"))
+    assert done_meta["auto_trim"] == [10, 9]
+
+    # 2. L5-14: read_and_scan need_redownload closes Feed, unlinks corrupt .sra/.aria2, re-fetches once, and recovers
+    sra_p = tmp_path / "S_CORR.sra"
+    aria_p = tmp_path / "S_CORR.sra.aria2"
+    events = {"reads": 0, "closed": 0, "scans": 0, "archived_trim": None}
+
+    class FakeFeed:
+        def __init__(self, path):
+            self.mates = (tmp_path / "p1.fq", tmp_path / "p2.fq")
+
+        def progress(self):
+            return "1/2"
+
+        def close(self):
+            events["closed"] += 1
+
+    async def fake_open(path, slices_dir):
+        return FakeFeed(path)
+
+    async def fake_reads(self, sample, scratch, size):
+        events["reads"] += 1
+        if events["reads"] == 2:
+            assert not sra_p.exists() and not aria_p.exists(), "corrupt .sra and .aria2 must be unlinked before redownload"
+        sra_p.write_bytes(b"ok" if events["reads"] > 1 else b"corrupt")
+        aria_p.write_bytes(b"aria")
+        return fetch.Streamed(sra_p)
+
+    async def fake_scan(name, mates, donor_, budget, settings_, folder, key, gate=False, feed=None, **kw):
+        events["scans"] += 1
+        if events["scans"] == 1:
+            raise RuntimeError("fastq-dump failed to resolve column 'READ' (exit 3)")
+        assert sra_p.read_bytes() == b"ok"
+        folder.mkdir(parents=True, exist_ok=True)
+        pipeline.finish(folder, key, stages=[], gate=gate, auto_trim=[10, 10])
+        return folder / "donor_hits.bam", folder / "gate.json", []
+
+    async def fake_maybe_archive(self, sample, raw_source, recipient, scratch, report_path, size, *, auto_trim=None):
+        events["archived_trim"] = auto_trim
+
+    monkeypatch.setattr(stream.Feed, "open", staticmethod(fake_open))
+    monkeypatch.setattr(pipeline, "scan", fake_scan)
+    monkeypatch.setattr(pipeline.Run, "reads", fake_reads)
+    monkeypatch.setattr(pipeline.Run, "size_of", lambda self, s: asyncio.sleep(0, result=1.0))
+    monkeypatch.setattr(pipeline.Run, "maybe_archive", fake_maybe_archive)
+    donor_fa = tmp_path / "donors.fa"
+    recip_fa = tmp_path / "hg38.fa"
+    donor_fa.write_text(">d1\nACGT\n", encoding="utf-8")
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    (tmp_path / "hg38.sr.mmi.done").write_text("3\n", encoding="utf-8")
+    ds = SimpleNamespace(name="d", donor=donor_fa, recipient=recip_fa, donor_annotation=None,
+                         donor_title="d", recipient_title="h", samples=[], donor_seed=0)
+    run_settings = pipeline.Settings(work=tmp_path / "work", out=tmp_path / "out", threads=8, memory_gb=24,
+                                     trim=True, archive_dir=tmp_path / "arch", keep=True)
+    r = pipeline.Run(ds, run_settings, FakeBudget(), pool=None)
+    r.space = pipeline.Space(10.0, 1)
+    sample = SimpleNamespace(name="S_CORR", accession="S_CORR", fastq=(), bytes=1000)
+    async def _drive():
+        recip = SimpleNamespace(prefix=recip_fa, ready=asyncio.get_running_loop().create_future())
+        recip.ready.set_result(None)
+        return await r.read_and_scan(0, sample, donor, recip, tmp_path / "scr", "k_corr")
+
+    res = asyncio.run(_drive())
+    assert events["reads"] == 2 and events["scans"] == 2 and events["closed"] == 2
+    assert events["archived_trim"] == (10, 10)
+    assert res[3] == 1.0
+
+
+def test_u9_progress_pct_and_maybe_archive_on_progress(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import archive, pipeline
+
+    # U9a: _progress_pct handles 'of', '/', '%', and ignores decimal GB notes
+    assert pipeline._progress_pct("120 of 500 slices decoded") == 24.0
+    assert pipeline._progress_pct("12/40 slices") == 30.0
+    assert pipeline._progress_pct("45.5%") == 45.5
+    assert pipeline._progress_pct("34.9/48.6 GB") is None
+    assert pipeline._progress_pct("0 of 0 slices decoded") is None
+    assert pipeline._progress_pct("") is None
+
+    # U9b: maybe_archive sets waiting-for-slot and wires on_progress -> stage() + _set_job_pct()
+    donor_fa = tmp_path / "d.fa"
+    recip_fa = tmp_path / "r.fa"
+    donor_fa.write_text(">d1\nACGT\n", encoding="utf-8")
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    ds = SimpleNamespace(name="d", donor=donor_fa, recipient=recip_fa, donor_annotation=None,
+                         donor_title="d", recipient_title="h", samples=[], donor_seed=0)
+    run_settings = pipeline.Settings(work=tmp_path / "work", out=tmp_path / "out", threads=8, memory_gb=24,
+                                     archive_dir=tmp_path / "arch")
+    r = pipeline.Run(ds, run_settings, SimpleNamespace(memory_gb=24), pool=None)
+    stages_seen, job_pcts = [], []
+    orig_stage = r.stage
+    r.stage = lambda n, s, **kw: (stages_seen.append((n, s, kw)), orig_stage(n, s, **kw))
+    r._set_job_pct = lambda n, j, p: job_pcts.append((n, j, p))
+
+    async def fake_ensure(*a, **k):
+        return tmp_path / "r.sr.mmi"
+
+    async def fake_archive_sample(*a, on_progress=None, **kw):
+        assert on_progress is not None
+        on_progress(64.0, "32 of 50 slices archived")
+
+    monkeypatch.setattr(archive, "ensure_mm2_index", fake_ensure)
+    monkeypatch.setattr(archive, "archive_sample", fake_archive_sample)
+
+    async def _run():
+        recip = SimpleNamespace(prefix=recip_fa, ready=asyncio.get_running_loop().create_future())
+        recip.ready.set_result(None)
+        sample = SimpleNamespace(name="S_ARCH", accession="S_ARCH", fastq=(), bytes=100)
+        await r.maybe_archive(sample, (tmp_path / "1.fq", tmp_path / "2.fq"), recip, tmp_path / "scr", None, 1.0)
+
+    asyncio.run(_run())
+    assert ("S_ARCH", "archiving", {"note": "waiting for slot"}) in stages_seen
+    assert ("S_ARCH", "archiving", {"note": "32 of 50 slices archived", "pct": 64.0}) in stages_seen
+    assert ("S_ARCH", "archive", 64.0) in job_pcts

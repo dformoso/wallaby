@@ -353,3 +353,33 @@ def test_l4_2_mmi_failure_cleanup_and_cli_align_exception_cleanup(tmp_path, monk
     assert len(created_dirs) == 1
     assert not (tmp_path / created_dirs[0]).exists(), "wallaby-lr-* temp dir must be cleaned up on align failure"
 
+
+def test_l5_14_slice_roi_bam_dedups_pads_and_indexes(tmp_path):
+    from pathlib import Path
+    from wallaby.longread import slice_roi_bam
+
+    pysam = pytest.importorskip("pysam")
+    raw_bam = tmp_path / "in.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 50000}]}
+    with pysam.AlignmentFile(str(raw_bam), "wb", header=header) as out:
+        for nm, pos in (("inside_1", 10000), ("inside_2", 10200), ("outside", 40000)):
+            a = pysam.AlignedSegment(out.header)
+            a.query_name = nm
+            a.reference_id = 0
+            a.reference_start = pos
+            a.flag = 0
+            a.mapping_quality = 60
+            a.cigar = [(0, 100)]
+            a.query_sequence = "A" * 100
+            a.query_qualities = pysam.qualitystring_to_array("?" * 100)
+            out.write(a)
+    pysam.index(str(raw_bam))
+
+    roi_bam = tmp_path / "roi" / "sliced.bam"
+    # Overlapping ROI windows + missing chrom must dedup reads cleanly and produce indexed BAM
+    got = slice_roi_bam(raw_bam, roi_bam, [("chr1", 10050, 10150), ("chr1", 10100, 10250), ("chrNOPE", 1, 100)], pad=500)
+    assert got == roi_bam and roi_bam.exists() and Path(f"{roi_bam}.bai").exists()
+    with pysam.AlignmentFile(str(roi_bam), "rb") as chk:
+        names = [r.query_name for r in chk.fetch(until_eof=True)]
+    assert names == ["inside_1", "inside_2"]
+

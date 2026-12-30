@@ -198,6 +198,21 @@ def test_a_resolved_join_is_shown_instead_of_a_cut_beside_it():
     assert transfer["breakpoint"]["recipient"] == 150578494  # too far apart to be the same join
 
 
+def test_l5_4_best_join_prefers_nearby_proven_split_over_unproven_resolved_join():
+    # Case 1 (#2651 style): joins[0] is resolved (donor != None) with higher frags yet reach=[133,27] (<35 -> unproven),
+    # while joins[1] 18 bp away has split=20 and reach=[126,45] (proven) -> best_join must pick joins[1].
+    j_unproven = {**point(48907823, 30, donor=100, orientation="+"), "split": 27, "reach": [133, 27], "microhomology": 0}
+    j_proven = {**point(48907841, 20, donor=120, orientation="-"), "split": 20, "reach": [126, 45], "microhomology": 2}
+    (tr1,) = merge_samples([locus_with("a", [j_unproven, j_proven])])
+    assert tr1["breakpoint"]["recipient"] == 48907841 and tr1["breakpoint"]["reach"] == [126, 45]
+
+    # Case 2 (#2605 style): joins[0] has split=1, reach=[30,60] (unproven) while joins[1] 39 bp away has split=2, reach=[42,55].
+    j_low = {**point(99966181, 2, donor=50, orientation="+"), "split": 1, "reach": [30, 60], "microhomology": 0}
+    j_ok = {**point(99966220, 2, donor=90, orientation="+"), "split": 2, "reach": [42, 55], "microhomology": 0}
+    (tr2,) = merge_samples([locus_with("a", [j_low, j_ok])])
+    assert tr2["breakpoint"]["recipient"] == 99966220 and tr2["breakpoint"]["split"] == 2
+
+
 def test_fragments_that_landed_alone_are_counted_as_the_noise_of_a_sample(tmp_path):
     from wallaby.loci import alone_fragments, clusters
     lone = [(f"lone{number}", [(73, 1000 + number, 60, "100M"), UNMAPPED_MATE], [(69, 0, 0, "*"), (137, 50_000 * (number + 1), 60, "100M")])

@@ -527,7 +527,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .focusring { fill: none; stroke: var(--link); stroke-width: 2; pointer-events: none; }
 .two { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
 .matrixwrap { overflow-x: auto; }
-#tip { position: fixed; z-index: 60; max-width: 380px; padding: 9px 13px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: var(--f-1); line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; }
+#tip { position: fixed; z-index: 60; max-width: min(380px, calc(100vw - 16px)); padding: 9px 13px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: var(--f-1); line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; }
 #tip .l { display: block; opacity: 0.86; margin-top: 2px; }
 .toast { position: fixed; left: 50%; bottom: var(--s-5); z-index: 70; transform: translateX(-50%); padding: 10px var(--s-4); border-radius: 8px; background: var(--ink); color: var(--bg); }
 .checking { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 92%, transparent); }
@@ -933,7 +933,7 @@ tr.queued-row{color:var(--ink-2)}
   .ag-mbar { justify-items: start; }
   .choice-sub > .choice { margin-inline: 0; padding-inline: 0; }
   .ag-mbar .choice { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; overflow-x: visible; }
-  .ag-mbar .choice > .label { position: static; margin-left: 0; padding: 0; background: none; line-height: 1.4; }
+  .ag-mbar .choice > .label, .choice-sub > .choice > .label { position: static; margin-left: 0; padding: 0; background: none; line-height: 1.4; }
   .sheet.cards tr { grid-template-columns: 1fr auto; column-gap: var(--s-4); }
   .sheet.cards .c-evidence { order: 1; grid-column: 1; }
   .sheet.cards .c-reads { order: 2; grid-column: 2; }

@@ -802,3 +802,30 @@ def test_l2_3_sequencing_adapter_excluded_from_nonvector_neg_ctrl():
     assert ag["calibration"]["neg_ctrl_raw_k"] == 0
 
 
+def test_l5_5_locus_selection_and_human_te_honor_v4_disposition_and_coh_sig():
+    samples = [
+        {"name": "CTL", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000},
+        {"name": "C1", "stage": "done", "study": "S_SEL", "biosample": "B1", "modality": "clonal", "donor_age_years": 65.0, "sample_group": "primary_blood"},
+    ]
+    # Transfer 1: V4 Pass P1 with coh_sig=False (cohort FWER fail) still carries legacy tier=1 -> MUST be excluded from Method B2!
+    # Transfer 2: V4 Pass P1 with coh_sig=True -> MUST be counted in Method B2!
+    # Transfer 3: human_te_control V4 Pass P1 with coh_sig=False -> MUST be excluded from human_te counts!
+    # Transfer 4: human_te_control V4 Pass P1 with coh_sig=True -> MUST be counted!
+    transfers = [
+        {"id": 10, "tier": 1, "disposition": "pass", "ev_grade": "P1", "coh_sig": False, "virus": "fe1", "samples": ["C1"], "where": "intron", "genes": "G1"},
+        {"id": 11, "tier": 1, "disposition": "pass", "ev_grade": "P1", "coh_sig": True, "virus": "fe1", "samples": ["C1"], "where": "intron", "genes": "G2"},
+        {"id": 12, "tier": 1, "disposition": "pass", "ev_grade": "P1", "coh_sig": False, "virus": "ht1", "samples": ["C1"], "where": "intron", "genes": "G3"},
+        {"id": 13, "tier": 1, "disposition": "pass", "ev_grade": "P1", "coh_sig": True, "virus": "ht1", "samples": ["C1"], "where": "intron", "genes": "G4"},
+    ]
+    from wallaby.ageing import _compute_slice_kpis
+
+    doc = _base_doc(samples, transfers)
+    ag = compute_ageing(doc)
+    assert ag["kpis"]["foreign_k"] == 1
+    assert ag["locus_selection"]["n_hits"] == 1, "L5-5: Method B2 must exclude coh_sig=False calls"
+    by_c = {c["name"]: c for c in doc["donor"]["contigs"]}
+    by_s = {s["name"]: s for s in samples}
+    _, _, _, _, human_te_by_s = _compute_slice_kpis(samples, transfers, by_c, by_s)
+    assert human_te_by_s["C1"] == 1, "L5-5: human_te_control must exclude coh_sig=False calls"
+
+

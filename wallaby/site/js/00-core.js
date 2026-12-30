@@ -140,6 +140,7 @@ const tipNode = () => $("tip");
 function showTip(x, y, content) {
   const tip = tipNode();
   tip.replaceChildren(...textLines(content));
+  tip.style.left = tip.style.top = "0px";
   tip.hidden = false;
   const width = tip.offsetWidth, height = tip.offsetHeight;
   tip.style.left = `${clamp(x + 14, 8, Math.max(8, innerWidth - width - 8))}px`;

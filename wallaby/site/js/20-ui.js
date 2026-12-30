@@ -88,7 +88,7 @@ function chip(label, { href, count: found, current = false, key, val, mark, titl
   const inside = [mark ?? null, h("span.l", label), " ", found != null ? h("span.n", number(found)) : null]; // the space is for those who hear the page
   const cName = cls ? `chip ${cls}` : "chip";
   const node = !found && found != null && !current
-    ? h("span", { class: `${cName} zero`, title: tip ? undefined : title === "" ? undefined : (title ?? "None under these conditions") }, inside)
+    ? h("span", { class: `${cName} zero`, tabindex: tip ? "0" : undefined, title: tip ? undefined : title === "" ? undefined : (title ?? "None under these conditions") }, inside)
     : h("a", { class: cName, href, "aria-current": current ? "true" : undefined, "data-key": key, "data-val": val, title: tip ? undefined : (title || undefined), ...(found != null && exactCount ? { "data-count": found, "data-list": list } : {}) }, inside);
   return tip ? tipOn(node, tip) : node;
 }
@@ -138,10 +138,10 @@ const TIER_OPT = {
 };
 function levelMenu(filter, at) {
   if (!GRADED) return null;
-  return menu("Count", tierChoices(filter).map(choice => {
+  return menu(V4_SCHEMA ? "Verdict" : "Count", tierChoices(filter).map(choice => {
     if (V4_SCHEMA) {
       const ds = dispOf(choice), es = evOf(choice);
-      const text = !ds ? "All verdicts (all 6)" : ds.length === 1 && !es ? `${DISP_DEF[ds[0]][0]} — ${DISP_DEF[ds[0]][1]}` : upper(tierWords(choice));
+      const text = !ds ? "All verdicts" : ds.length === 1 && !es ? `${DISP_DEF[ds[0]][0]} — ${DISP_DEF[ds[0]][1]}` : upper(tierWords(choice));
       return { text, href: at(choice), current: sameFilter(choice, filter) };
     }
     const k = choice.tier === "all" ? "all" : (tiersOf(choice) ?? []).join(",");

@@ -148,7 +148,11 @@ function viewSamples(route) {
       h("a", { class: "chip", href: at(filter, k), "aria-current": statusQ === k ? "true" : undefined }, lbl, " ", h("small", number(n)))));
   const bars = [statusBar, sampleGroupChips(filter, at, "samples"), ageChips(filter, at, "samples"), modChips(filter, at, "samples"), ctxChips(filter, at, "samples")].filter(Boolean);
   root.append(h("div.filters", ...bars));
-  if (hasOrder || hasWave) root.append(h("p.small.muted.order-note", "Order: positive controls (Wave 0) → clonal, HiFi, ONT & matched bulk WGS waves."));
+  if (hasOrder || hasWave) {
+    const lr = addonsOf()?.longread;
+    const lrTxt = lr?.target ? `Separate long-read cohort (${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT, ${number(lr.done ?? 0)}/${number(lr.target)} done)` : "HiFi & ONT long-read runs track separately";
+    root.append(h("p.small.muted.order-note", "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lrTxt, " on the ", h("a", { href: address("run") }, "Run tab →")));
+  }
   const summary = cohortSummaryBlock(filter, bySampleFiltered);
   if (summary) root.append(summary);
   const sampleIdx = new Map(SAMPLES.map((s, i) => [s, i]));
@@ -253,7 +257,7 @@ function viewSample(route) {
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section", { class: "stack-s", "aria-label": "Its putative insertions" }, h("h2", "Putative insertions"), h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4, 5].filter(tier => own[tier]);
-  if (SAMPLES.length > 1 && mine.length) root.append(h("p.note", tipOn(h("span", { class: "tipq", tabindex: "0" }, "From this sample alone"), "Listed levels pool reads across samples; this shows single-sample counts."), `: ${mine.map(tier => `${number(own[tier])} ${V4_SCHEMA ? T4_NAME[tier] : tierWord(tier)}`).join(", ")}.`));
+  if (SAMPLES.length > 1 && mine.length) root.append(h("p.note", tipOn(h("span", { class: "tipq", tabindex: "0" }, "From this sample alone"), V4_SCHEMA ? "Pooled verdicts combine reads across samples; this shows single-sample counts." : "Listed levels pool reads across samples; this shows single-sample counts."), `: ${mine.map(tier => `${number(own[tier])} ${V4_SCHEMA ? T4_NAME[tier] : tierWord(tier)}`).join(", ")}.`));
   if (MULTI) root.append(donorsHere(sample, filter));
   const senBlk = sentinelBlock(sample);
   if (senBlk) root.append(senBlk);

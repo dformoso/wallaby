@@ -128,7 +128,7 @@ function mHero(m, host) {
 function mPipe(m, host) {
   const st = [["1. Fetch/stream", "SRA or FASTQ", "aria2c · 250 MB slices", "t", "l2"], ["2. K-mer gate", "CPU / CUDA GPU", "Drops ~99% non-donor", "t", "l2"], ["3. Quality trim (fastp)", "Adapters, poly-G, Q20", "min length 10 bp", "t", "l2"], ["4. Donor align", "bwa mem (-T 20)", "+500 bp circ. pad", "dg", "d"], ["5. Host align", `→ ${short(host, 8)}`, "bwa mem · hg38 no-EBV", "hg", "h"], ["6. Call & grade", "E-value + proof", V4_SCHEMA ? "Gate · 2-axis" : "Gate · 5 tiers", "t2", "e"]];
   const flow = mD(920, 108, "6-stage pipeline flowchart", st.flatMap(([a, b, c, bg, bd], i) => { const x = 8 + i * 152; return [["r", x, 12, 136, 82, bg, bd, { rx: 8 }], ["t", x + 68, 38, a, "b", "m"], ["t", x + 68, 58, b, "s", "m"], ["t", x + 68, 76, c, "n", "m"], i < 5 ? ["l", x + 138, 53, x + 150, 53, "e", mArr("ma-p")] : null]; }), "", "ma-p");
-  const rows = [["Sequenced pairs", m.seq, "i3"], ["Donor-touching pairs", m.touch, "d"], ["Crossing pairs (in loci)", m.cross, "h"], ["Candidate loci", LOCI.length, "t4"], ["Merged transfers", TRANSFERS.length, "t3"], ["Held back (gate/proof)", m.held, "warn"], [V4_SCHEMA ? "Confirmatory (Pass · P1–2)" : "Tier 1–2 (Complete + Strong)", m.t12, "t1"]];
+  const rows = [["Sequenced pairs", m.seq, "i3"], ["Donor-touching pairs", m.touch, "d"], ["Crossing pairs (in loci)", m.cross, "h"], ["Candidate loci", LOCI.length, "t4"], ["Merged transfers", TRANSFERS.length, "t3"], ["Held back (gate/proof)", m.held, "warn"], [V4_SCHEMA ? "Pass · P1–2 (high confidence)" : "Tier 1–2 (Complete + Strong)", m.t12, "t1"]];
   const lmax = Math.log10(Math.max(1, ...rows.map(r => r[1])) + 1);
   const funnel = mD(760, 224, "Log-scale cohort filtering funnel", [...rows.flatMap(([l, v, col], i) => { const y = 10 + i * 29; return [["t", 192, y + 16, l, "s", "e"], ["r", 204, y + 3, 410, 18, "t", "", { rx: 4 }], ["r", 204, y + 3, v > 0 ? Math.max(8, Math.log10(v + 1) / lmax * 410) : 4, 18, col, "", { rx: 4, opacity: v > 0 ? 0.9 : 0.3 }], ["t", 624, y + 16, v > 0 ? number(v) : m.done.length ? "0" : "0 (pending)", "m-sb m-num"]]; }), ["t", 204, 219, "Log₁₀ bar scale (0 → billions)", "n"]]);
   return mSec("m-pipe", "1. How reads flow through Wallaby", "Only pairs sharing a k-mer with the donor library reach the human aligner, keeping screening fast without losing real junctions.", flow,
@@ -136,7 +136,7 @@ function mPipe(m, host) {
     h("div.m-row", h("span.muted.small", "Live lists:"),
       h("span.m-kv", "Merged: ", tally({ tier: "all" }, n => `${number(n)} all`, { none: "0" })),
       h("span.m-kv", "Held back: ", tallyLink(m.cautCounts.get("held") ?? 0, { caution: "held", tier: "all" }, n => `${number(n)} held`, { none: "0" })),
-      GRADED ? h("span.m-kv", V4_SCHEMA ? "Confirmatory: " : "Tier 1–2: ", tally({ tier: "1,2" }, n => `${number(n)} calls`, { none: "0" })) : null),
+      GRADED ? h("span.m-kv", V4_SCHEMA ? "Pass · P1–2: " : "Tier 1–2: ", tally({ tier: "1,2" }, n => `${number(n)} calls`, { none: "0" })) : null),
     mFold("Exact stage parameters, tools & reference", h("ul.plain.small",
       mLI("Fetch/stream: ", "SRA fallback if ENA <1.5 MB/s; 250 MB slices (≥200k spots)."),
       mLI("K-mer gate: ", "auto_seed k∈[15,31] (≤0.5% FP), Bloom + exact table (CPU/CUDA)."),
@@ -364,9 +364,9 @@ function mTrapSvg(k) {
   const S = [
     ["Short overhang", [["l", 128, 10, 128, 58, "i3", mDash], ["r", 24, 26, 86, 16, "h"], ["r", 110, 26, 18, 16, "t4", "", { rx: 1 }], ["r", 128, 26, 22, 16, "d", "", { rx: 2 }], ["t", 119, 20, "shared", "n", "m"], ["t", 139, 55, "<35 bp", "n", "m"]]],
     ["Short mates", [["r", 28, 26, 72, 16, "h"], ["l", 100, 34, 146, 34, "i3", { "stroke-dasharray": "2 2" }], ["r", 146, 26, 26, 16, "d", "", { rx: 2 }], ["t", 159, 20, "21 bp", "n", "m"], ["t", 110, 58, "<30 bp fails to count", "n", "m"]]],
-    ["Donor absent", [["t", 22, 23, "Frags", "n"], ["r", 100, 13, 98, 12, "h", "", { rx: 2 }], ["t", 22, 46, "AS≥30", "n"], ["r", 100, 36, 22, 12, "d", "", { rx: 2 }], ["t", 110, 62, "≥3 & >2× donor reads", "n", "m"]]],
-    ["Double-clipped mate", [["bt", 22, 25, 48, 16, "t2", "e", { "stroke-dasharray": "2 2", tx: "30S", tc: "s" }], ["r", 70, 25, 48, 16, "h", "", { rx: 2 }], ["pl", 94, 25, 36, 16, "h", "30M"], ["bt", 118, 25, 80, 16, "t2", "e", { "stroke-dasharray": "2 2", tx: "91S", tc: "s" }], ["t", 110, 58, "≥50% clips ≥5 bp both ends", "n", "m"]]],
-    ["Masked patch", [["r", 24, 25, 62, 16, "d"], ["r", 86, 25, 48, 16, "h", "", { rx: 2 }], ["r", 134, 25, 62, 16, "d"], ["pl", 55, 25, 22, 16, "d", "D"], ["pl", 110, 25, 38, 16, "h", "host"], ["pl", 165, 25, 22, 16, "d", "D"], ["t", 110, 58, "L>R · 0 discordant", "n", "m"]]],
+    ["Donor absent", [["t", 22, 23, "Frags", "n"], ["r", 100, 13, 98, 12, "h", "", { rx: 2 }], ["t", 22, 46, "≥30 bp", "n"], ["r", 100, 36, 22, 12, "d", "", { rx: 2 }], ["t", 110, 62, V4_SCHEMA ? "≥6 frags (>2× donor)" : "≥3 frags (>2× donor)", "n", "m"]]],
+    ["Double-clipped mate", [["bt", 22, 25, 48, 16, "t2", "e", { "stroke-dasharray": "2 2", tx: "30S", tc: "s" }], ["r", 70, 25, 48, 16, "h", "", { rx: 2 }], ["pl", 94, 25, 36, 16, "h", "30M"], ["bt", 118, 25, 80, 16, "t2", "e", { "stroke-dasharray": "2 2", tx: "91S", tc: "s" }], ["t", 110, 58, V4_SCHEMA ? "≥55% clips ≥5 bp both ends" : "≥50% clips ≥5 bp both ends", "n", "m"]]],
+    ["Masked patch", [["r", 24, 25, 62, 16, "d"], ["r", 86, 25, 48, 16, "h", "", { rx: 2 }], ["r", 134, 25, 62, 16, "d"], ["pl", 55, 25, 22, 16, "d", "D"], ["pl", 110, 25, 38, 16, "h", "host"], ["pl", 165, 25, 22, 16, "d", "D"], ["t", 110, 58, V4_SCHEMA ? "L>R · ≤1 hybrid" : "L>R · 0 discordant", "n", "m"]]],
     ["Vector split-vote", [["bt", 18, 22, 54, 22, MX("k-bact"), "k-bact", { tx: "Tn3:5", tc: "s" }], ["bt", 82, 9, 56, 14, "t2", "k-vec", { tx: "pUC19", tc: "n" }], ["bt", 82, 26, 56, 14, "t2", "k-vec", { tx: "pT2_SB", tc: "n" }], ["bt", 82, 43, 56, 14, "t2", "k-vec", { tx: "pBR322", tc: "n" }], ["l", 140, 33, 154, 33], ["bt", 156, 22, 46, 22, MX("k-vec", 24), "k-vec", { tx: "sink" }], ["t", 110, 66, "≥40% vec → lab_vector", "n", "m"]]],
     ["Repeat, chrM, unplaced", [["bt", 18, 17, 56, 14, "t2", "e", { tx: "rep 1", tc: "n" }], ["bt", 18, 35, 56, 14, "t2", "e", { tx: "rep 2", tc: "n" }], ["bt", 90, 17, 54, 32, MX("warn", 18), "warn", { tx: "chrM" }], ["bt", 152, 17, 52, 32, MX("warn", 18), "warn", { tx: "chrUn" }], ["t", 110, 63, "<50% uniq · MT · decoy", "n", "m"]]],
     ["Human TE and control", [["r", 20, 23, 96, 20, "hg", "h"], ["bt", 46, 23, 44, 20, MX("k-shared", 24), "k-shared", { tx: "TE" }], ["bt", 130, 23, 70, 20, MX("k-ctrl", 22), "k-ctrl", { tx: "ctrl TE" }], ["t", 110, 58, "0 bp inside · control TE", "n", "m"]]],
@@ -378,12 +378,12 @@ function mTraps(m) {
   const cards = [
     ["1. Short overhang", 0, ["short_overhang"], "Reach <35 bp (<30 unique bp past shared bases); blocks unless ≥5 counted pairs."],
     ["2. Few pairs count", 1, ["short_mates"], "Human mate <30 bp or >50 bp outside locus, or donor mate <30 bp."],
-    ["3. Donor absent", 2, ["donor_absent"], "Per sample: ≥3 frags yet >2× strong donor reads (AS≥30)."],
-    ["4. Double-clipped mates", 3, ["clipped_mates"], "Unresolved; ≥50% of ≥3 unique host parts clipped ≥5 bp both ends."],
-    ["5. Masked patch & N-heavy donor", 4, ["masked_patch", "short_n_donor"], "Donor|host|donor sandwich (0 discordant), or <500 bp donor with ≥25% N / <150 non-N bp."],
+    ["3. Donor absent", 2, ["donor_absent"], V4_SCHEMA ? "Per sample: ≥6 frags outnumber strong (≥30 bp) donor reads by >2×." : "Per sample: ≥3 frags outnumber strong (≥30 bp) donor reads by >2×."],
+    ["4. Double-clipped mates", 3, ["clipped_mates"], V4_SCHEMA ? "Unresolved; ≥55% of ≥3 unique host parts clipped ≥5 bp both ends." : "Unresolved; ≥50% of ≥3 unique host parts clipped ≥5 bp both ends."],
+    ["5. Masked patch & N-heavy donor", 4, ["masked_patch", "short_n_donor"], V4_SCHEMA ? "Donor|host|donor sandwich (≤1 hybrid pair), or <500 bp donor with ≥25% N / <150 non-N bp." : "Donor|host|donor sandwich (0 discordant), or <500 bp donor with ≥25% N / <150 non-N bp."],
     ["6. Vector-priority split-vote", 5, ["lab_vector"], "≥40% vector votes & >non-vector top, vector split≥2, or plasmid internal break."],
     ["7. Repeat / chrM / unplaced", 6, ["low_uniqueness", "mitochondrial", "unplaced_contig"], "<50% unique, chrM/MT, or unplaced/alt/decoy scaffolds."],
-    ["8. Human TE, NUMT & control", 7, ["known_human_te_site", "numt_paralog", "negative_control"], "Shared TE inside repeat, mtDNA→NUMT (MT*P*), or negative control."],
+    ["8. Human TE, NUMT & control", 7, ["known_human_te_site", "numt_paralog", "negative_control"], "Shared TE inside repeat, mtDNA→NUMT pseudogene, or negative control."],
   ];
   const pillLbl = V4_SCHEMA ? "Blocks Pass" : "Blocks (Tier 5)";
   return mSec("m-traps", V4_SCHEMA ? "7. Artifact & proof gate — 8 traps blocked from Pass" : "7. Artifact & proof gate — 8 traps blocked to Tier 5", V4_SCHEMA ? "Each trap routes a call out of Pass (reads kept if P1–P2). Pass holds clean nuclear integrations only." : "Each trap blocks to Tier 5 · Blocked (reads kept if held). Tiers 1–2 hold clean nuclear calls only.",
@@ -411,7 +411,7 @@ function mTe() {
 function mGroups(m) {
   const tot = Math.max(1, SAMPLES.length);
   return mSec("m-groups", "9. Sample groups, depth & Donor RPM", "Five sample groups; use Cohort only to exclude lab controls.",
-    h("div.m-gg", SAMPLE_GROUPS.map(g => { const n = m.gc.get(g.key) ?? 0; return h("div.m-tile", h("span", { class: `dtag ${g.cls}` }, g.label), h("b.m-tv", number(n)), h("small.muted", `${g.role === "cohort" ? "Cohort only" : "Control"} · ${percent(n / tot)}`)); })),
+    h("div.m-gg", SAMPLE_GROUPS.map(g => { const n = m.gc.get(g.key) ?? 0; return h("div.m-tile", h("span", { class: `dtag ${g.cls}` }, g.label), h("b.m-tv", number(n)), h("small.muted", `${g.role === "cohort" ? "Cohort only" : "Pos. control"} · ${percent(n / tot)}`)); })),
     m.ungrp ? h("p.note", `${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
     h("div.m-two",
       h("div.m-card", h("h3", "WGS depth formula"),
@@ -426,8 +426,8 @@ function mGroups(m) {
           h("li", bold("Red flag: "), "almost no donor DNA beside an insertion flags a likely false positive.")))),
     mFold("Group precedence rules", h("ol.how.small",
       h("li", "Valid sample_group wins; all metadata empty → ungrouped."),
-      h("li", "No age + cell_line/HeLa/HEK293/293T/BC-3/PEL → Control (cell line); DOID:526/HIV-1/positive control/LV- → Control (primary)."),
-      h("li", "Non-empty cell_line → Control (cell line)."),
+      h("li", "No age + cell_line/HeLa/HEK293/293T/BC-3/PEL → Pos. ctrl (cell line); DOID:526/HIV-1/positive control/LV- → Pos. ctrl (primary)."),
+      h("li", "Non-empty cell_line → Pos. ctrl (cell line)."),
       h("li", "Blood/PBMC/saliva/marrow → Primary tumor if hematologic malignancy (not normal/adjacent), else Blood / saliva; else tumor regex → Primary tumor, or Solid tissue."))));
 }
 
@@ -435,8 +435,8 @@ function mThresholds() {
   const tbl = rows => mTbl(["Parameter", ["Value", "r"], "Role"], rows, ([k, v, d]) => h("tr", h("th", { scope: "row" }, h("code.mono", k)), h("td.r.m-num", bold(v)), h("td", d)));
   const t2 = V4_SCHEMA ? "P2" : "Tier 2", t3 = V4_SCHEMA ? "P3" : "Tier 3";
   return mSec("m-thr", "10. Live calling thresholds", "Live calling settings for this run (with engine defaults for older runs).",
-    tbl([["gap", `${number(cVal("gap"))} bp`, "Max host gap chaining primary reads."], ["min_reads", number(cVal("min_reads")), "Min host reads per locus."], ["min_fragments", number(cVal("min_fragments")), "Min distinct molecules per locus."], ["confident_split", number(cVal("confident_split")), `Dual-end ${t2} (+≥1 pair), split-only ${t3}, & donor_absent floor.`], ["high_fragments", number(cVal("high_fragments")), `Single-end ${t2} floor (+≥2 pairs). Pairs-only ${t3} = confident_split+2 (${number(cVal("confident_split") + 2)}). See Section 6.`], ["alpha", String(cVal("alpha")), "Chance cutoff (E < α)."], ["tolerance", `±${number(cVal("tolerance"))} bp`, "Breakpoint pooling tolerance."], ["breakpoint_mapq", number(cVal("breakpoint_mapq")), "Min MAPQ for split breakpoint."], ["min_clip", `${number(cVal("min_clip"))} bp`, `Min soft-clip (min_clip_fragments=${cVal("min_clip_fragments")}).`], ["merge_gap", `${number(cVal("merge_gap"))} bp`, "Cross-sample merge distance."]]),
-    mFold("Fixed proof, repeat & stats constants", tbl([["MIN_REACH / MIN_CLEAR", "35 / 30 bp", "Reach & unique bases past homology."], ["MIN_MATE / EXACT_MARGIN", "30 / 50 bp", "Counted mate floor & host margin."], ["PRESENCE_SCORE / MARGIN", "AS≥30 / 2×", "donor_absent: frags >2× donor reads."], ["HOTSPOT_GAP / END_TOL", "50 kb / ±15 bp", "Hotspot radius & TE outer-end window."], ["RepeatMasker flank", "500 bp", "shared_te caps at 0 bp (inside)."], ["strand_bias / duplicates", "p<0.001 / >4×", "dual-ended ≥6 frags; reads/frags >4×."]])));
+    tbl([["gap", `${number(cVal("gap"))} bp`, "Max host gap chaining primary reads."], ["min_reads", number(cVal("min_reads")), "Min host reads per locus."], ["min_fragments", number(cVal("min_fragments")), "Min distinct molecules per locus."], ["confident_split", number(cVal("confident_split")), V4_SCHEMA ? `Dual-end ${t2} (+≥1 pair) & split-only ${t3}.` : `Dual-end ${t2} (+≥1 pair), split-only ${t3}, & donor_absent floor.`], ["high_fragments", number(cVal("high_fragments")), `Single-end ${t2} floor (+≥2 pairs). Pairs-only ${t3} = confident_split+2 (${number(cVal("confident_split") + 2)}). See Section 6.`], ["alpha", String(cVal("alpha")), "Chance cutoff (E < α)."], ["tolerance", `±${number(cVal("tolerance"))} bp`, "Breakpoint pooling tolerance."], ["breakpoint_mapq", number(cVal("breakpoint_mapq")), "Min MAPQ for split breakpoint."], ["min_clip", `${number(cVal("min_clip"))} bp`, `Min soft-clip (min_clip_fragments=${cVal("min_clip_fragments")}).`], ["merge_gap", `${number(cVal("merge_gap"))} bp`, "Cross-sample merge distance."]]),
+    mFold("Fixed proof, repeat & stats constants", tbl([["MIN_REACH / MIN_CLEAR", "35 / 30 bp", "Reach & unique bases past homology."], ["MIN_MATE / EXACT_MARGIN", "30 / 50 bp", "Counted mate floor & host margin."], ["PRESENCE_SCORE / MARGIN", "AS≥30 / 2×", V4_SCHEMA ? "donor_absent: ≥6 frags (>2× donor reads)." : "donor_absent: frags >2× donor reads."], ["HOTSPOT_GAP / END_TOL", "50 kb / ±15 bp", "Hotspot radius & TE outer-end window."], ["RepeatMasker flank", "500 bp", "shared_te caps at 0 bp (inside)."], ["strand_bias / duplicates", "p<0.001 / >4×", "dual-ended ≥6 frags; reads/frags >4×."]])));
 }
 
 function mCautions(m) {

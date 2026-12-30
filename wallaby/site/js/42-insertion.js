@@ -30,7 +30,7 @@ function readsStatusTag(tr) {
 }
 
 function verdict(transfer) {
-  const v = transfer.v, { point } = v, host = HOST(), label = donorLabel(point?.donor_chrom ?? v.donor), spot = spotText(transfer), where = spot ? ` (${spot})` : "", say_ = [];
+  const v = transfer.v, { point } = v, host = HOST(), label = donorShortLabel(point?.donor_chrom ?? v.donor, 28), spot = spotText(transfer), where = spot ? ` (${spot})` : "", say_ = [];
   const countsText = [v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`;
   const rEnds = resolvedEndsOf(v.joins, point);
   const endsText = point?.donor != null ? (rEnds.count === 2 || transfer.both_flanks ? " · 2 ends" : " · 1 end") : "";
@@ -60,7 +60,7 @@ function verdict(transfer) {
     transfer.clipped_unverified ? ec("warn", "⚠ Clipped stats unverified (legacy)") : null,
     transfer.weak_unverified ? ec("warn", "⚠ Local weak-donor depth absent") : null,
   ) : null;
-  const v4Lbl = V4_SCHEMA ? `${v.evGrade} · ${DISP_DEF[v.disp]?.[0] ?? v.disp}` : "";
+  const v4Lbl = V4_SCHEMA ? evTag(v) : "";
   return h("div", { class: `verdict ${V4_SCHEMA ? `d-${v.disp}` : `t${v.tier}`}` }, tipOn(h("p.level", V4_SCHEMA ? dispMark(v.disp) : strength(v.tier), h("b", V4_SCHEMA ? v4Lbl : v.tier ? tierInfo(v.tier).label : "Not graded"), mechBadge(transfer)), () => (V4_SCHEMA ? [EV_DEF[v.evSub]?.[0] ?? EV_DEF[v.evGrade]?.[0] ?? v.evGrade, EV_DEF[v.evGrade]?.[1] || "", DISP_DEF[v.disp]?.[1] || ""] : tierTip(v.tier))),
     h("div", h("p.sentence", say_),
       v.tier ? h("p.ev-why", bold(V4_SCHEMA ? `Why ${v4Lbl}: ` : `Why ${tierInfo(v.tier).label}: `), verdictWhy(transfer)) : null,
@@ -124,10 +124,10 @@ function evidenceBalanceTable(tr, bal = evidenceBalance(tr)) {
       h("thead", h("tr", h("th", { scope: "col" }, "Check"), h("th", { scope: "col" }, `For (${number(bal.forCount)})`), ag ? h("th", { scope: "col" }, `Against (${number(agN)})`) : null)),
       h("tbody", rows.map(r => h("tr", h("th", { scope: "row" }, r.label),
         h("td.ev-for", r.forText ? h("div.ev-fi", mk("ok", "✓"), h("span", r.forText)) : !r.againstText && r.note ? h("span.ev-neut", r.note) : h("span.ev-dash", "–")),
-        ag ? h("td.ev-ag", r.against.length ? [...r.against.map(it => h("div", { class: `ev-ai${it.block ? " blk" : ""}` }, tipOn(mk(it.block ? "bad" : "warn", it.block ? "✕" : "⚠"), it.block ? "Blocks tier" : "Caution — does not block tier"), h("span", it.text))), r.id === "stats" && sh ? sharedSamplesInline(tr) : null] : null) : null))),
+        ag ? h("td.ev-ag", r.against.length ? [...r.against.map(it => h("div", { class: `ev-ai${it.block ? " blk" : ""}` }, tipOn(mk(it.block ? "bad" : "warn", it.block ? "✕" : "⚠"), it.block ? (V4_SCHEMA ? "Blocks Pass" : "Blocks tier") : (V4_SCHEMA ? "Caution — does not block Pass" : "Caution — does not block tier")), h("span", it.text))), r.id === "stats" && sh ? sharedSamplesInline(tr) : null] : null) : null))),
       h("tfoot", h("tr", h("th", { scope: "row" }, "Result"),
         h("td", { colspan: ag ? 2 : 1 }, h("div.ev-res",
-          h("span", ...(v.tier ? [h("b", { class: V4_SCHEMA ? (v.disp === "artifact" || v.disp === "control" ? "ev-t5" : "") : (v.tier === 5 ? "ev-t5" : "") }, V4_SCHEMA ? `${v.evGrade} · ${DISP_DEF[v.disp]?.[0] ?? v.disp}` : tierInfo(v.tier).label), " — ", verdictWhy(tr)] : ["Not graded"]), ...status),
+          h("span", ...(v.tier ? [h("b", { class: V4_SCHEMA ? (v.disp === "artifact" || v.disp === "control" ? "ev-t5" : "") : (v.tier === 5 ? "ev-t5" : "") }, evTag(v)), " — ", verdictWhy(tr)] : ["Not graded"]), ...status),
           h("a", { class: "ev-rules-link", href: address("help", { part: "m-tiers" }) }, V4_SCHEMA ? "Scoring rules →" : "Tier rules →"))))))));
 }
 
@@ -193,7 +193,7 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     if (pairs.length < ranked.length) btns.push(h("button", { class: "btn", type: "button", onclick: () => { st.more = true; draw(); } }, r.kept < r.crossing ? `Show ${number(ranked.length)} kept` : `Show all ${number(ranked.length)} rows`));
     if (mrg > 0 || copies) btns.push(h("a", { class: "btn", href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
     const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipOn(h("span", { class: "tipq", tabindex: "0" }, `${number(r.kept)}/${number(r.crossing)} stored`), "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
-      r.others.length ? `Also matches ${listOf(r.others.map(donorLabel), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; individual contig tags not stored"}` : null].filter(Boolean);
+      r.others.length ? `Also matches ${listOf(r.others.map(d => donorShortLabel(d, 22)), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; individual contig tags not stored"}` : null].filter(Boolean);
     const lg = lo ? { hasHuman: true, hasDonor: true, hasMates: lo.hasMates, hasRest: lo.hasRest, hasJoin: lo.hasJoin, joinDonor: lo.joinDonor, weak: dW > 0, farOther: Boolean(lo.farOther), farAway: Boolean(lo.farAway), farPast: Boolean(lo.farPast), farGuess: Boolean(lo.farGuess), farHuman: Boolean(lo.farL || lo.farR), copies: mrg > 0 && !copies, pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd ?? null, terms: lo.terms ?? null }
       : pl && !pl.empty ? { ...pl, weak: dW > 0 } : null;
     foot.replaceChildren(...[btns.length ? h("div.row", btns) : null, tbl || !lg ? null : readsLegend(r, view, lg),
@@ -212,7 +212,7 @@ function readsLegend(r, view, { hasHuman = true, hasDonor = view !== "human", ha
     hasRest ? it(h("i", { class: pile ? "k cut-rest" : "k rest" }), "unmapped overhang", "Soft-clipped read bases extending past the match that did not align to either genome") : null,
     hasMates ? it(h("i.k.mates"), "pair link") : null, hasJoin ? it(h("i.k.join"), "join") : null,
     pile && hasMate ? it(h("i", { class: `k mate ${oth}` }), `mate on ${view === "human" ? dShort : hu}`, view === "human" ? `This read's paired mate aligns on ${lbl} instead of ${hu}` : `This read's paired mate aligns on ${hu} instead of ${lbl}`) : null,
-    sk && hasHollow ? it(h("i.k.far"), "hybrid (positions not stored)", "Paired mates with one read on each genome; exact positions are not stored for counts-only loci") : null,
+    sk && hasHollow ? it(h("i.k.far"), r.hybrid ? "hybrid (positions not stored)" : "crossing pairs (positions not stored)", `${r.hybrid ? "One mate on each genome" : "Summary crossing count"}; read positions not stored for counts-only loci`) : null,
     tsd ? it(h("i", { class: `k tsd${tsd.match === false ? " warn" : ""}` }), `TSD (${number(tsd.bp)} bp)`, () => tsdTip(tsd, r.chr)) : null,
     tOk ? it(h("i.k.term-ok"), termLbl(tOk.terminal), "Join hits within 15 bp of outer terminus") : null,
     tl.some(t => !t.atEnd) ? it(h("i.k.term-warn"), "internal break", "Join breaks >15 bp inside element") : null,
@@ -255,7 +255,7 @@ function samplesTable(tr, at, cur = "") {
     ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: r => formatDepthX(r.sample) || "–", value: r => SAMPLE_DEPTH.get(r.sample)?.x ?? -1 }] : []),
     { key: "own", label: V4_SCHEMA ? "In sample" : "Own tier", render: r => evidence(r.tier ?? 0), value: r => r.tier ?? 9 },
     { key: "fragments", label: "Fragments", numeric: true, render: r => h("span", number(r.fragments), h("small", `${number(r.split)} split · ${number(r.discordant)} hybrid`)), value: r => r.fragments },
-    { key: "join", label: "Join", render: r => (r.breakpoint ? `${number(r.breakpoint.recipient)}${r.breakpoint.donor != null ? ` | ${donorLabel(tr.v.donor)} ${number(r.breakpoint.donor)}` : ""}` : "–"), value: r => r.breakpoint?.recipient ?? 0 },
+    { key: "join", label: "Join", render: r => (r.breakpoint ? `${number(r.breakpoint.recipient)}${r.breakpoint.donor != null ? ` | ${donorShortLabel(tr.v.donor, 18)} ${number(r.breakpoint.donor)}` : ""}` : "–"), value: r => r.breakpoint?.recipient ?? 0 },
     { key: "chance", label: "By chance", render: r => (r.log10_e != null ? chanceWords(r.log10_e) : "–"), value: r => r.log10_e ?? 99 },
     { key: "reads", label: "", render: r => (r.sample === cur ? h("span.muted", "Viewing") : h("a", { class: "see", href: at(r.sample) }, "See its reads")) },
   ], tr.v.rows, { id: `samples-of-${tr.id}`, limit: 40, rowClass: r => (r.sample === cur ? "here" : ""), label: "The samples that have this insertion" });
@@ -272,7 +272,7 @@ function genesPanel(tr) {
   return h("div", { class: "loc-panel", id: "genes" }, h("div.loc-head", h("div.row", ...tb), hd), host, h("p.note", `${v.genes.length ? "" : "Intergenic: nearest gene each side. "}Boxes = exons · line = intron · arrows = strand`));
 }
 function donorPanel(tr) {
-  const { left: l, right: r, stretch: st, towards: tw, contig: cg } = joinsOf(tr), host = h("div"), lb = cg?.label ?? DONOR.name;
+  const { left: l, right: r, stretch: st, towards: tw, contig: cg } = joinsOf(tr), host = h("div"), lb = donorShortLabel(cg?.name ?? tr.v.donor, 28);
   if (st?.kind === "rough") {
     const ps = tr.v.samples.flatMap(sm => readsOf(tr, sm).pairs), gs = matchGroups(ps.some(p => p.sure) ? ps.filter(p => p.sure) : ps, cg?.name);
     if (gs.length) st.boxes = gs.map(g => [g.from, g.to]);
@@ -289,7 +289,7 @@ function nearbyStrip(tr, near, hd = true) {
   return h("div", { class: "loc-near", id: "near" },
     hd ? h("h3", `Nearby insertions (${number(near.length)} within 50 kb)`) : null,
     sp ? h("p.note", term("hotspot", "Hotspot"), ": ", insertionTally({ region: `${sp.chr}:${sp.start}-${sp.stop}`, tier: "all" }), ` of ${plural(sp.n_samples, "sample")} within ${distance(sp.stop - sp.start)}.`) : null,
-    h("ul.plain", near.slice(0, 12).map(o => h("li", tipOn(h("a", { href: insertionHref(o) }, `${donorShortLabel(o.v.donor, 28)} at ${o.v.locusText}`), () => insertionTip(o)), `, ${distance(Math.abs(o.v.at - tr.v.at))} away, ${tierWord(o.v.tier)}, ${plural(o.v.nsamples, "sample")}`))),
+    h("ul.plain", near.slice(0, 12).map(o => h("li", tipOn(h("a", { href: insertionHref(o) }, `${donorShortLabel(o.v.donor, 28)} at ${o.v.locusText}`), () => insertionTip(o)), `, ${distance(Math.abs(o.v.at - tr.v.at))} away, ${evTag(o.v)}, ${plural(o.v.nsamples, "sample")}`))),
     near.length > 12 ? h("p.note", `and ${number(near.length - 12)} more.`) : null);
 }
 
@@ -361,7 +361,7 @@ function otherOrganismsFold(tr){
   if(xoD!==DOC){xoD=DOC;xoR=new Map();for(const t of TRANSFERS)for(const k in t.viruses)if(k!==t.v.donor)(xoR.get(k)??xoR.set(k,[]).get(k)).push(t);}
   const v=tr.v,f=v.donors.filter(d=>d[0]!==v.donor),my=new Set(v.samples),so=a=>[...a].sort((x,y)=>y.v.samples.some(z=>my.has(z))-x.v.samples.some(z=>my.has(z))||(x.v.tier||9)-(y.v.tier||9)||y.v.fragments-x.v.fragments),rv=so((xoR.get(v.donor)??[]).filter(o=>o!==tr));
   if(!f.length&&!rv.length)return null;
-  const dLbl=donorShortLabel(v.donor,24),lk=(o,x)=>tipOn(h("a",{href:insertionHref(o)},`#${o.id}${x?` · ${donorShortLabel(o.v.donor,20)}`:""} (${o.chr}${!x&&o.v.genes[0]?` · ${o.v.genes[0]}`:""}, T${o.v.tier||"?"})`),()=>insertionTip(o));
+  const dLbl=donorShortLabel(v.donor,24),lk=(o,x)=>tipOn(h("a",{href:insertionHref(o)},`#${o.id}${x?` · ${donorShortLabel(o.v.donor,20)}`:""} (${o.chr}${!x&&o.v.genes[0]?` · ${o.v.genes[0]}`:""}, ${V4_SCHEMA?o.v.evGrade:`T${o.v.tier||"?"}`})`),()=>insertionTip(o));
   return fold(f.length?"Also matches other organisms":`Other insertions also hitting ${dLbl}`,()=>{
     const sn=new Set(),rs=f.slice(0,12).map(([nm,fr])=>{const c=CONTIG.get(nm),ins=so((byDonor.get(nm)??[]).filter(o=>o!==tr)),sh=ins.slice(0,3);sh.forEach(o=>sn.add(o.id));return[h("span", kindDot(c?.kind),tipOn(h("a",{href:donorHref(nm)},donorCommonName(nm)),()=>donorHoverLines(nm))),kindName(c?.kind??"donor"),fr,ins.length?h("div.xo-links",sh.map(o=>lk(o)),ins.length>3?h("a",{href:listHref({donor:[nm],tier:"all"})},`All ${number(ins.length)} →`):null):h("span.muted","None")];}),rx=rv.filter(o=>!sn.has(o.id));
     return h("div.stack-s",f.length?[h("h3", "Reads also match"),tableFrom({head:["Organism","Category","Frags","Insertions"],rows:rs,note:f.length>12?`Top 12 of ${number(f.length)}.`:""})]:null,rx.length?[f.length?h("h3", `Other insertions whose reads also hit ${dLbl}`):null,h("div.xo-links",rx.slice(0,6).map(o=>lk(o,1)),rx.length>6?h("span.muted",`+${rx.length-6} more`):null)]:null);
@@ -418,7 +418,7 @@ function viewInsertion(route) {
   const tP = fp?.termini_ok === false && fp.left_at_end != null && fp.right_at_end != null && fp.left_at_end !== fp.right_at_end;
   const exN = (fp?.notes ?? []).map(n => (fp?.terminal === "polyA" ? n.replace(/TIR\/LTR terminus/g, "5'/3' end") : n)).filter(n => !/^Join lies inside/.test(n));
   const oF = (t, fn, o) => fold(t, fn, { ...o, open: true });
-  const fpLbl = ({ canonical_transposition: "TSD + ends", canonical_vector: "Vector + TSD", terminus_matched: "End matched", vector_end: "Vector end", internal_fragment: "Internal", viral_integration: "Viral integration", non_terminal: "No TE ends", unresolved: "Unresolved" })[fp?.verdict] ?? String(fp?.verdict || "").replaceAll("_", " ");
+  const fpLbl = ({ canonical_transposition: "TSD + ends", canonical_vector: "Vector + TSD", terminus_matched: "End matched", vector_end: "Vector end", vector_terminus: "Vector end", lab_vector: "Lab vector", internal_fragment: "Internal", viral_integration: "Viral integration", non_terminal: "No TE ends", unresolved: "Unresolved" })[fp?.verdict] ?? String(fp?.verdict || "").replaceAll("_", " ");
   const teFold = sT ? oF("Insertion scar (TSD & termini)", () => {
     const lO = fp.left_at_end, rO = fp.right_at_end, ob2 = fp.observed_tsd_bp, un = lO == null || rO == null, t = fp.terminal;
     const [lc, lt, lm] = /^canonical_/.test(fp.verdict ?? "") ? ["ok", "Full scar", "Both tips + TSD matched."] : fp.termini_ok ? ["ok", "End matched", `≤15 bp of tip${ob2 == null ? "; need other end for TSD." : "."}`] : tP ? ["warn", "1 end, 1 internal", "One tip; other >15 bp inside."] : lO === false || rO === false ? ["warn", "Internal break", `>15 bp inside body${un ? "; unresolved = no split read yet, no TSD." : "."}`] : ["muted", "Unresolved", "No split read yet; TSD unknown."];
@@ -437,7 +437,7 @@ function viewInsertion(route) {
   const bal = evidenceBalance(tr), agN = bal.againstItems.length, blkN = bal.againstItems.filter(it => it.block).length;
   const whyHint = `${number(bal.forCount)} for · ${number(agN)} against${agN ? (blkN ? ` (${number(blkN)} blocking)` : " (cautions)") : ""}`;
   root.append(h("div.folds",
-    oF(v.tier ? `Why ${V4_SCHEMA ? `${v.evGrade} · ${DISP_DEF[v.disp]?.[0] ?? v.disp}` : tierInfo(v.tier).label}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: whyHint }),
+    oF(v.tier ? `Why ${evTag(v)}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: whyHint }),
     teFold, locFold,
     sev ? fold("Samples", () => samplesTable(tr, n => at({ sample: n }), sm), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: v.rows.length <= 8 }) : null,
     otherOrganismsFold(tr)));

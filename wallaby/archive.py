@@ -874,9 +874,11 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
             break
         if not depth_init:
             # Parse @SQ header lines from leading bytes of data_bytes[:next_start]
+            saw_body = counts[0] > 0
             for hline in data_bytes[:next_start].splitlines():
                 if not hline.startswith(b"@SQ\t"):
                     if hline and not hline.startswith(b"@"):
+                        saw_body = True
                         break
                     continue
                 sn = ln = None
@@ -890,7 +892,7 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
                             ln = None
                 if sn and ln and ln > 0 and re.fullmatch(r"(?:chr)?(?:\d{1,2}|X|Y|M|MT)", sn):
                     hdr_chroms.append((sn, (ln + bin_bp - 1) // bin_bp))
-            if hdr_chroms and (eof or not data_bytes[max(0, next_start - 1):next_start] == b"@" or counts[0] > 0):
+            if hdr_chroms and (eof or saw_body):
                 chrom_names = [c for c, _ in hdr_chroms]
                 nb_list = [nb for _, nb in hdr_chroms]
                 raw_names = [c.encode("ascii") for c in chrom_names]
@@ -983,11 +985,23 @@ def _write_json_atomic(path, payload):
         raise
 
 
+def mm2_index_paths(recipient_prefix):
+    """Returns `(mmi_path, done_marker_path)` for the recipient minimap2 short-read index."""
+    prefix = Path(recipient_prefix)
+    return prefix.parent / f"{prefix.stem}.sr.mmi", prefix.parent / f"{prefix.stem}.sr.mmi.done"
+
+
+def trim_front_flags(auto_trim):
+    """Returns fastp `--trim_front1`/`--trim_front2` flags for a `(m1, m2)` tuple."""
+    m1, m2 = (auto_trim or (0, 0))
+    m1, m2 = max(0, int(m1)), max(0, int(m2))
+    return (["--trim_front1", str(m1)] if m1 > 0 else []) + (["--trim_front2", str(m2)] if m2 > 0 else [])
+
+
 async def ensure_mm2_index(recipient_prefix, budget, lock):
     """Build or reuse a minimap2 short-read index (.sr.mmi) next to the recipient FASTA."""
     prefix = Path(recipient_prefix)
-    mmi = prefix.parent / f"{prefix.stem}.sr.mmi"
-    marker = prefix.parent / f"{prefix.stem}.sr.mmi.done"
+    mmi, marker = mm2_index_paths(prefix)
     async with lock:
         if marker.exists() and mmi.exists() and mmi.stat().st_size > 0:
             return mmi
@@ -1192,6 +1206,8 @@ async def archive_sample(
     accession="",
     source_bytes=0,
     q_mode="drop",
+    auto_trim=None,
+    on_progress=None,
 ):
     """Stream raw reads through fastp -> minimap2 -> WRA filter -> sorted CRAM 3.1 + index."""
     from . import fetch, stream
@@ -1223,12 +1239,24 @@ async def archive_sample(
     slim = TRIM if trim else NO_TRIM
 
     archive_feed = None
-    auto_trim = (0, 0)
+    resolved_trim = (0, 0)
+    best_pct = 0.0
+
+    def emit(pct, note):
+        nonlocal best_pct
+        best_pct = max(best_pct, min(99.0, round(float(pct), 1)))
+        if on_progress is not None:
+            try:
+                on_progress(best_pct, note)
+            except Exception:
+                pass
+
     try:
         arch_least = min(max(6, settings.threads // 2), settings.threads)
         arch_most = max(arch_least, min(30, settings.threads))
+        arch_mem = budget.memory_gb if budget.memory_gb <= 20 else min(16, budget.memory_gb)
         async with budget.reserve(
-            "archive", name, least=arch_least, most=arch_most, memory_gb=min(16, budget.memory_gb)
+            "archive", name, least=arch_least, most=arch_most, memory_gb=arch_mem
         ) as granted:
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2
@@ -1237,13 +1265,14 @@ async def archive_sample(
                 archive_feed = await stream.Feed.open(raw_source.sra, stream.slices_folder(work_dir))
                 first_files = await archive_feed.start(max(2, min(12, granted // 2)))
                 if trim:
-                    auto_trim = await asyncio.to_thread(
-                        detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
-                    )
-                trim_front_args = (
-                    (["--trim_front1", str(auto_trim[0])] if auto_trim[0] > 0 else [])
-                    + (["--trim_front2", str(auto_trim[1])] if auto_trim[1] > 0 else [])
-                )
+                    if auto_trim is not None:
+                        resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                    else:
+                        emit(1.0, "probing 5' clip")
+                        resolved_trim = await asyncio.to_thread(
+                            detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
+                        )
+                trim_front_args = trim_front_flags(resolved_trim)
                 first_report = scan_dir / "fastp.json"
                 if trim and not first_report.exists():
                     first_report = tmp / "first_fastp.json"
@@ -1266,23 +1295,44 @@ async def archive_sample(
             else:
                 r1, r2 = raw_source
                 if trim:
-                    auto_trim = await asyncio.to_thread(
-                        detect_uniform_5p_clip, r1, r2, mm2_index, threads=min(4, mm2_t)
-                    )
-                trim_front_args = (
-                    (["--trim_front1", str(auto_trim[0])] if auto_trim[0] > 0 else [])
-                    + (["--trim_front2", str(auto_trim[1])] if auto_trim[1] > 0 else [])
-                )
+                    if auto_trim is not None:
+                        resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                    else:
+                        emit(5.0, "probing 5' clip")
+                        resolved_trim = await asyncio.to_thread(
+                            detect_uniform_5p_clip, r1, r2, mm2_index, threads=min(4, mm2_t)
+                        )
+                trim_front_args = trim_front_flags(resolved_trim)
                 fastp_cmd = [
                     "fastp", "-i", r1, "-I", r2,
                     "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
                     "--json", "/dev/null", "--html", "/dev/null", *trim_front_args, *slim,
                 ]
+                emit(15.0, "aligning & filtering")
 
             commands, need_index = build_archive_commands(
                 fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth,
                 sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
             )
+            arch_ticker = None
+            if archive_feed is not None and on_progress is not None:
+                async def _arch_tick():
+                    while True:
+                        total = max(1, len(archive_feed.ranges))
+                        consumed = sum(c >= 2 for c in archive_feed._consumed)
+                        decoded = sum(e.is_set() for e in archive_feed._ready)
+                        if consumed >= total:
+                            emit(94.0, "sorting & writing CRAM")
+                        else:
+                            p = min(92.0, 92.0 * (0.75 * consumed + 0.25 * decoded) / total)
+                            note = (
+                                f"{consumed} of {total} slices archived"
+                                if consumed > 0
+                                else f"0 of {total} slices ({decoded} decoded)"
+                            )
+                            emit(p, note)
+                        await asyncio.sleep(5)
+                arch_ticker = asyncio.create_task(_arch_tick())
             try:
                 await run_chain(commands, log_path, f"archive of {name}")
                 if archive_feed is not None:
@@ -1291,8 +1341,16 @@ async def archive_sample(
                 if archive_feed is not None:
                     await archive_feed.abort()
                 raise
+            finally:
+                if arch_ticker is not None:
+                    arch_ticker.cancel()
+                    try:
+                        await arch_ticker
+                    except asyncio.CancelledError:
+                        pass
 
             if need_index or not (tmp_crai.exists() and tmp_crai.stat().st_size > 0):
+                emit(97.0, "indexing CRAM")
                 await run_chain(
                     [["samtools", "index", "-@", sam_t, tmp_cram]],
                     tmp / "index.log",
@@ -1318,6 +1376,7 @@ async def archive_sample(
                 print(f"warning: could not read quality report {quality_report_path}: {error}", file=sys.stderr)
                 quality = None
 
+        emit(99.0, "saving to archive")
         paths = archive_paths(archive_dir, name)
         _copy_atomic(tmp_cram, paths["cram"])
         _copy_atomic(tmp_crai, paths["crai"])
@@ -1340,7 +1399,7 @@ async def archive_sample(
             "source_bytes": src_bytes,
             "compression_ratio": ratio,
             "q_mode": q_mode,
-            "auto_trim_front": [auto_trim[0], auto_trim[1]],
+            "auto_trim_front": [resolved_trim[0], resolved_trim[1]],
             "rules": {
                 "clip_bp": CLIP_BP,
                 "max_tlen": MAX_TLEN,

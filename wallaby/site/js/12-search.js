@@ -4,8 +4,8 @@ function searchAll(text) {
   const query = text.trim().toLowerCase().replaceAll(",", "");
   if (!query) return [];
   const found = [], add = (kind, label, sub, href, score, count_) => found.push({ kind, label, sub, href, score, count: count_ });
-  const fastSaid = (mainN, allN, none) => (mainN > 0 ? { count: mainN, sub: `${number(mainN)} ${insertionWord(mainN)}`, tier: "" } : allN > 0 ? { count: allN, sub: `${plural(allN, "place")} with weaker evidence`, tier: "all" } : { count: undefined, sub: none, tier: "" });
-  const near = item => `${donorShortLabel(item.v.donor, 20)}, ${tierWord(item.v.tier)}${item.v.genes.length ? `, in ${item.v.genes[0]}` : ""}`;
+  const fastSaid = (mainN, allN, none) => (mainN > 0 ? { count: mainN, sub: `${number(mainN)} ${insertionWord(mainN)}`, tier: "" } : allN > 0 ? { count: allN, sub: V4_SCHEMA ? `${plural(allN, "call")} outside Pass` : `${plural(allN, "place")} with weaker evidence`, tier: "all" } : { count: undefined, sub: none, tier: "" });
+  const near = item => `${donorShortLabel(item.v.donor, 20)}, ${evTag(item.v)}${item.v.genes.length ? `, in ${item.v.genes[0]}` : ""}`;
 
   const area = parseRegion(query);
   if (area) {

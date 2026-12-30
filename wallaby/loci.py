@@ -358,13 +358,14 @@ def _proven_join(point):
 def best_join(points, calling):
     """The breakpoint to show for a transfer.
 
-    The strongest, unless it is shown only by cut-short reads and a proven split join (within `merge_gap`)
-    or a resolved neighbour on the same flank (within `tolerance` and `resolved_share`) lies beside it.
+    The strongest, unless it is unproven (or has <2 split reads) and a proven split join (within `merge_gap`)
+    lies beside it, or it is shown only by cut-short reads and a resolved neighbour on the same flank
+    (within `tolerance` and `resolved_share`) lies beside it.
     """
     if not points:
         return None
     strongest = points[0]
-    if strongest["donor"] is None:
+    if not _proven_join(strongest) or (strongest.get("split") or 0) < 2:
         proven_splits = [
             point for point in points[1:]
             if _proven_join(point) and (point.get("split") or 0) >= 2
@@ -372,6 +373,7 @@ def best_join(points, calling):
         ]
         if proven_splits:
             return proven_splits[0]
+    if strongest["donor"] is None:
         resolved = [point for point in points[1:] if point["donor"] is not None and point["flank"] == strongest["flank"]
                     and abs(point["recipient"] - strongest["recipient"]) <= calling.tolerance
                     and point["fragments"] >= calling.resolved_share * strongest["fragments"]]

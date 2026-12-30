@@ -217,10 +217,10 @@ function checklistOf(transfer, v, words = false) {
   if (contig?.kind === "transposon" && String(contig.info?.["Tool in human cells"]).toLowerCase() !== "true") { why.push(`an element of ${contig.info?.Organism ?? "another species"}`); caution("other_species"); }
   put("clean", why.length ? "fail" : "pass", () => why.join("; "));
   if (!resolved && v.nsamples >= REPEAT_SAMPLES) caution("recurs_like_repeat", { n: v.nsamples });
-  // 7. engine donor presence check (only judged on tiers 1-2 or held calls; ENGINE_ONLY)
+  // 7. engine donor presence check (judged on all V4 calls; legacy: tiers 1-2 or held calls; ENGINE_ONLY)
   if (PROVEN_BY_ENGINE) {
-    const absent = v.engineCodes.includes("donor_absent"), judged = (v.tier >= 1 && v.tier <= 2) || v.held > 0;
-    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? "Donor DNA present in all showing samples (≥3 frags judged)" : "Not judged by engine (only Tier 1–2 and held-back calls)"));
+    const absent = v.engineCodes.includes("donor_absent"), judged = V4_SCHEMA || (v.tier >= 1 && v.tier <= 2) || v.held > 0;
+    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? `Donor DNA present in all showing samples (≥${V4_SCHEMA ? 6 : 3} frags judged)` : "Not judged by engine (only Tier 1–2 and held-back calls)"));
   }
   // the bonus: a retrovirus joins at the end of its LTR
   const bonus = resolved && ltrEnds(contig).some(end => Math.abs(point.donor - end) <= 5);

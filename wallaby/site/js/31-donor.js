@@ -59,7 +59,7 @@ function donorTrack(host, o = {}) {
       if (!total[0] && !total[1]) continue;
       const area = s("rect", { x: left + at * bw, y: y, width: bw, height: two ? 2 * half + 2 : half, fill: "transparent" });
       tipOn(area, () => [`${label} bases ${number(at * size + 1)}–${number(Math.min(length, (at + 1) * size))}`,
-        ...[0, 1].flatMap(group => (total[group] ? [`${two ? `${names[group]}: ` : ""}${plural(total[group], "join")}${[1, 2, 3, 4, 5].map(tier => (counts[group][at][tier] ? ` · ${counts[group][at][tier]} ${tierWord(tier)}` : "")).join("")}`] : []))]);
+        ...[0, 1].flatMap(group => (total[group] ? [`${two ? `${names[group]}: ` : ""}${plural(total[group], "join")}${[1, 2, 3, 4, 5].map(tier => (counts[group][at][tier] ? ` · ${counts[group][at][tier]} ${sTierWord(tier)}` : "")).join("")}`] : []))]);
       over.append(area);
     }
     y = mid + (two ? half : 0) + 14;

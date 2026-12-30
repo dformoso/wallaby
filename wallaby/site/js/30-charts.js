@@ -28,7 +28,7 @@ function dot(parent, x, y, tier, radius = 5) {
 }
 function insertionTip(transfer) {
   const v = transfer.v, shortName = donorShortLabel(v.donor, 28), fullName = donorCommonName(v.donor);
-  return [`${shortName} at ${v.locusText}`, fullName && fullName !== shortName ? short(fullName, 72) : "", `${tierInfo(v.tier).label}, ${plural(v.nsamples, "sample")}, ${plural(v.crossing, "read pair")}`, spotText(transfer)].filter(Boolean);
+  return [`${shortName} at ${v.locusText}`, fullName && fullName !== shortName ? short(fullName, 72) : "", `${evTag(v)}, ${plural(v.nsamples, "sample")}, ${plural(v.crossing, "read pair")}`, spotText(transfer)].filter(Boolean);
 }
 
 // ---------- Where the insertions lie ----------

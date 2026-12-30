@@ -321,14 +321,18 @@ function drawHBarSvg(items, { width, cls, ariaLabel, lblCap, leftMin, leftMax, l
   return svg;
 }
 
+const famInfo = (filter, row, libCounts) => ({
+  famFilter: { ...filter, kind: row.kind, family: row.family },
+  totalInLib: libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size,
+  topGenes: [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g),
+});
+
 function drawFamilyBars(barHost, filter, items, libCounts, explicitW = 0) {
   barHost.replaceChildren();
   if (!items.length) return;
   const width = explicitW > 0 ? Math.max(300, Math.floor(explicitW)) : widthOf(barHost), narrow = width < 520;
   const bars = items.map(row => {
-    const famFilter = { ...filter, kind: row.kind, family: row.family };
-    const totalInLib = libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size;
-    const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
+    const { famFilter, totalInLib, topGenes } = famInfo(filter, row, libCounts);
     return {
       label: row.family, val: row.n, href: listHref(famFilter), fill: KIND_FILL[row.kind] ?? "var(--edge)",
       valText: `${number(row.n)} (${row.samples.size} ${row.samples.size === 1 ? "sample" : "samples"})`,
@@ -384,10 +388,8 @@ function drawOverviewFamilies(host, filter, rows) {
   const famTable = tableFrom({
       head: ["Family", "Kind", "Donors hit", "Samples", "Studies", "Insertions", "Best", ANNOTATED ? "Top genes" : ""].filter(Boolean),
       rows: shown.map(row => {
-        const famFilter = { ...filter, kind: row.kind, family: row.family };
+        const { famFilter, totalInLib, topGenes } = famInfo(filter, row, libCounts);
         const n = KINDS.includes(row.kind) ? row.n : count(famFilter);
-        const totalInLib = libCounts.get(`${row.kind}\0${row.family}`) ?? row.donors.size;
-        const topGenes = [...row.genes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
         return [
           tipOn(h("a", { class: "main", href: listHref(famFilter) }, row.family), () => familyHoverLines(row.family, row.kind, [...row.donors], [`${plural(row.n, "insertion")} · ${plural(row.samples.size, "sample")}`])),
           hTip(kindName(row.kind), () => KIND_TIPS[row.kind] || ""),
@@ -550,7 +552,7 @@ function drawOverviewScatter(host, filter, rows) {
     ].filter(Boolean).join(" · ");
     return [
       `${donorCommonName(t.v.donor)} at ${t.v.locusText}`,
-      `${sTierWord(t.v.tier)} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
+      `${evTag(t.v)} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
       [t.chance ? tidyChance(t.chance) : "", t.v.genes.length ? t.v.genes[0] : ""].filter(Boolean).join(" · "),
       status,
     ].filter(Boolean);
@@ -558,7 +560,7 @@ function drawOverviewScatter(host, filter, rows) {
   attachMarks(svg, marks, { tipFor, pullOf: m => m.r * 0.4, ringOf: m => m.r + 4.5, clickChr: false });
 
   const kindsShown = unique(plotted.map(t => CONTIG.get(t.v.donor)?.kind ?? "donor"));
-  const intro = h("p.small.muted.sc-intro", `Each dot is one putative insertion — right = more independent supporting read pairs/fragments, up = stronger statistical significance (−log₁₀ E), dashed line = E = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
+  const intro = h("p.small.muted.sc-intro", `Each dot is one putative insertion — right = more independent supporting fragments, up = stronger statistical significance (−log₁₀ E), dashed line = E = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
   const legend = h("div.legend.fb-legend",
     kindsShown.map(kind => h("span", kindDot(kind), kindName(kind))),
     h("span", "Dot size = samples"),

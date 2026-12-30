@@ -163,9 +163,10 @@ function datasetProgressBlock() {
     const track = h("div", { class: "ds-prog-track", role: "progressbar", "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100", "aria-label": `${Math.round(p)}% ${stageWord(e.stage)}` },
       h("i", { style: { width: `${clamp(p, 0, 100).toFixed(1)}%`, background: col } }),
       h("span.ds-prog-pct", `${Math.round(p)}%`));
-    return tipOn(h("div.ds-prog-row", track), [e.name, `${stageWord(e.stage)} · ${Math.round(p)}%`, e.note].filter(Boolean));
+    const stLine = `${upper(stageWord(e.stage))} ${Math.round(p)}%${e.note ? ` (${e.note})` : ""}`;
+    return tipOn(h("div.ds-prog-row", track), liveJobTipLines(e.name, stLine));
   });
-  return block("Active sample progress", { id: "dataset-progress", hint: "Hover any bar for sample ID & stage" }, h("div.ds-prog-grid", items));
+  return block("Active sample progress", { id: "dataset-progress", hint: "Hover any bar for sample ID, modality & stage" }, h("div.ds-prog-grid", items));
 }
 function updateRunLive() {
   if (!runLive || runLive.root.isConnected === false) return false;
@@ -205,7 +206,7 @@ function addonsBlock(data) {
 }
 function updateRunAddons() {
   if (!runLive?.addonsHost || runLive.root.isConnected === false) return false;
-  const blk = addonsBlock(typeof liveAddons !== "undefined" ? liveAddons : META.addons);
+  const blk = addonsBlock(addonsOf());
   runLive.addonsHost.hidden = !blk;
   runLive.addonsHost.replaceChildren(...(blk ? [blk] : []));
   return true;
@@ -225,7 +226,7 @@ function viewRun() {
   root.append(progHost);
   const pace = cohortPaceBlock(used, readings);
   if (pace) root.append(pace);
-  const addonsHost = h("div"), ab = addonsBlock(typeof liveAddons !== "undefined" ? liveAddons : META.addons);
+  const addonsHost = h("div"), ab = addonsBlock(addonsOf());
   addonsHost.hidden = !ab;
   if (ab) addonsHost.append(ab);
   root.append(addonsHost);

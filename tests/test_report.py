@@ -312,7 +312,7 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
         "/* full-line CSS comment */\n"
         "/* multi-line\n   CSS comment */\n"
         ".a { border: 1px/*sep*/solid red; content: \"/* keep css string */\"; }\n"
-        ".b { color: blue; /* inline CSS comment */ }\n"
+        ".b { color: blue; /* inline CSS comment */ opacity: 0.5; margin: 10.5px 0.25rem; }\n"
         ".c :hover { color: red; }\n",
         encoding="utf-8",
     )
@@ -326,7 +326,7 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
         "  // keep indented inside template\n"
         "\\` // still inside template \\\\\n"
         "${`inner\n"
-        "// keep inside nested template\n`}`;\n"
+        "// keep inside nested template\n${\n  1 + 2\n}`}`;\n"
         "const tpl2 = `ends with backslash \\\\`;\n"
         "// comment right after escaped-backslash template close\n"
         "const re1 = /[&<>\"']/g;\n"
@@ -335,10 +335,20 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
         "const neg = -1; const ok = re1 && !re2;\n"
         "const frac = ok ? .5 : 1;\n"
         "const ltNeg = neg < -2; const fn = (a) => a > 0 ? a : -a;\n"
+        "function adv(a, b) {\n"
+        "  const p = a + +b;\n"
+        "  const m = a - -b;\n"
+        "  const d = a / /re/.source.length;\n"
+        "  if (p > m) return /abc/g;\n"
+        "  if (d < 0) return -a;\n"
+        "  const x = a\n"
+        "  const y = b\n"
+        "  return x + y;\n"
+        "}\n"
         "// trailing JS comment after tricky tokens\n",
         encoding="utf-8",
     )
-    (fake / "app.js").write_text("export { inflate, ns, tpl, tpl2, re1, re2, pathLike, neg, ok, frac, ltNeg, fn };\n", encoding="utf-8")
+    (fake / "app.js").write_text("export { inflate, ns, tpl, tpl2, re1, re2, pathLike, neg, ok, frac, ltNeg, fn, adv };\n", encoding="utf-8")
     monkeypatch.setattr(report, "SITE", fake)
     document = json.loads(REAL.read_text(encoding="utf-8"))
     out = tmp_path / "synthetic.html"
@@ -348,16 +358,18 @@ def test_write_page_strips_comments_safely_and_preserves_templates_and_svg_ns(tm
     script = re.search(r'<script type="module">(.*?)</script>', html_text, re.S)[1]
     assert "full-line CSS comment" not in style and "multi-line" not in style and "inline CSS comment" not in style
     assert 'content:"/* keep css string */"' in style and "border:1px solid red;" in style and ".c :hover{color:red}" in style
+    assert "opacity:.5" in style and "10.5px .25rem" in style
     assert "// leading JS comment" not in script and "// indented JS comment" not in script and "// trailing JS comment" not in script
     assert "// comment right after escaped-backslash template close" not in script
-    assert "function inflate(x) { return x; }" in script and "// keep inline comment" not in script
+    assert "function inflate(x){return x;}" in script and "// keep inline comment" not in script
     assert "http://www.w3.org/2000/svg" in script
     assert "\n// keep inside template\n  // keep indented inside template\n" in script
     assert "\\` // still inside template \\\\\n" in script
     assert "`ends with backslash \\\\`;" in script
     assert "\n// keep inside nested template\n" in script
     assert "/[&<>\"']/g" in script and r"/\d[\d,]*/g" in script and '"chrUn/*_random/*_alt"' in script
-    assert "ok?.5" not in script
+    assert "ok?.5" not in script and "a++b" not in script and "a--b" not in script and "a//re/" not in script
+    assert "return/abc/g" in script or "return /abc/g" in script
     assert "pack" in recover(html_text, packed=True), 'comment stripping must keep "function inflate(" detection working'
     if shutil.which("node") is not None:
         mjs = tmp_path / "synthetic.mjs"

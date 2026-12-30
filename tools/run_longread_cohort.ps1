@@ -113,22 +113,26 @@ print(json.dumps(items))
 $runs = ($parsePy | python3.14 - (Join-Path $repo $Manifest)) | ConvertFrom-Json
 if ($Accession) { $runs = @($runs | Where-Object { $_.accession -eq $Accession }) }
 if ($Limit -gt 0) { $runs = @($runs | Select-Object -First $Limit) }
+function Resolve-RunSource($r) {
+    if ($r.source_kind -ne "fastq") { return }
+    $s3Len = [long](Test-S3Available $r.accession)
+    if ($s3Len -gt 0) {
+        $r.source_kind = "sra"
+        $r.url = ($sraMirrors[0] -f $r.accession)
+        $r.exact_bytes = $s3Len
+        if ([long]$r.bytes -le 0) { $r.bytes = $s3Len }
+    }
+}
 foreach ($r in $runs) {
     $r | Add-Member -NotePropertyName exact_bytes -NotePropertyValue 0L -Force
-    if ($r.source_kind -eq "fastq") {
-        $s3Len = [long](Test-S3Available $r.accession)
-        if ($s3Len -gt 0) {
-            $r.source_kind = "sra"
-            $r.url = ($sraMirrors[0] -f $r.accession)
-            $r.exact_bytes = $s3Len
-            if ([long]$r.bytes -le 0) { $r.bytes = $s3Len }
-        }
-    }
 }
 
 if ($DryRun) {
     "Dry-run: $($runs.Count) long-read run(s) from $Manifest"
     foreach ($r in $runs) {
+        if (-not (Test-Path (Join-Path $outDir "$($r.accession)\longread.json"))) {
+            Resolve-RunSource $r
+        }
         $gb = [math]::Round($r.bytes / 1GB, 1)
         "{0,-12} {1,-12} {2,-4} {3,-5} {4,6} GB  {5}" -f $r.accession, $r.study, $r.modality, $r.source_kind, $gb, $r.url
     }
@@ -224,6 +228,7 @@ foreach ($r in $runs) {
     $sdir = Join-Path $outDir $acc
     $doneJson = Join-Path $sdir "longread.json"
     if (Test-Path $doneJson) { continue }
+    Resolve-RunSource $r
     if (-not $r.url) { Say "[$acc] SKIP no URL"; continue }
     Wait-ForNight
     if (Test-Path $stoppedFile) { Say "Stopped flag (outputs/.stopped) present: exiting"; break }

@@ -429,7 +429,7 @@ check("the table of the CSV has the columns of the checks that the results have:
 });
 
 // ---------- the live page's poll: results.page.json first, results.json when it is not there or cannot be read ----------
-const app = readFileSync(join(root, "wallaby/site/app.js"), "utf8"), polled = app.slice(app.indexOf("const onVis ="), app.indexOf("\nfunction paintStatus"));
+const app = readFileSync(join(root, "wallaby/site/app.js"), "utf8"), polled = app.slice(app.indexOf("const onVis ="), app.indexOf("\nfunction pctOf"));
 function pollScenario(files, { hidden = false } = {}) {
   const calls = [], used = [], timers = [], visListeners = [];
   const server = { ...files }; // the files that the pretend server has: name: {body, html: true when it answers with a web page}
@@ -492,7 +492,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
 });
 
 check("paintStatus renders stacked cohort bar, active-only job bars in-place, and failed pills cleanly", () => {
-  const paintSrc = app.slice(app.indexOf("function paintStatus("), app.indexOf("\n// New results:"));
+  const paintSrc = app.slice(app.indexOf("function pctOf("), app.indexOf("\n// New results:"));
   class El {
     constructor(tag, props = {}, kids = []) {
       this.tag = tag; this.attrs = {}; this.style = {}; this.dataset = {}; this.children = []; this.hidden = false; this.textContent = ""; this.parentElement = null;
@@ -520,12 +520,21 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     number: v => v.toLocaleString("en-US"), fixed: (v, d = 1) => String(Number(v.toFixed(d))),
     plural: (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`,
     silence: () => 0, ago: s => `${s}s`, newsTime: () => "12:00", clock: s => `${s}s`,
-    stageWord: st => st, isQueuedDownload: e => e.stage === "reading" && /queued/i.test(e.note ?? ""),
+    stageWord: st => st, upper: s => (s ? s[0].toUpperCase() + s.slice(1) : ""),
+    isQueuedDownload: e => e.stage === "reading" && /queued/i.test(e.note ?? ""),
+    liveJobTipLines: (n, l) => [n === "SC0" ? "SC0 · Clonal · Blood/saliva" : n, l, n === "SC0" ? "Age 68 · PRJNA1206464 · Wave 3" : ""].filter(Boolean),
     sampleHref: n => `#/sample/${n}`, renderSoon() {},
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${paintSrc}\nglobalThis.__paint = paintStatus;`, ctx);
+  vm.runInContext(`${paintSrc}\nglobalThis.__paint = paintStatus; globalThis.__pctOf = pctOf;`, ctx);
+
+  // U9a: pctOf parses "X of Y slices decoded", ignores decimal GB & waiting/queued notes, prefers explicit pct
+  assert.equal(ctx.__pctOf({ note: "120 of 500 slices decoded" }), 24);
+  assert.equal(ctx.__pctOf({ note: "34.9/48.6 GB" }), null);
+  assert.equal(ctx.__pctOf({ stage: "waiting", note: "retrying scan (2/3)" }), null);
+  assert.equal(ctx.__pctOf({ stage: "queued", note: "1/2" }), null);
+  assert.equal(ctx.__pctOf({ pct: 64.2, note: "120 of 500" }), 64.2);
 
   const mkSamples = (nDone, nRead, nScan, nWait, nFail = 0) => {
     const out = {};
@@ -561,6 +570,23 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
   ctx.__paint({ time: Date.now() / 1000, cohort_target: 667, samples: mkSamples(60, 2, 0, 36, 5) });
   assert.equal(bar.children.length, 3);
   assert.equal(bar.children[0].lastElementChild.textContent, "! 5 failed", "groups >3 failures into one pill");
+
+  // U9a+U9b+U9c: scanning parses "232 of 552 slices decoded" -> "scan 42%", archiving pct -> "archive 64%", multi-line modality tip
+  ctx.__paint({
+    time: Date.now() / 1000, cohort_target: 667,
+    samples: {
+      SC0: { stage: "scanning", note: "232 of 552 slices decoded" },
+      AR0: { stage: "archiving", pct: 64.2, note: "32 of 50 slices archived" },
+      AR1: { stage: "archiving" },
+    },
+  });
+  assert.equal(bar.children[0].lastElementChild.textContent, "archive 64%", "U9b: archiving with pct shows archive N%");
+  assert.equal(bar.children[0].attrs.class, "live-job st-archiving", "U9b: archiving with pct clears indeterminate class");
+  assert.equal(bar.children[0].firstElementChild.style.width, "64.2%", "U9b: archiving fillPct matches pct");
+  assert.equal(bar.children[1].lastElementChild.textContent, "archiving", "U9b: archiving without pct stays indeterminate");
+  assert.ok(bar.children[1].attrs.class.includes("ind"), "U9b: indeterminate class set when no pct");
+  assert.equal(bar.children[2].lastElementChild.textContent, "scan 42%", "U9a: scanning parses 'of' slices into scan N%");
+  assert.equal(bar.children[2].dataset.tip, "SC0 · Clonal · Blood/saliva\nScanning 42% (232 of 552 slices decoded)\nAge 68 · PRJNA1206464 · Wave 3", "U9c: multi-line modality/age/study/wave tooltip");
 });
 
 // ---------- the stand-in DOM checks for the held UI, the rank panel, the Help block, and the compact fingerprint ----------
@@ -715,7 +741,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.match(dom.donorHoverLines("hpv18").join("\n"), /Human papillomavirus 18.*7,857 bases.*circular/s);
     const metaSample = { name: "SRR9", study: "PRJNA1", study_title: "Test cohort", donor_age: "42", donor_sex: "female", cell_line: "HeLa", tissue: "cervix", disease: "carcinoma", sequenced: 1_000_000 };
     assert.match(dom.sampleDonorFacts(metaSample), /Age 42.*Female.*HeLa.*cervix.*carcinoma/);
-    assert.match(dom.sampleHoverLines(metaSample).join("\n"), /SRR9 · Control \(cell line\) · HeLa.*Age 42.*PRJNA1: Test cohort/s);
+    assert.match(dom.sampleHoverLines(metaSample).join("\n"), /SRR9 · Pos\. ctrl \(cell line\) · HeLa.*Age 42.*PRJNA1: Test cohort/s);
   });
   check("donorShortLabel keeps selector chips, zero-count chips, and More donors menus compact while hover retains full names", () => {
     const longPrimer = "Illumina PCR Primer (Oligonucleotide sequence copyright 2007-2012 Illumina, Inc. All rights reserved.)";
@@ -964,7 +990,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(cs && cs.findAll(n => (n.attrs.class ?? "").includes("age-chart")).length === 1, "cohortSummaryBlock renders age chart");
     assert.equal(cs.findAll(n => (n.attrs.class ?? "").includes("age-col")).length, 6, "cohortSummaryBlock renders 6 age columns");
     assert.equal(cs.findAll(n => n.attrs.class === "reg-row").length, 3, "cohortSummaryBlock renders per-group bar rows");
-    assert.ok(cs.textContent.includes("Blood / saliva") && cs.textContent.includes("Control (cell line)") && cs.textContent.includes("PRJNA1 (2)"));
+    assert.ok(cs.textContent.includes("Blood / saliva") && cs.textContent.includes("Pos. ctrl (cell line)") && cs.textContent.includes("PRJNA1 (2)"));
     const pace = dom.cohortPaceBlock();
     assert.ok(pace && pace.textContent.includes("2 / 300 WGS") && pace.textContent.includes("2 samples/h") && pace.textContent.includes("Batch ETA") && pace.textContent.includes("Cohort ETA (/300)"));
     const readsCol = dom.insertionColumns({}).find(c => c.key === "reads");
@@ -1458,13 +1484,13 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(dom.count(dom.filterFrom(new URLSearchParams("group=control_cell_line"))), 1);
 
     const chips = dom.sampleGroupChips({}, f => dom.listHref(f));
-    assert.ok(chips && chips.textContent.includes("Cohort only") && chips.textContent.includes("Primary tumor") && chips.textContent.includes("Control (cell line)"));
+    assert.ok(chips && chips.textContent.includes("Cohort only") && chips.textContent.includes("Primary tumor") && chips.textContent.includes("Pos. ctrl (cell line)"));
     const bar = dom.sampleGroupChips({}, f => dom.listHref(f), "samples");
     assert.ok(bar && bar.textContent.includes("Cohort only") && bar.textContent.includes("Blood / saliva") && bar.textContent.includes("Solid tissue"));
     const byS = new Map(dom.TRANSFERS.map(t => [t.v.samples[0], [t]]));
     const cs = dom.cohortSummaryBlock({}, byS);
     assert.equal(cs.findAll(n => n.attrs.class === "reg-row").length, 5, "all 5 sample groups render bar rows");
-    assert.ok(cs && cs.textContent.includes("Control (cell line)") && cs.textContent.includes("Control (primary)") && cs.textContent.includes("Blood / saliva") && cs.textContent.includes("Solid tissue") && cs.textContent.includes("Primary tumor") && cs.textContent.includes("1 (17%)") && cs.textContent.includes("2 (33%)"));
+    assert.ok(cs && cs.textContent.includes("Pos. ctrl (cell line)") && cs.textContent.includes("Pos. ctrl (primary)") && cs.textContent.includes("Blood / saliva") && cs.textContent.includes("Solid tissue") && cs.textContent.includes("Primary tumor") && cs.textContent.includes("1 (17%)") && cs.textContent.includes("2 (33%)"));
 
     dom.overviewState.tab = "cohort"; dom.overviewState.groupBy = "group"; dom.overviewState.collapsed = false;
     const ov = dom.overviewBlock({});
@@ -4802,7 +4828,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const funnelEl = byId.get("ageing-funnel");
     assert.equal(funnelEl.findAll(n => n.tag === "a").length, 5, "5 clickable funnel bars");
     assert.ok(funnelEl.textContent.includes("7,755") && funnelEl.textContent.includes("47") && funnelEl.textContent.includes("0 (k)"));
-    assert.ok(txt.includes("~0.85 cells") && txt.includes("1 WGA excl.") && txt.includes("~10.2× read span") && txt.includes("0 single-mol*") && txt.includes("0 single-cell"));
+    assert.ok(txt.includes("~0.85 cells") && txt.includes("1 WGA excl.") && txt.includes("~6.6 eff. cells") && txt.includes("0 single-mol") && !txt.includes("0 single-mol*") && txt.includes("0 single-cell"));
 
     // Section 2: Swimlane SVG with 6 donors + confounds, Age-70 & Age 60+ power curve, 15%/50% toggle, Q-A 7-method scorecard
     const swim = byId.get("ageing-swimlane");
@@ -4818,7 +4844,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const bulkEl = byId.get("ageing-bulk");
     assert.ok(bulkEl.textContent.includes("44 aged bulk") && bulkEl.textContent.includes("3 de novo Tier 1–2 clonal hits") && bulkEl.textContent.includes("depth track") && bulkEl.textContent.includes("EGFR"));
     for (const m of ["B1", "B2", "B3", "B4", "B5", "B6"]) assert.ok(txt.includes(m), `Q-B scorecard includes ${m}`);
-    assert.ok(txt.includes("Infeasible: ENA FASTQ-only cohort lacks DNAm/clinical clocks"));
+    assert.ok(txt.includes("ENA FASTQ-only cohort lacks DNAm/clinical clocks") && !txt.includes("Infeasible: ENA"));
 
     // Section 4: warning banner + real biological donor counts in audit table
     assert.ok(txt.includes("Descriptive raw counts across all tiers (Tiers 1–5) — never infer age trends from pooled counts."));
@@ -5344,7 +5370,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, liveSampleMeta, liveJobTipLines, datasetProgressBlock, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5648,6 +5674,96 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(l1.seriesStep(sA), 10);
     assert.equal(l1.seriesStep(sB), 10);
     assert.equal(l1.seriesStep(sC), 30);
+  });
+
+  runL1("Loop 5 regressions (L5-6..L5-14: #2871 sketch/donor label, U6 accuracy, V4 leaks, tabindex, copy)", () => {
+    const contigs = [{ name: "DF000002471", label: "DF000002471", kind: "foreign_euk_te", length: 5000, info: { Family: "ERV1", Name: "ERV1-N5", Organism: "Danio rerio" } }];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 3, rank: 3 }), virus: "DF000002471", genes: "TP53", where: "intron", samples: ["S1"], n_samples: 1, ev_grade: "P3", disposition: "pass", disp_reasons: [], flags: [] },
+        { ...engineCall(2, { tier: 5, rank: 20 }), virus: "DF000002471", genes: "MYC", where: "intron", samples: ["S1"], n_samples: 1, ev_grade: "P4", disposition: "ambiguous", disp_reasons: ["low_uniqueness"], discordant: 0, split: 1, fragments: 6, joins: [] },
+      ]),
+      meta: { tier_schema: 6, annotated: true, finished: true },
+      donor: { name: "screen_v5", length: 5000, genes: [], contigs },
+      samples: [{ name: "S1", stage: "done", sequenced: 1e6, tiers: { 3: 1, 5: 1 } }],
+    });
+
+    // L5-6: #2871 sketch legend says "crossing pairs (positions not stored)" when hybrid=0 and uses donorShortLabel (not raw DF000002471)
+    const lgZero = l1.readsLegend({ donor: "DF000002471", chr: "chr1", hybrid: 0 }, "sketch", { hasHollow: true });
+    assert.ok(lgZero.textContent.includes("crossing pairs (positions not stored)") && !lgZero.textContent.includes("hybrid (positions not stored)"), `L5-6 legend hybrid=0: ${lgZero.textContent}`);
+    const lgHyb = l1.readsLegend({ donor: "DF000002471", chr: "chr1", hybrid: 2 }, "sketch", { hasHollow: true });
+    assert.ok(lgHyb.textContent.includes("hybrid (positions not stored)"), `L5-6 legend hybrid>0: ${lgHyb.textContent}`);
+    const skHost = new StrictN("div"); skHost.clientWidth = 600;
+    l1.drawSketch(skHost, { chr: "chr1", start: 100, stop: 300, donor: "DF000002471", joins: [], pairs: [], hybrid: 0, chimeric: 1, fragments: 6, crossing: 6 });
+    assert.ok(!skHost.textContent.includes("DF000002471"), `L5-6 genomeHead uses donorShortLabel: ${skHost.textContent}`);
+
+    // L5-7: U6 tooltip accuracy against rank.py
+    assert.ok(l1.reasonTip("donor_absent")[1].includes("≥6 frags outnumber") && l1.reasonTip("donor_weak_only")[1].includes(">10× short"));
+    assert.ok(l1.reasonTip("short_overhang_sub28")[1].includes("<22 unique bp") && l1.reasonTip("clipped_mates_any")[1].includes("≥55%"));
+    assert.ok(l1.reasonTip("gen_masked_patch")[1].includes("≤1 hybrid") && l1.reasonTip("kitome_demoted")[1].includes("Background screen"));
+    assert.ok(l1.evTip("P1")[2].includes("non-viral") && l1.evTip("P3")[2].includes("if clean") && l1.evTip("P4")[1].includes("<2 split"));
+
+    // L5-10: checklistOf step 7 judges V4 P3 Pass with >=6 floor (not "Not judged by engine")
+    const t1 = l1.TRANSFERS.find(t => t.id === 1);
+    const chkP3 = l1.checklistOf(t1, t1.v, true);
+    const dRow = chkP3.rows.find(r => r.key === "donor");
+    assert.ok(dRow && dRow.state === "pass" && dRow.value.includes("≥6 frags judged"), `L5-10 checklist step 7 on V4 P3: ${JSON.stringify(dRow)}`);
+
+    // L5-12: zero-count chip with tip has tabindex="0"
+    const zChip = l1.chip("P1", { href: "#/insertions?ev=P1", count: 0, tip: l1.evTip("P1") });
+    assert.equal(zChip.attrs.tabindex, "0", "L5-12: zero-count chip with tip gets tabindex=0");
+
+    // L5-13: default Pass view drops stale "Default: Pass" banner; levelMenu labels "Verdict" on V4; Grade stays first!
+    const vIns = l1.viewInsertions({ query: new URLSearchParams("disp=artifact") }).node;
+    assert.ok(!vIns.textContent.includes("Default: Pass (Grades P1–P3)"), "L5-13: stale Default: Pass banner removed");
+    const choices = vIns.findAll(n => n.attrs.role === "group" && (n.attrs.class ?? "").includes("choice"));
+    assert.equal(choices[0]?.attrs?.["aria-label"], "Grade", "Standing rule: Grade remains first filter row");
+    const lm = l1.levelMenu({}, () => "#/samples");
+    assert.ok(lm.textContent.startsWith("Verdict") && lm.textContent.includes("All verdicts") && !lm.textContent.includes("All verdicts (all 6)"), `L5-13 levelMenu: ${lm.textContent}`);
+
+    // U9c + U9d: liveSampleMeta / liveJobTipLines, datasetProgressBlock modality tooltip, and #/samples long-read note
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { tier_schema: 6, annotated: true, finished: false },
+      donor: { name: "screen_v5", length: 5000, genes: [], contigs },
+      samples: [
+        { name: "SRR31908007", stage: "scanning", modality: "clonal", sample_group: "primary_blood", donor_age: "68", donor_age_years: 68, study: "PRJNA1206464", wave: "Wave 3", order: 1 },
+        { name: "SRR2045977", stage: "archiving", modality: "bulk", sample_group: "primary_blood", study: "PRJNA999", wave: "Wave 2", order: 2 },
+      ],
+    });
+    assert.deepEqual([...l1.liveJobTipLines("SRR31908007", "Scanning 42% (232 of 552 slices decoded)")], [
+      "SRR31908007 · Clonal · Blood/saliva",
+      "Scanning 42% (232 of 552 slices decoded)",
+      "Age 68 · PRJNA1206464 · Wave 3",
+    ]);
+    assert.deepEqual([...l1.liveJobTipLines("SRR2045977", "Archiving 64% (32 of 50 slices archived)")], [
+      "SRR2045977 · Bulk WGS · Blood/saliva",
+      "Archiving 64% (32 of 50 slices archived)",
+      "PRJNA999 · Wave 2",
+    ]);
+    l1.setLiveStages(new Map([["SRR31908007", { stage: "scanning", pct: 42, note: "232 of 552 slices decoded" }]]));
+    const dpb = l1.datasetProgressBlock();
+    assert.ok(dpb && dpb.textContent.includes("modality & stage") && dpb.textContent.includes("42%"), "U9c datasetProgressBlock shows modality hint & 42%");
+    l1.setLiveAddons(null);
+    const sNoLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(sNoLr.includes("Short-read WGS order:") && sNoLr.includes("HiFi & ONT long-read runs track separately") && sNoLr.includes("Run tab →"), `U9d fallback note: ${sNoLr}`);
+    // U9d: liveAddons=null must fall back to META.addons.longread when present
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { tier_schema: 6, annotated: true, finished: false, addons: { longread: { hifi: 70, ont: 45, done: 2, target: 115 } } },
+      donor: { name: "screen_v5", length: 5000, genes: [], contigs },
+      samples: [{ name: "SRR31908007", stage: "scanning", modality: "clonal", order: 1 }],
+    });
+    const sMetaLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(sMetaLr.includes("70 HiFi · 45 ONT, 2/115 done"), `U9d META.addons fallback when liveAddons=null: ${sMetaLr}`);
+    l1.setLiveAddons({ longread: { hifi: 55, ont: 60, done: 3, target: 115 } });
+    const sWithLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(sWithLr.includes("55 HiFi · 60 ONT, 3/115 done") && sWithLr.includes("Run tab →"), `U9d liveAddons note: ${sWithLr}`);
+    // U9d: pollAddons refreshes #/samples when longread signature changes
+    const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
+    assert.ok(appSrc.includes('route.name === "samples" && sig !== prevLr'), "U9d: pollAddons triggers renderSoon() on #/samples longread change");
+    l1.setLiveAddons(null);
+    l1.setLiveStages(new Map());
   });
 }
 
