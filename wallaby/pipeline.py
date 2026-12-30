@@ -646,9 +646,14 @@ class Run:
         self.space = Space(self.settings.disk_gb, self.settings.samples_in_flight)
         self.downloads = asyncio.Semaphore(self.settings.downloads)
         if self.gate and self.donor_bases > 40_000_000:
-            self.heavy_sem = asyncio.Semaphore(1)
-            self.archive_sem = self.heavy_sem
-            self.gate_sem = self.heavy_sem
+            if self.budget.memory_gb > 24:
+                self.heavy_sem = None
+                self.gate_sem = asyncio.Semaphore(1)
+                self.archive_sem = asyncio.Semaphore(1)
+            else:
+                self.heavy_sem = asyncio.Semaphore(1)
+                self.archive_sem = self.heavy_sem
+                self.gate_sem = self.heavy_sem
         else:
             self.heavy_sem = None
             self.archive_sem = asyncio.Semaphore(1)

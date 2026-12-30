@@ -489,3 +489,16 @@ def test_l7_4_longread_mmseqs_reverse_qstart_sets_minus_strand_and_swaps_donor_b
     assert bps["L"]["donor"] == 600 and bps["R"]["donor"] == 100
 
 
+def test_option3_sra_and_fastq_build_align_cmd_never_pass_dash_y(tmp_path):
+    ref = tmp_path / "hg38.fa"
+    ref.write_text(">chr1\nACGT\n", encoding="utf-8")
+    for plat in ("hifi", "ont"):
+        _, mm_sra = build_align_cmd("SRR12345.sra", ref, platform=plat, threads=10)
+        _, mm_fq = build_align_cmd("reads.fastq.gz", ref, platform=plat, threads=10)
+        _, mm_bam = build_align_cmd("reads.bam", ref, platform=plat, threads=10)
+        assert "-y" not in mm_sra and "-Y" in mm_sra, (plat, mm_sra)
+        assert "-y" not in mm_fq and "-Y" in mm_fq, (plat, mm_fq)
+        assert "-y" in mm_bam and "-Y" in mm_bam, (plat, mm_bam)
+
+
+

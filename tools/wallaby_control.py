@@ -66,7 +66,7 @@ DAEMON_SPECS: dict[str, dict[str, Any]] = {
         "args": [
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\\run_longread_cohort.ps1",
             "-NightOnly", "-Manifest", "datasets\\addons\\lgt_longread_phase1.toml",
-            "-OutRoot", "outputs\\lgt_longread", "-Threads", "4",
+            "-OutRoot", "outputs\\lgt_longread", "-Threads", "10",
             "-DayStartHour", "7", "-DayEndHour", "22",
         ],
     },

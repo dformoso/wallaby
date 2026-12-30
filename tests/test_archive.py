@@ -604,3 +604,111 @@ def test_l6_1_low_mem_archive_caps_and_prune_stale_archive_tmp(tmp_path: Path, m
     assert seen["decoders"] <= 6
     assert str(seen["feed_folder"]).startswith(str(work_root / "archive_tmp" / "S_LOW" / "feed"))
 
+
+def test_option2c_high_mem_caps_arch_most_to_24_and_leaves_scan_threads(tmp_path: Path, monkeypatch):
+    import asyncio
+    import json
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from wallaby import archive
+
+    seen = {}
+
+    class FakeHighMemBudget:
+        memory_gb = 33
+
+        @asynccontextmanager
+        async def reserve(self, kind, name, *, least=1, most=1, memory_gb=1):
+            seen["least"] = least
+            seen["most"] = most
+            seen["memory_gb"] = memory_gb
+            yield most
+
+    async def fake_run_chain(commands, log_path, label):
+        seen["commands"] = commands
+        st_idx = commands[2].index("--stats") + 1
+        Path(commands[2][st_idx]).write_text(json.dumps({"total_pairs": 10, "kept_pairs": 1, "kept_fraction": 0.1}), encoding="utf-8")
+        c_p, i_p = str(commands[-1][commands[-1].index("-o") + 1]).split("##idx##", 1)
+        Path(c_p).write_bytes(b"CRAM")
+        Path(i_p).write_bytes(b"CRAI")
+
+    monkeypatch.setattr(archive, "run_chain", fake_run_chain)
+    monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
+    r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+
+    summary = asyncio.run(archive.archive_sample(
+        "S_HI", (r1, r2), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
+        tmp_path / "arch_hi", tmp_path / "work_hi", tmp_path / "scan_hi", None,
+        FakeHighMemBudget(), SimpleNamespace(threads=32), trim=True, floor_gb=0.0, auto_trim=(0, 0),
+    ))
+    assert summary is not None
+    assert seen["most"] == 24
+    assert seen["memory_gb"] == 16
+    mm2_cmd = seen["commands"][1]
+    sort_cmd = seen["commands"][3]
+    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 20
+    assert mm2_cmd[mm2_cmd.index("-K") + 1] == "500M"
+    assert sort_cmd[sort_cmd.index("-m") + 1] == "512M"
+
+
+def test_option2d_fused_cached_depth_kernel_exact_parity_and_retry_safety(tmp_path: Path):
+    import gzip
+    from wallaby import archive
+
+    compiled = archive._get_numba_filter()
+    assert compiled is not None and len(compiled) == 3
+
+    # Build a rich SAM covering all 7 Profile B keep reasons, dropped concordant pairs, low-MAPQ/secondary/dup exclusions,
+    # multi-chunk @SQ headers, and >2048 records in one QNAME group to exercise status == -2 retry without double-counting!
+    sam_lines = [
+        "@HD\tVN:1.6\tSO:unsorted",
+        "@SQ\tSN:chr1\tLN:5000",
+        "@SQ\tSN:chr2\tLN:5000",
+        "@SQ\tSN:chrM\tLN:2000",
+        "@SQ\tSN:chrUn_decoy\tLN:2000",
+        "@PG\tID:mm2\tPN:minimap2",
+        # Clean concordant pair (dropped from CRAM, counted in chr1 depth!)
+        "\t".join(_sam_rec("clean1/1", 99, rname="chr1", pos=100, mapq=60, cigar="100M", tlen=300, seq="A" * 100)),
+        "\t".join(_sam_rec("clean1/2", 147, rname="chr1", pos=250, mapq=60, cigar="100M", tlen=-300, seq="C" * 100)),
+        # Low MAPQ (<20) and duplicate/secondary/supplementary (excluded from depth!)
+        "\t".join(_sam_rec("lowmq", 99, rname="chr1", pos=150, mapq=10, cigar="100M", tlen=300)),
+        "\t".join(_sam_rec("lowmq", 147, rname="chr1", pos=250, mapq=10, cigar="100M", tlen=-300)),
+        "\t".join(_sam_rec("dup1", 99 | 0x400, rname="chr1", pos=150, mapq=60, cigar="100M", tlen=300)),
+        "\t".join(_sam_rec("dup1", 147 | 0x400, rname="chr1", pos=250, mapq=60, cigar="100M", tlen=-300)),
+        # Clipped + discordant + indel + high NM + unmapped + supplementary + low_mapq_clip
+        "\t".join(_sam_rec("clip1", 99, rname="chr2", pos=1100, mapq=60, cigar="15S85M", tlen=300, seq="G" * 100)),
+        "\t".join(_sam_rec("clip1", 147, rname="chr2", pos=1250, mapq=60, cigar="100M", tlen=-300, seq="T" * 100)),
+        "\t".join(_sam_rec("disc1", 97, rname="chr1", pos=2100, mapq=60, cigar="100M", rnext="chr2", tlen=0)),
+        "\t".join(_sam_rec("disc1", 145, rname="chr2", pos=2200, mapq=60, cigar="100M", rnext="chr1", tlen=0)),
+        "\t".join(_sam_rec("indel1", 99, rname="chrM", pos=500, mapq=60, cigar="40M5I55M", tlen=250)),
+        "\t".join(_sam_rec("indel1", 147, rname="chrM", pos=600, mapq=60, cigar="100M", tlen=-250)),
+        "\t".join(_sam_rec("nm1", 99, rname="chr2", pos=3100, mapq=60, cigar="100M", tlen=250, tags=("NM:i:6",))),
+        "\t".join(_sam_rec("nm1", 147, rname="chr2", pos=3200, mapq=60, cigar="100M", tlen=-250)),
+        "\t".join(_sam_rec("unmap1", 73, rname="chr1", pos=3500, mapq=60, cigar="100M", tlen=0)),
+        "\t".join(_sam_rec("unmap1", 133, rname="chr1", pos=3500, mapq=0, cigar="*", tlen=0)),
+        "\t".join(_sam_rec("lmqc1", 99, rname="chr1", pos=4100, mapq=0, cigar="6S94M", tlen=250)),
+        "\t".join(_sam_rec("lmqc1", 147, rname="chr1", pos=4200, mapq=0, cigar="100M", tlen=-250)),
+        "\t".join(_sam_rec("supp1", 99, rname="chr2", pos=4100, mapq=60, cigar="100M", tlen=250, tags=("SA:Z:chr1,10,+,50S50M,60,0;",))),
+        "\t".join(_sam_rec("supp1", 2147, rname="chr1", pos=10, mapq=60, cigar="50S50M", tlen=0)),
+        # Large QNAME group (>1024 secondary records) to trigger grp_cap doubling (status == -2) mid-chunk
+        "\t".join(_sam_rec("hugegrp", 99, rname="chr1", pos=1200, mapq=60, cigar="100M", tlen=250)),
+        "\t".join(_sam_rec("hugegrp", 147, rname="chr1", pos=1300, mapq=60, cigar="100M", tlen=-250)),
+        *["\t".join(_sam_rec("hugegrp", 256, rname="chr1", pos=1200, mapq=0, cigar="100M", tlen=0)) for _ in range(1030)],
+        # Non-main chrom (ignored in depth)
+        "\t".join(_sam_rec("decoy1", 99, rname="chrUn_decoy", pos=100, mapq=60, cigar="100M", tlen=250)),
+        "\t".join(_sam_rec("decoy1", 147, rname="chrUn_decoy", pos=200, mapq=60, cigar="100M", tlen=-250)),
+    ]
+    raw_sam = "\n".join(sam_lines) + "\n"
+    d_py, d_nb = tmp_path / "py_opt2d.depth.gz", tmp_path / "nb_opt2d.depth.gz"
+    out_py, out_nb = io.StringIO(), io.BytesIO()
+    st_py = filter_sam_stream(io.StringIO(raw_sam), out_py, q_mode="drop", depth_out=d_py, bin_bp=1000)
+    # Small chunk_bytes=40 forces multi-chunk @SQ headers AND mid-chunk retries
+    st_nb = filter_sam_binary(io.BytesIO(raw_sam.encode("utf-8")), out_nb, q_mode="drop", depth_out=d_nb, bin_bp=1000, chunk_bytes=40)
+    assert st_nb == st_py
+    assert out_nb.getvalue().decode("utf-8") == out_py.getvalue()
+    with gzip.open(d_py, "rb") as f1, gzip.open(d_nb, "rb") as f2:
+        assert f2.read() == f1.read()
+
+

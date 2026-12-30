@@ -237,3 +237,42 @@ def test_u9_progress_pct_and_maybe_archive_on_progress(tmp_path, monkeypatch):
     assert ("S_ARCH", "archiving", {"note": "waiting for slot"}) in stages_seen
     assert ("S_ARCH", "archiving", {"note": "32 of 50 slices archived", "pct": 64.0}) in stages_seen
     assert ("S_ARCH", "archive", 64.0) in job_pcts
+
+
+def test_option2b_split_heavy_sem_above_24gb_and_budget_overlap(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from wallaby import pipeline
+
+    donor_fa = tmp_path / "d.fa"
+    recip_fa = tmp_path / "r.fa"
+    donor_fa.write_text(">d1\nACGT\n", encoding="utf-8")
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "fasta_lengths", lambda p: {"d1": 105_765_744})
+    monkeypatch.setattr(pipeline, "gate_usable", lambda: True)
+    ds = SimpleNamespace(
+        name="d", donor=donor_fa, recipient=recip_fa, donor_annotation=None,
+        donor_title="d", recipient_title="h", samples=[], donor_seed=0,
+    )
+
+    # Low RAM (<= 24 GB): preserve L6-1 single shared heavy_sem
+    r_lo = pipeline.Run(
+        ds, pipeline.Settings(work=tmp_path / "w1", out=tmp_path / "o1", threads=32, memory_gb=24, gate="on"),
+        SimpleNamespace(memory_gb=24), pool=None,
+    )
+    assert r_lo.heavy_sem is not None
+    assert r_lo.gate_sem is r_lo.archive_sem
+
+    # High RAM (> 24 GB, e.g. 33 GB under 40 GB WSL2): split gate_sem and archive_sem for 1+1 overlap
+    r_hi = pipeline.Run(
+        ds, pipeline.Settings(work=tmp_path / "w2", out=tmp_path / "o2", threads=32, memory_gb=33, gate="on"),
+        SimpleNamespace(memory_gb=33), pool=None,
+    )
+    assert r_hi.heavy_sem is None
+    assert r_hi.gate_sem is not None and r_hi.archive_sem is not None
+    assert r_hi.gate_sem is not r_hi.archive_sem
+
+    # Verify concurrent scan + archive reservation fits inside 33 GB budget
+    scan_mem = min(pipeline.scan_memory_gb(gate=True, donor_bases=105_765_744), 33)
+    arch_mem = min(16, 33)
+    assert scan_mem + arch_mem <= 33
+

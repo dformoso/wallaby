@@ -276,3 +276,62 @@ def test_every_pair_that_the_whole_scan_keeps_gets_through(tmp_path):
     kept = set(gate_bench.records(tmp_path / "donor_hits.bam"))
     assert len(kept) > 100 and kept <= names
     assert stats["pairs"] == 60000 and stats["passed"] == len(names) < 0.03 * stats["pairs"]
+
+
+def test_option2a_gpu_gate_releases_host_sieve_and_table_and_matches_cpu(tmp_path, monkeypatch):
+    piece = DONOR[200:215]
+    first = [some(40) + piece + some(45), some(40) + reverse(piece) + some(45), some(100), some(100), some(100)]
+    second = [some(100), some(100), piece + some(85), some(85) + reverse(piece), some(100)]
+    donor_fa = tmp_path / "donor.fa"
+    donor_fa.write_text(f">donor\n{DONOR[150:260]}\n", encoding="utf-8")
+    mates = put(tmp_path, fastq(first, 1), fastq(second, 2))
+
+    # Baseline CPU run
+    out_cpu = io.BytesIO()
+    monkeypatch.setenv("WALLABY_GPU_GATE", "off")
+    stats_cpu = g.gate(mates, donor_fa, out_cpu, k=15, threads=2)
+    assert stats_cpu["gpu"] is False
+
+    # Mock GpuGate: snapshot donor k-mer arrays on init (like VRAM upload), then assert host refs are released
+    captured = {}
+
+    class MockGpuGate:
+        def __init__(self, donor_obj):
+            self.donor_obj = donor_obj
+            self.k = donor_obj.k
+            self.sieve = donor_obj.sieve.copy()
+            self.mask = donor_obj.mask
+            self.place = donor_obj.place
+            self.table = donor_obj.table.copy()
+            self.shift = donor_obj.shift
+            self.saw_released = False
+
+        def match_chunk(self, buf, expected_reads=None):
+            assert self.donor_obj.sieve is None and self.donor_obj.table is None
+            self.saw_released = True
+            arr = g.np.frombuffer(buf, dtype=g.np.uint8)
+            starts = g.np.empty(expected_reads + 2, dtype=g.np.int64)
+            hits = g.np.empty(expected_reads + 2, dtype=g.np.uint8)
+            heads = g.np.empty(expected_reads + 2, dtype=g.np.uint64)
+            totals = g.np.zeros(5, dtype=g.np.int64)
+            quality = g.np.zeros((2, g.CYCLES), dtype=g.np.int64)
+            reads, _, _ = g.scan(arr, 0, arr.size, self.k, self.sieve, self.mask, self.place, self.table, self.shift, starts, hits, heads, totals, quality)
+            assert reads == expected_reads
+            return hits[:reads].copy()
+
+    def fake_maybe_gpu(donor_obj):
+        captured["donor"] = donor_obj
+        captured["gpu"] = MockGpuGate(donor_obj)
+        return captured["gpu"], threading.Lock()
+
+    monkeypatch.setattr(g, "maybe_gpu_gate", fake_maybe_gpu)
+    out_gpu = io.BytesIO()
+    stats_gpu = g.gate(mates, donor_fa, out_gpu, k=15, threads=2)
+
+    assert captured["donor"].sieve is None and captured["donor"].table is None
+    assert captured["gpu"].saw_released is True
+    assert stats_gpu["gpu"] is True
+    assert out_gpu.getvalue() == out_cpu.getvalue()
+    for key in ("pairs", "passed", "bases", "mean_length", "gc", "q30", "k", "donor_kmers", "expected_by_chance"):
+        assert stats_gpu[key] == stats_cpu[key], key
+

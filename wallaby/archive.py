@@ -279,249 +279,191 @@ def filter_sam_stream(in_stream, out_stream, *, q_mode="drop", depth_out=None, b
 
 _NUMBA_FILTER = None
 _NUMBA_AVAILABLE = None
+_nb_np = None
 
 
-def _get_numba_filter():
-    """Lazily compile the Numba raw-byte Profile B SAM filter, or return None if unavailable."""
-    global _NUMBA_FILTER, _NUMBA_AVAILABLE
-    if _NUMBA_AVAILABLE is False:
-        return None
-    if _NUMBA_FILTER is not None:
-        return _NUMBA_FILTER
-    try:
-        os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-        import numpy as np
-        from numba import njit
-    except Exception:
-        _NUMBA_AVAILABLE = False
-        return None
+def _nb_norm_qend(data, s, e):
+    if e - s >= 2 and data[e - 2] == 47 and (data[e - 1] == 49 or data[e - 1] == 50):
+        return e - 2
+    return e
 
-    @njit(cache=True)
-    def _norm_qend(data, s, e):
-        if e - s >= 2 and data[e - 2] == 47 and (data[e - 1] == 49 or data[e - 1] == 50):
-            return e - 2
-        return e
 
-    @njit(cache=True)
-    def _bytes_eq(data, s1, e1, s2, e2):
-        n = e1 - s1
-        if n != e2 - s2:
+def _nb_bytes_eq(data, s1, e1, s2, e2):
+    n = e1 - s1
+    if n != e2 - s2:
+        return False
+    for i in range(n):
+        if data[s1 + i] != data[s2 + i]:
             return False
-        for i in range(n):
-            if data[s1 + i] != data[s2 + i]:
-                return False
-        return True
+    return True
 
-    @njit(cache=True)
-    def _parse_uint(data, s, e):
-        v = 0
-        for i in range(s, e):
-            b = data[i]
-            if 48 <= b <= 57:
-                v = v * 10 + (b - 48)
-        return v
 
-    @njit(cache=True)
-    def _parse_int_strict(data, s, e):
-        if s >= e:
-            return 0, False
-        neg = False
-        i = s
-        if data[i] == 45:
-            neg = True
-            i += 1
-        elif data[i] == 43:
-            i += 1
-        if i >= e:
-            return 0, False
-        v = 0
-        for j in range(i, e):
-            b = data[j]
-            if b < 48 or b > 57:
-                return 0, False
+def _nb_parse_uint(data, s, e):
+    v = 0
+    for i in range(s, e):
+        b = data[i]
+        if 48 <= b <= 57:
             v = v * 10 + (b - 48)
-        return (-v if neg else v), True
+    return v
 
-    @njit(cache=True)
-    def _parse_cigar_nb(data, s, e):
-        if s >= e or (e - s == 1 and data[s] == 42):
-            return 0, 0, 0, 0
-        # Fast path for clean matches like "150M"
-        if data[e - 1] == 77:
-            all_d = True
-            num = 0
-            for i in range(s, e - 1):
-                b = data[i]
-                if 48 <= b <= 57:
-                    num = num * 10 + (b - 48)
-                else:
-                    all_d = False
-                    break
-            if all_d and num > 0:
-                return 0, 0, num, 0
-        lead = 0
-        trail = 0
-        aligned = 0
-        max_indel = 0
-        seen_non_clip = False
+
+def _nb_parse_int_strict(data, s, e):
+    if s >= e:
+        return 0, False
+    neg = False
+    i = s
+    if data[i] == 45:
+        neg = True
+        i += 1
+    elif data[i] == 43:
+        i += 1
+    if i >= e:
+        return 0, False
+    v = 0
+    for j in range(i, e):
+        b = data[j]
+        if b < 48 or b > 57:
+            return 0, False
+        v = v * 10 + (b - 48)
+    return (-v if neg else v), True
+
+
+def _nb_parse_cigar(data, s, e):
+    if s >= e or (e - s == 1 and data[s] == 42):
+        return 0, 0, 0, 0
+    if data[e - 1] == 77:
+        all_d = True
         num = 0
-        for i in range(s, e):
+        for i in range(s, e - 1):
             b = data[i]
             if 48 <= b <= 57:
                 num = num * 10 + (b - 48)
             else:
-                if b == 83 or b == 72:  # S or H
-                    if not seen_non_clip:
-                        lead += num
-                    else:
-                        trail += num
+                all_d = False
+                break
+        if all_d and num > 0:
+            return 0, 0, num, 0
+    lead = 0
+    trail = 0
+    aligned = 0
+    max_indel = 0
+    seen_non_clip = False
+    num = 0
+    for i in range(s, e):
+        b = data[i]
+        if 48 <= b <= 57:
+            num = num * 10 + (b - 48)
+        else:
+            if b == 83 or b == 72:  # S or H
+                if not seen_non_clip:
+                    lead += num
                 else:
-                    seen_non_clip = True
-                    trail = 0
-                    if b == 77 or b == 61 or b == 88:  # M, =, X
-                        aligned += num
-                    elif b == 73 or b == 68:  # I, D
-                        aligned += num
-                        if num > max_indel:
-                            max_indel = num
-                num = 0
-        return lead, trail, aligned, max_indel
-
-    @njit(cache=True)
-    def _write_uint(out, pos, val):
-        if val == 0:
-            out[pos] = 48
-            return pos + 1
-        tmp = np.empty(24, dtype=np.uint8)
-        n = 0
-        while val > 0:
-            tmp[n] = 48 + (val % 10)
-            val //= 10
-            n += 1
-        for i in range(n - 1, -1, -1):
-            out[pos] = tmp[i]
-            pos += 1
-        return pos
-
-    @njit(cache=True)
-    def _copy_bytes(data, s, e, out, pos):
-        for i in range(s, e):
-            out[pos] = data[i]
-            pos += 1
-        return pos
-
-    @njit(cache=True)
-    def _eval_and_emit(
-        data, out, out_pos, q_mode_drop, counts, grp_n,
-        g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-    ):
-        # Compute needed bytes for primary records before touching counts
-        needed = 0
-        r_mask = 0
-        for k in range(grp_n):
-            r_mask |= g_mask[k]
-            if (g_flag[k] & 0x900) == 0:
-                needed += (g_le[k] - g_f0e[k]) + 24
-        if r_mask != 0 and out_pos + needed > out.shape[0]:
-            return -1
-        counts[0] += 1
-        if r_mask == 0:
-            return out_pos
-        counts[1] += 1
-        pair_id = counts[1]
-        for bit in range(7):
-            if r_mask & (1 << bit):
-                counts[2 + bit] += 1
-        for k in range(grp_n):
-            if g_flag[k] & 0x900:
-                continue
-            out_pos = _write_uint(out, out_pos, pair_id)
-            out_pos = _copy_bytes(data, g_f0e[k], g_f10s[k], out, out_pos)
-            seq_s = g_f9s[k]
-            seq_e = g_f9e[k]
-            seq_len = seq_e - seq_s
-            if q_mode_drop and not (seq_len == 1 and data[seq_s] == 42):
-                for _ in range(seq_len):
-                    out[out_pos] = 73  # 'I'
-                    out_pos += 1
+                    trail += num
             else:
-                out_pos = _copy_bytes(data, g_f10s[k], g_f10e[k], out, out_pos)
-            out_pos = _copy_bytes(data, g_f10e[k], g_le[k], out, out_pos)
-            out[out_pos] = 10
-            out_pos += 1
+                seen_non_clip = True
+                trail = 0
+                if b == 77 or b == 61 or b == 88:  # M, =, X
+                    aligned += num
+                elif b == 73 or b == 68:  # I, D
+                    aligned += num
+                    if num > max_indel:
+                        max_indel = num
+            num = 0
+    return lead, trail, aligned, max_indel
+
+
+def _nb_write_uint(out, pos, val):
+    if val == 0:
+        out[pos] = 48
+        return pos + 1
+    tmp = _nb_np.empty(24, dtype=_nb_np.uint8)
+    n = 0
+    while val > 0:
+        tmp[n] = 48 + (val % 10)
+        val //= 10
+        n += 1
+    for i in range(n - 1, -1, -1):
+        out[pos] = tmp[i]
+        pos += 1
+    return pos
+
+
+def _nb_copy_bytes(data, s, e, out, pos):
+    for i in range(s, e):
+        out[pos] = data[i]
+        pos += 1
+    return pos
+
+
+def _nb_eval_and_emit(
+    data, out, out_pos, q_mode_drop, counts, grp_n,
+    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+):
+    needed = 0
+    r_mask = 0
+    for k in range(grp_n):
+        r_mask |= g_mask[k]
+        if (g_flag[k] & 0x900) == 0:
+            needed += (g_le[k] - g_f0e[k]) + 24
+    if r_mask != 0 and out_pos + needed > out.shape[0]:
+        return -1
+    counts[0] += 1
+    if r_mask == 0:
         return out_pos
-
-    @njit(cache=True)
-    def _filter_chunk_nb(
-        data, out, q_mode_drop, flush_last, counts,
-        g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-    ):
-        n = data.shape[0]
-        pos = 0
-        out_pos = 0
-        cur_qs = -1
-        cur_qe = -1
-        grp_n = 0
-        grp_cap = g_ls.shape[0]
-        fs = np.empty(12, dtype=np.int64)
-        fe = np.empty(12, dtype=np.int64)
-        while pos < n:
-            # Find end of line
-            nl = pos
-            while nl < n and data[nl] != 10:
-                nl += 1
-            if nl == n and not flush_last:
-                # Incomplete trailing line
-                return out_pos, (g_ls[0] if grp_n > 0 else pos)
-            le = nl
-            if le > pos and data[le - 1] == 13:
-                le -= 1
-            ls = pos
-            pos = nl + 1 if nl < n else n
-            if le == ls:
-                continue
-            if data[ls] == 64:  # '@' header line
-                if grp_n > 0:
-                    res = _eval_and_emit(
-                        data, out, out_pos, q_mode_drop, counts, grp_n,
-                        g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-                    )
-                    if res < 0:
-                        return -1, g_ls[0]
-                    out_pos = res
-                    grp_n = 0
-                    cur_qs = -1
-                if out_pos + (le - ls) + 1 > out.shape[0]:
-                    return -1, ls
-                out_pos = _copy_bytes(data, ls, le, out, out_pos)
-                out[out_pos] = 10
+    counts[1] += 1
+    pair_id = counts[1]
+    for bit in range(7):
+        if r_mask & (1 << bit):
+            counts[2 + bit] += 1
+    for k in range(grp_n):
+        if g_flag[k] & 0x900:
+            continue
+        out_pos = _nb_write_uint(out, out_pos, pair_id)
+        out_pos = _nb_copy_bytes(data, g_f0e[k], g_f10s[k], out, out_pos)
+        seq_s = g_f9s[k]
+        seq_e = g_f9e[k]
+        seq_len = seq_e - seq_s
+        if q_mode_drop and not (seq_len == 1 and data[seq_s] == 42):
+            for _ in range(seq_len):
+                out[out_pos] = 73  # 'I'
                 out_pos += 1
-                continue
+        else:
+            out_pos = _nb_copy_bytes(data, g_f10s[k], g_f10e[k], out, out_pos)
+        out_pos = _nb_copy_bytes(data, g_f10e[k], g_le[k], out, out_pos)
+        out[out_pos] = 10
+        out_pos += 1
+    return out_pos
 
-            # Parse first 11 tab-delimited fields
-            nf = 0
-            f0 = ls
-            i = ls
-            while i < le and nf < 11:
-                if data[i] == 9:
-                    fs[nf] = f0
-                    fe[nf] = i
-                    nf += 1
-                    f0 = i + 1
-                i += 1
-            if nf < 10:
-                continue
-            if nf == 10:
-                fs[10] = f0
-                fe[10] = le
-                opt_s = le
-            else:
-                opt_s = f0
 
-            qs = fs[0]
-            qe = _norm_qend(data, fs[0], fe[0])
-            if grp_n > 0 and not _bytes_eq(data, cur_qs, cur_qe, qs, qe):
-                res = _eval_and_emit(
+def _nb_filter_chunk(
+    data, out, q_mode_drop, flush_last, counts,
+    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+):
+    n = data.shape[0]
+    pos = 0
+    out_pos = 0
+    cur_qs = -1
+    cur_qe = -1
+    grp_n = 0
+    grp_cap = g_ls.shape[0]
+    fs = _nb_np.empty(12, dtype=_nb_np.int64)
+    fe = _nb_np.empty(12, dtype=_nb_np.int64)
+    while pos < n:
+        nl = pos
+        while nl < n and data[nl] != 10:
+            nl += 1
+        if nl == n and not flush_last:
+            return out_pos, (g_ls[0] if grp_n > 0 else pos)
+        le = nl
+        if le > pos and data[le - 1] == 13:
+            le -= 1
+        ls = pos
+        pos = nl + 1 if nl < n else n
+        if le == ls:
+            continue
+        if data[ls] == 64:
+            if grp_n > 0:
+                res = _nb_eval_and_emit(
                     data, out, out_pos, q_mode_drop, counts, grp_n,
                     g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
                 )
@@ -529,92 +471,420 @@ def _get_numba_filter():
                     return -1, g_ls[0]
                 out_pos = res
                 grp_n = 0
-            if grp_n >= grp_cap:
-                return -2, g_ls[0]
-            if grp_n == 0:
-                cur_qs = qs
-                cur_qe = qe
+                cur_qs = -1
+            if out_pos + (le - ls) + 1 > out.shape[0]:
+                return -1, ls
+            out_pos = _nb_copy_bytes(data, ls, le, out, out_pos)
+            out[out_pos] = 10
+            out_pos += 1
+            continue
 
-            flag = _parse_uint(data, fs[1], fe[1])
-            rmask = 0
-            if (flag & 0x4) or (flag & 0x8):
-                rmask |= 1  # unmapped
-            if flag & 0x800:
-                rmask |= 2  # supplementary
-            lead, trail, aligned, max_indel = _parse_cigar_nb(data, fs[5], fe[5])
-            max_clip = lead if lead >= trail else trail
-            if max_clip >= CLIP_BP:
-                rmask |= 4  # clipped
-            if max_indel >= MIN_INDEL_BP:
-                rmask |= 16  # indel
-            if (flag & 0x1) and (flag & 0xC) == 0 and (flag & 0x900) == 0:
-                tlen, _ = _parse_int_strict(data, fs[8], fe[8])
-                if tlen < 0:
-                    tlen = -tlen
-                rn_s = fs[6]
-                rn_e = fe[6]
-                rn_len = rn_e - rn_s
-                same_ref = (
-                    (rn_len == 1 and (data[rn_s] == 61 or data[rn_s] == 42))
-                    or _bytes_eq(data, rn_s, rn_e, fs[2], fe[2])
-                )
-                if (flag & 0x2) == 0 or (not same_ref) or tlen > MAX_TLEN:
-                    rmask |= 8  # discordant
-            mapq, ok_mq = _parse_int_strict(data, fs[4], fe[4])
-            if not ok_mq:
-                mapq = 0
-            if mapq == 0 and max_clip >= LOW_MAPQ_CLIP_BP:
-                rmask |= 64  # low_mapq_clip
+        nf = 0
+        f0 = ls
+        i = ls
+        while i < le and nf < 11:
+            if data[i] == 9:
+                fs[nf] = f0
+                fe[nf] = i
+                nf += 1
+                f0 = i + 1
+            i += 1
+        if nf < 10:
+            continue
+        if nf == 10:
+            fs[10] = f0
+            fe[10] = le
+            opt_s = le
+        else:
+            opt_s = f0
 
-            # Optional tags: SA:Z: and first NM:i:
-            seen_nm = False
-            ts = opt_s
-            while ts < le:
-                if data[ts] == 9:
-                    ts += 1
-                te = ts
-                while te < le and data[te] != 9:
-                    te += 1
-                tlen_b = te - ts
-                if tlen_b >= 5:
-                    b0 = data[ts]
-                    b1 = data[ts + 1]
-                    b2 = data[ts + 2]
-                    b3 = data[ts + 3]
-                    b4 = data[ts + 4]
-                    if b0 == 83 and b1 == 65 and b2 == 58 and b3 == 90 and b4 == 58:  # SA:Z:
-                        rmask |= 2
-                    elif (not seen_nm) and aligned > 0 and b0 == 78 and b1 == 77 and b2 == 58 and b3 == 105 and b4 == 58:  # NM:i:
-                        nm, ok_nm = _parse_int_strict(data, ts + 5, te)
-                        if ok_nm and nm / aligned > MAX_NM_RATE:
-                            rmask |= 32  # high_nm
-                        seen_nm = True
-                ts = te
+        qs = fs[0]
+        qe = _nb_norm_qend(data, fs[0], fe[0])
+        if grp_n > 0 and not _nb_bytes_eq(data, cur_qs, cur_qe, qs, qe):
+            res = _nb_eval_and_emit(
+                data, out, out_pos, q_mode_drop, counts, grp_n,
+                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+            )
+            if res < 0:
+                return -1, g_ls[0]
+            out_pos = res
+            grp_n = 0
+        if grp_n >= grp_cap:
+            return -2, g_ls[0]
+        if grp_n == 0:
+            cur_qs = qs
+            cur_qe = qe
 
-            g_ls[grp_n] = ls
-            g_le[grp_n] = le
-            g_f0e[grp_n] = fe[0]
-            g_f9s[grp_n] = fs[9]
-            g_f9e[grp_n] = fe[9]
-            g_f10s[grp_n] = fs[10]
-            g_f10e[grp_n] = fe[10]
-            g_flag[grp_n] = flag
-            g_mask[grp_n] = rmask
-            grp_n += 1
+        flag = _nb_parse_uint(data, fs[1], fe[1])
+        rmask = 0
+        if (flag & 0x4) or (flag & 0x8):
+            rmask |= 1
+        if flag & 0x800:
+            rmask |= 2
+        lead, trail, aligned, max_indel = _nb_parse_cigar(data, fs[5], fe[5])
+        max_clip = lead if lead >= trail else trail
+        if max_clip >= CLIP_BP:
+            rmask |= 4
+        if max_indel >= MIN_INDEL_BP:
+            rmask |= 16
+        if (flag & 0x1) and (flag & 0xC) == 0 and (flag & 0x900) == 0:
+            tlen, _ = _nb_parse_int_strict(data, fs[8], fe[8])
+            if tlen < 0:
+                tlen = -tlen
+            rn_s = fs[6]
+            rn_e = fe[6]
+            rn_len = rn_e - rn_s
+            same_ref = (
+                (rn_len == 1 and (data[rn_s] == 61 or data[rn_s] == 42))
+                or _nb_bytes_eq(data, rn_s, rn_e, fs[2], fe[2])
+            )
+            if (flag & 0x2) == 0 or (not same_ref) or tlen > MAX_TLEN:
+                rmask |= 8
+        mapq, ok_mq = _nb_parse_int_strict(data, fs[4], fe[4])
+        if not ok_mq:
+            mapq = 0
+        if mapq == 0 and max_clip >= LOW_MAPQ_CLIP_BP:
+            rmask |= 64
 
-        if grp_n > 0:
-            if flush_last:
-                res = _eval_and_emit(
+        seen_nm = False
+        ts = opt_s
+        while ts < le:
+            if data[ts] == 9:
+                ts += 1
+            te = ts
+            while te < le and data[te] != 9:
+                te += 1
+            tlen_b = te - ts
+            if tlen_b >= 5:
+                b0 = data[ts]
+                b1 = data[ts + 1]
+                b2 = data[ts + 2]
+                b3 = data[ts + 3]
+                b4 = data[ts + 4]
+                if b0 == 83 and b1 == 65 and b2 == 58 and b3 == 90 and b4 == 58:
+                    rmask |= 2
+                elif (not seen_nm) and aligned > 0 and b0 == 78 and b1 == 77 and b2 == 58 and b3 == 105 and b4 == 58:
+                    nm, ok_nm = _nb_parse_int_strict(data, ts + 5, te)
+                    if ok_nm and nm / aligned > MAX_NM_RATE:
+                        rmask |= 32
+                    seen_nm = True
+            ts = te
+
+        g_ls[grp_n] = ls
+        g_le[grp_n] = le
+        g_f0e[grp_n] = fe[0]
+        g_f9s[grp_n] = fs[9]
+        g_f9e[grp_n] = fe[9]
+        g_f10s[grp_n] = fs[10]
+        g_f10e[grp_n] = fe[10]
+        g_flag[grp_n] = flag
+        g_mask[grp_n] = rmask
+        grp_n += 1
+
+    if grp_n > 0:
+        if flush_last:
+            res = _nb_eval_and_emit(
+                data, out, out_pos, q_mode_drop, counts, grp_n,
+                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+            )
+            if res < 0:
+                return -1, g_ls[0]
+            return res, n
+        return out_pos, g_ls[0]
+    return out_pos, n
+
+
+def _nb_eval_and_emit_depth(
+    data, out, out_pos, q_mode_drop, counts, grp_n,
+    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+    g_ci, g_bi, g_slen, depth_offs, depth_lens, depth_buf, rl_acc,
+):
+    needed = 0
+    r_mask = 0
+    for k in range(grp_n):
+        r_mask |= g_mask[k]
+        if (g_flag[k] & 0x900) == 0:
+            needed += (g_le[k] - g_f0e[k]) + 24
+    if r_mask != 0 and out_pos + needed > out.shape[0]:
+        return -1
+    for k in range(grp_n):
+        ci = g_ci[k]
+        if ci >= 0:
+            bi = g_bi[k]
+            if 0 <= bi < depth_lens[ci]:
+                idx = depth_offs[ci] + bi
+                if depth_buf[idx] < 65535:
+                    depth_buf[idx] += 1
+            slen = g_slen[k]
+            if slen > 0:
+                rl_acc[0] += slen
+                rl_acc[1] += 1
+    counts[0] += 1
+    if r_mask == 0:
+        return out_pos
+    counts[1] += 1
+    pair_id = counts[1]
+    for bit in range(7):
+        if r_mask & (1 << bit):
+            counts[2 + bit] += 1
+    for k in range(grp_n):
+        if g_flag[k] & 0x900:
+            continue
+        out_pos = _nb_write_uint(out, out_pos, pair_id)
+        out_pos = _nb_copy_bytes(data, g_f0e[k], g_f10s[k], out, out_pos)
+        seq_s = g_f9s[k]
+        seq_e = g_f9e[k]
+        seq_len = seq_e - seq_s
+        if q_mode_drop and not (seq_len == 1 and data[seq_s] == 42):
+            for _ in range(seq_len):
+                out[out_pos] = 73  # 'I'
+                out_pos += 1
+        else:
+            out_pos = _nb_copy_bytes(data, g_f10s[k], g_f10e[k], out, out_pos)
+        out_pos = _nb_copy_bytes(data, g_f10e[k], g_le[k], out, out_pos)
+        out[out_pos] = 10
+        out_pos += 1
+    return out_pos
+
+
+def _nb_filter_chunk_depth(
+    data, start_pos, out, q_mode_drop, flush_last, counts,
+    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+    g_ci, g_bi, g_slen,
+    flat_names, name_offs, name_lens, depth_offs, depth_lens, depth_buf, rl_acc, bin_bp_,
+):
+    n = data.shape[0]
+    n_chr = name_lens.shape[0]
+    pos = start_pos
+    out_pos = 0
+    cur_qs = -1
+    cur_qe = -1
+    grp_n = 0
+    grp_cap = g_ls.shape[0]
+    last_ci = -1
+    fs = _nb_np.empty(12, dtype=_nb_np.int64)
+    fe = _nb_np.empty(12, dtype=_nb_np.int64)
+    while pos < n:
+        nl = pos
+        while nl < n and data[nl] != 10:
+            nl += 1
+        if nl == n and not flush_last:
+            return 0, out_pos, (g_ls[0] if grp_n > 0 else pos)
+        le = nl
+        if le > pos and data[le - 1] == 13:
+            le -= 1
+        ls = pos
+        pos = nl + 1 if nl < n else n
+        if le == ls:
+            continue
+        if data[ls] == 64:
+            if grp_n > 0:
+                res = _nb_eval_and_emit_depth(
                     data, out, out_pos, q_mode_drop, counts, grp_n,
                     g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+                    g_ci, g_bi, g_slen, depth_offs, depth_lens, depth_buf, rl_acc,
                 )
                 if res < 0:
-                    return -1, g_ls[0]
-                return res, n
-            return out_pos, g_ls[0]
-        return out_pos, n
+                    return -1, out_pos, g_ls[0]
+                out_pos = res
+                grp_n = 0
+                cur_qs = -1
+            if out_pos + (le - ls) + 1 > out.shape[0]:
+                return -1, out_pos, ls
+            out_pos = _nb_copy_bytes(data, ls, le, out, out_pos)
+            out[out_pos] = 10
+            out_pos += 1
+            continue
 
-    _NUMBA_FILTER = (np, _filter_chunk_nb)
+        nf = 0
+        f0 = ls
+        i = ls
+        while i < le and nf < 11:
+            if data[i] == 9:
+                fs[nf] = f0
+                fe[nf] = i
+                nf += 1
+                f0 = i + 1
+            i += 1
+        if nf < 10:
+            continue
+        if nf == 10:
+            fs[10] = f0
+            fe[10] = le
+            opt_s = le
+        else:
+            opt_s = f0
+
+        qs = fs[0]
+        qe = _nb_norm_qend(data, fs[0], fe[0])
+        if grp_n > 0 and not _nb_bytes_eq(data, cur_qs, cur_qe, qs, qe):
+            res = _nb_eval_and_emit_depth(
+                data, out, out_pos, q_mode_drop, counts, grp_n,
+                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+                g_ci, g_bi, g_slen, depth_offs, depth_lens, depth_buf, rl_acc,
+            )
+            if res < 0:
+                return -1, out_pos, g_ls[0]
+            out_pos = res
+            grp_n = 0
+        if grp_n >= grp_cap:
+            return -2, out_pos, g_ls[0]
+        if grp_n == 0:
+            cur_qs = qs
+            cur_qe = qe
+
+        flag = _nb_parse_uint(data, fs[1], fe[1])
+        rmask = 0
+        if (flag & 0x4) or (flag & 0x8):
+            rmask |= 1
+        if flag & 0x800:
+            rmask |= 2
+        lead, trail, aligned, max_indel = _nb_parse_cigar(data, fs[5], fe[5])
+        max_clip = lead if lead >= trail else trail
+        if max_clip >= CLIP_BP:
+            rmask |= 4
+        if max_indel >= MIN_INDEL_BP:
+            rmask |= 16
+        if (flag & 0x1) and (flag & 0xC) == 0 and (flag & 0x900) == 0:
+            tlen, _ = _nb_parse_int_strict(data, fs[8], fe[8])
+            if tlen < 0:
+                tlen = -tlen
+            rn_s = fs[6]
+            rn_e = fe[6]
+            rn_len = rn_e - rn_s
+            same_ref = (
+                (rn_len == 1 and (data[rn_s] == 61 or data[rn_s] == 42))
+                or _nb_bytes_eq(data, rn_s, rn_e, fs[2], fe[2])
+            )
+            if (flag & 0x2) == 0 or (not same_ref) or tlen > MAX_TLEN:
+                rmask |= 8
+        mapq, ok_mq = _nb_parse_int_strict(data, fs[4], fe[4])
+        if not ok_mq:
+            mapq = 0
+        if mapq == 0 and max_clip >= LOW_MAPQ_CLIP_BP:
+            rmask |= 64
+
+        ci = -1
+        bi = -1
+        slen_d = 0
+        if n_chr > 0 and (flag & 0xD04) == 0 and mapq >= 20:
+            rlen = fe[2] - fs[2]
+            if last_ci >= 0 and name_lens[last_ci] == rlen:
+                ok = True
+                off = name_offs[last_ci]
+                for k in range(rlen):
+                    if flat_names[off + k] != data[fs[2] + k]:
+                        ok = False
+                        break
+                if ok:
+                    ci = last_ci
+            if ci < 0:
+                for c in range(n_chr):
+                    if name_lens[c] == rlen:
+                        ok = True
+                        off = name_offs[c]
+                        for k in range(rlen):
+                            if flat_names[off + k] != data[fs[2] + k]:
+                                ok = False
+                                break
+                        if ok:
+                            ci = c
+                            last_ci = c
+                            break
+            if ci >= 0:
+                rpos = _nb_parse_uint(data, fs[3], fe[3])
+                bi = (rpos - 1) // bin_bp_
+                sl = fe[9] - fs[9]
+                if sl > 0 and not (sl == 1 and data[fs[9]] == 42):
+                    slen_d = sl
+
+        seen_nm = False
+        ts = opt_s
+        while ts < le:
+            if data[ts] == 9:
+                ts += 1
+            te = ts
+            while te < le and data[te] != 9:
+                te += 1
+            tlen_b = te - ts
+            if tlen_b >= 5:
+                b0 = data[ts]
+                b1 = data[ts + 1]
+                b2 = data[ts + 2]
+                b3 = data[ts + 3]
+                b4 = data[ts + 4]
+                if b0 == 83 and b1 == 65 and b2 == 58 and b3 == 90 and b4 == 58:
+                    rmask |= 2
+                elif (not seen_nm) and aligned > 0 and b0 == 78 and b1 == 77 and b2 == 58 and b3 == 105 and b4 == 58:
+                    nm, ok_nm = _nb_parse_int_strict(data, ts + 5, te)
+                    if ok_nm and nm / aligned > MAX_NM_RATE:
+                        rmask |= 32
+                    seen_nm = True
+            ts = te
+
+        g_ls[grp_n] = ls
+        g_le[grp_n] = le
+        g_f0e[grp_n] = fe[0]
+        g_f9s[grp_n] = fs[9]
+        g_f9e[grp_n] = fe[9]
+        g_f10s[grp_n] = fs[10]
+        g_f10e[grp_n] = fe[10]
+        g_flag[grp_n] = flag
+        g_mask[grp_n] = rmask
+        g_ci[grp_n] = ci
+        g_bi[grp_n] = bi
+        g_slen[grp_n] = slen_d
+        grp_n += 1
+
+    if grp_n > 0:
+        if flush_last:
+            res = _nb_eval_and_emit_depth(
+                data, out, out_pos, q_mode_drop, counts, grp_n,
+                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+                g_ci, g_bi, g_slen, depth_offs, depth_lens, depth_buf, rl_acc,
+            )
+            if res < 0:
+                return -1, out_pos, g_ls[0]
+            return 0, res, n
+        return 0, out_pos, g_ls[0]
+    return 0, out_pos, n
+
+
+def _get_numba_filter():
+    """Lazily compile the cached module-level Numba raw-byte Profile B SAM filters, or return None if unavailable."""
+    global _NUMBA_FILTER, _NUMBA_AVAILABLE, _nb_np
+    global _nb_norm_qend, _nb_bytes_eq, _nb_parse_uint, _nb_parse_int_strict
+    global _nb_parse_cigar, _nb_write_uint, _nb_copy_bytes
+    global _nb_eval_and_emit, _nb_filter_chunk, _nb_eval_and_emit_depth, _nb_filter_chunk_depth
+    if _NUMBA_AVAILABLE is False:
+        return None
+    if _NUMBA_FILTER is not None:
+        return _NUMBA_FILTER
+    try:
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+        if not os.access(Path(__file__).resolve().parent, os.W_OK):
+            import tempfile
+            os.environ.setdefault("NUMBA_CACHE_DIR", str(Path(tempfile.gettempdir()) / "wallaby_numba_cache"))
+        import numpy as np
+        from numba import njit
+    except Exception:
+        _NUMBA_AVAILABLE = False
+        return None
+
+    _nb_np = np
+    _nb_norm_qend = njit(cache=True)(_nb_norm_qend)
+    _nb_bytes_eq = njit(cache=True)(_nb_bytes_eq)
+    _nb_parse_uint = njit(cache=True)(_nb_parse_uint)
+    _nb_parse_int_strict = njit(cache=True)(_nb_parse_int_strict)
+    _nb_parse_cigar = njit(cache=True)(_nb_parse_cigar)
+    _nb_write_uint = njit(cache=True)(_nb_write_uint)
+    _nb_copy_bytes = njit(cache=True)(_nb_copy_bytes)
+    _nb_eval_and_emit = njit(cache=True)(_nb_eval_and_emit)
+    _nb_filter_chunk = njit(cache=True)(_nb_filter_chunk)
+    _nb_eval_and_emit_depth = njit(cache=True)(_nb_eval_and_emit_depth)
+    _nb_filter_chunk_depth = njit(cache=True)(_nb_filter_chunk_depth)
+
+    _NUMBA_FILTER = (np, _nb_filter_chunk, _nb_filter_chunk_depth)
     _NUMBA_AVAILABLE = True
     return _NUMBA_FILTER
 
@@ -633,10 +903,7 @@ def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20, de
             depth_out=depth_out,
             bin_bp=bin_bp,
         )
-    np, _filter_chunk_nb = compiled
-    # Fast depth tracking: when depth_out requested on large WGS, keep header ref lengths & sample counts via Python stream only if needed?
-    # Better: tap primary alignments in a lightweight pass over `out_buf`? No, concordant reads are dropped!
-    # So use filter_sam_stream? Too slow for 300M pairs! Instead parse primary alignments with a tiny Numba helper below when depth_out is set.
+    np, _filter_chunk_nb, _ = compiled
     if depth_out:
         return _filter_sam_binary_with_depth(in_buf, out_buf, q_mode=q_mode, chunk_bytes=chunk_bytes, depth_out=depth_out, bin_bp=bin_bp)
     q_mode_drop = q_mode == "drop"
@@ -713,11 +980,8 @@ def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20, de
 
 
 def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20, depth_out=None, bin_bp=1024):
-    """Runs the Numba Profile B filter while recording 1-kb primary-alignment counts into `depth_out`."""
-    import numpy as np
-    from numba import njit
-    compiled = _get_numba_filter()
-    np, _filter_chunk_nb = compiled
+    """Runs the fused single-pass cached Numba Profile B filter + 1-kb primary-alignment depth tracker."""
+    np, _, _filter_chunk_depth_nb = _get_numba_filter()
     q_mode_drop = q_mode == "drop"
     counts = np.zeros(9, dtype=np.int64)
     grp_cap = 1024
@@ -730,99 +994,10 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
     g_f10e = np.empty(grp_cap, dtype=np.int64)
     g_flag = np.empty(grp_cap, dtype=np.int64)
     g_mask = np.empty(grp_cap, dtype=np.int64)
+    g_ci = np.empty(grp_cap, dtype=np.int64)
+    g_bi = np.empty(grp_cap, dtype=np.int64)
+    g_slen = np.empty(grp_cap, dtype=np.int64)
     out_arr = np.empty(max(chunk_bytes * 2 + 65536, 1 << 20), dtype=np.uint8)
-
-    @njit(cache=False)
-    def _count_depth_nb(data, end_pos, flat_names, name_offs, name_lens, depth_offs, depth_lens, depth_buf, rl_acc, bin_bp_):
-        # Map bytes of RNAME -> chrom index linearly over ~25 main chroms (super fast, zero allocations)
-        n_chr = name_lens.shape[0]
-        pos = 0
-        last_ci = -1
-        while pos < end_pos:
-            nl = pos
-            while nl < end_pos and data[nl] != 10:
-                nl += 1
-            if data[pos] == 64 or nl == pos:
-                pos = nl + 1
-                continue
-            # Scan tabs 0..9
-            nf = 0
-            f0 = pos
-            f1s = f1e = f2s = f2e = f3s = f3e = f4s = f4e = f9s = f9e = 0
-            i = pos
-            while i < nl and nf < 10:
-                if data[i] == 9:
-                    if nf == 1:
-                        f1s, f1e = f0, i
-                    elif nf == 2:
-                        f2s, f2e = f0, i
-                    elif nf == 3:
-                        f3s, f3e = f0, i
-                    elif nf == 4:
-                        f4s, f4e = f0, i
-                    elif nf == 9:
-                        f9s, f9e = f0, i
-                    nf += 1
-                    f0 = i + 1
-                i += 1
-            pos = nl + 1
-            if nf < 10:
-                continue
-            # flag
-            fl = 0
-            for j in range(f1s, f1e):
-                b = data[j]
-                if 48 <= b <= 57:
-                    fl = fl * 10 + (b - 48)
-            if fl & 0xD04:  # unmapped, dup, secondary, supplementary
-                continue
-            mq = 0
-            for j in range(f4s, f4e):
-                b = data[j]
-                if 48 <= b <= 57:
-                    mq = mq * 10 + (b - 48)
-            if mq < 20:
-                continue
-            rlen = f2e - f2s
-            ci = -1
-            if last_ci >= 0 and name_lens[last_ci] == rlen:
-                ok = True
-                off = name_offs[last_ci]
-                for k in range(rlen):
-                    if flat_names[off + k] != data[f2s + k]:
-                        ok = False
-                        break
-                if ok:
-                    ci = last_ci
-            if ci < 0:
-                for c in range(n_chr):
-                    if name_lens[c] == rlen:
-                        ok = True
-                        off = name_offs[c]
-                        for k in range(rlen):
-                            if flat_names[off + k] != data[f2s + k]:
-                                ok = False
-                                break
-                        if ok:
-                            ci = c
-                            last_ci = c
-                            break
-            if ci < 0:
-                continue
-            rpos = 0
-            for j in range(f3s, f3e):
-                b = data[j]
-                if 48 <= b <= 57:
-                    rpos = rpos * 10 + (b - 48)
-            bi = (rpos - 1) // bin_bp_
-            if 0 <= bi < depth_lens[ci]:
-                idx = depth_offs[ci] + bi
-                if depth_buf[idx] < 65535:
-                    depth_buf[idx] += 1
-                slen = f9e - f9s
-                if slen > 1:
-                    rl_acc[0] += slen
-                    rl_acc[1] += 1
 
     depth_init = False
     chrom_names = []
@@ -834,6 +1009,7 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
     depth_buf = np.empty(0, dtype=np.uint16)
     rl_acc = np.zeros(2, dtype=np.int64)
     hdr_chroms = []
+    seen_chroms = set()
 
     carry = b""
     eof = False
@@ -844,55 +1020,47 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
         data_bytes = carry + chunk if carry else chunk
         if not data_bytes:
             break
-        data = np.frombuffer(bytearray(data_bytes), dtype=np.uint8)
-        need_out = data.shape[0] * 2 + 65536
-        if out_arr.shape[0] < need_out:
-            out_arr = np.empty(need_out, dtype=np.uint8)
-        while True:
-            saved_counts = counts.copy()
-            out_pos, next_start = _filter_chunk_nb(
-                data, out_arr, q_mode_drop, eof, counts,
-                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-            )
-            if out_pos == -1:
-                counts[:] = saved_counts
-                out_arr = np.empty(out_arr.shape[0] * 2, dtype=np.uint8)
-                continue
-            if out_pos == -2:
-                counts[:] = saved_counts
-                grp_cap *= 2
-                g_ls = np.empty(grp_cap, dtype=np.int64)
-                g_le = np.empty(grp_cap, dtype=np.int64)
-                g_f0e = np.empty(grp_cap, dtype=np.int64)
-                g_f9s = np.empty(grp_cap, dtype=np.int64)
-                g_f9e = np.empty(grp_cap, dtype=np.int64)
-                g_f10s = np.empty(grp_cap, dtype=np.int64)
-                g_f10e = np.empty(grp_cap, dtype=np.int64)
-                g_flag = np.empty(grp_cap, dtype=np.int64)
-                g_mask = np.empty(grp_cap, dtype=np.int64)
-                continue
-            break
+        start_off = 0
         if not depth_init:
-            # Parse @SQ header lines from leading bytes of data_bytes[:next_start]
-            saw_body = counts[0] > 0
-            for hline in data_bytes[:next_start].splitlines():
-                if not hline.startswith(b"@SQ\t"):
-                    if hline and not hline.startswith(b"@"):
-                        saw_body = True
+            n_b = len(data_bytes)
+            pos_b = 0
+            while pos_b < n_b:
+                nl = data_bytes.find(b"\n", pos_b)
+                if nl < 0:
+                    if not eof:
                         break
+                    nl = n_b
+                le = nl - 1 if nl > pos_b and data_bytes[nl - 1] == 13 else nl
+                if le == pos_b:
+                    pos_b = nl + 1 if nl < n_b else n_b
                     continue
-                sn = ln = None
-                for tok in hline.split(b"\t")[1:]:
-                    if tok.startswith(b"SN:"):
-                        sn = tok[3:].decode("ascii", errors="ignore")
-                    elif tok.startswith(b"LN:"):
-                        try:
-                            ln = int(tok[3:])
-                        except ValueError:
-                            ln = None
-                if sn and ln and ln > 0 and re.fullmatch(r"(?:chr)?(?:\d{1,2}|X|Y|M|MT)", sn):
-                    hdr_chroms.append((sn, (ln + bin_bp - 1) // bin_bp))
-            if hdr_chroms and (eof or saw_body):
+                if data_bytes[pos_b] != 64:
+                    depth_init = True
+                    break
+                hline = data_bytes[pos_b:le]
+                if hline.startswith(b"@SQ\t"):
+                    sn = ln = None
+                    for tok in hline.split(b"\t")[1:]:
+                        if tok.startswith(b"SN:"):
+                            sn = tok[3:].decode("ascii", errors="ignore")
+                        elif tok.startswith(b"LN:"):
+                            try:
+                                ln = int(tok[3:])
+                            except ValueError:
+                                ln = None
+                    if sn and ln and ln > 0 and re.fullmatch(r"(?:chr)?(?:\d{1,2}|X|Y|M|MT)", sn):
+                        if sn not in seen_chroms:
+                            seen_chroms.add(sn)
+                            hdr_chroms.append((sn, (ln + bin_bp - 1) // bin_bp))
+                out_buf.write(hline)
+                out_buf.write(b"\n")
+                pos_b = nl + 1 if nl < n_b else n_b
+            start_off = pos_b
+            if not depth_init and not eof:
+                carry = data_bytes[start_off:]
+                continue
+            depth_init = True
+            if hdr_chroms:
                 chrom_names = [c for c, _ in hdr_chroms]
                 nb_list = [nb for _, nb in hdr_chroms]
                 raw_names = [c.encode("ascii") for c in chrom_names]
@@ -910,11 +1078,45 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
                 depth_offs = np.array(doffs, dtype=np.int64)
                 depth_lens = np.array(nb_list, dtype=np.int64)
                 depth_buf = np.zeros(dcur, dtype=np.uint16)
-                depth_init = True
-        if depth_init and next_start > 0:
-            _count_depth_nb(data, next_start, flat_names, name_offs, name_lens, depth_offs, depth_lens, depth_buf, rl_acc, bin_bp)
-        if out_pos > 0:
-            out_buf.write(memoryview(out_arr)[:out_pos])
+            if start_off >= n_b:
+                carry = b""
+                continue
+
+        data = np.frombuffer(bytearray(data_bytes), dtype=np.uint8)
+        need_out = (data.shape[0] - start_off) * 2 + 65536
+        if out_arr.shape[0] < need_out:
+            out_arr = np.empty(need_out, dtype=np.uint8)
+        cur_start = start_off
+        while True:
+            status, out_pos, next_start = _filter_chunk_depth_nb(
+                data, cur_start, out_arr, q_mode_drop, eof, counts,
+                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
+                g_ci, g_bi, g_slen,
+                flat_names, name_offs, name_lens, depth_offs, depth_lens, depth_buf, rl_acc, bin_bp,
+            )
+            if out_pos > 0:
+                out_buf.write(memoryview(out_arr)[:out_pos])
+            if status == -1:
+                out_arr = np.empty(out_arr.shape[0] * 2, dtype=np.uint8)
+                cur_start = next_start
+                continue
+            if status == -2:
+                grp_cap *= 2
+                g_ls = np.empty(grp_cap, dtype=np.int64)
+                g_le = np.empty(grp_cap, dtype=np.int64)
+                g_f0e = np.empty(grp_cap, dtype=np.int64)
+                g_f9s = np.empty(grp_cap, dtype=np.int64)
+                g_f9e = np.empty(grp_cap, dtype=np.int64)
+                g_f10s = np.empty(grp_cap, dtype=np.int64)
+                g_f10e = np.empty(grp_cap, dtype=np.int64)
+                g_flag = np.empty(grp_cap, dtype=np.int64)
+                g_mask = np.empty(grp_cap, dtype=np.int64)
+                g_ci = np.empty(grp_cap, dtype=np.int64)
+                g_bi = np.empty(grp_cap, dtype=np.int64)
+                g_slen = np.empty(grp_cap, dtype=np.int64)
+                cur_start = next_start
+                continue
+            break
         carry = data_bytes[next_start:] if next_start < len(data_bytes) else b""
 
     total = int(counts[0])
@@ -1261,9 +1463,13 @@ async def archive_sample(
                 pass
 
     try:
-        arch_least = min(max(6, settings.threads // 2), settings.threads)
-        arch_most = max(arch_least, min(30, settings.threads))
         low_mem = budget.memory_gb <= 24
+        arch_least = min(max(6, settings.threads // 2), settings.threads)
+        arch_most = (
+            max(arch_least, min(24, settings.threads - 6))
+            if (not low_mem and settings.threads >= 16)
+            else max(arch_least, min(30, settings.threads))
+        )
         arch_mem = budget.memory_gb if budget.memory_gb <= 20 else min(16, budget.memory_gb)
         async with budget.reserve(
             "archive", name, least=arch_least, most=arch_most, memory_gb=arch_mem

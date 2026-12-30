@@ -181,7 +181,10 @@ def test_control_pause_resume_stop_restart_and_safety(tmp_path):
     assert "-ArchiveMount D:\\wallaby_archive" in flat
     assert "-OutRoot outputs\\lgt_ageing" in flat
     assert "datasets\\addons\\lgt_longread_phase1.toml" in flat
+    assert "-Threads 10" in flat
     assert "-DayMbps 50" in flat
+    assert wc.STOPPABLE_CONTAINER_RE.match("wallaby-longread-scan")
+    assert wc.STOPPABLE_CONTAINER_RE.match("wallaby-longread-dl")
 
 
 def test_bandwidth_toggle_immediate_day_and_night(tmp_path):

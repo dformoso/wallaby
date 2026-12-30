@@ -506,7 +506,7 @@ def maybe_gpu_gate(donor):
 def scanned(path, texts, donor, totals, quality, gpu=None, gpu_lock=None):
     """The reads of one file, as (array, where each read starts, which ones hit, how each begins, how many) per block of text."""
     left = np.empty(0, dtype=np.uint8)
-    scan_with = (donor.k, donor.sieve, donor.mask, donor.place, donor.table, donor.shift)
+    scan_with = None if gpu is not None else (donor.k, donor.sieve, donor.mask, donor.place, donor.table, donor.shift)
     for text, size, last in with_last(texts):
         at = HEAD - len(left)
         text[at:HEAD] = left
@@ -574,6 +574,10 @@ def gate(mates, donor_fasta, out, k=15, threads=2):
     """
     began, donor = time.monotonic(), Donor(donor_fasta, k)
     gpu, gpu_lock = maybe_gpu_gate(donor)
+    if gpu is not None:
+        donor.sieve = None
+        donor.table = None
+        donor.kmers = np.empty(0, dtype=np.uint64)
     totals, quality = np.zeros((2, 5), dtype=np.int64), np.zeros((2, 2, CYCLES), dtype=np.int64)
     streams, spares = [], [queue.SimpleQueue(), queue.SimpleQueue()]
     for number, path in enumerate(mates):
@@ -618,7 +622,7 @@ def summary(pairs, passed, totals, quality, molecules, donor, seconds, gpu=False
         "gc": round(gc / max(1, sampled), 5), "q30": round(good / max(1, sampled), 5),
         "quality": [[round(total / count - 33, 2) for total, count in zip(*mate.tolist()) if count] for mate in quality],
         "duplication": round(1 - len(distinct(molecules)) / len(molecules), 5) if len(molecules) else 0.0,
-        "sampled_one_in": SAMPLE, "k": donor.k, "donor_kmers": getattr(donor, "n_kmers", len(getattr(donor, "kmers", ()))),
+        "sampled_one_in": SAMPLE, "k": donor.k, "donor_kmers": donor.n_kmers if hasattr(donor, "n_kmers") else len(getattr(donor, "kmers", None) or ()),
         "expected_by_chance": round(donor.by_chance([round(each) for each in lengths]), 6),
         "seconds": round(seconds, 2), "cpu_seconds": round(used.ru_utime + used.ru_stime, 2),
         "gpu": gpu,
