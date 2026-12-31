@@ -337,34 +337,28 @@ function paintStatus(status) {
   } else if (cohort) {
     cohort.hidden = true;
   }
-  const stagePri = { evidence: 0, aligning: 1, archiving: 2, scanning: 3, reading: 4 };
   const items = [];
   if (failed > 0 && failed <= 3) {
     for (const [name, each] of failedEntries) {
-      items.push({ key: `f:${name}`, stage: "failed", ind: false, fillPct: 100, href: sampleHref(name), label: "! failed", tip: liveJobTipLines(name, `Failed${each.message ? ` — ${each.message}` : ""}`).join("\n") });
+      items.push({ key: `f:${name}`, stage: "failed", col: stageColor("failed"), ind: false, fillPct: 100, href: sampleHref(name), label: stagePill("failed", 0, false), tip: liveJobTipLines(name, `Failed${each.message ? ` — ${each.message}` : ""}`).join("\n") });
     }
   } else if (failed > 3) {
     const names = failedEntries.map(([name]) => name);
-    items.push({ key: "f:many", stage: "failed", ind: false, fillPct: 100, href: "#/samples", label: `! ${number(failed)} failed`, tip: `Failed (${number(failed)}): ${names.slice(0, 8).join(", ")}${failed > 8 ? ` …+${failed - 8}` : ""}` });
+    items.push({ key: "f:many", stage: "failed", col: stageColor("failed"), ind: false, fillPct: 100, href: "#/samples", label: `! ${number(failed)} failed`, tip: `Failed (${number(failed)}): ${names.slice(0, 8).join(", ")}${failed > 8 ? ` …+${failed - 8}` : ""}` });
   }
   const sortedWork = [...workingEntries].sort(([an, ae], [bn, be]) => {
-    const pa = stagePri[ae.stage] ?? 9, pb = stagePri[be.stage] ?? 9;
+    const pa = stagePri(ae.stage), pb = stagePri(be.stage);
     if (pa !== pb) return pa - pb;
     const qa = pctOf(ae) ?? -1, qb = pctOf(be) ?? -1;
     return (qb - qa) || an.localeCompare(bn);
   });
   for (const [name, each] of sortedWork) {
     const p = pctOf(each), hasPct = p != null, pct = hasPct ? p : 0;
-    const label = each.stage === "reading" ? `↓ ${Math.round(pct)}%`
-      : each.stage === "scanning" ? (hasPct ? `scan ${Math.round(pct)}%` : "scanning")
-        : each.stage === "archiving" ? (hasPct ? `archive ${Math.round(pct)}%` : "archiving")
-          : each.stage === "aligning" ? "aligning"
-            : each.stage === "evidence" ? "calling"
-              : stageWord(each.stage);
+    const label = stagePill(each.stage, pct, hasPct);
     const ind = !hasPct && each.stage !== "reading";
     const fillPct = hasPct ? pct : (each.stage === "reading" ? 0 : 100);
     const stLine = `${upper(stageWord(each.stage))}${hasPct ? ` ${Math.round(pct)}%` : ""}${each.note ? ` (${each.note})` : ""}`;
-    items.push({ key: `w:${name}`, stage: each.stage, ind, fillPct, href: sampleHref(name), label, tip: liveJobTipLines(name, stLine).join("\n") });
+    items.push({ key: `w:${name}`, stage: each.stage, col: stageColor(each.stage), ind, fillPct, href: sampleHref(name), label, tip: liveJobTipLines(name, stLine).join("\n") });
   }
   bar.hidden = items.length === 0;
   const sig = items.map(it => it.key).join("|");
@@ -379,9 +373,11 @@ function paintStatus(status) {
   items.forEach((it, idx) => {
     const el = bar.children[idx];
     if (!el) return;
-    const c = `live-job st-${it.stage}${it.ind ? " ind" : ""}`, w = `${it.fillPct.toFixed(1)}%`, k = `${c}|${it.href}|${w}|${it.label}|${it.tip}`;
+    const c = `live-job st-${it.stage}${it.ind ? " ind" : ""}`, w = `${it.fillPct.toFixed(1)}%`, k = `${c}|${it.col}|${it.href}|${w}|${it.label}|${it.tip}`;
     if (el._s === k) return;
-    el._s = k; el.setAttribute("class", c); el.setAttribute("href", it.href); el.firstElementChild.style.width = w; say(el.lastElementChild, it.label); if (el.dataset) el.dataset.tip = it.tip;
+    el._s = k; el.setAttribute("class", c); el.setAttribute("href", it.href);
+    if (el.style.setProperty) el.style.setProperty("--st", it.col); else el.style["--st"] = it.col;
+    el.firstElementChild.style.width = w; say(el.lastElementChild, it.label); if (el.dataset) el.dataset.tip = it.tip;
   });
   bar.setAttribute("aria-label", `${done} of ${total} samples done. ${STAGES.slice(0, -1).map(stage => `${effCounts.get(stage) ?? 0} ${stageWord(stage)}`).join(", ")}.`);
   const readings = status.telemetry ?? [], quiet = performance.now() - changed > 8000, open = total - done - failed;

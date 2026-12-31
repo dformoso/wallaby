@@ -854,21 +854,30 @@ class Run:
         name = sample.name
         archive_dir = self.settings.archive_dir
         if not archive_dir or archive.already_archived(archive_dir, name):
-            return
+            return []
         try:
-            self.stage(name, "archiving")
+            self.stage(name, "human_align")
             await recipient.ready
-            self.stage(name, "archiving", note="waiting for slot")
+            self.stage(name, "human_align", note="waiting for slot")
             async with self.archive_sem:
                 mm2_index = await archive.ensure_mm2_index(recipient.prefix, self.budget, self._mm2_lock)
                 src_bytes = self.sra.get(sample.accession) or int(sample.bytes or 0)
-                await archive.archive_sample(
+                summary = await archive.archive_sample(
                     name, raw_source, recipient.prefix, mm2_index, archive_dir, self.settings.work,
                     scratch / "scan", report_path, self.budget, self.settings,
                     trim=self.settings.trim, floor_gb=self.settings.archive_floor_gb,
                     accession=sample.accession, source_bytes=src_bytes, auto_trim=auto_trim,
-                    on_progress=lambda p, n: (self.stage(name, "archiving", note=n, pct=p), self._set_job_pct(name, "archive", p)),
+                    on_stage=lambda st, p, n: (
+                        self.stage(name, st, note=n, pct=p),
+                        self._set_job_pct(name, "save-cram" if st == "saving" else "human-align", p),
+                    ),
                 )
+                prof = summary.get("profile") or [] if isinstance(summary, dict) else []
+                if prof:
+                    if not hasattr(self, "_archive_profiles"):
+                        self._archive_profiles = {}
+                    self._archive_profiles[name] = prof
+                return prof
         except Exception as error:
             msg = failure_text(error)
             print(f"  {name}: archive skipped ({msg[:180]})", file=sys.stderr, flush=True)
@@ -877,6 +886,7 @@ class Run:
                 (scratch / "archive_error.txt").write_text(traceback.format_exc(), encoding="utf-8")
             except OSError:
                 pass
+            return []
 
     async def _download_ena_fallback(self, sample, folder, ena_files, size):
         """Fetches paired ENA .fastq.gz files under download semaphore with retry + live progress (bypasses fastq-dump)."""
@@ -1158,7 +1168,7 @@ class Run:
                         async with self.archive_sem, self.budget.reserve("longread", name, least=lr_least, most=lr_most, memory_gb=lr_mem) as threads:
                             async with self._mm2_lock:
                                 await asyncio.to_thread(longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
-                            self.stage(name, "aligning", note=f"minimap2 ({sample.modality})")
+                            self.stage(name, "longread", note=f"minimap2 ({sample.modality})")
                             await asyncio.to_thread(
                                 longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
                                 platform=sample.modality, threads=threads, sort_mem="256M",
@@ -1272,6 +1282,9 @@ class Run:
         counts = await flagstat(hits)
         unpaired = check_pairing(name, counts)
         profiles = {"scan": profile}
+        arch_prof = getattr(self, "_archive_profiles", {}).pop(name, None)
+        if arch_prof:
+            profiles["human_align"] = arch_prof
         pairs = counts["primary"] // 2
         if pairs:
             self.stage(name, "aligning")

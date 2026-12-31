@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 EPSILON = 1e-6  # of a gigabyte, so that adding and taking away the same amounts never leaves a request one rounding error short
+ARCHIVE_JOB_KINDS = frozenset({"archive", "human-align", "save-cram"})
 
 
 def _parse_cgroup_kv(path):
@@ -109,11 +110,11 @@ class Budget:
         head = self.queue[0]
         if head is entry:
             ok = True
-        elif label == "archive":
+        elif label in ARCHIVE_JOB_KINDS:
             ok = False
         else:
-            arch_thr = sum(t for _, lbl, t, _ in self.active if lbl == "archive")
-            arch_mem = sum(m for _, lbl, _, m in self.active if lbl == "archive")
+            arch_thr = sum(t for _, lbl, t, _ in self.active if lbl in ARCHIVE_JOB_KINDS)
+            arch_mem = sum(m for _, lbl, _, m in self.active if lbl in ARCHIVE_JOB_KINDS)
             if not arch_thr and not arch_mem:
                 ok = False
             else:

@@ -118,10 +118,10 @@ function effectiveRunJobs(readings) {
   const off = finite(readings?._jobOffset) ? readings._jobOffset : 0;
   const base = (RUN.jobs ?? []).map(j => ({ ...j, start: (j.start ?? 0) + off, end: (j.end ?? 0) + off }));
   if (!liveStages.size || !readings.length) return base;
-  const nowT = readings.at(-1).t, sk = { reading: "download", scanning: "scan", archiving: "archive", aligning: "recipient", evidence: "evidence" };
+  const nowT = readings.at(-1).t;
   for (const [sn, info] of liveStages) {
     if (isQueuedDownload(info)) continue;
-    const k = sk[info.stage];
+    const k = STAGE_TO_JOB[info.stage];
     if (!k) continue;
     const m = base.findLast(j => j.sample === sn && jobKind(j) === k);
     if (m) { m.end = Math.max(m.end ?? 0, nowT); m.live = true; if (finite(info.pct)) m.pct = clamp(info.pct, 0, 100); continue; }
@@ -157,15 +157,14 @@ function jobsBlock(jobs) {
 function datasetProgressBlock() {
   const entries = liveStages.size
     ? [...liveStages.entries()].map(([name, info]) => ({ name, stage: info.stage, note: info.note || "", pct: info.stage === "done" ? 100 : info.stage === "failed" ? 0 : finite(info.pct) ? clamp(info.pct, 0, 100) : null }))
-    : SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence", "failed", "done"].includes(stageOf(s))).map(s => ({ name: s.name, stage: stageOf(s), note: noteOf(s), pct: stageOf(s) === "done" ? 100 : stageOf(s) === "failed" ? 0 : null }));
-  const pri = { evidence: 0, aligning: 1, archiving: 2, scanning: 3, reading: 4, failed: 5, done: 6 };
+    : SAMPLES.filter(s => stageOf(s) !== "queued" && stageOf(s) !== "waiting").map(s => ({ name: s.name, stage: stageOf(s), note: noteOf(s), pct: stageOf(s) === "done" ? 100 : stageOf(s) === "failed" ? 0 : null }));
   const shown = entries.filter(e => !["queued", "waiting"].includes(e.stage) && !isQueuedDownload(e))
-    .sort((a, b) => (pri[a.stage] ?? 9) - (pri[b.stage] ?? 9)).slice(0, 24);
+    .sort((a, b) => stagePri(a.stage) - stagePri(b.stage)).slice(0, 24);
   if (!shown.length) return null;
   const items = shown.map(e => {
     const hasPct = e.pct != null, p = hasPct ? e.pct : (e.stage === "done" ? 100 : 0);
-    const col = e.stage === "failed" ? "var(--bad)" : e.stage === "done" ? "var(--ok)" : e.stage === "reading" ? "var(--edge)" : "var(--donor)";
-    const lbl = hasPct ? `${Math.round(p)}%` : upper(stageWord(e.stage));
+    const col = stageColor(e.stage);
+    const lbl = e.stage === "done" ? "done" : e.stage === "failed" ? "! failed" : stagePill(e.stage, p, hasPct);
     const track = h("div", { class: "ds-prog-track", role: "progressbar", ...(hasPct ? { "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100" } : {}), "aria-label": `${e.name}: ${hasPct ? `${Math.round(p)}% ` : ""}${stageWord(e.stage)}` },
       h("i", { style: { width: `${clamp(p, 0, 100).toFixed(1)}%`, background: col } }),
       h("span.ds-prog-pct", lbl));
@@ -444,7 +443,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
         });
         gantt.append(bar);
         if (pctTxt && to - from >= 30) {
-          const jk = jobKind(job), txtFill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
+          const jk = jobKind(job), txtFill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|save-cram|human-align|longread|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
           gantt.append(s("text.strong.num", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill } }, pctTxt));
         }
       }

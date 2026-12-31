@@ -602,11 +602,7 @@ svg text.num { font-variant-numeric: tabular-nums; }
 .live-job > i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--st, var(--ink-2)) 26%, transparent); transition: width 300ms ease; pointer-events: none; }
 .live-job.ind > i { width: 100%; background: color-mix(in srgb, var(--st, var(--ink-2)) 16%, transparent); }
 .live-job > span { position: relative; z-index: 1; }
-.live-job.st-reading { --st: var(--human); }
-.live-job.st-scanning { --st: var(--donor); }
-.live-job.st-archiving { --st: var(--ok); }
-.live-job.st-aligning, .live-job.st-evidence { --st: var(--t1); }
-.live-job.st-failed { --st: var(--bad); color: var(--bad); flex: 0 1 auto; }
+.live-job.st-failed { color: var(--bad); flex: 0 1 auto; }
 .kdot { display: inline-block; width: 8px; height: 8px; flex: none; margin-right: 6px; border-radius: 50%; background: var(--edge); vertical-align: 0; }
 .kdot.k-virus { background: var(--k-virus); }
 .kdot.k-bacterial_te, .kdot.k-transposon, .kdot.k-bacterial_mge { background: var(--k-bact); }

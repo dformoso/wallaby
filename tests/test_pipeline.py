@@ -220,9 +220,11 @@ def test_u9_progress_pct_and_maybe_archive_on_progress(tmp_path, monkeypatch):
     async def fake_ensure(*a, **k):
         return tmp_path / "r.sr.mmi"
 
-    async def fake_archive_sample(*a, on_progress=None, **kw):
-        assert on_progress is not None
-        on_progress(64.0, "32 of 50 slices archived")
+    async def fake_archive_sample(*a, on_stage=None, **kw):
+        assert on_stage is not None
+        on_stage("human_align", 64.0, "32 of 50 slices aligned to hg38")
+        on_stage("saving", 90.0, "writing CRAM & depth to archive")
+        return {"profile": [{"name": "minimap2", "seconds": 12.0, "cpu_seconds": 200.0, "memory_mb": 11000.0}]}
 
     monkeypatch.setattr(archive, "ensure_mm2_index", fake_ensure)
     monkeypatch.setattr(archive, "archive_sample", fake_archive_sample)
@@ -231,12 +233,15 @@ def test_u9_progress_pct_and_maybe_archive_on_progress(tmp_path, monkeypatch):
         recip = SimpleNamespace(prefix=recip_fa, ready=asyncio.get_running_loop().create_future())
         recip.ready.set_result(None)
         sample = SimpleNamespace(name="S_ARCH", accession="S_ARCH", fastq=(), bytes=100)
-        await r.maybe_archive(sample, (tmp_path / "1.fq", tmp_path / "2.fq"), recip, tmp_path / "scr", None, 1.0)
+        return await r.maybe_archive(sample, (tmp_path / "1.fq", tmp_path / "2.fq"), recip, tmp_path / "scr", None, 1.0)
 
-    asyncio.run(_run())
-    assert ("S_ARCH", "archiving", {"note": "waiting for slot"}) in stages_seen
-    assert ("S_ARCH", "archiving", {"note": "32 of 50 slices archived", "pct": 64.0}) in stages_seen
-    assert ("S_ARCH", "archive", 64.0) in job_pcts
+    prof = asyncio.run(_run())
+    assert ("S_ARCH", "human_align", {"note": "waiting for slot"}) in stages_seen
+    assert ("S_ARCH", "human_align", {"note": "32 of 50 slices aligned to hg38", "pct": 64.0}) in stages_seen
+    assert ("S_ARCH", "saving", {"note": "writing CRAM & depth to archive", "pct": 90.0}) in stages_seen
+    assert ("S_ARCH", "human-align", 64.0) in job_pcts
+    assert ("S_ARCH", "save-cram", 90.0) in job_pcts
+    assert prof == [{"name": "minimap2", "seconds": 12.0, "cpu_seconds": 200.0, "memory_mb": 11000.0}]
 
 
 def test_option2b_split_heavy_sem_above_24gb_and_budget_overlap(tmp_path, monkeypatch):

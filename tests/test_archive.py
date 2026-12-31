@@ -428,8 +428,9 @@ def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path,
     ))
     assert (5.0, "probing 5' clip") in seen_fq
     assert (15.0, "aligning & filtering") in seen_fq
-    assert (97.0, "indexing CRAM") in seen_fq
-    assert (99.0, "saving to archive") in seen_fq
+    assert (70.0, "indexing CRAM") in seen_fq
+    assert (90.0, "writing CRAM & depth to archive") in seen_fq
+    assert (100.0, "saved CRAM") in seen_fq
 
     # 2. Streamed .sra ticker is strictly monotonic across probing -> (0,12) -> (1,14) -> (total,total) -> saving
     seen_sra = []
@@ -506,15 +507,19 @@ def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path,
         "S_SRA", fetch.Streamed(sra_f), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
         tmp_path / "arch2", tmp_path / "work2", scan_d, None,
         FakeBudget(), SimpleNamespace(threads=16), trim=True, floor_gb=0.0, auto_trim=None,
-        on_progress=lambda p, n: seen_sra.append((p, n)),
+        on_stage=lambda st, p, n: seen_sra.append((st, p, n)),
     ))
-    pcts = [p for p, _ in seen_sra]
-    assert pcts == sorted(pcts), f"U9b progress must be monotonic, got {seen_sra}"
-    assert (1.0, "probing 5' clip") in seen_sra
-    assert any("0 of 20 slices (12 decoded)" in n and p == 13.8 for p, n in seen_sra), seen_sra
-    assert any("1 of 20 slices archived" in n and p == 19.6 for p, n in seen_sra), seen_sra
-    assert any(p == 94.0 and "sorting" in n for p, n in seen_sra), seen_sra
-    assert (99.0, "saving to archive") in seen_sra
+    by_stage = {}
+    for st, p, _n in seen_sra:
+        by_stage.setdefault(st, []).append(p)
+    for st, ps in by_stage.items():
+        assert ps == sorted(ps), f"progress in stage {st} must be monotonic, got {seen_sra}"
+    assert ("human_align", 1.0, "probing 5' clip") in seen_sra
+    assert any(st == "human_align" and "0 of 20 slices (12 decoded)" in n and p == round(99.0 * 3.0 / 20, 1) for st, p, n in seen_sra), seen_sra
+    assert any(st == "human_align" and "1 of 20 slices aligned to hg38" in n and p == round(99.0 * 4.25 / 20, 1) for st, p, n in seen_sra), seen_sra
+    assert any(st == "saving" and p == 25.0 and "sorting" in n for st, p, n in seen_sra), seen_sra
+    assert ("saving", 90.0, "writing CRAM & depth to archive") in seen_sra
+    assert ("saving", 100.0, "saved CRAM") in seen_sra
 
 
 def test_l6_1_low_mem_archive_caps_and_prune_stale_archive_tmp(tmp_path: Path, monkeypatch):
@@ -648,7 +653,7 @@ def test_option2c_high_mem_caps_arch_most_to_24_and_leaves_scan_threads(tmp_path
     assert seen["memory_gb"] == 16
     mm2_cmd = seen["commands"][1]
     sort_cmd = seen["commands"][3]
-    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 24
+    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 28
     assert mm2_cmd[mm2_cmd.index("-K") + 1] == "150M"
     assert sort_cmd[sort_cmd.index("-m") + 1] == "256M"
 

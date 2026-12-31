@@ -22,7 +22,34 @@ const DEFAULT_TIERS = [
 ];
 const WHERE = { exon: "exon", intron: "intron", intergenic: "between genes" };
 const CONFIDENCE = { low: 0, medium: 1, high: 2 };
-const STAGES = ["queued", "waiting", "reading", "scanning", "archiving", "aligning", "evidence", "done"];
+// Single source of truth for pipeline stages & run-chart jobs:
+// stage: [badgeWord, shortLabel, jobKind, colorVar, priority, jobTitle, jobDesc]
+const STAGE_DEF = {
+  evidence:    ["calling",       "calling",  "evidence",    "var(--ink)",    0, "Calling sites",        "Checking split reads, read pairs, and confidence scores"],
+  aligning:    ["mapping hits",  "map",      "recipient",   "var(--human)",  1, "Mapping donor hits",   "Placing donor-matching reads on human chromosomes"],
+  saving:      ["saving CRAM",   "CRAM",     "save-cram",   "var(--ok)",     2, "Saving CRAM",          "Sorting, compressing kept reads (.wra.cram/.crai), and writing 1-kb depth"],
+  human_align: ["human align",   "human",    "human-align", "var(--k-bact)", 3, "Human align",          "Aligning all reads to hg38 to measure 1-kb depth and filter out normal human pairs"],
+  archiving:   ["human + CRAM",  "CRAM",     "archive",     "var(--ok)",     3, "Human align & CRAM",   "Legacy combined hg38 alignment and lossless CRAM archive step"],
+  longread:    ["long-read",     "LR",       "longread",    "var(--t3)",     3, "Long-read scan",       "Aligning PacBio HiFi/ONT reads to hg38 with 5mC and MMseqs2 calling"],
+  scanning:    ["donor scan",    "donor",    "scan",        "var(--donor)",  4, "Donor scan",           "Checking reads against the donor library and keeping candidate hits"],
+  reading:     ["downloading",   "↓",        "download",    "var(--human)",  5, "Downloading",          "Fetching raw sequencing reads from the archive"],
+  failed:      ["failed",        "! failed", null,          "var(--bad)",    6],
+  done:        ["processed",     "done",     null,          "var(--ok)",     7],
+  waiting:     ["queued",        "queued",   null,          "var(--line-2)", 8],
+  queued:      ["queued",        "queued",   null,          "var(--line-2)", 8],
+};
+const STAGES = ["queued", "waiting", "reading", "scanning", "human_align", "saving", "archiving", "longread", "aligning", "evidence", "done"];
+const STAGE_TO_JOB = Object.fromEntries(Object.entries(STAGE_DEF).filter(([, d]) => d[2]).map(([k, d]) => [k, d[2]]));
+const JOBS = {
+  ...Object.fromEntries(Object.entries(STAGE_DEF).filter(([, d]) => d[2]).map(([, d]) => [d[2], [d[5], d[2] === "download" ? "var(--line-2)" : d[3], d[6]]])),
+  unpack: ["Unpacking", "var(--quiet)", "Extracting compressed read files"],
+  "mm2-index": ["Building human index", "var(--edge)", "One-time hg38 minimap2 index used for human alignment"],
+  index: ["Building genome index", "var(--edge)", "One-time search index for the reference genome"],
+};
+const stageInfo = st => STAGE_DEF[st] ?? [st || "", st || "", null, "var(--edge)", 9];
+const stagePri = st => stageInfo(st)[4];
+const stageColor = st => stageInfo(st)[3];
+const stagePill = (st, pct, hasPct) => { const [w, p] = stageInfo(st); return st === "reading" || hasPct ? `${p} ${Math.round(pct)}%` : w; };
 const KIND_ROWS = {
   foreign_euk_te: ["Foreign eukaryotic TEs", "foreign eukaryotic TE", "Non-mammalian eukaryotic transposons (Dfam 4.0 curated)"],
   bacterial_mge: ["Bacterial MGEs", "bacterial MGE", "Bacterial insertion sequences, transposons & ICEs"],

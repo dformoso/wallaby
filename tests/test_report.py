@@ -25,8 +25,8 @@ from wallaby import pack, report  # noqa: E402
 
 PAGE_CODE_LIMIT = 720_000  # bytes of the page without its data
 DATA = re.compile(r'<script id="data" type="text/plain">([^<]*)</script>')
-STAGES = {"queued", "waiting", "reading", "scanning", "archiving", "aligning", "evidence", "done", "failed"}
-JOB_KINDS = {"download", "unpack", "scan", "archive", "mm2-index", "recipient", "evidence", "index"}
+STAGES = {"queued", "waiting", "reading", "scanning", "human_align", "saving", "archiving", "longread", "aligning", "evidence", "done", "failed"}
+JOB_KINDS = {"download", "unpack", "scan", "human-align", "save-cram", "archive", "longread", "mm2-index", "recipient", "evidence", "index"}
 DONOR_KINDS = {"virus", "transposon", "donor", "foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "human_te_control", "negative_control", "bacterial_te", "shared_te", "vector", "control"}
 
 

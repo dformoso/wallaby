@@ -1419,8 +1419,10 @@ async def archive_sample(
     q_mode="drop",
     auto_trim=None,
     on_progress=None,
+    on_stage=None,
 ):
     """Stream raw reads through fastp -> minimap2 -> WRA filter -> sorted CRAM 3.1 + index."""
+    from contextlib import nullcontext
     from . import fetch, stream
     from .pipeline import FIRST, NO_TRIM, TRIM, read_quality, told
 
@@ -1451,14 +1453,23 @@ async def archive_sample(
 
     archive_feed = None
     resolved_trim = (0, 0)
+    cur_stage = "human_align"
     best_pct = 0.0
 
-    def emit(pct, note):
-        nonlocal best_pct
-        best_pct = max(best_pct, min(99.0, round(float(pct), 1)))
+    def emit(pct, note, stage="human_align"):
+        nonlocal cur_stage, best_pct
+        if stage != cur_stage:
+            cur_stage = stage
+            best_pct = 0.0
+        best_pct = max(best_pct, min(100.0 if stage == "saving" else 99.0, round(float(pct), 1)))
         if on_progress is not None:
             try:
                 on_progress(best_pct, note)
+            except Exception:
+                pass
+        if on_stage is not None:
+            try:
+                on_stage(stage, best_pct, note)
             except Exception:
                 pass
 
@@ -1473,11 +1484,11 @@ async def archive_sample(
         )
         arch_mem = budget.memory_gb if budget.memory_gb <= 20 else min(16, budget.memory_gb)
         async with budget.reserve(
-            "archive", name, least=arch_least, most=arch_most, memory_gb=arch_mem
+            "human-align", name, least=arch_least, most=arch_most, memory_gb=arch_mem
         ) as granted:
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2
-            mm2_t = min(14, max(4, granted - 4)) if very_low_mem else max(4, granted - 4)
+            mm2_t = min(14, max(4, granted - 4)) if very_low_mem else max(4, granted)
             mm2_k = "150M" if compact_mem else "250M"
             sort_mem = "256M"
             if isinstance(raw_source, fetch.Streamed):
@@ -1520,7 +1531,7 @@ async def archive_sample(
                     if auto_trim is not None:
                         resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
                     else:
-                        emit(5.0, "probing 5' clip")
+                        emit(5.0, "probing 5' clip", stage="human_align")
                         resolved_trim = await asyncio.to_thread(
                             detect_uniform_5p_clip, r1, r2, mm2_index, threads=min(4, mm2_t)
                         )
@@ -1538,26 +1549,27 @@ async def archive_sample(
                 mm2_k=mm2_k, sort_mem=sort_mem,
             )
             arch_ticker = None
-            if archive_feed is not None and on_progress is not None:
+            if archive_feed is not None and (on_progress is not None or on_stage is not None):
                 async def _arch_tick():
                     while True:
                         total = max(1, len(archive_feed.ranges))
                         consumed = sum(c >= 2 for c in archive_feed._consumed)
                         decoded = sum(e.is_set() for e in archive_feed._ready)
-                        if consumed >= total:
-                            emit(94.0, "sorting & writing CRAM")
+                        if consumed >= total or stats_path.exists():
+                            emit(25.0, "sorting & compressing CRAM", stage="saving")
                         else:
-                            p = min(92.0, 92.0 * (0.75 * consumed + 0.25 * decoded) / total)
+                            p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
                             note = (
-                                f"{consumed} of {total} slices archived"
+                                f"{consumed} of {total} slices aligned to hg38"
                                 if consumed > 0
                                 else f"0 of {total} slices ({decoded} decoded)"
                             )
-                            emit(p, note)
+                            emit(p, note, stage="human_align")
                         await asyncio.sleep(5)
                 arch_ticker = asyncio.create_task(_arch_tick())
+            chain_stages = []
             try:
-                await run_chain(commands, log_path, f"archive of {name}")
+                chain_stages = await run_chain(commands, log_path, f"human-align of {name}") or []
                 if archive_feed is not None:
                     await archive_feed.finish()
             except BaseException:
@@ -1572,84 +1584,90 @@ async def archive_sample(
                     except asyncio.CancelledError:
                         pass
 
+        track_ctx = budget.track("save-cram", name, threads=sam_t) if hasattr(budget, "track") else nullcontext()
+        async with track_ctx:
             if need_index or not (tmp_crai.exists() and tmp_crai.stat().st_size > 0):
-                emit(97.0, "indexing CRAM")
+                emit(70.0, "indexing CRAM", stage="saving")
                 await run_chain(
                     [["samtools", "index", "-@", sam_t, tmp_cram]],
                     tmp / "index.log",
                     f"CRAM index of {name}",
                 )
 
-        filter_stats = json.loads(stats_path.read_text(encoding="utf-8"))
-        cram_bytes = tmp_cram.stat().st_size
-        crai_bytes = tmp_crai.stat().st_size
-        src_bytes = int(source_bytes or 0)
-        if not src_bytes and isinstance(raw_source, fetch.Streamed):
-            try:
-                src_bytes = raw_source.sra.stat().st_size
-            except OSError:
-                src_bytes = 0
-        ratio = round(src_bytes / cram_bytes, 2) if src_bytes and cram_bytes else None
+            filter_stats = json.loads(stats_path.read_text(encoding="utf-8"))
+            cram_bytes = tmp_cram.stat().st_size
+            crai_bytes = tmp_crai.stat().st_size
+            src_bytes = int(source_bytes or 0)
+            if not src_bytes and isinstance(raw_source, fetch.Streamed):
+                try:
+                    src_bytes = raw_source.sra.stat().st_size
+                except OSError:
+                    src_bytes = 0
+            ratio = round(src_bytes / cram_bytes, 2) if src_bytes and cram_bytes else None
 
-        quality = None
-        if quality_report_path and Path(quality_report_path).exists():
-            try:
-                quality = read_quality(quality_report_path)
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                print(f"warning: could not read quality report {quality_report_path}: {error}", file=sys.stderr)
-                quality = None
+            quality = None
+            if quality_report_path and Path(quality_report_path).exists():
+                try:
+                    quality = read_quality(quality_report_path)
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    print(f"warning: could not read quality report {quality_report_path}: {error}", file=sys.stderr)
+                    quality = None
 
-        emit(99.0, "saving to archive")
-        paths = archive_paths(archive_dir, name)
-        _copy_atomic(tmp_cram, paths["cram"])
-        _copy_atomic(tmp_crai, paths["crai"])
-        has_depth = tmp_depth.exists() and tmp_depth.stat().st_size > 0
-        if has_depth:
-            _copy_atomic(tmp_depth, paths["depth"])
+            emit(90.0, "writing CRAM & depth to archive", stage="saving")
+            paths = archive_paths(archive_dir, name)
+            _copy_atomic(tmp_cram, paths["cram"])
+            _copy_atomic(tmp_crai, paths["crai"])
+            has_depth = tmp_depth.exists() and tmp_depth.stat().st_size > 0
+            if has_depth:
+                _copy_atomic(tmp_depth, paths["depth"])
 
-        sidecar = {
-            "schema": SCHEMA,
-            "sample": name,
-            "accession": accession or name,
-            "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-            "reference": Path(recipient_prefix).name,
-            "cram_file": paths["cram"].name,
-            "crai_file": paths["crai"].name,
-            **({"depth_track": paths["depth"].name} if has_depth else {}),
-            **({"median_depth": filter_stats.get("median_depth")} if "median_depth" in filter_stats else {}),
-            "cram_bytes": cram_bytes,
-            "crai_bytes": crai_bytes,
-            "source_bytes": src_bytes,
-            "compression_ratio": ratio,
-            "q_mode": q_mode,
-            "auto_trim_front": [resolved_trim[0], resolved_trim[1]],
-            "rules": {
-                "clip_bp": CLIP_BP,
-                "max_tlen": MAX_TLEN,
-                "max_nm_rate": MAX_NM_RATE,
-                "low_mapq_clip_bp": LOW_MAPQ_CLIP_BP,
-                "min_indel_bp": MIN_INDEL_BP,
-            },
-            "filter": filter_stats,
-            "quality": quality,
-        }
-        _write_json_atomic(paths["json"], sidecar)
+            sidecar = {
+                "schema": SCHEMA,
+                "sample": name,
+                "accession": accession or name,
+                "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                "reference": Path(recipient_prefix).name,
+                "cram_file": paths["cram"].name,
+                "crai_file": paths["crai"].name,
+                **({"depth_track": paths["depth"].name} if has_depth else {}),
+                **({"median_depth": filter_stats.get("median_depth")} if "median_depth" in filter_stats else {}),
+                "cram_bytes": cram_bytes,
+                "crai_bytes": crai_bytes,
+                "source_bytes": src_bytes,
+                "compression_ratio": ratio,
+                "q_mode": q_mode,
+                "auto_trim_front": [resolved_trim[0], resolved_trim[1]],
+                "rules": {
+                    "clip_bp": CLIP_BP,
+                    "max_tlen": MAX_TLEN,
+                    "max_nm_rate": MAX_NM_RATE,
+                    "low_mapq_clip_bp": LOW_MAPQ_CLIP_BP,
+                    "min_indel_bp": MIN_INDEL_BP,
+                },
+                "filter": filter_stats,
+                "quality": quality,
+            }
+            _write_json_atomic(paths["json"], sidecar)
 
-        summary = {
-            "sample": name,
-            "accession": accession or name,
-            "created_utc": sidecar["created_utc"],
-            "cram_bytes": cram_bytes,
-            "source_bytes": src_bytes,
-            "compression_ratio": ratio,
-            "total_pairs": filter_stats["total_pairs"],
-            "kept_pairs": filter_stats["kept_pairs"],
-            "kept_fraction": filter_stats["kept_fraction"],
-            "q_mode": q_mode,
-        }
-        with open(paths["manifest"], "a", encoding="utf-8") as mf:
-            mf.write(json.dumps(summary) + "\n")
-        return summary
+            summary = {
+                "sample": name,
+                "accession": accession or name,
+                "created_utc": sidecar["created_utc"],
+                "cram_bytes": cram_bytes,
+                "source_bytes": src_bytes,
+                "compression_ratio": ratio,
+                "total_pairs": filter_stats["total_pairs"],
+                "kept_pairs": filter_stats["kept_pairs"],
+                "kept_fraction": filter_stats["kept_fraction"],
+                "q_mode": q_mode,
+            }
+            profile_rows = [s.summary() for s in chain_stages if hasattr(s, "summary")]
+            if profile_rows:
+                summary["profile"] = profile_rows
+            with open(paths["manifest"], "a", encoding="utf-8") as mf:
+                mf.write(json.dumps({k: v for k, v in summary.items() if k != "profile"}) + "\n")
+            emit(100.0, "saved CRAM", stage="saving")
+            return summary
     finally:
         if archive_feed is not None:
             archive_feed.close()

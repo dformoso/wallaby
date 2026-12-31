@@ -294,18 +294,8 @@ function donorsHere(sample, filter) {
   ], rows, { id: "donors-here-table", limit: 10, rowHref: row => donorHref(row.contig.name, { sample: sample.name }), nothing: "No read of this sample matches a donor.", label: `Donors found in ${sample.name}` }));
 }
 
-// Steps of one sample in the run
+// Steps of one sample in the run (JOBS comes from 10-model.js STAGE_DEF)
 
-const JOBS = {
-  download: ["Downloading", "var(--line-2)", "Fetching raw sequencing reads from the archive"],
-  unpack: ["Unpacking", "var(--quiet)", "Extracting compressed read files"],
-  scan: ["Scanning for foreign DNA", "var(--donor)", "Checking all reads against the donor library and keeping matches"],
-  archive: ["Saving informative reads (CRAM)", "var(--ok)", "Saving unusual/non-human reads to a lossless CRAM archive before deleting the raw download, so we can re-screen later without re-downloading"],
-  "mm2-index": ["Building backup index", "var(--edge)", "One-time human genome index used to create compact backups"],
-  recipient: ["Mapping to human genome", "var(--human)", "Placing donor-matching reads on human chromosomes"],
-  evidence: ["Finding insertion sites", "var(--ink)", "Checking split reads, read pairs, and confidence scores"],
-  index: ["Building genome index", "var(--edge)", "One-time search index for the reference genome"],
-};
 const jobKind = job => job.job.split(" ")[0];
 const jobLabel = j => (JOBS[jobKind(j)]?.[0] ?? j.job) + (j.live ? " · running now" : "");
 const wallTime = name => { const jobs = (RUN.jobs ?? []).filter(job => job.sample === name); return jobs.length ? top(jobs.map(job => job.end)) - least(jobs.map(job => job.start)) : null; };

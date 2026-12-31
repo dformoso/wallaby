@@ -406,3 +406,39 @@ def test_budget_queue_aware_thread_sharing():
         return granted
 
     assert asyncio.run(scenario()) == {"archive": 22, "scan": 10}
+
+
+def test_budget_backfills_light_jobs_when_human_align_is_active():
+    from wallaby.scheduler import ARCHIVE_JOB_KINDS, Budget
+
+    assert {"archive", "human-align", "save-cram"} <= ARCHIVE_JOB_KINDS
+
+    async def scenario():
+        budget = Budget(32, 24, memory_probe=None)
+        events = []
+
+        async def halign():
+            async with budget.reserve("human-align", least=16, most=24, memory_gb=14):
+                events.append("ha-start")
+                await asyncio.sleep(0.08)
+                events.append("ha-end")
+
+        async def recipient():
+            async with budget.reserve("recipient", least=4, most=32, memory_gb=12):
+                events.append("recipient")
+
+        async def scan():
+            async with budget.reserve("scan", least=4, most=10, memory_gb=3):
+                events.append("scan-start")
+                await asyncio.sleep(0.01)
+                events.append("scan-end")
+
+        a = asyncio.create_task(halign())
+        await asyncio.sleep(0.01)
+        r = asyncio.create_task(recipient())
+        await asyncio.sleep(0.01)
+        s = asyncio.create_task(scan())
+        await asyncio.gather(a, r, s)
+        return events
+
+    assert asyncio.run(scenario()) == ["ha-start", "scan-start", "scan-end", "ha-end", "recipient"]
