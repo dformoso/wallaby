@@ -25,12 +25,12 @@ const CONFIDENCE = { low: 0, medium: 1, high: 2 };
 // Single source of truth for pipeline stages & run-chart jobs:
 // stage: [badgeWord, shortLabel, jobKind, colorVar, priority, jobTitle, jobDesc]
 const STAGE_DEF = {
-  evidence:    ["calling",       "calling",  "evidence",    "var(--ink)",    0, "Calling sites",        "Checking split reads, read pairs, and confidence scores"],
+  evidence:    ["calling",       "calling",  "evidence",    "var(--ink)",    0, "Calling sites",        "Calling split/pair, 5mC & MMseqs2 sites"],
   aligning:    ["mapping hits",  "map",      "recipient",   "var(--human)",  1, "Mapping donor hits",   "Placing donor-matching reads on human chromosomes"],
-  saving:      ["saving CRAM",   "CRAM",     "save-cram",   "var(--ok)",     2, "Saving CRAM",          "Sorting, compressing kept reads (.wra.cram/.crai), and writing 1-kb depth"],
-  human_align: ["human align",   "human",    "human-align", "var(--k-bact)", 3, "Human align",          "Aligning all reads to hg38 to measure 1-kb depth and filter out normal human pairs"],
+  saving:      ["saving CRAM",   "CRAM",     "save-cram",   "var(--ok)",     2, "Saving CRAM",          "Sorting, indexing, and moving kept .wra.cram/.crai and depth to archive"],
+  human_align: ["hg38 align",    "hg38",     "human-align", "var(--k-bact)", 3, "Human align",          "Aligning reads to hg38 for 1-kb depth and dropping normal human pairs"],
   archiving:   ["human + CRAM",  "CRAM",     "archive",     "var(--ok)",     3, "Human align & CRAM",   "Legacy combined hg38 alignment and lossless CRAM archive step"],
-  longread:    ["long-read",     "LR",       "longread",    "var(--t3)",     3, "Long-read scan",       "Aligning PacBio HiFi/ONT reads to hg38 with 5mC and MMseqs2 calling"],
+  longread:    ["long-read",     "LR",       "longread",    "var(--t3)",     3, "Long-read scan",       "Aligning PacBio HiFi/ONT reads to hg38"],
   scanning:    ["donor scan",    "donor",    "scan",        "var(--donor)",  4, "Donor scan",           "Checking reads against the donor library and keeping candidate hits"],
   reading:     ["downloading",   "↓",        "download",    "var(--human)",  5, "Downloading",          "Fetching raw sequencing reads from the archive"],
   failed:      ["failed",        "! failed", null,          "var(--bad)",    6],
@@ -51,7 +51,7 @@ const stagePri = st => stageInfo(st)[4];
 const stageColor = st => stageInfo(st)[3];
 const stagePill = (st, pct, hasPct) => { const [w, p] = stageInfo(st); return st === "reading" || hasPct ? `${p} ${Math.round(pct)}%` : w; };
 const isWaitingStage = e => Boolean(e && (e.stage === "waiting" || e.stage === "queued" || (typeof isQueuedDownload === "function" && isQueuedDownload(e)) || (!finite(e.pct) && /^waiting\b/i.test(String(e.note ?? "").trim()))));
-const liveStageLine = (st, pct, hasPct, note) => `${upper(stageInfo(st)[0])}${hasPct ? ` ${Math.round(pct)}%` : ""}${note ? ` (${note})` : ""}`;
+const liveStageLine = (st, pct, hasPct, note) => `${st === "human_align" ? "hg38 align" : upper(stageInfo(st)[0])}${hasPct ? ` ${Math.round(pct)}%` : ""}${note ? ` (${String(note).replace(/^waiting (?:for )?/i, "")})` : ""}`;
 const KIND_ROWS = {
   foreign_euk_te: ["Foreign eukaryotic TEs", "foreign eukaryotic TE", "Non-mammalian eukaryotic transposons (Dfam 4.0 curated)"],
   bacterial_mge: ["Bacterial MGEs", "bacterial MGE", "Bacterial insertion sequences, transposons & ICEs"],
@@ -365,6 +365,11 @@ function sampleModality(s) {
   if (/pacbio|revio|sequel/.test(inst)) return "hifi";
   return "";
 }
+const joinDot = (...a) => a.filter(Boolean).join(" · ");
+const sampleArms = () => {
+  const sr = SAMPLES.filter(s => !isLrSample(s)), lr = SAMPLES.filter(isLrSample);
+  return { sr, lr, doneSr: sr.filter(s => stageOf(s) === "done").length, doneLr: lr.filter(s => stageOf(s) === "done").length };
+};
 function isLrSample(s) {
   if (!s) return false;
   const m = SAMPLE_MOD.get(s.name) ?? sampleModality(s);
@@ -412,7 +417,7 @@ function liveSampleMeta(name) {
 }
 function liveJobTipLines(name, stageLine) {
   const m = liveSampleMeta(name);
-  return [[name, m.mod, m.grp, m.arm].filter(Boolean).join(" · "), stageLine, [m.age, m.study, m.wave].filter(Boolean).join(" · ")].filter(Boolean);
+  return [joinDot(name, m.mod, m.grp, m.arm), stageLine, joinDot(m.age, m.study, m.wave)].filter(Boolean);
 }
 const addonsOf = () => (typeof liveAddons !== "undefined" && liveAddons) || META.addons;
 function transferProofs(t) {
@@ -538,8 +543,8 @@ function donorHoverLines(name) {
   const lines = [donorCommonName(name)];
   const blurb = donorBlurb(c.id) || donorBlurb(c.label) || donorBlurb(c.name);
   if (blurb) lines.push(blurb);
-  lines.push([KIND_WORD[c.kind] ?? c.kind, c.length ? plural(c.length, "base") : "", c.circular ? "circular" : "linear", c.name !== c.label ? c.name : ""].filter(Boolean).join(" · "));
-  if (c.info?.Organism || c.info?.Class || c.info?.Superfamily) lines.push([c.info.Organism, c.info.Superfamily || c.info.Class].filter(Boolean).join(" · "));
+  lines.push(joinDot(KIND_WORD[c.kind] ?? c.kind, c.length ? plural(c.length, "base") : "", c.circular ? "circular" : "linear", c.name !== c.label ? c.name : ""));
+  if (c.info?.Organism || c.info?.Class || c.info?.Superfamily) lines.push(joinDot(c.info.Organism, c.info.Superfamily || c.info.Class));
   else if (!blurb && c.info?.Description) lines.push(short(String(c.info.Description), 100));
   if (c.kind === "bacterial_te") lines.push("Bacterial-only (not in human genome)");
   else if (c.kind === "shared_te") lines.push("Shared bacterial & human TE (scored outside known human TE sites)");
@@ -564,8 +569,8 @@ function donorNameList(names, max = 3) {
   const uniq = unique((names ?? []).filter(Boolean));
   if (!uniq.length) return "–";
   const shown = uniq.slice(0, max), rest = uniq.slice(max);
-  const parts = shown.flatMap((n, i) => [i ? ", " : "", tipOn(h("span.tipq", { tabindex: "0" }, donorShortLabel(n, 20)), () => donorHoverLines(n))]);
-  if (rest.length) parts.push(", ", tipOn(h("span.tipq", { tabindex: "0" }, `+${number(rest.length)} more`), () => rest.map(donorCommonName)));
+  const parts = shown.flatMap((n, i) => [i ? ", " : "", tipQ(donorShortLabel(n, 20), () => donorHoverLines(n))]);
+  if (rest.length) parts.push(", ", tipQ(`+${number(rest.length)} more`, () => rest.map(donorCommonName)));
   return h("span", parts);
 }
 function chrHoverLines(chr) {
@@ -574,7 +579,7 @@ function chrHoverLines(chr) {
   return [`${upper(HOST())} ${chr}${RECIP.name ? ` (${RECIP.name})` : ""}`, info?.length ? `${distance(info.length)} (${number(info.length)} bp)` : "", hits.length ? `${plural(main.length, "main call")} · ${plural(hits.length, "call")} total` : ""].filter(Boolean);
 }
 function recipientHoverLines() {
-  const meta = [CHROM.size ? plural(CHROM.size, "chromosome") : "", GENOME ? `${fixed(GENOME / 1e9, 2)} Gb` : "", ANNOTATED ? "gene-annotated" : "unannotated"].filter(Boolean).join(" · ");
+  const meta = joinDot(CHROM.size ? plural(CHROM.size, "chromosome") : "", GENOME ? `${fixed(GENOME / 1e9, 2)} Gb` : "", ANNOTATED ? "gene-annotated" : "unannotated");
   return [`Host: ${RECIP.name || HOST()}`, ...(meta ? [meta] : [])];
 }
 function geneListTips(names, max = 3, filter = null) {
@@ -729,7 +734,7 @@ function geneHoverLines(geneName, { link = true } = {}) {
   const up = name.toUpperCase();
   const info = geneInfoOf(name);
   const lines = [info?.name ? `${name} — ${info.name}` : name];
-  const meta = [info?.type, info?.location, info?.group ? short(String(info.group), 56) : ""].filter(Boolean).join(" · ");
+  const meta = joinDot(info?.type, info?.location, info?.group ? short(String(info.group), 56) : "");
   if (meta) lines.push(meta);
   const hits = BY_GENE.get(up) ?? [];
   const hitModelHolder = hits.find(t => (t.gene_models ?? []).some(m => String(m.name ?? "").toUpperCase() === up));
@@ -780,14 +785,14 @@ function sampleHoverLines(sampleOrName) {
   const sample = typeof sampleOrName === "string" ? BY_SAMPLE.get(sampleOrName) : sampleOrName;
   if (!sample) return [String(sampleOrName ?? "")];
   const gLbl = sampleGroupLabel(SAMPLE_GROUP.get(sample.name) ?? classifySampleGroup(sample));
-  const head = [sample.name, gLbl, sample.cell_line || ""].filter(Boolean).join(" · ");
+  const head = joinDot(sample.name, gLbl, sample.cell_line || "");
   const lines = [head];
   const facts = sampleDonorFacts(sample);
   lines.push(facts || "Donor age/sex/tissue not recorded in BioSample");
   if (sample.study || sample.study_title) lines.push([sample.study, sample.study_title ? short(sample.study_title, 78) : ""].filter(Boolean).join(": "));
   else if (sample.description) lines.push(short(sample.description.split("|")[0].trim(), 84));
   const rpmTxt = SCREEN?.cells ? (sample.sequenced != null ? `${(st => st?.reads ? perMillion(st.rpm, st.reads) : "0")(sampleStrongRpm(sample))} donor RPM` : "") : (sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} all-pair RPM` : "");
-  const stats = [sample.biosample || "", formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "", sample.sequenced ? `${number(sample.sequenced)} pairs` : "", rpmTxt].filter(Boolean).join(" · ");
+  const stats = joinDot(sample.biosample || "", formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "", sample.sequenced ? `${number(sample.sequenced)} pairs` : "", rpmTxt);
   if (stats) lines.push(stats);
   const sb = sentinelBadge(sample);
   if (sb) lines.push(sb.tip[0]);

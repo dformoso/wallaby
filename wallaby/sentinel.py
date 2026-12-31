@@ -109,7 +109,12 @@ def scan_reads(reads, index, k=25, max_reads=50_000):
 
 
 def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=50_000):
-    """Streams unmapped and half-mapped reads sequentially from a `.wra.cram` or BAM into `scan_reads()`."""
+    """Streams genuinely unmapped reads (`rec.is_unmapped`) from a `.wra.cram` or BAM into `scan_reads()`.
+
+    When indexed (`.crai`/`.bai`), scans unmapped-unmapped (`*`) pairs first so `chr1` half-mapped
+    anchors cannot starve the `*` tail, then distributes the remaining budget across populated
+    chromosomes before draining any leftover `*` reads.
+    """
     import pysam
 
     is_cram = str(cram_path).lower().endswith(".cram")
@@ -120,13 +125,83 @@ def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=5
 
     def iter_reads():
         with pysam.AlignmentFile(str(cram_path), open_mode, **open_kwargs) as bam:
-            for rec in bam.fetch(until_eof=True):
-                if rec.is_secondary or rec.is_supplementary:
-                    continue
-                if rec.is_unmapped or rec.mate_is_unmapped:
-                    seq = rec.query_sequence
-                    if seq:
+            indexed = False
+            try:
+                indexed = bool(bam.has_index())
+            except Exception:
+                indexed = False
+            if indexed:
+                yielded = 0
+                star_cap = max(1, max_reads // 2)
+                star_more = False
+                try:
+                    for rec in bam.fetch("*"):
+                        if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
+                            continue
+                        seq = rec.query_sequence
+                        if not seq:
+                            continue
+                        if yielded >= star_cap:
+                            star_more = True
+                            break
                         yield seq
+                        yielded += 1
+                except ValueError:
+                    indexed = False
+                if indexed:
+                    rem = max_reads - yielded
+                    if rem > 0:
+                        try:
+                            stats = bam.get_index_statistics()
+                            refs = [s.contig for s in stats if (s.mapped + s.unmapped) > 0]
+                        except Exception:
+                            refs = list(bam.references)
+                        if refs:
+                            per_chr = max(1, (rem + len(refs) - 1) // len(refs))
+                            for chrom in refs:
+                                if yielded >= max_reads:
+                                    break
+                                taken = 0
+                                try:
+                                    for rec in bam.fetch(chrom):
+                                        if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
+                                            continue
+                                        seq = rec.query_sequence
+                                        if not seq:
+                                            continue
+                                        yield seq
+                                        yielded += 1
+                                        taken += 1
+                                        if taken >= per_chr or yielded >= max_reads:
+                                            break
+                                except ValueError:
+                                    continue
+                    if star_more and yielded < max_reads:
+                        skipped = 0
+                        try:
+                            for rec in bam.fetch("*"):
+                                if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
+                                    continue
+                                seq = rec.query_sequence
+                                if not seq:
+                                    continue
+                                if skipped < star_cap:
+                                    skipped += 1
+                                    continue
+                                yield seq
+                                yielded += 1
+                                if yielded >= max_reads:
+                                    break
+                        except ValueError:
+                            pass
+                    return
+
+            for rec in bam.fetch(until_eof=True):
+                if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
+                    continue
+                seq = rec.query_sequence
+                if seq:
+                    yield seq
 
     return scan_reads(iter_reads(), index, k=k, max_reads=max_reads)
 

@@ -986,7 +986,8 @@ def command_rerank(arguments):
     hic_sidecar = json.loads(Path(arguments.hic).read_text(encoding="utf-8")) if arguments.hic else None
     cohort_plan = json.loads(Path(arguments.cohort_plan).read_text(encoding="utf-8")) if arguments.cohort_plan else None
     results_module.rerank(doc, sample_reports=sample_reports, extra_loci=extra_loci, longread_sidecar=lr_sidecar,
-                          hic_sidecar=hic_sidecar, cohort_plan=cohort_plan, longread_summaries=lr_summaries)
+                          hic_sidecar=hic_sidecar, cohort_plan=cohort_plan, longread_summaries=lr_summaries,
+                          archive_dir=getattr(arguments, "archive_dir", "") or None)
     out_dir = Path(arguments.out) if arguments.out else Path(arguments.results).parent
     results_module.write(doc, out_dir)
     tmp = out_dir / f".index.{os.getpid()}.html.tmp"
@@ -1151,6 +1152,7 @@ def main(argv=None):
     rr_cmd.add_argument("--longread", default="")
     rr_cmd.add_argument("--hic", default="")
     rr_cmd.add_argument("--cohort-plan", default="", help="optional master cohort plan JSON listing all planned samples in order")
+    rr_cmd.add_argument("--archive-dir", default="", help="optional archive directory with <sample>.wra.depth.gz for local VAF")
     rr_cmd.set_defaults(handler=command_rerank)
 
     commands.add_parser("simulate", help="write reads with planted gene transfers", add_help=False)

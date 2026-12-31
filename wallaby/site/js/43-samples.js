@@ -98,7 +98,7 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
         topStudies.map(st => {
           const ageSpan = st.ages.length ? `Age ${Math.round(least(st.ages))}${top(st.ages) !== least(st.ages) ? `–${Math.round(top(st.ages))}` : ""}` : "";
           const badge = h("span.study-badge", { tabindex: "0" }, `${st.study} (${number(st.count)})`);
-          tipOn(badge, () => [st.study, st.title ? short(st.title, 90) : "", [plural(st.count, "sample"), st.tissues.size ? listOf([...st.tissues], 3) : "", ageSpan].filter(Boolean).join(" · ")].filter(Boolean));
+          tipOn(badge, () => [st.study, st.title ? short(st.title, 90) : "", joinDot(plural(st.count, "sample"), st.tissues.size ? listOf([...st.tissues], 3) : "", ageSpan)].filter(Boolean));
           return badge;
         }),
         restStudies.length ? tipOn(h("span.muted.small.tipq", { tabindex: "0" }, `+${number(restStudies.length)} more`), () => [...restStudies.slice(0, 15).map(st => `${st.study} (${number(st.count)})`), ...(restStudies.length > 15 ? [`…and ${number(restStudies.length - 15)} more`] : [])]) : null) : null,
@@ -111,17 +111,16 @@ function viewSamples(route) {
   const filter = ofPage(filterFrom(route.query)), statusQ = ["done", "running", "queued", "failed"].includes(route.query.get("status")) ? route.query.get("status") : "";
   const at = (other, st = statusQ) => address("samples", { ...askOf(ofPage(other)), ...(st ? { status: st } : {}) }), root = h("div.stack");
   const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, failed = stages.get("failed")?.length ?? 0;
-  const activeCnt = SAMPLES.filter(s => ["reading", "scanning", "archiving", "aligning", "evidence"].includes(stageOf(s))).length;
-  const queuedCnt = SAMPLES.filter(s => ["queued", "waiting"].includes(stageOf(s))).length;
-  const srSamples = SAMPLES.filter(s => !isLrSample(s)), lrSamples = SAMPLES.filter(isLrSample);
-  const doneSr = srSamples.filter(s => stageOf(s) === "done").length, doneLr = lrSamples.filter(s => stageOf(s) === "done").length;
+  const isQ = s => { const st = stageOf(s); return st !== "done" && st !== "failed" && (st === "queued" || st === "waiting" || isWaitingStage({ stage: st, note: noteOf(s), pct: liveStages.get(s.name)?.pct })); };
+  const queuedCnt = SAMPLES.filter(isQ).length, activeCnt = SAMPLES.length - done - failed - queuedCnt;
+  const { sr: srSamples, lr: lrSamples, doneSr, doneLr } = sampleArms();
   const totalTarget = Math.max(SAMPLES.length, META.cohort_target || 0);
   const state = done === SAMPLES.length ? "all processed" : [...stages].map(([stage, list]) => `${number(list.length)} ${stageWord(stage)}`).join(", ");
   const target = !lrSamples.length && META.cohort_target > SAMPLES.length ? ` (${number(done)}/${number(META.cohort_target)} target)` : "";
   const sub = !SAMPLES.length ? "No samples."
     : lrSamples.length
-      ? [`${number(done)} of ${number(totalTarget)} processed · `, tipOn(h("span.tipq", { tabindex: "0" }, `${number(srSamples.length)} short-read + ${number(lrSamples.length)} HiFi/ONT`), `${number(doneSr)}/${number(srSamples.length)} short-read · ${number(doneLr)}/${number(lrSamples.length)} HiFi/ONT · ${state}`)]
-      : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all processed${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipOn(h("span.tipq", { tabindex: "0" }, `${number(done)} processed${target}`), state)];
+      ? [`${number(done)} of ${number(totalTarget)} processed · `, tipQ(`${number(srSamples.length)} short-read + ${number(lrSamples.length)} HiFi/ONT`, `${number(doneSr)}/${number(srSamples.length)} short-read · ${number(doneLr)}/${number(lrSamples.length)} HiFi/ONT · ${state}`)]
+      : done === SAMPLES.length ? `${plural(SAMPLES.length, "sample")} · all processed${target}` : [`${plural(SAMPLES.length, "sample")} · `, tipQ(`${number(done)} processed${target}`, state)];
   root.append(subtabs("Samples views", [["Holdings & Cohort", address("samples", { ...askOf(filter), ...(statusQ ? { status: statusQ } : {}) }), true], ["Quality Control", qualityHref(), false]]),
     pageHead("Samples", sub, levelMenu(filter, other => at(other, statusQ))));
   const warn = notices({ overview: true });
@@ -143,8 +142,8 @@ function viewSamples(route) {
     if (!statusQ) return true;
     if (statusQ === "done") return st === "done";
     if (statusQ === "failed") return st === "failed";
-    if (statusQ === "queued") return st === "queued" || st === "waiting";
-    return !["done", "failed", "queued", "waiting"].includes(st);
+    if (statusQ === "queued") return isQ(s);
+    return st !== "done" && st !== "failed" && !isQ(s);
   };
   const donorIdsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => transfer.v.donor));
   const shownSamples = SAMPLES.filter(sample => statusMatch(sample) && (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)) && (!filter.mod || modMatches(SAMPLE_MOD.get(sample.name) ?? "bulk", filter.mod)) && (!filter.ctx || ctxMatches(SAMPLE_CTX.get(sample.name) ?? "other", filter.ctx)));
@@ -171,11 +170,11 @@ function viewSamples(route) {
     { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: sample => (sample.sequenced === undefined ? "–" : tallyLink(bySampleFiltered.get(sample.name)?.length ?? 0, { ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
     ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
     { key: "reach", label: rpmLabel(), numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => rpmPair(s)[0], value: s => rpmPair(s)[1] },
-    ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
+    ...depthCol(),
     { key: "pairs", label: "Total pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => (sample.sequenced === undefined ? "–" : number(sample.sequenced)), value: sample => sample.sequenced ?? -1 },
     { key: "state", label: "State", render: sample => { const st = stageOf(sample); return [st === "done" ? h("small.dtag.ok", "Processed") : stageMark(st), noteOf(sample) ? h("small", noteOf(sample)) : null]; }, value: sample => STAGES.indexOf(stageOf(sample)) },
     { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a.see", { href: qualityHref(sample.name) }, "Quality")) },
-  ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? SAMPLES.length : 100, rowHref: sample => sampleHref(sample.name), rowClass: sample => { const st = stageOf(sample); return st === "done" ? "processed-row" : st === "failed" ? "failed" : st === "queued" || st === "waiting" ? "queued-row" : "active-row"; }, label: "All samples" }));
+  ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? 1000 : 100, rowHref: sample => sampleHref(sample.name), rowClass: sample => { const st = stageOf(sample); return st === "done" ? "processed-row" : st === "failed" ? "failed" : isQ(sample) ? "queued-row" : "active-row"; }, label: "All samples" }));
   const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
   if (doneSamples.length > 1 && TRANSFERS.length) {
     root.append(sharedBlock(filter));
@@ -243,7 +242,7 @@ function sampleSteps(sample, href, all, text) {
   const at = SAMPLES.indexOf(sample), one = (offset, label) => { const other = SAMPLES[at + offset]; return h("a.btn", { href: other ? href(other.name) : undefined, "aria-disabled": other ? undefined : "true", "aria-label": `${label} sample${other ? `: ${other.name}` : ""}`, "data-key": `sample${offset}` }, offset < 0 ? icon("left") : null, label, offset > 0 ? icon("right") : null); };
   const jump = h("select", { "aria-label": "Jump to another sample", "data-key": "jump", onchange: event => goTo(href(event.target.value)) }, SAMPLES.map(each => h("option", { value: each.name }, each.name)));
   jump.value = sample.name;
-  return h("div.stepper", h("a.back", { href: all }, icon("left"), text), SAMPLES.length > 1 ? h("div.steps", h("span.muted", `${number(at + 1)} of ${number(SAMPLES.length)}`), one(-1, "Previous"), jump, one(1, "Next")) : null);
+  return h("div.stepper", h("a.back", { href: all }, icon("left"), text), SAMPLES.length > 1 ? h("div.steps", sMuted(`${number(at + 1)} of ${number(SAMPLES.length)}`), one(-1, "Previous"), jump, one(1, "Next")) : null);
 }
 function stageNotice(sample) {
   const stage = stageOf(sample);
@@ -261,7 +260,7 @@ function viewSample(route) {
   if (sample.sequenced === undefined) return finish(name, root, "samples");
   root.append(h("section.stack-s", { "aria-label": "Its putative insertions" }, h("h2", "Putative insertions"), h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4, 5].filter(tier => own[tier]);
-  if (SAMPLES.length > 1 && mine.length) root.append(h("p.note", tipOn(h("span.tipq", { tabindex: "0" }, "From this sample alone"), V4_SCHEMA ? "Pooled verdicts combine reads across samples; this shows single-sample counts. Non-pass = Ambiguous, Compartment, Decoy / Vector, or Artifact." : "Listed levels pool reads across samples; this shows single-sample counts."), `: ${mine.map(tier => `${number(own[tier])} ${V4_SCHEMA ? T4_NAME[tier] : tierWord(tier)}`).join(", ")}.`));
+  if (SAMPLES.length > 1 && mine.length) root.append(pNote(tipQ("From this sample alone", V4_SCHEMA ? "Pooled verdicts combine reads across samples; this shows single-sample counts. Non-pass = Ambiguous, Compartment, Decoy / Vector, or Artifact." : "Listed levels pool reads across samples; this shows single-sample counts."), `: ${mine.map(tier => `${number(own[tier])} ${V4_SCHEMA ? T4_NAME[tier] : tierWord(tier)}`).join(", ")}.`));
   if (MULTI) root.append(donorsHere(sample, filter));
   const senBlk = sentinelBlock(sample);
   if (senBlk) root.append(senBlk);
@@ -270,7 +269,7 @@ function viewSample(route) {
   return finish(name, root, "samples");
 }
 // Read count cell (or short-match note)
-const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sample)?.reads; return reads ? number(reads) : onlyShort(donor, sample) ? h("span.muted", "only short matches") : "0"; };
+const readsCell = (donor, sample) => { const reads = READS.get(donor)?.get(sample)?.reads; return reads ? number(reads) : onlyShort(donor, sample) ? sMuted("only short matches") : "0"; };
 // The donors that this sample has reads of: joined to human or only there
 function donorsHere(sample, filter) {
   const foundByDonor = new Map();
@@ -304,12 +303,12 @@ function sampleTimeline(host, jobs) {
   const width = widthOf(host), first = least(jobs.map(job => job.start)), last = top(jobs.map(job => job.end)), span = Math.max(1, last - first), x = moment => 2 + (moment - first) / span * (width - 4);
   const svg = chartSvg(width, 56, { role: "img", "aria-label": `The steps of this sample in the run: ${jobs.map(job => `${job.job} took ${clock(job.end - job.start)}`).join(", ")}.` });
   for (const job of jobs) {
-    const [name, fill, desc] = JOBS[jobKind(job)] ?? [job.job, "var(--quiet)", ""], from = x(job.start), bar = s("rect", { x: from, y: 8, width: Math.max(3, x(job.end) - from - 1), height: 20, rx: 3, fill, "fill-opacity": job.threads === 0 ? 0.5 : 1 });
+    const [name, fill, desc] = JOBS[jobKind(job)] ?? [job.job, "var(--quiet)", ""], from = x(job.start), bar = sRect(from, 8, Math.max(3, x(job.end) - from - 1), 20, { rx: 3, fill, "fill-opacity": job.threads === 0 ? 0.5 : 1 });
     tipOn(bar, () => [name, desc, `${clock(job.start)} to ${clock(job.end)}, took ${clock(job.end - job.start)}`, job.threads === 0 ? "network I/O (0 CPU threads)" : plural(job.threads, "thread"), job.gb ? size(job.gb) : ""].filter(Boolean));
     svg.append(bar);
   }
-  svg.append(s("line.axis", { x1: 2, x2: width - 2, y1: 36, y2: 36 }));
-  for (const tick of ticks(first, last, width, 120)) svg.append(s("line.axis", { x1: x(tick), x2: x(tick), y1: 36, y2: 40 }), s("text.num", { x: clamp(x(tick), 16, width - 20), y: 53, "text-anchor": "middle" }, clock(tick)));
+  svg.append(sAxis(2, 36, width - 2, 36));
+  for (const tick of ticks(first, last, width, 120)) svg.append(sAxis(x(tick), 36, x(tick), 40), sNum(clamp(x(tick), 16, width - 20), 53, clock(tick), { "text-anchor": "middle" }));
   host.append(svg, h("div.legend", unique(jobs.map(jobKind)).map(kind => { const item = h("span", h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)" } }), JOBS[kind]?.[0] ?? kind); return JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item; })));
 }
 const jobsTable = jobs => ({ head: ["Step", "Threads", "Start", "End", "Took"], rows: jobs.map(job => [JOBS[jobKind(job)]?.[0] ?? job.job, job.threads, clock(job.start), clock(job.end), clock(job.end - job.start)]) });

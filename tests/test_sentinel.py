@@ -105,3 +105,51 @@ def test_l7_6_lab_vector_and_univec_priority_over_organism_patterns():
     # Genuine bacterial MGEs without vector markers keep their organism bucket
     assert species_of_donor("Tn10", {"Organism": "Escherichia coli"}) == "enterobacterales"
 
+
+def test_l9_4_scan_cram_unmapped_skips_mapped_anchors_and_reads_star_first(tmp_path):
+    pysam = pytest.importorskip("pysam")
+    marker = "ACGTACGTAGCTAGCTAGCTAACGTTGCAAGTCCATGCTAGCTAGGCTAA"
+    human = "TTAGGCCTAGGCCTAGGCCTAGGCCTAGGCCTAGGCCTAGGCCTAGGCCT"
+    bam_p = tmp_path / "S2.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 500}, {"SN": "chr2", "LN": 500}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        # 40 chr1 mapped human anchors with mate_is_unmapped + 40 chr1 unmapped mates
+        for i in range(40):
+            m = pysam.AlignedSegment(out.header)
+            m.query_name = f"p{i}"
+            m.reference_id = 0
+            m.reference_start = 10 + i
+            m.flag = 0x1 | 0x8  # mapped anchor, mate unmapped!
+            m.mapping_quality = 60
+            m.cigar = [(0, len(human))]
+            m.query_sequence = human
+            m.query_qualities = pysam.qualitystring_to_array("I" * len(human))
+            out.write(m)
+            u = pysam.AlignedSegment(out.header)
+            u.query_name = f"p{i}"
+            u.reference_id = 0
+            u.reference_start = 10 + i
+            u.flag = 0x1 | 0x4
+            u.query_sequence = human
+            u.query_qualities = pysam.qualitystring_to_array("I" * len(human))
+            out.write(u)
+        # 10 unmapped-unmapped (*) foreign reads at the tail
+        for i in range(10):
+            s = pysam.AlignedSegment(out.header)
+            s.query_name = f"star{i}"
+            s.reference_id = -1
+            s.reference_start = -1
+            s.flag = 0x1 | 0x4 | 0x8
+            s.query_sequence = marker
+            s.query_qualities = pysam.qualitystring_to_array("I" * len(marker))
+            out.write(s)
+    pysam.index(str(bam_p))
+
+    idx = build_index({"oral_flora": [marker]}, k=21)
+    # Budget of 20 would previously exhaust on chr1 mapped anchors + chr1 mates and miss all 10 '*' reads!
+    rep = scan_cram_unmapped(bam_p, idx, k=21, max_reads=20)
+    assert rep["checked"] == 20
+    assert rep["species"]["oral_flora"]["reads"] == 10
+    assert rep["species"]["oral_flora"]["risk"] == "high"
+
+

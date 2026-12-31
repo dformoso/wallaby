@@ -58,9 +58,9 @@ const aCard = (t, p, pc, v, d) => h("article.age-check", aD("age-check-top", bol
 const aBox = (id, t, p, pc, sub, ...b) => h("section.ag-box", { id }, aD("age-check-top", aH3(t), aTag(p, pc)), aPm(...sub), ...b);
 const aChrt = (id, t, hint, draw) => chart(id, t, { level: "h3", hint, draw: ho => { ho.replaceChildren(); draw(ho); } });
 const aSvg = (w, hh, cls, lbl, ...k) => s("svg", { class: cls, width: w, height: hh, viewBox: `0 0 ${w} ${hh}`, role: "img", "aria-label": lbl }, ...k);
-const aL = (x1, y1, x2, y2, st, sw, da, cls) => s("line", { x1, y1, x2, y2, stroke: aV(st), "stroke-width": sw, "stroke-dasharray": da, class: cls });
-const aR = (x, y, w, hh, f, st, rx, op, sw) => s("rect", { x, y, width: Math.max(0, w), height: Math.max(0, hh), fill: aV(f), stroke: aV(st), rx, opacity: op, "stroke-width": sw });
-const aT = (x, y, tx, cls, anc, f, tr) => s("text", { x, y, class: cls || "age-ax", "text-anchor": { m: "middle", e: "end", s: "start" }[anc] ?? anc, style: f ? { fill: aV(f) } : null, transform: tr }, tx);
+const aL = (x1, y1, x2, y2, st, sw, da, cls) => sLine(x1, y1, x2, y2, { stroke: aV(st), "stroke-width": sw, "stroke-dasharray": da, class: cls });
+const aR = (x, y, w, hh, f, st, rx, op, sw) => sRect(x, y, Math.max(0, w), Math.max(0, hh), { fill: aV(f), stroke: aV(st), rx, opacity: op, "stroke-width": sw });
+const aT = (x, y, tx, cls, anc, f, tr) => sText(x, y, tx, { class: cls || "age-ax", "text-anchor": { m: "middle", e: "end", s: "start" }[anc] ?? anc, style: f ? { fill: aV(f) } : null, transform: tr });
 const aC = (cx, cy, r, f, st, sw) => s("circle", { cx, cy, r, fill: aV(f), stroke: aV(st), "stroke-width": sw });
 const aPl = (pts, f, st, sw, op) => s("polygon", { points: pts, fill: aV(f), stroke: aV(st), "stroke-width": sw, opacity: op });
 const aCh = (aria, lbl, items, cur, mk, ex) => choiceRow(aria, lbl, "", items.map(([k, l, t]) => tipOn(h("a.chip", { href: mk(k), "aria-current": cur === k ? "true" : undefined }, l), t)), ex ?? null);

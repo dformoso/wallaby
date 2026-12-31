@@ -352,8 +352,8 @@ function arrows(svg, row, bar) {
   return right => `url(#${id}${right ? "r" : "l"})`;
 }
 function drawBarLabel(it) {
-  if (!it.hollow) it.parent.append(s("rect", { x: it.cx - it.pw / 2, y: it.y - it.ph / 2, width: it.pw, height: it.ph, rx: 2, class: `bar-pill ${it.genome}` }));
-  it.parent.append(s("text", { x: it.cx, y: it.cy, "text-anchor": "middle", class: it.hollow ? `bar-num hollow ${it.genome}` : "bar-num", style: { fontSize: `${it.font}px` } }, it.label));
+  if (!it.hollow) it.parent.append(sRect(it.cx - it.pw / 2, it.y - it.ph / 2, it.pw, it.ph, { rx: 2, class: `bar-pill ${it.genome}` }));
+  it.parent.append(sText(it.cx, it.cy, it.label, { "text-anchor": "middle", class: it.hollow ? `bar-num hollow ${it.genome}` : "bar-num", style: { fontSize: `${it.font}px` } }));
 }
 function flushBarLabels(labels) {
   if (!labels.length) return;
@@ -487,7 +487,7 @@ function drawAcross(host, r, pairs, whole = pairs, { band = null, onSpread = nul
       if (e.pair.n > 1) {
         const { wide: w, high: hi, font: fn, down: dn } = badgeShape(row, e.pair.n), ed = full - 4;
         const bg = s("g.copies", { role: "button", tabindex: "0" }, s("title", null, `${plural(e.pair.n, "identical copy", "identical copies")}, probably PCR duplicates. Click to show each one.`),
-          s("rect", { x: ed - w, y: y - hi / 2, width: w, height: hi, rx: hi / 2 }), s("text", { x: ed - w / 2, y: y + dn, "text-anchor": "middle", style: fn < 12 ? { fontSize: `${fn}px` } : undefined }, `×${e.pair.n}`));
+          sRect(ed - w, y - hi / 2, w, hi, { rx: hi / 2 }), sText(ed - w / 2, y + dn, `×${e.pair.n}`, { "text-anchor": "middle", style: fn < 12 ? { fontSize: `${fn}px` } : undefined }));
         bg.addEventListener("click", ev => { ev.stopPropagation(); onSpread?.(e.pair.key); });
         bg.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); onSpread?.(e.pair.key); } });
         svg.append(bg);
@@ -559,10 +559,10 @@ function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, f
   const two = Boolean((tight && fr.right) || jl.some(j => j.meet)), rY = two ? 70 : 57, stT = Boolean(tsd && hasT && lw + pw + rw + 24 > W);
   const H = Math.max(tsd && !inl ? (two ? 96 : 82) : two ? 72 : 66, hasT ? rY + (stT ? 41 : 21) : 0);
   const svg = s("svg.rhead", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": headWords(fr, r) });
-  const tx = (a, hy, w, an, c = "") => svg.append(s("text", { x: ins(a, an, w), y: hy, "text-anchor": an, class: c }, w));
+  const tx = (a, hy, w, an, c = "") => svg.append(sText(ins(a, an, w), hy, w, { "text-anchor": an, class: c }));
   const hTip = () => chrHoverLines(r.chr), dTip = () => donorHoverLines(fr.joinDonor ?? r.donor);
   for (const [on, a, b] of [[has.hl, f0, hL], [has.hr, hR, t0]]) {
-    const rc = s("rect", { x: a, y, width: Math.max(0, b - a), height: bar, class: on ? "genome human" : "genome none" });
+    const rc = sRect(a, y, Math.max(0, b - a), bar, { class: on ? "genome human" : "genome none" });
     svg.append(on ? tipOn(rc, hTip) : rc);
     if (on && b - a > 60) tipOn(tx((a + b) / 2, 15, nr ? upper(HOST()) : `${upper(HOST())}, ${r.chr}`, "middle", "strong"), hTip);
     else if (!on) { tx((a + b) / 2, 15, nr ? "?" : upper(HOST()), "middle"); if (!nr) tx((a + b) / 2, 52, "end not found", "middle"); }
@@ -570,20 +570,20 @@ function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, f
   if (tsd) {
     const tw = Math.max(8, Math.min(26, tsd.bp * k)), wC = tsd.match === false ? " warn" : "";
     for (const [cx, cw] of [has.hl && hL > f0 ? [Math.max(f0, hL - tw), Math.min(tw, hL - f0)] : null, has.hr && t0 > hR ? [hR, Math.min(tw, t0 - hR)] : null].filter(Boolean))
-      svg.append(tipOn(s("rect", { x: cx, y, width: cw, height: bar, rx: 1, class: `genome tsd${wC ? " tsd-warn" : ""}` }), () => tsdTip(tsd, r.chr)), s("path", { d: `M${cx + 1} 23v-3h${Math.max(2, cw - 2)}v3`, class: `tsd-arc${wC}` }));
+      svg.append(tipOn(sRect(cx, y, cw, bar, { rx: 1, class: `genome tsd${wC ? " tsd-warn" : ""}` }), () => tsdTip(tsd, r.chr)), s("path", { d: `M${cx + 1} 23v-3h${Math.max(2, cw - 2)}v3`, class: `tsd-arc${wC}` }));
   }
   for (const [on, a] of [[farL, zone / 2 - 3], [farR, W - zone / 2 + 3]]) if (on) tx(a, 35, nr ? "…" : "elsewhere", "middle");
-  const st = (a, b, n = "") => { if (b > a) svg.append(tipOn(s("rect", { x: a, y, width: b - a, height: bar, class: `genome donor ${n}`.trim() }), dTip)); };
+  const st = (a, b, n = "") => { if (b > a) svg.append(tipOn(sRect(a, y, b - a, bar, { class: `genome donor ${n}`.trim() }), dTip)); };
   if (fr.whole) st(x.donorL, x.donorR); else { if (fr.left) st(x.donorL, x.middle0); if (fr.right) st(x.middle1, x.donorR); st(x.middle0, x.middle1, "gap"); }
   const cW = Math.min(5, Math.max(3, (x.donorR - x.donorL) / 6));
-  for (const [m, cx] of [[tm.left, x.donorL], [tm.right, x.donorR - cW]]) if (m && x.donorR > x.donorL) svg.append(tipOn(s("rect", { x: cx, y, width: cW, height: bar, rx: 1, class: `genome ${m.atEnd ? "term-ok" : "term-warn"}` }), () => termTip(m)));
+  for (const [m, cx] of [[tm.left, x.donorL], [tm.right, x.donorR - cW]]) if (m && x.donorR > x.donorL) svg.append(tipOn(sRect(cx, y, cW, bar, { rx: 1, class: `genome ${m.atEnd ? "term-ok" : "term-warn"}` }), () => termTip(m)));
   tipOn(tx((x.left + x.right) / 2, 15, lbl, "middle", "strong"), dTip);
   const nt = (a, w, rm) => { for (let i = 100; i < rm; i += 100) svg.append(s("line.notch", { x1: a + w * i * k, x2: a + w * i * k, y1: 32, y2: 36 })); };
   if (has.hl) nt(hL, -1, (hL - f0) / k); if (has.hr) nt(hR, 1, (t0 - hR) / k);
   if (fr.whole) nt(x.donorL, 1, fr.whole); else { if (fr.left) nt(x.donorL, 1, (x.middle0 - x.donorL) / k); if (fr.right) nt(x.donorR, -1, (x.donorR - x.middle1) / k); }
   for (const j of jl) { tx(j.hm - j.w * 5, low, j.mine, j.w > 0 ? "end" : "start", "num"); tx(j.dn + j.w * 5, (tight && j.w < 0) || j.meet ? 65 : low, j.oth, j.w > 0 ? "start" : "end", "num"); }
   const cx = tsd ? clamp((x.left + x.right) / 2, pw / 2 + 4, W - pw / 2 - 4) : (x.left + x.right) / 2;
-  const pill = (c, px, py, w_, t_, tip) => svg.append(tipOn(s("g", { class: c, role: "note" }, s("rect", { x: Math.round(px), y: py, width: Math.round(w_), height: 16, rx: 8 }), s("text", { x: Math.round(px + w_ / 2), y: py + 11.5, "text-anchor": "middle" }, t_)), tip));
+  const pill = (c, px, py, w_, t_, tip) => svg.append(tipOn(s("g", { class: c, role: "note" }, sRect(Math.round(px), py, Math.round(w_), 16, { rx: 8 }), sText(Math.round(px + w_ / 2), py + 11.5, t_, { "text-anchor": "middle" })), tip));
   if (tsd) pill(`tsd-pill${tsd.match === false ? " warn" : tsd.match == null ? " neut" : ""}`, cx - pw / 2, inl ? 41 : stT ? rY + 20 : rY, pw, pTx, () => tsdTip(tsd, r.chr));
   const tp = (m, px, w_, t_) => pill(`term-pill ${m.atEnd ? "ok" : "warn"}`, px, rY, w_, t_, () => termTip(m));
   if (tm.left && tm.right) {
@@ -640,7 +640,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   const ev = whole.flatMap(i => i.members ?? [i]), W = Math.max(280, Math.floor(host.clientWidth || 800)), own = genome === "human", fr = frameOf(r), pD = fr.joinDonor ?? r.donor, st = stretchesOf(r, genome, ev, pD), { row, bar } = rowHeight(pairs.length);
   if (!st.length) {
     if (r.longReads?.length) { const g = h("div.rgraph.pile"); appendLongReads(g, r, W, W); host.append(g); return { hasHuman: true, hasDonor: true, hasJoin: false, hasMates: false, hasCutOther: false, hasRest: false, hasMate: false, tsd: null, joinDonor: pD }; }
-    host.append(h("p.note", "No reads on this genome."));
+    host.append(pNote("No reads on this genome."));
     return { empty: true };
   }
   const k = (W - 18 * (st.length - 1)) / sum(st, e => e.to - e.from + 1);
@@ -658,11 +658,11 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   st.forEach((e, i) => {
     const path = depthPath(dp[i], e.x0, e.x1, v => fl - v / dm * 44), sLbl = i ? `${number(e.from)}–${number(e.to)}` : `${W < 560 ? (own ? r.chr : short(sD, 16)) : ttl}: ${number(e.from)}–${number(e.to)}`;
     hd.append(s("text.strong", { x: e.x0, y: nr ? 28 : 14 }, sLbl),
-      s("path", { d: `M${e.x0} ${fl}L${path}L${e.x1} ${fl}Z`, class: `depth ${col}` }), s("path", { d: `M${path}`, class: `depthline ${col}` }), s("line.axis", { x1: e.x0, x2: e.x1, y1: fl, y2: fl }));
+      s("path", { d: `M${e.x0} ${fl}L${path}L${e.x1} ${fl}Z`, class: `depth ${col}` }), s("path", { d: `M${path}`, class: `depthline ${col}` }), sAxis(e.x0, fl, e.x1, fl));
     for (const tk of ticks(e.from, e.to, e.x1 - e.x0, 105)) {
       const px = e.x(tk + 0.5);
       if (px < e.x0 + 30 || px > e.x1 - 30 || nms.some(n => Math.abs(n.x - px) < n.hf + 34)) continue;
-      hd.append(s("line.axis", { x1: px, x2: px, y1: fl, y2: fl + 5 }), s("text.num", { x: px, y: fl + 18, "text-anchor": "middle" }, number(tk)));
+      hd.append(sAxis(px, fl, px, fl + 5), sNum(px, fl + 18, number(tk), { "text-anchor": "middle" }));
     }
     const dc = s("line.depth-cursor", { x1: e.x0, x2: e.x0, y1: topY, y2: fl, hidden: "" }), dh = s("rect.depth-hit", { x: e.x0, y: topY, width: Math.max(1, e.x1 - e.x0), height: fl - topY, fill: "transparent" });
     dh.addEventListener("pointermove", ev_ => {
@@ -673,7 +673,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
     dh.addEventListener("pointerleave", () => { dc.setAttribute("hidden", ""); hideTip(); });
     hd.append(dc, dh);
   });
-  hd.append(s("text", { x: W, y: 14, "text-anchor": "end" }, `max ${number(dm)}×${r.kept < r.crossing || ev.length < r.kept ? ` (${number(ev.length)}/${number(r.crossing)} shown)` : ""}`));
+  hd.append(sText(W, 14, `max ${number(dm)}×${r.kept < r.crossing || ev.length < r.kept ? ` (${number(ev.length)}/${number(r.crossing)} shown)` : ""}`, { "text-anchor": "end" }));
   const pT = own ? tsdOf(fr, r) : null;
   let drawnTsd = null, hasMates = false, hasCutOther = false, hasRest = false, hasMate = false;
   if (pT) {
@@ -715,8 +715,8 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
         for (const p of ps) {
           const [a, b, bf, af, sd] = p, pt = q.cross ? (own ? q.donor : q.human).find(o => (own ? crossOf(p, o) : crossOf(o, p))) : null;
           const cB = pt && (own ? crossOf(p, pt).flank === "R" : crossDonorSide(pt, p) === "before"), cA = pt && !cB;
-          if (bf > 4) { const x0 = inS(e.x(a - bf)), w = Math.max(0, inS(e.x(a)) - x0); if (w > 0) { if (cB) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cB ? oth : "rest"}` })); ln.hits.push({ kind: cB ? "cut-other" : "cut-rest", x0, x1: x0 + w, h: Math.max(6, bar / 2), bases: bf, ownLabel, otherLabel, pair: q }); } }
-          if (af > 4) { const x0 = inS(e.x(b + 1)), w = Math.max(0, inS(e.x(b + 1 + af)) - x0); if (w > 0) { if (cA) hasCutOther = true; else hasRest = true; g.append(s("rect", { x: x0, y: y - bar / 4, width: w, height: bar / 2, class: `cut ${cA ? oth : "rest"}` })); ln.hits.push({ kind: cA ? "cut-other" : "cut-rest", x0, x1: x0 + w, h: Math.max(6, bar / 2), bases: af, ownLabel, otherLabel, pair: q }); } }
+          if (bf > 4) { const x0 = inS(e.x(a - bf)), w = Math.max(0, inS(e.x(a)) - x0); if (w > 0) { if (cB) hasCutOther = true; else hasRest = true; g.append(sRect(x0, y - bar / 4, w, bar / 2, { class: `cut ${cB ? oth : "rest"}` })); ln.hits.push({ kind: cB ? "cut-other" : "cut-rest", x0, x1: x0 + w, h: Math.max(6, bar / 2), bases: bf, ownLabel, otherLabel, pair: q }); } }
+          if (af > 4) { const x0 = inS(e.x(b + 1)), w = Math.max(0, inS(e.x(b + 1 + af)) - x0); if (w > 0) { if (cA) hasCutOther = true; else hasRest = true; g.append(sRect(x0, y - bar / 4, w, bar / 2, { class: `cut ${cA ? oth : "rest"}` })); ln.hits.push({ kind: cA ? "cut-other" : "cut-rest", x0, x1: x0 + w, h: Math.max(6, bar / 2), bases: af, ownLabel, otherLabel, pair: q }); } }
           const x0 = inS(e.x(a)), x1 = inS(e.x(b + 1));
           const overlaps = ps.some(o => o !== p && x0 < inS(e.x(o[1] + 1)) - 1 && inS(e.x(o[0])) < x1 - 1);
           readBar(g, { x0, x1, y, bar, genome: col, fill: fill(sd !== "-"), bases: b - a + 1 }, gLabels);
@@ -738,7 +738,7 @@ function drawPile(host, r, pairs, genome, { genes = [], whole = pairs } = {}) {
   if (trk) gr.append(h("h3.rgroup", h("span.t", own ? "Genes" : `Genes of ${sD}`)), trk);
   host.append(gr);
   const away = ev.flatMap(pOf).filter(p => !st.some(e => p[1] >= e.from && p[0] <= e.to)).length;
-  if (away) host.append(h("p.note", `${plural(away, "match", "matches")} off-window on ${own ? r.chr : sD} `, tipQ("(in table)", "Switch to the Table tab to inspect matches outside the plotted window.")));
+  if (away) host.append(pNote(`${plural(away, "match", "matches")} off-window on ${own ? r.chr : sD} `, tipQ("(in table)", "Switch to the Table tab to inspect matches outside the plotted window.")));
   return { hasHuman: own || Boolean(r.longReads?.length), hasDonor: !own || Boolean(r.longReads?.length), hasJoin: mks.length > 0, hasMates, hasCutOther, hasRest, hasMate, tsd: drawnTsd, joinDonor: pD };
 }
 // On which side of a donor match the read goes on into human, as the donor's own bases run
@@ -764,7 +764,7 @@ function genesUnder(stretches, genes, width, { own = true } = {}) {
     for (const { gene, each, x0, x1 } of lane.items) {
       const y = n * row + 8;
       const target = own ? s("a.gene-link", { href: geneHref(gene.name, { tier: "all" }) }) : s("g");
-      if (own) target.append(s("rect", { x: x0, y: y - 7, width: Math.max(24, x1 - x0), height: 32, fill: "transparent" }));
+      if (own) target.append(sRect(x0, y - 7, Math.max(24, x1 - x0), 32, { fill: "transparent" }));
       target.append(s("line.geneline", { x1: x0, x2: x1, y1: y, y2: y }));
       let boxes = 0;
       for (const [a, b] of gene.exons ?? gene.pieces ?? [[gene.start, gene.end]]) if (b >= each.from && a <= each.to) { boxes++; target.append(s("rect.exon", { x: Math.max(each.x0, each.x(a)), y: y - 5, width: Math.max(2, Math.min(each.x1, each.x(b + 1)) - Math.max(each.x0, each.x(a))), height: 10, rx: 1.5 })); }

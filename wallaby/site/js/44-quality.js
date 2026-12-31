@@ -48,7 +48,7 @@ function viewQuality(route) {
   if (known.length >= 2) root.append(qcSummaryFacts(known, odd));
   root.append(sortableTable([
     { key: "name", label: "Sample", render: sample => tipOn(h("a.main", { href: qualityHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), value: sample => sample.name },
-    ...(HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: sample => formatDepthX(sample) || "–", value: sample => SAMPLE_DEPTH.get(sample.name)?.x ?? -1 }] : []),
+    ...depthCol(),
     ...(HAS_SENTINEL ? [{ key: "sentinel", label: "Background", tip: "Background species & reagent-kit DNA (kitome) screen", render: sample => { const sb = sentinelBadge(sample); return sb ? tipOn(h("small", { class: `dtag ${sb.cls}`, tabindex: "0" }, sb.label), sb.tip) : "–"; }, value: sample => ({ kitome_high: 3, kitome_mod: 2, flora: 1, clean: 0 })[sample.sentinel?.status] ?? -1 }] : []),
     ...cols.map(column => { const isR = column.key === "viral_fraction", sr = isR && SCREEN?.cells, show = column.cell ?? column.format, txt = s => (isR ? rpmPair(s)[0] : show(s[column.key])); return { key: column.key, label: column.label, tip: column.tip, numeric: true, value: s => (isR ? rpmPair(s)[1] : s[column.key] ?? -1),
       render: s => (isOdd(s, column.key) ? h("span.oddone", { title: `${sr ? "Strong RPM shown; unlike" : "Unlike"} most samples, whose ${sr ? "all-pair " : ""}median is ${show(qcReport()[column.key].median)}` }, icon("warn"), txt(s)) : txt(s)) }; }),
@@ -112,7 +112,7 @@ function depthCharts(sample) {
       table: () => ({ head: ["Bases", "Mean depth"], rows: mean.map((value, bin) => [`${number(bin * depth.bin + 1)}–${number(Math.min(contig.length, (bin + 1) * depth.bin))}`, value]) }) });
   };
   const first = rows.slice(0, 2).map(draw), rest = rows.slice(2);
-  return rest.length ? [...first, h("div.folds", fold(`Read depth along ${plural(rest.length, "more donor")}`, () => h("div.stack", rest.slice(0, 12).map((row, at) => draw(row, at + 2)), rest.length > 12 ? h("p.note", tipQ(`+${number(rest.length - 12)} more donors`, listOf(rest.slice(12).map(row => donorShortLabel(row.contig.name, 26)), 20))) : null), { id: "more-depth", hint: listOf(rest.map(row => donorShortLabel(row.contig.name, 26)), 4) }))] : first;
+  return rest.length ? [...first, h("div.folds", fold(`Read depth along ${plural(rest.length, "more donor")}`, () => h("div.stack", rest.slice(0, 12).map((row, at) => draw(row, at + 2)), rest.length > 12 ? pNote(tipQ(`+${number(rest.length - 12)} more donors`, listOf(rest.slice(12).map(row => donorShortLabel(row.contig.name, 26)), 20))) : null), { id: "more-depth", hint: listOf(rest.map(row => donorShortLabel(row.contig.name, 26)), 4) }))] : first;
 }
 
 // Mean quality along each read, before and after trimming
@@ -128,10 +128,10 @@ function drawCurve(host, mate, lines, trimmed) {
   const width = widthOf(host), left = 26, right = width - 6, last = top(lines.flatMap(line => line.points.map(point => point[0]))), lowest = Math.min(20, least(lines.flatMap(line => line.points.map(point => point[1]))));
   const x = position => left + (position - 1) / Math.max(1, last - 1) * (right - left), y = quality => 164 - (quality - lowest) / (41 - lowest) * 130;
   const svg = chartSvg(width, 196, { role: "img", "aria-label": `Mean quality of R${mate} along its ${last} bases.` });
-  svg.append(s("text.strong", { x: left, y: 14 }, `R${mate}`), s("text.num", { x: right, y: 14, "text-anchor": "end", style: { fill: "var(--ink-3)" } }, "Phred Q"));
-  for (const tick of [20, 30, 40]) svg.append(s("line.grid", { x1: left, x2: right, y1: y(tick), y2: y(tick) }), s("text.num", { x: left - 6, y: y(tick) + 4, "text-anchor": "end" }, String(tick)));
+  svg.append(s("text.strong", { x: left, y: 14 }, `R${mate}`), sNum(right, 14, "Phred Q", { "text-anchor": "end", style: { fill: "var(--ink-3)" } }));
+  for (const tick of [20, 30, 40]) svg.append(s("line.grid", { x1: left, x2: right, y1: y(tick), y2: y(tick) }), sNum(left - 6, y(tick) + 4, String(tick), { "text-anchor": "end" }));
   for (const { trimmed: after, points } of [...lines].sort((a, b) => a.trimmed - b.trimmed)) svg.append(s("path", { d: `M${points.map(([position, quality]) => `${x(position)} ${y(quality)}`).join("L")}`, fill: "none", stroke: after || !trimmed ? "var(--ink)" : "var(--edge)", "stroke-width": 2, "stroke-linejoin": "round" }));
-  svg.append(s("text", { x: left, y: 188 }, "base 1"), s("text", { x: right, y: 188, "text-anchor": "end" }, `base ${number(last)}`));
+  svg.append(sText(left, 188, "base 1"), sText(right, 188, `base ${number(last)}`, { "text-anchor": "end" }));
   svg.addEventListener("pointermove", event => {
     const box = svg.getBoundingClientRect(), position = 1 + clamp(((event.clientX - box.left) * width / Math.max(1, box.width) - left) / (right - left), 0, 1) * (last - 1);
     showTip(event.clientX, event.clientY, lines.map(line => { const [base, quality] = line.points.reduce((best, point) => (Math.abs(point[0] - position) < Math.abs(best[0] - position) ? point : best)); return `Quality ${quality} at base ${base}${trimmed ? (line.trimmed ? ", after trimming" : ", before") : ""}`; }));

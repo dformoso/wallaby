@@ -297,7 +297,7 @@ function paintStatus(status) {
   say($("live-state"), ({ paused: "Paused", stopped: "Stopped" })[liveControl?.state] ?? (stalled ? "Stopped?" : "Running"));
   const target = status.cohort_target || META.cohort_target || 0;
   const batchText = `${number(done)} of ${plural(total, "sample")} done`;
-  say($("live-count"), target > total ? `${number(done)} of ${number(target)} WGS done (${batchText} in batch).` : `${batchText}.`);
+  say($("live-count"), target > total ? `${number(done)} of ${number(target)} done (${batchText} in batch).` : `${batchText}.`);
   const activeCount = workingEntries.length;
   const queuedCount = Math.max(0, total - done - failed - activeCount);
   const denom = Math.max(target, total);
@@ -317,7 +317,7 @@ function paintStatus(status) {
       cohort.hidden = false;
       cohort.setAttribute("aria-valuenow", String(done));
       cohort.setAttribute("aria-valuemax", String(denom));
-      cohort.setAttribute("aria-label", `${number(done)} of ${number(denom)}${target > total ? " WGS" : ""} done (${fixed(pct, 1)}%)`);
+      cohort.setAttribute("aria-label", `${number(done)} of ${number(denom)} done (${fixed(pct, 1)}%)`);
       const track = cohort.firstElementChild;
       const [ctDone, ctWork, ctFail, ctBatch] = track.children;
       ctDone.style.width = `${pct}%`;
@@ -331,8 +331,8 @@ function paintStatus(status) {
       } else {
         ctBatch.hidden = true;
       }
-      if (track.dataset) track.dataset.tip = `${number(done)} done · ${number(activeCount)} active${failed ? ` · ${number(failed)} failed` : ""} · ${number(queuedCount)} queued${target > total ? ` (batch ${number(total)} of ${number(target)} WGS)` : ""}`;
-      say(cohort.lastElementChild, `${fixed(pct, 1)}% of ${number(denom)}${target > total ? " WGS" : ""}`);
+      if (track.dataset) track.dataset.tip = `${number(done)} done · ${number(activeCount)} active${failed ? ` · ${number(failed)} failed` : ""} · ${number(queuedCount)} queued${target > total ? ` (batch ${number(total)} of ${number(target)})` : ""}`;
+      say(cohort.lastElementChild, `${fixed(pct, 1)}% of ${number(denom)}`);
     }
   } else if (cohort) {
     cohort.hidden = true;
@@ -478,7 +478,7 @@ let ctrlBusy = false, ctrlNodes = null;
 function mountRunControls() {
   const wrap = CTRL_LOCAL && !ctrlNodes ? $("live")?.querySelector?.(".wrap") : null;
   if (!wrap) return ctrlNodes;
-  const p = wrap.querySelector("p"), mk = (id, c, t, fn, x) => h("button", { type: "button", id, class: c ? `ctrl-btn ${c}` : "ctrl-btn", onclick: fn, ...x }, t);
+  const p = wrap.querySelector("p"), mk = (id, c, t, fn, x) => h("button", { id, class: c ? `ctrl-btn ${c}` : "ctrl-btn", onclick: fn, ...x }, t);
   const pauseBtn = mk("ctrl-pause", "", "Pause", () => sendControl("pause"));
   const stopBtn = mk("ctrl-stop", "danger", "Stop & free RAM", () => { if (confirm("Stop all Wallaby work and containers to free RAM?")) sendControl("stop"); });
   const resumeBtn = mk("ctrl-resume", "ok", "Resume", () => sendControl("resume"));
@@ -514,6 +514,7 @@ async function sendControl(a, body) {
     const d = await r.json().catch(() => null);
     if (!r.ok || !d) throw new Error(d?.error || `HTTP ${r.status}`);
     liveControl = d;
+    if (a === "bandwidth" && typeof updateRunLive === "function") updateRunLive();
     toast(d.ok === false && d.errors?.[0] ? `Partial: ${d.errors[0]}` : ({ pause: "Paused", stop: "Stopped", resume: d.from_stopped ? "Restarted" : "Resumed", bandwidth: d.bandwidth_mode === "full_24_7" ? "Full 24/7" : "Full 10pm–7am" }[a] || "Done"));
   } catch (e) { toast(`Control error: ${e?.message || "offline"}`); }
   finally { ctrlBusy = false; paintRunControls(); }
@@ -527,6 +528,7 @@ function pollControl() {
     try { const url = `${CTRL_BASE}/status`, r = await fetch(url, { cache: "no-store" }); if (r.ok) { const d = await r.json(); if (typeof d?.state === "string") { liveControl = d; ok = true; } } } catch {}
     if (!ok) liveControl = null;
     paintRunControls();
+    if (ok && typeof updateRunLive === "function") updateRunLive();
     setTimeout(t, ok ? 5000 : 12000);
   };
   setTimeout(t, 0);

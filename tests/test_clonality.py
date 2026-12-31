@@ -103,3 +103,29 @@ def test_l7_5_is_archive_cram_recognizes_nested_filter_reasons_beside_cram_and_w
     (tmp_path / "SRR_RAW.wra.json").write_text(json.dumps({"schema": 2, "other": 1}), encoding="utf-8")
     assert is_archive_cram(cram3) is False
 
+
+def test_l9_8_annotate_transfer_vaf_from_depth_track_with_min_ref_depth_guard(tmp_path):
+    import gzip
+    import json
+    import struct
+    from wallaby.clonality import annotate_transfer_vaf
+
+    # Build a synthetic .wra.depth.gz for sample S1:
+    # chr1 bin 0 (pos 1..1024): 200 reads * 150 bp / 1024 = ~29x depth (>= 8 -> emits VAF!)
+    # chrX bin 0 (pos 1..1024): 0 reads = 0x depth (< 8 -> guarded, NO spurious vaf=1.0!)
+    dp = tmp_path / "S1.wra.depth.gz"
+    hdr = json.dumps({"bin_bp": 1024, "mean_read_len": 150.0, "chroms": [["chr1", 2], ["chrX", 2]]}) + "\n"
+    raw = struct.pack("<HHHH", 200, 100, 0, 10)
+    with gzip.open(dp, "wb") as fh:
+        fh.write(hdr.encode("utf-8"))
+        fh.write(raw)
+
+    t_ok = {"id": 1, "chr": "chr1", "start": 400, "stop": 600, "samples": ["S1"], "fragments": 6, "breakpoint": {"recipient": 500}}
+    t_zero = {"id": 2, "chr": "chrX", "start": 400, "stop": 600, "samples": ["S1"], "fragments": 6, "breakpoint": {"recipient": 500}, "vaf": 1.0}
+    n = annotate_transfer_vaf([t_ok, t_zero], tmp_path)
+    assert n == 1
+    assert t_ok["vaf"] == round(6 / (6 + 29), 4)
+    assert t_ok["clonality"] == "clonal_somatic"
+    assert "vaf" not in t_zero and "clonality" not in t_zero
+
+

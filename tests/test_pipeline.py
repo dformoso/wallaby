@@ -368,3 +368,114 @@ def test_process_resumes_archive_after_scan_without_rescan(tmp_path, monkeypatch
     assert "SRR999" in deleted_calls
 
 
+def test_l9_10_and_l9_11_cached_external_meta_and_lr_call_progress_and_phase_gated_fallback(tmp_path, monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from pathlib import Path
+    from types import SimpleNamespace
+    from wallaby import fetch, longread, pipeline
+
+    donor_fa = tmp_path / "d.fa"
+    recip_fa = tmp_path / "r.fa"
+    donor_fa.write_text(">d1\nACGT\n", encoding="utf-8")
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "fasta_lengths", lambda p: {"d1": 10_000})
+    monkeypatch.setattr(pipeline, "gate_usable", lambda: False)
+    ds = SimpleNamespace(
+        name="d", donor=donor_fa, recipient=recip_fa, donor_annotation=None,
+        donor_title="d", recipient_title="h", samples=[], donor_seed=0,
+        library="dna", donor_circular=False, cohort_target=0, dataset_title="",
+    )
+
+    class FakeBudget:
+        memory_gb = 42.0
+        def __init__(self):
+            self.jobs = []
+        @asynccontextmanager
+        async def reserve(self, label, name, **kw):
+            self.jobs.append({"job": label, "sample": name, "start": 0.0, "end": None, "threads": 4})
+            try:
+                yield 4
+            finally:
+                self.jobs[-1]["end"] = 1.0
+        @asynccontextmanager
+        async def track(self, label, name, **kw):
+            yield
+
+    budget = FakeBudget()
+    settings = pipeline.Settings(work=tmp_path / "w", out=tmp_path / "o", threads=8, memory_gb=42, gate="off")
+    run = pipeline.Run(ds, settings, budget, pool=None)
+
+    # L9-10: Run.findings() caches self._external_meta after first load (zero repeated json.loads)
+    tel = SimpleNamespace(series=lambda: [], summary=lambda *a: {})
+    reads = []
+    orig_read = Path.read_text
+    def spy_read(self, *a, **kw):
+        if self.name == "sample_metadata.json":
+            reads.append(self)
+        return orig_read(self, *a, **kw)
+    monkeypatch.setattr(Path, "read_text", spy_read)
+    run.findings(tel, {}, {})
+    run.findings(tel, {}, {})
+    assert len(reads) <= 1
+
+    # L9-11: _on_lr_call updates "longread" job pct AND post-align calling error does NOT trigger ENA fallback!
+    sample = SimpleNamespace(name="LR1", accession="SRR_LR1", fastq=(), bytes=100, modality="ont")
+    scratch = tmp_path / "scr_lr"
+    sra_dir = run.reads_folder(sample, scratch)
+    sra_dir.mkdir(parents=True)
+    sra_file = sra_dir / "SRR_LR1.sra"
+    sra_file.write_bytes(b"sra")
+    recip = SimpleNamespace(folder=tmp_path / "ri", prefix=recip_fa, ready=None, aligner="bwa")
+
+    ena_called = []
+    async def spy_ena(acc):
+        ena_called.append(acc)
+        return [("https://x/f.fq.gz", "", 100)]
+
+    pct_seen = []
+    monkeypatch.setattr(fetch, "file_report_any", spy_ena)
+    monkeypatch.setattr(fetch, "fetch_longread", lambda *a, **kw: asyncio.sleep(0, result=sra_file))
+    monkeypatch.setattr(longread, "ensure_minimap2_index", lambda *a, **kw: None)
+    monkeypatch.setattr(longread, "align_long_reads", lambda *a, **kw: None)
+
+    def fake_call_ok(bam, **kw):
+        kw["on_progress"](42.0, "calling 42%")
+        return {"summary": {"n_q20_reads": 10}, "standalone_loci": [], "regions": []}
+
+    monkeypatch.setattr(longread, "call_insertions_from_bam", fake_call_ok)
+    orig_set = run._set_job_pct
+    def spy_set(nm, lbl, pct):
+        pct_seen.append((nm, lbl, pct))
+        orig_set(nm, lbl, pct)
+    monkeypatch.setattr(run, "_set_job_pct", spy_set)
+
+    async def _run_ok():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        recip.ready = fut
+        await run.process_longread(0, sample, recip, scratch)
+    asyncio.run(_run_ok())
+    assert ("LR1", "longread", 42.0) in pct_seen
+
+    # Now make call_insertions_from_bam raise after alignment -> must NOT trigger ENA fallback or delete .sra for retry!
+    sample2 = SimpleNamespace(name="LR2", accession="SRR_LR2", fastq=(), bytes=100, modality="ont")
+    sra_dir2 = run.reads_folder(sample2, scratch)
+    sra_dir2.mkdir(parents=True, exist_ok=True)
+    sra_file2 = sra_dir2 / "SRR_LR2.sra"
+    sra_file2.write_bytes(b"sra")
+    monkeypatch.setattr(fetch, "fetch_longread", lambda *a, **kw: asyncio.sleep(0, result=sra_file2))
+    def fake_call_boom(bam, **kw):
+        raise RuntimeError("mmseqs OOM")
+    monkeypatch.setattr(longread, "call_insertions_from_bam", fake_call_boom)
+    async def _run_fail():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        recip.ready = fut
+        await run.process_longread(1, sample2, recip, scratch)
+    with pytest.raises(RuntimeError, match="mmseqs OOM"):
+        asyncio.run(_run_fail())
+    assert ena_called == []
+
+
+

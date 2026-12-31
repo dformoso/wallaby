@@ -165,10 +165,11 @@ function datasetProgressBlock() {
   if (!shown.length) return null;
   const items = shown.map(e => {
     const hasPct = e.pct != null, p = hasPct ? e.pct : (e.stage === "done" ? 100 : 0);
+    const isInd = !hasPct && !["done", "queued", "waiting", "failed"].includes(e.stage) && !isWaitingStage(e);
     const col = stageColor(e.stage);
     const lbl = e.stage === "done" ? "done" : e.stage === "failed" ? "! failed" : stagePill(e.stage, p, hasPct);
-    const track = h("div", { class: "ds-prog-track", role: "progressbar", ...(hasPct ? { "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100" } : {}), "aria-label": `${e.name}: ${hasPct ? `${Math.round(p)}% ` : ""}${stageWord(e.stage)}` },
-      h("i", { style: { width: `${clamp(p, 0, 100).toFixed(1)}%`, background: col } }),
+    const track = h(isInd ? "div.ds-prog-track.ind" : "div.ds-prog-track", { role: "progressbar", ...(hasPct ? { "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100" } : {}), "aria-label": `${e.name}: ${hasPct ? `${Math.round(p)}% ` : ""}${stageWord(e.stage)}` },
+      h("i", { style: { width: `${(isInd ? 100 : clamp(p, 0, 100)).toFixed(1)}%`, background: col } }),
       h("span.ds-prog-pct", lbl));
     const stLine = liveStageLine(e.stage, p, hasPct, e.note);
     return tipOn(h("a.ds-prog-row", { href: sampleHref(e.name) }, track), liveJobTipLines(e.name, stLine));
@@ -205,14 +206,14 @@ function addonsBlock(data) {
   const isEnr = Boolean(META.enriched || /\/out_enriched(\/|$)/.test(pth));
   const enHref = isHttp && /\/out(\/|$)/.test(pth) ? "../out_enriched/" : "";
   const liveHref = isHttp && /\/out_enriched(\/|$)/.test(pth) ? "../out/" : "";
-  const hint = [isEnr ? "Offline-enriched snapshot" : "", !uni ? (lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle") : "", ar.watcher_running ? "archive watcher active" : "watcher idle"].filter(Boolean).join(" · ");
+  const hint = joinDot(isEnr ? "Offline-enriched snapshot" : "", !uni ? (lr.running ? "Long-read active" : lr.target && lr.done >= lr.target ? "Long-read done" : "Long-read idle") : "", ar.watcher_running ? "archive watcher active" : "watcher idle");
   const act = isEnr ? (liveHref ? h("a.btn.quiet", { href: liveHref }, "Open live report →") : null) : (en.ready && enHref ? h("a.btn.quiet", { href: enHref }, "Open enriched report →") : null);
   return block(uni ? "Saved archives & offline screening" : "Long-read & offline add-ons", { id: "addons", hint, actions: act },
     facts([
       !uni ? { label: "Long-read cohort", value: `${number(lr.done ?? 0)} / ${number(lr.target ?? 0)}`, note: `${number(lr.hifi ?? 0)} HiFi · ${number(lr.ont ?? 0)} ONT${lrPct}` } : null,
       !uni && lr.note ? { label: "Long-read activity", value: short(lr.note, 48), note: lr.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs` : "" } : null,
-      { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: `${disk}${uni && lr.roi_bams ? ` · ${number(lr.roi_bams)} ROI BAMs` : ""}` },
-      { label: "Offline screening", value: tipOn(h("span.tipq", { tabindex: "0" }, `${number(ar.screened ?? 0)} archives`), `Background screen ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · Taxon ID ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · V4 rescan ${number(ar.rescan_v4)}` : ""}`) },
+      { label: "Saved archives", value: `${number(ar.crams ?? 0)} files`, note: `${disk}${uni && lr.roi_bams ? ` · ${number(lr.roi_bams)} target BAMs` : ""}` },
+      { label: "Offline screening", value: tipQ(`${number(ar.screened ?? 0)} archives`, `Background screen ${number(ar.sentinel ?? 0)} · Ref-free assembly ${number(ar.denovo ?? 0)} · Taxon ID ${number(ar.mmseqs ?? 0)}${ar.rescan_v4 ? ` · V4 rescan ${number(ar.rescan_v4)}` : ""}`) },
     ]));
 }
 function updateRunAddons() {
@@ -267,8 +268,8 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
   const isLive = liveStages.size > 0 || META.finished === false;
   const cpuNow = lastFin("cpu"), memNow = lastFin("memory_gb"), gpuNow = lastFin("gpu"), vramNow = lastFin("gpu_memory_gb");
   const readNow = lastFin("read_mb_s"), writeNow = lastFin("write_mb_s"), downNow = used.down_mbps_now ?? lastFin("down_mbps");
-  const cpuSub = [threads ? `${threads} threads` : "", isLive && cpuNow != null && used.cpu_mean != null ? `avg ${fixed(used.cpu_mean)}%` : "", used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : "", used.cpu_over_90_share != null ? `>90% ${percent(used.cpu_over_90_share)}` : ""].filter(Boolean).join(" · ");
-  const ramSub = [memory ? `of ${fixed(memory)} GB` : "", used.memory_mean_gb != null ? `avg ${fixed(used.memory_mean_gb)} GB` : "", isLive && memNow != null && used.memory_peak_gb != null ? `peak ${fixed(used.memory_peak_gb)} GB` : ""].filter(Boolean).join(" · ");
+  const cpuSub = joinDot(threads ? `${threads} threads` : "", isLive && cpuNow != null && used.cpu_mean != null ? `avg ${fixed(used.cpu_mean)}%` : "", used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : "", used.cpu_over_90_share != null ? `>90% ${percent(used.cpu_over_90_share)}` : "");
+  const ramSub = joinDot(memory ? `of ${fixed(memory)} GB` : "", used.memory_mean_gb != null ? `avg ${fixed(used.memory_mean_gb)} GB` : "", isLive && memNow != null && used.memory_peak_gb != null ? `peak ${fixed(used.memory_peak_gb)} GB` : "");
   const dlTile = downNow != null
     ? (isLive
       ? ["Download", downNow >= 0.1 ? `${fixed(downNow, 1)} Mbps` : activeDl ? "Slow (<0.1 Mbps)" : "Idle (0 Mbps)", `avg ${fixed(used.down_mbps_mean ?? 0, 1)} · peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps${activeDl ? ` · ${activeDl} active` : ""}`]
@@ -276,16 +277,16 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
     : ["Download", activeDl ? `${activeDl} downloading` : "Idle", activeDl ? "speed starts on next batch" : "no download data"];
   const gpuTile = (gpuNow != null || used.gpu_mean != null)
     ? (isLive && gpuNow != null
-      ? ["GPU", `${fixed(gpuNow)}%`, [used.gpu_mean != null ? `avg ${fixed(used.gpu_mean)}%` : "", used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", vramNow != null ? `VRAM ${fixed(vramNow)} GB${used.gpu_memory_peak_gb != null ? ` (peak ${fixed(used.gpu_memory_peak_gb)})` : ""}` : used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ")]
-      : ["GPU", used.gpu_mean != null && `${fixed(used.gpu_mean)}% avg`, [used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ")])
+      ? ["Gate GPU", `${fixed(gpuNow)}%`, joinDot(used.gpu_mean != null ? `avg ${fixed(used.gpu_mean)}%` : "", used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", vramNow != null ? `VRAM ${fixed(vramNow)} GB${used.gpu_memory_peak_gb != null ? ` (peak ${fixed(used.gpu_memory_peak_gb)})` : ""}` : used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : "")]
+      : ["Gate GPU", used.gpu_mean != null && `${fixed(used.gpu_mean)}% avg`, joinDot(used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : "")])
     : null;
   const ioTile = isLive && (readNow != null || writeNow != null)
-    ? ["Disk read", `${number(Math.round(readNow ?? 0))} MB/s`, [writeNow != null ? `write ${number(Math.round(writeNow))} MB/s` : "", (used.read_mb_peak != null || used.write_mb_peak != null) ? `peak ${number(Math.round(used.read_mb_peak ?? 0))} / ${number(Math.round(used.write_mb_peak ?? 0))}` : ""].filter(Boolean).join(" · ")]
+    ? ["Disk read", `${number(Math.round(readNow ?? 0))} MB/s`, joinDot(writeNow != null ? `write ${number(Math.round(writeNow))} MB/s` : "", (used.read_mb_peak != null || used.write_mb_peak != null) ? `peak ${number(Math.round(used.read_mb_peak ?? 0))} / ${number(Math.round(used.write_mb_peak ?? 0))}` : "")]
     : ["Disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s peak`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""];
   const tiles = [
     ["CPU", isLive && cpuNow != null ? `${fixed(cpuNow)}%` : used.cpu_mean != null && `${fixed(used.cpu_mean)}% avg`, cpuSub],
     dlTile,
-    ["RAM", isLive && memNow != null ? `${fixed(memNow)} GB` : used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB peak`, ramSub],
+    ["Wallaby RAM", isLive && memNow != null ? `${fixed(memNow)} GB` : used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB peak`, ramSub],
     gpuTile,
     ioTile,
     ["Duration", used.seconds != null && clock(used.seconds), ""],
@@ -321,7 +322,7 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const etaBatch = remainingBatch > 0 && ratePerHour ? remainingBatch / ratePerHour * 3600 : null;
   const etaCohort = target > batchTotal && remainingCohort > 0 && ratePerHour ? remainingCohort / ratePerHour * 3600 : null;
   const items = [
-    { label: "Cohort progress", value: `${number(done)} / ${number(target)} ${META.library === "rna" ? "RNA-seq" : "WGS"}`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
+    { label: "Cohort progress", value: `${number(done)} / ${number(target)} ${SAMPLES.some(isLrSample) ? "WGS+LR" : META.library === "rna" ? "RNA-seq" : "WGS"}`, note: `${fixed(clamp(done / Math.max(1, target) * 100, 0, 100), 1)}%${failed ? ` · ${number(failed)} failed` : ""}` },
     ratePerHour ? { label: "Throughput", value: `${fixed(ratePerHour, 1)} samples/h`, note: `${duration(elapsedSec)} elapsed` } : null,
     meanWall != null ? { label: "Mean wall / sample", value: duration(meanWall), note: plural(walls.length, "sample") } : null,
     etaBatch != null ? { label: "Batch ETA", value: duration(etaBatch), note: `${number(remainingBatch)} left` } : null,
@@ -333,10 +334,10 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
 function runFacts() {
   const machine = META.machine ?? {};
   const rows = [
-    ["Machine", [machine.cpus && `${machine.cpus} threads`, machine.memory_gb && `${machine.memory_gb} GB`, machine.gpu].filter(Boolean).join(", ")],
+    ["WSL2 VM", [machine.cpus && `${machine.cpus} threads`, machine.memory_gb && `${machine.memory_gb} GB`, machine.gpu].filter(Boolean).join(", ")],
     ["System", machine.system],
-    ["Threads allowed", RUN.threads ? `${RUN.threads}` : ""], ["Memory allowed", RUN.memory_gb ? `${RUN.memory_gb} GB` : ""],
-    ["Threads for each scan", RUN.scan_threads], ["Samples at once", RUN.samples_in_flight], ["Downloads at once", RUN.downloads], ["Disk allowed for reads", RUN.disk_gb ? `${RUN.disk_gb} GB` : ""],
+    ["Threads allowed", RUN.threads ? `${RUN.threads}` : ""], ["RAM budget", RUN.memory_gb ? `${RUN.memory_gb} GB${RUN.memory_limit_gb ? ` (${RUN.memory_limit_gb} GB cap)` : ""}` : ""],
+    ["Scan threads (adaptive)", RUN.scan_threads], ["Samples at once", RUN.samples_in_flight], ["Downloads at once", RUN.downloads], ["Disk allowed for reads", RUN.disk_gb ? `${RUN.disk_gb} GB` : ""],
     ["Aligner", RUN.aligner], ["Calling", META.calling ? `gap ${META.calling.gap} bp, merge ${META.calling.merge_gap} bp, E-value cutoff α = ${META.calling.alpha ?? "–"}` : ""],
     ...Object.entries(META.versions ?? {}),
   ];
@@ -390,10 +391,10 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const downMax = hasDown ? Math.max(60, Math.ceil(top(readings.map(reading => reading.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
     const panels = [
       { title: threads ? `CPU (${threads} threads)` : "CPU", unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
-      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: 50, lineLabel: "50 Mbps daytime cap (07:00–22:00)" }] : []),
-      { title: "RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
-      ...(graphics ? [{ title: "GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
-        { title: "VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),
+      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: liveControl?.bandwidth_mode === "full_24_7" ? null : 50, lineLabel: width < 520 ? "50 Mbps cap" : "50 Mbps shared day cap (7am–10pm)" }] : []),
+      { title: "Wallaby RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
+      ...(graphics ? [{ title: "Gate GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
+        { title: "Gate VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),
     ];
     const total = panels.reduce((all, panel) => all + panel.height + 8, 0);
     lines.setAttribute("height", total);
@@ -403,7 +404,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       const base = at + panel.height - 4, ceiling = at + 26, y = value => base - clamp(value / panel.max, 0, 1) * (base - ceiling);
       lines.append(s("text.strong", { x: GUTTER, y: at + 16 }, `${panel.title} (${panel.unit})`));
       for (const tick of [0, panel.max / 2, panel.max]) {
-        lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(tick), y2: y(tick), stroke: tick ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": tick ? "2 4" : "none" }), s("text.num", { x: GUTTER - 8, y: y(tick) + 4, "text-anchor": "end" }, number(Number(fixed(tick)))));
+        lines.append(sLine(GUTTER, y(tick), width - EDGE, y(tick), { stroke: tick ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": tick ? "2 4" : "none" }), sNum(GUTTER - 8, y(tick) + 4, number(Number(fixed(tick))), { "text-anchor": "end" }));
       }
       const valid = readings.filter(reading => panel.value(reading) != null);
       if (valid.length) {
@@ -419,7 +420,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
           lines.append(s("path", { d: `M${x(seg[0].t)} ${base}L${line}L${x(seg.at(-1).t)} ${base}Z`, fill: "var(--ink)", "fill-opacity": 0.1 }), s("path", { d: `M${line}`, fill: "none", stroke: "var(--ink)", "stroke-width": 1.75, "stroke-linejoin": "round" }));
         }
       }
-      if (panel.line) lines.append(s("line", { x1: GUTTER, x2: width - EDGE, y1: y(panel.line), y2: y(panel.line), stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text.halo", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end" }, panel.lineLabel ?? `${panel.line}${panel.unit}`));
+      if (panel.line) lines.append(sLine(GUTTER, y(panel.line), width - EDGE, y(panel.line), { stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text.halo", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end" }, panel.lineLabel ?? `${panel.line}${panel.unit}`));
       at += panel.height + 8;
     }
   };
@@ -446,22 +447,24 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     grid(gantt, 0, 28 + rows.length * 22);
     gantt.append(s("text.strong", { x: GUTTER, y: 18 }, `Jobs (${plural(rows.length, "row")})`));
     rows.forEach((row, index) => {
+      const rowHasLive = row.jobs.some(j => j.live);
       for (const job of row.jobs) {
         const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), wait = job.threads === 0;
-        const bar = s("rect", { x: from, y: 26 + index * 22, width: to - from, height: 17, rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
-        const pctVal = job.live ? (finite(job.pct) ? clamp(job.pct, 0, 100) : null) : 100;
+        const bar = sRect(from, 26 + index * 22, to - from, 17, { rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
+        const ls = job.live && job.sample ? liveStages.get(job.sample) : null;
+        const pctVal = finite(ls?.pct) ? clamp(ls.pct, 0, 100) : (job.live ? (finite(job.pct) ? clamp(job.pct, 0, 100) : null) : 100);
         const pctTxt = pctVal != null ? `${Math.round(pctVal)}%` : "";
         tipOn(bar, () => {
           const st = frame.startEpoch, spanTxt = `${st != null ? `${wallClock(st + job.start)}–${wallClock(st + job.end)}` : `${clock(job.start)}–${clock(job.end)}`}, ${wait ? "network" : plural(job.threads, "thread")}`;
           if (job.live && job.sample) {
-            const ls = liveStages.get(job.sample) ?? { stage: job.stage, pct: pctVal, note: job.note };
-            const lp = finite(ls.pct) ? clamp(ls.pct, 0, 100) : pctVal;
-            return [...liveJobTipLines(job.sample, liveStageLine(ls.stage || jobKind(job), lp, lp != null, ls.note)), spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
+            const info = ls ?? { stage: job.stage, pct: pctVal, note: job.note };
+            const lp = finite(info.pct) ? clamp(info.pct, 0, 100) : pctVal;
+            return [...liveJobTipLines(job.sample, liveStageLine(info.stage || jobKind(job), lp, lp != null, info.note)), spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
           }
           return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}${pctTxt ? ` · ${pctTxt}` : ""}`, JOBS[jobKind(job)]?.[2] || "", spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
         });
         gantt.append(bar);
-        if (pctTxt && to - from >= 30) {
+        if (pctTxt && to - from >= 30 && (!rowHasLive || job.live)) {
           const jk = jobKind(job), txtFill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|save-cram|human-align|longread|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
           gantt.append(s("text.strong.num", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill } }, pctTxt));
         }
@@ -517,9 +520,9 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     const { startEpoch, end, width, x, axis: ax } = frame;
     if (startEpoch == null) {
       for (const moment of ax.ticks) {
-        axis.append(s("line.axis", { x1: x(moment), x2: x(moment), y1: 0, y2: 6 }), s("text.num", { x: Math.min(x(moment), width - 14), y: 22, "text-anchor": moment ? "middle" : "start" }, clock(moment)));
+        axis.append(sAxis(x(moment), 0, x(moment), 6), sNum(Math.min(x(moment), width - 14), 22, clock(moment), { "text-anchor": moment ? "middle" : "start" }));
       }
-      axis.append(s("text", { x: GUTTER, y: 40 }, `Elapsed time (${end >= 3600 ? "h:mm:ss" : "mm:ss"})`));
+      axis.append(sText(GUTTER, 40, `Elapsed time (${end >= 3600 ? "h:mm:ss" : "mm:ss"})`));
       return;
     }
     const multiDay = wallDayKey(startEpoch) !== wallDayKey(startEpoch + end), withSec = (ax.step ?? 60) < 60;
@@ -534,9 +537,9 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
       if (lx < prevR + 6) continue;
       prevDay = day;
       prevR = rx;
-      axis.append(s("line.axis", { x1: px, x2: px, y1: 0, y2: 6 }), s("text.num", { x: tx, y: 22, "text-anchor": anchor }, txt));
+      axis.append(sAxis(px, 0, px, 6), sNum(tx, 22, txt, { "text-anchor": anchor }));
     }
-    axis.append(s("text", { x: GUTTER, y: 40 }, `Time (${tzLabel(startEpoch + end)})`));
+    axis.append(sText(GUTTER, 40, `Time (${tzLabel(startEpoch + end)})`));
   };
 
   // what the charts say at one moment, from a pointer or the arrow keys

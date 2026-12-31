@@ -117,7 +117,7 @@ def _with_download_limit(command, limit_kbps, max_conn=None):
 
 def aria_command(url, folder, connections=8):
     """aria2c command for one file, in `connections` pieces. A download that was cut off carries on where it stopped."""
-    return ["aria2c", "-x", str(connections), "-s", str(connections), "-k", "8M", "--file-allocation=none",
+    return ["aria2c", "-x", str(connections), "-s", str(connections), "-k", "8M", "--disable-ipv6=true", "--file-allocation=none",
             "--auto-file-renaming=false", "--allow-overwrite=true", "--continue=true", "--max-tries=10", "--retry-wait=10",
             "--timeout=60", "--connect-timeout=30", "--console-log-level=warn", "--summary-interval=0",
             *_download_limit_args(), "-d", str(folder), "-o", url.rsplit("/", 1)[1], url]
@@ -475,7 +475,7 @@ async def download_sra(accession, folder, validate=True):
         if st.st_size == expected and not non_sparse:
             sra.unlink(missing_ok=True)
     if not whole:
-        await run(["aria2c", "-x", "16", "-s", "64", "-k", "8M", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
+        await run(["aria2c", "-x", "6", "-s", "24", "-k", "8M", "--disable-ipv6=true", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",
                    "--summary-interval=0", *_download_limit_args(), "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
     if validate:

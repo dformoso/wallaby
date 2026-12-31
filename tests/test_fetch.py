@@ -110,8 +110,11 @@ def test_a_run_is_fetched_as_an_sra_file_converted_and_compressed(tmp_path, monk
     mates = asyncio.run(fetch.fetch_run_sra("SRR1", tmp_path / "reads", threads=4))
     assert [each.name for each in mates] == ["SRR1_1.fastq.gz", "SRR1_2.fastq.gz"] and all(each.exists() for each in mates)
     assert [command[0] for command in seen] == ["aria2c", "vdb-validate", "fasterq-dump", "pigz", "pigz"]
-    assert [url for url in seen[0] if url.startswith("https://")] == [url.format("SRR1") for url in fetch.SRA]  # four names of one bucket: 64 pieces
-    assert seen[0][seen[0].index("-s") + 1] == "64"
+    assert [url for url in seen[0] if url.startswith("https://")] == [url.format("SRR1") for url in fetch.SRA]  # four names of one bucket: 24 pieces
+    assert seen[0][seen[0].index("-x") + 1] == "6"
+    assert seen[0][seen[0].index("-s") + 1] == "24"
+    assert "--disable-ipv6=true" in seen[0]
+    assert "--disable-ipv6=true" in fetch.aria_command("https://x/a.fq.gz", tmp_path)
     assert "--bufsize" not in seen[2] and "--curcache" not in seen[2]  # larger buffers made fasterq-dump 25 times slower
     left = sorted(each.name for each in (tmp_path / "reads").iterdir())
     assert left == ["SRR1_1.fastq.gz", "SRR1_2.fastq.gz"]  # the SRA file, the temporary parts, the plain text and the unpaired reads are gone

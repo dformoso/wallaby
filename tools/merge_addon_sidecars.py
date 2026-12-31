@@ -34,17 +34,17 @@ def _read_json_safe(path: Path):
 
 
 def _refresh_site_quality(sites):
-    """Re-evaluates low-complexity and N-fraction gates so cached denovo.json files pick up upgrades."""
+    """Re-evaluates low-complexity and per-flank N-fraction gates so cached denovo.json files pick up upgrades."""
     for site in sites:
         merged = site.get("merged_contig") or ""
         left = site.get("left_contig") or ""
         right = site.get("right_contig") or ""
-        acgt_src = merged or (left + right)
+        flank_parts = [merged] if merged else [c for c in (left, right) if c]
+        non_n_ok = bool(flank_parts) and all(denovo._non_n_frac(c) >= 0.80 for c in flank_parts)
         probe = merged or (f"{left}N{right}" if left and right else left or right)
-        non_n = (sum(1 for ch in acgt_src.upper() if ch in "ACGT") / len(acgt_src)) if acgt_src else 0.0
         low_comp = denovo._is_low_complexity(probe) if probe else True
         site["low_complexity"] = low_comp
-        if low_comp or non_n < 0.80:
+        if low_comp or not non_n_ok:
             site["consensus_ok"] = False
             site["supported_contig"] = False
 

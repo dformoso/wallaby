@@ -176,11 +176,12 @@ function Rebuild-Enriched {
     if (Test-Path $stoppedFile) { return }
     Say "running wallaby rerank -> out_enriched/index.html"
     docker run --rm --name "wallaby-archive-rerank-$PID" --cpus=$Threads --memory=8g -e PYTHONPATH=/wallaby `
-        -v $repoMount -w /wallaby `
+        -v $repoMount -v $archMount -w /wallaby `
         --entrypoint python3 $engineImg `
         -m wallaby rerank "/wallaby/$outRootRel/out/results.json" `
         --sentinel "/wallaby/$outRootRel/addons/merged_sentinel.json" `
         --denovo "/wallaby/$outRootRel/addons/merged_extra_loci.json" `
+        --archive-dir /archive `
         @lrFlag @planFlag `
         --out "/wallaby/$outRootRel/out_enriched"
     if ($LASTEXITCODE -eq 0) {

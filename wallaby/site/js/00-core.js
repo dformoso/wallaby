@@ -27,13 +27,21 @@ function setProps(node, props) {
 const dom = (ns, tag, props, kids) => {
   const [t, ...cls] = tag.split("."), node = ns ? document.createElementNS(ns, t) : document.createElement(t);
   if (cls.length) node.setAttribute("class", cls.join(" "));
+  if (!ns && t === "button") node.setAttribute("type", "button");
   if (props && typeof props === "object" && !Array.isArray(props) && !(props instanceof Node)) setProps(node, props);
   else if (props != null) kids.unshift(props);
   return fillNode(node, kids);
 };
 const h = (tag, props, ...kids) => dom(0, tag, props, kids);
 const s = (tag, props, ...kids) => dom(SVGNS, tag, props, kids);
-const chartSvg = (w, hh, props = {}, ...kids) => s("svg", { class: "chart", width: w, height: hh, viewBox: `0 0 ${w} ${hh}`, ...props }, ...kids);
+const sLine = (x1, y1, x2, y2, p) => s("line", { x1, y1, x2, y2, ...p });
+const sAxis = (x1, y1, x2, y2, p) => s("line.axis", { x1, y1, x2, y2, ...p });
+const sRect = (x, y, width, height, p) => s("rect", { x, y, width, height, ...p });
+const sText = (x, y, t, p) => s("text", { x, y, ...p }, t);
+const sNum = (x, y, t, p) => s("text.num", { x, y, ...p }, t);
+const pNote = (...k) => h("p.note", ...k);
+const sMuted = (...k) => h("span.muted", ...k);
+const chartSvg = (w, hh, props = {}, ...kids) => s("svg.chart", { width: w, height: hh, viewBox: `0 0 ${w} ${hh}`, ...props }, ...kids);
 const say = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 const bold = text => h("b", text);
 
@@ -192,9 +200,9 @@ const GLOSSARY = {
   duplication: ["Duplication", "The share of reads that are copies of the same DNA fragment."],
   q30: ["Bases at quality 30", "The share of bases that the sequencer calls with less than 1 error in 1,000."],
   insert: ["Fragment length", "The most common length of the DNA fragments, as far as the read pairs show it. Also called the insert size."],
-  assembled: ["Ref-free contig", "An insertion discovered directly from opposing soft-clip overhangs in saved archives without pre-selecting a donor reference, then classified with MMseqs2/BLAST."],
+  assembled: ["Ref-free contig", "An insertion discovered directly from opposing soft-clip overhangs in saved archives without pre-selecting a donor reference, then classified by MMseqs2."],
   five_mc: ["5mC CpG", "Mammalian DNA methylation on CG dinucleotides measured by native PacBio HiFi or ONT reads. Real integrated DNA adopts flanking host methylation; bacterial 6mA/4mC are excluded."],
-  wra: ["Saved archives (Profile B)", "Lossless cleaned read archive keeping both mates of unmapped, split, discordant, clipped (≥8 bp; ≥5 bp at MAPQ=0), indel (≥3 bp), or NM > 3.5% pairs; drops Q-scores and clean ref pairs."],
+  wra: ["Saved CRAM archive", "Lossless cleaned read archive keeping both mates of unmapped, split, discordant, clipped (≥8 bp; ≥5 bp at MAPQ=0), indel (≥3 bp), or NM > 3.5% pairs; drops Q-scores and clean ref pairs."],
   tsd: ["TSD (target site duplication)", "Short (1–30 bp) host sequence duplicated on both sides of an active transposon or retrovirus insertion."],
   numt: ["NUMT (nuclear mtDNA)", "Ancient mitochondrial segment already embedded in the human nuclear reference; mimics mtDNA insertion unless filtered."],
   kitome: ["Kitome (reagent DNA)", "Trace microbial or vector DNA from extraction kits and reagents rather than the biological tissue."],
@@ -202,7 +210,7 @@ const GLOSSARY = {
 // A word with its explanation: a button, so that touch and the keyboard get it as the pointer does. The text opens in place, below.
 function term(key, label) {
   const [, text] = GLOSSARY[key] ?? ["", ""];
-  const button = h("button.term", { type: "button", "aria-expanded": "false", onclick: event => {
+  const button = h("button.term", { "aria-expanded": "false", onclick: event => {
     event.preventDefault();
     event.stopPropagation();
     const open = button.getAttribute("aria-expanded") === "true";

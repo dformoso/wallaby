@@ -591,7 +591,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
   assert.equal(bar.children[1].lastElementChild.textContent, "CRAM 64%", "legacy archiving with pct shows CRAM N%");
   assert.equal(bar.children[1].attrs.class, "live-job st-archiving", "legacy archiving with pct clears indeterminate class");
   assert.equal(bar.children[1].firstElementChild.style.width, "64.2%", "legacy archiving fillPct matches pct");
-  assert.equal(bar.children[2].lastElementChild.textContent, "human 48%", "human_align shows human N%");
+  assert.equal(bar.children[2].lastElementChild.textContent, "hg38 48%", "human_align shows hg38 N%");
   assert.equal(bar.children[2].style["--st"], "var(--k-bact)", "human_align uses teal var(--k-bact)");
   assert.equal(bar.children[3].lastElementChild.textContent, "LR 35%", "longread shows LR N%");
   assert.equal(bar.children[3].style["--st"], "var(--t3)", "longread uses var(--t3)");
@@ -3353,7 +3353,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const liveU = dom.effectiveRunUsage(liveR);
     const liveDom = dom.usageTiles(liveR, liveU);
     const livePairs = liveDom.children.map(d => [d.children[0].textContent, d.children[1].children[0]?.textContent ?? "", d.children[1].children[1]?.textContent ?? ""]);
-    assert.deepEqual(livePairs.map(p => p[0]), ["CPU", "Download", "RAM", "GPU", "Disk read", "Duration"]);
+    assert.deepEqual(livePairs.map(p => p[0]), ["CPU", "Download", "Wallaby RAM", "Gate GPU", "Disk read", "Duration"]);
     assert.equal(livePairs[0][1], "96%");
     assert.ok(livePairs[0][2].includes("avg ") && livePairs[0][2].includes("p95 ") && livePairs[0][2].includes(">90% "));
     assert.equal(livePairs[1][1], "48.2 Mbps");
@@ -3733,7 +3733,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(saJob && saJob.stage === "human_align" && saJob.note === "25 of 608 slices aligned to hg38");
     const dpb = dom.datasetProgressBlock();
     assert.ok(dpb && !dpb.textContent.includes("waiting for slot"));
-    assert.equal(dom.liveStageLine("human_align", 4.4, true, "25 of 608 slices aligned to hg38"), "Human align 4% (25 of 608 slices aligned to hg38)");
+    assert.equal(dom.liveStageLine("human_align", 4.4, true, "25 of 608 slices aligned to hg38"), "hg38 align 4% (25 of 608 slices aligned to hg38)");
     dom.setLiveStages(new Map());
     dom.adopt({
       ...documentOf(NEW_LEGEND, []),
@@ -5445,7 +5445,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { s, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5826,7 +5826,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       ["LR", { stage: "longread", pct: 35, note: "minimap2 (hifi)" }],
     ]));
     const dpbUni = l1.datasetProgressBlock().findAll(n => n.tag === "a" && (n.attrs.class ?? "").includes("ds-prog-row"));
-    assert.deepEqual(dpbUni.map(n => n.textContent), ["CRAM 90%", "human 48%", "LR 35%"], "STAGE_DEF order & labels match top bar identically");
+    assert.deepEqual(dpbUni.map(n => n.textContent), ["CRAM 90%", "hg38 48%", "LR 35%"], "STAGE_DEF order & labels match top bar identically");
     assert.deepEqual(dpbUni.map(n => n.findAll(x => x.tag === "i")[0].attrs.style?.background ?? n.findAll(x => x.tag === "i")[0].style?.background), ["var(--ok)", "var(--k-bact)", "var(--t3)"], "STAGE_DEF colors match top bar & Gantt identically");
     l1.setLiveAddons(null);
     const sNoLr = l1.viewSamples({ query: new URLSearchParams() }).node.textContent;
@@ -5888,7 +5888,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(l1.isLrSample(manySamples[0]), false);
     assert.equal(l1.isLrSample(manySamples[29]), true);
     const pace6 = l1.cohortPaceBlock({ seconds: 3600 }, []);
-    assert.ok(pace6.textContent.includes("Cohort progress") && pace6.textContent.includes("26 / 667 WGS") && pace6.textContent.includes("2 left") && pace6.textContent.includes("Cohort ETA (/667)"), `L6-6 cohortPaceBlock: ${pace6.textContent}`);
+    assert.ok(pace6.textContent.includes("Cohort progress") && pace6.textContent.includes("26 / 667 WGS+LR") && pace6.textContent.includes("2 left") && pace6.textContent.includes("Cohort ETA (/667)"), `L6-6/L9-5 cohortPaceBlock: ${pace6.textContent}`);
 
     // L6-9 + L6-12: post-chemo arm & "24 years" stripped in liveJobTipLines; sampleDonorFacts shows Arm: post-chemo
     const cheTip = [...l1.liveJobTipLines("ACT_CALL", "Calling")];
@@ -5928,7 +5928,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.setLoc("http:", "/lgt_ageing/out/");
 
     // L6-14: Methods & Ageing copy polish
-    assert.ok(l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("Pass/Ambiguous/P1–2"), "L6-14 Methods Pass/Ambiguous/P1–2");
+    assert.ok(l1.viewHelp({ query: new URLSearchParams() }).node.textContent.includes("Pass, clonal Ambiguous & held"), "L6-14/L9-15 Methods Pass, clonal Ambiguous & held");
 
     // Loop 7 regressions (L7-8..L7-14)
     // L7-9: sensitivity_only role + ageSensCard + Section 2 quarantined pointer
@@ -6108,6 +6108,116 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       },
     });
     assert.ok(sc.textContent.includes("ULMS (sarcoma)") && sc.textContent.includes("primary healthy results") && sc.textContent.includes("combined healthy + quarantined"), `L8-16 ageSensCard: ${sc.textContent}`);
+  });
+
+  runL1("Loop 9 budget, contrast, sample partition, betterT, Gantt, mobile & clarity regressions (L9-1, L9-5..L9-7, L9-12..L9-15)", () => {
+    const cssSrc = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    const appSrc = readFileSync(join(root, "wallaby/site/app.js"), "utf8");
+
+    // L9-1: SVG/UI helpers, automatic button type="button", CSS --b1/--b2 & grouped tabular-nums
+    assert.equal(l1.h("button.btn", "Go").attrs.type, "button", "L9-1: dom() defaults <button> to type='button'");
+    assert.equal(l1.h("button", { type: "submit" }, "Go").attrs.type, "submit", "L9-1: explicit type overrides button default");
+    assert.equal(l1.sLine(1, 2, 3, 4, { stroke: "red" }).attrs.x2, "3");
+    assert.equal(l1.sAxis(0, 5, 10, 5).attrs.class, "axis");
+    assert.equal(l1.sRect(1, 2, 30, 40).attrs.width, "30");
+    assert.equal(l1.sText(5, 6, "hi").textContent, "hi");
+    assert.equal(l1.sNum(5, 6, "42").attrs.class, "num");
+    assert.equal(l1.pNote("n").attrs.class, "note");
+    assert.equal(l1.sMuted("m").attrs.class, "muted");
+    assert.equal(l1.joinDot("a", "", null, "b"), "a · b");
+    assert.ok(cssSrc.includes("--b1: 1px solid var(--line);") && cssSrc.includes("--b2: 1px solid var(--line-2);"), "L9-1: CSS --b1/--b2 vars");
+    assert.equal((cssSrc.match(/font-variant-numeric/g) ?? []).length, 1, "L9-1: all tabular-nums rules coalesced into 1");
+
+    // L9-5: top banner drops hardcoded " WGS"; cohortPaceBlock switches to WGS+LR when LR present
+    assert.ok(!appSrc.includes("WGS done") && !appSrc.includes('? " WGS" : ""'), "L9-5: app.js drops hardcoded WGS label");
+
+    // L9-6 & L9-14 CSS: .ds-prog-track opacity .3 + .ind .16, no text-shadow; mobile .choice mask + .tabs a 12px/3px
+    assert.match(cssSrc, /\.ds-prog-track>i\{[^}]*opacity:\.3/, "L9-6: .ds-prog-track>i opacity .3");
+    assert.match(cssSrc, /\.ds-prog-track\.ind>i\{width:100%;opacity:\.16\}/, "L9-6: .ds-prog-track.ind>i indeterminate bar");
+    assert.doesNotMatch(cssSrc, /\.ds-prog-pct\{[^}]*text-shadow:/, "L9-6: .ds-prog-pct removes text-shadow");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.choice \{[^}]*mask-image:\s*linear-gradient\(/, "L9-14: mobile .choice fade mask");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.choice-sub > \.choice \{[^}]*mask-image:\s*none/, "L9-14: wrapped .choice resets mask-image");
+    assert.match(cssSrc, /@media \(max-width: 480px\)[\s\S]*\.tabs a \{ padding-inline: 3px; font-size: 12px; \}/, "L9-14: <=480px .tabs a unclipped");
+
+    // L9-6 + L9-7 + L9-12 + L9-13 + L9-14 + L9-15 DOM behavior
+    const contigs = [{ name: "HAdV5", label: "HAdV-5", kind: "virus", length: 35000, genes: [], info: {} }];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        { ...engineCall(1, { tier: 5 }), id: 1, virus: "HAdV5", genes: "APOBEC3B", where: "intron", samples: ["S_DONE"], n_samples: 1, fragments: 5, ev_grade: "P2", disposition: "ambiguous", disp_reasons: ["low_uniqueness"] },
+        { ...engineCall(2, { tier: 5 }), id: 2, virus: "HAdV5", genes: "APOBEC3B", where: "intron", samples: ["S_DONE"], n_samples: 1, fragments: 80, ev_grade: "P4", disposition: "artifact", disp_reasons: ["donor_weak_only"] },
+      ]),
+      meta: { tier_schema: 6, v4_schema: true, annotated: true, finished: false, cohort_target: 837, machine: { cpus: 32, memory_gb: 52.6 } },
+      donor: { name: "screen_v5", length: 35000, genes: [], contigs },
+      samples: [
+        { name: "S_DONE", stage: "done", modality: "bulk", sequenced: 1e6 },
+        { name: "S_LR", stage: "longread", modality: "ont" },
+        { name: "S_HA", stage: "human_align", modality: "bulk" },
+        { name: "S_SV", stage: "saving", modality: "bulk" },
+        { name: "S_QDL", stage: "reading", note: "waiting for disk", modality: "bulk" },
+        { name: "S_WAIT", stage: "queued", modality: "hifi" },
+      ],
+      run: { threads: 32, memory_gb: 42, memory_limit_gb: 47.2, scan_threads: 5, usage: { seconds: 3600 }, jobs: [], telemetry: [] },
+    });
+    l1.setLiveStages(new Map([
+      ["S_DONE", { stage: "done" }],
+      ["S_LR", { stage: "longread", note: "minimap2 (ont)" }],
+      ["S_HA", { stage: "human_align", pct: 40, note: "aligning" }],
+      ["S_SV", { stage: "saving", pct: 80, note: "saving" }],
+      ["S_QDL", { stage: "reading", note: "waiting for disk" }],
+      ["S_WAIT", { stage: "queued" }],
+    ]));
+
+    // L9-6: indeterminate active longread gets .ind + width 100.0%
+    const pb9 = l1.datasetProgressBlock();
+    const lrTrack = pb9.findAll(n => (n.attrs.class ?? "").includes("ds-prog-track") && (n.attrs["aria-label"] ?? "").includes("S_LR"))[0];
+    assert.ok(lrTrack && lrTrack.attrs.class.includes("ind") && lrTrack.children[0].style?.width === "100.0%", `L9-6 ind track: ${lrTrack?.attrs?.class} ${lrTrack?.children?.[0]?.style?.width}`);
+
+    // L9-7: Processed(1) + Running(3: LR/HA/SV) + Queued(2: QDL/WAIT) === All(6) & matches ?status=running rows
+    const vsAll = l1.viewSamples({ query: new URLSearchParams() }).node;
+    const statusChips = vsAll.findAll(n => n.attrs.role === "group" && n.attrs["aria-label"] === "Processing status")[0].textContent;
+    assert.ok(statusChips.includes("All 6") && statusChips.includes("Processed 1") && statusChips.includes("Running 3") && statusChips.includes("Queued 2"), `L9-7 status chips: ${statusChips}`);
+    const vsRun = l1.viewSamples({ query: new URLSearchParams("status=running") }).node;
+    const runRows = vsRun.findAll(n => n.tag === "tbody")[0].findAll(n => n.tag === "tr");
+    assert.equal(runRows.length, 3, `L9-7 ?status=running renders exact 3 rows matching Running chip`);
+
+    // L9-12: betterT keeps P2 (5 frags) over P4 (80 frags) within tier 5
+    const hmHost9 = new StrictN("div");
+    l1.drawGeneDonorHeatmap(hmHost9, l1.tidy({ disp: "all", ev: "all" }), l1.TRANSFERS, () => {}, { preview: false, state: { donorMode: "donor", donorLimit: 10, geneLimit: "20" } });
+    const apoCell = hmHost9.findAll(n => n.tag === "a" && (n.attrs.class ?? "").includes("hm-cell"))[0];
+    assert.ok(apoCell && (apoCell.attrs["aria-label"] ?? "").includes("best P2"), `L9-12 betterT must keep P2 over P4: ${apoCell?.attrs?.["aria-label"]}`);
+    // Tip or bestT should prefer P2 (id=1), never overwritten by P4 (id=2)
+    assert.equal(l1.sampleArms().lr.length, 2, "L9-1 sampleArms counts LR");
+    assert.equal(l1.sampleArms().sr.length, 4, "L9-1 sampleArms counts SR");
+
+    // L9-13: Gantt reads liveStages pct and suppresses finished 100% on row with live job
+    l1.setLiveStages(new Map([["S_LR", { stage: "longread", pct: 37, note: "calling" }]]));
+    const rc9 = l1.runCharts(
+      [{ t: 0, cpu: 50, down_mbps: 40, memory_gb: 20, gpu: 5, gpu_memory_gb: 2 }, { t: 1000, cpu: 50, down_mbps: 40, memory_gb: 20, gpu: 5, gpu_memory_gb: 2 }],
+      [
+        { job: "download", sample: "S_LR", start: 0, end: 500, threads: 0 },
+        { job: "longread", sample: "S_LR", start: 500, end: 1000, threads: 8, live: true, pct: 0 },
+      ],
+    );
+    for (const n of rc9.findAll(() => true)) n.isConnected = true;
+    l1.setLiveControl({ bandwidth_mode: "full_24_7" });
+    l1.redrawAll();
+    const gTexts = rc9.findAll(n => n.tag === "text").map(n => n.textContent);
+    assert.ok(gTexts.includes("37%") && !gTexts.includes("100%"), `L9-13 liveStages 37% & no 100% collision: ${gTexts.join(", ")}`);
+    assert.ok(gTexts.some(t => t.includes("Wallaby RAM")) && gTexts.some(t => t.includes("Gate GPU")) && gTexts.some(t => t.includes("Gate VRAM")), `L9-14 panel titles: ${gTexts.join(", ")}`);
+    assert.ok(!gTexts.some(t => t.includes("50 Mbps")), `L9-14 full_24_7 hides 50 Mbps line: ${gTexts.join(", ")}`);
+    l1.setLiveControl(null);
+    l1.redrawAll();
+    assert.ok(rc9.findAll(n => n.tag === "text").some(n => n.textContent.includes("50 Mbps")), "L9-14 default shows 50 Mbps cap line");
+    const rfTxt = l1.runFacts().textContent;
+    assert.ok(rfTxt.includes("WSL2 VM") && rfTxt.includes("RAM budget42 GB (47.2 GB cap)") && rfTxt.includes("Scan threads (adaptive)"), `L9-14 runFacts: ${rfTxt}`);
+
+    // L9-15: liveStageLine strips leading "waiting for", addonsBlock says "target BAMs", Methods & Glossary synced
+    assert.equal(l1.liveStageLine("waiting", 0, false, "waiting for human-align slot"), "Queued (human-align slot)");
+    assert.ok(l1.addonsBlock({ longread: { unified: true, roi_bams: 4 }, archive: { crams: 2, cram_gb: 1, screened: 2 } }).textContent.includes("4 target BAMs"));
+    const help9 = l1.viewHelp({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(help9.includes("minimap2 -ax sr") && help9.includes("P1a/b · Complete (TE scar/NHEJ/2+LR)") && help9.includes("5mC methylation & saved CRAM archives") && !help9.includes("(Profile B)"), "L9-15 Methods synced");
+    assert.ok(l1.GLOSSARY.assembled[1].includes("classified by MMseqs2.") && l1.GLOSSARY.wra[0] === "Saved CRAM archive", "L9-15 Glossary synced");
+    l1.setLiveStages(new Map());
   });
 }
 

@@ -78,19 +78,21 @@ function mD(w, hh, lbl, ops, cls = "", arrow = "") {
     if (!op) continue;
     if (!Array.isArray(op)) { kids.push(op); continue; }
     const [k, a, b, c, d, f, st, ex] = op;
-    if (k === "r") kids.push(s("rect", { x: a, y: b, width: Math.max(0, c), height: Math.max(0, d), rx: ex?.rx ?? 3, fill: V(f), ...(st ? { stroke: V(st) } : {}), ...ex }));
-    else if (k === "t") kids.push(s("text", { x: a, y: b, class: C_MAP[d] ?? (d || "m-ss"), ...(f ? { "text-anchor": A_MAP[f] ?? f } : {}), ...st }, c));
-    else if (k === "l") kids.push(s("line", { x1: a, y1: b, x2: c, y2: d, stroke: V(f || "e"), ...(st ? st : {}) }));
+    if (k === "r" || k === "bt") {
+      kids.push(sRect(a, b, Math.max(0, c), Math.max(0, d), { rx: ex?.rx ?? 3, fill: V(f), ...(st ? { stroke: V(st) } : {}), ...ex }));
+      if (k === "bt") kids.push(sText(a + c / 2, b + d * 0.66, ex?.tx ?? "", { class: C_MAP[ex?.tc] ?? ex?.tc ?? "m-sb", "text-anchor": "middle" }));
+    }
+    else if (k === "t") kids.push(sText(a, b, c, { class: C_MAP[d] ?? (d || "m-ss"), ...(f ? { "text-anchor": A_MAP[f] ?? f } : {}), ...st }));
+    else if (k === "l") kids.push(sLine(a, b, c, d, { stroke: V(f || "e"), ...(st ? st : {}) }));
     else if (k === "c") kids.push(s("circle", { cx: a, cy: b, r: c, fill: V(d), ...f }));
-    else if (k === "bt") { kids.push(s("rect", { x: a, y: b, width: Math.max(0, c), height: Math.max(0, d), rx: ex?.rx ?? 3, fill: V(f), ...(st ? { stroke: V(st) } : {}), ...ex }), s("text", { x: a + c / 2, y: b + d * 0.66, class: C_MAP[ex?.tc] ?? ex?.tc ?? "m-sb", "text-anchor": "middle" }, ex?.tx ?? "")); }
-    else if (k === "pl") { kids.push(s("rect", { x: a - c / 2, y: b, width: c, height: d, rx: 2, fill: DK(f) }), s("text.m-pt", { x: a, y: b + d * 0.72, "text-anchor": "middle" }, st)); }
+    else if (k === "pl") { kids.push(sRect(a - c / 2, b, c, d, { rx: 2, fill: DK(f) }), s("text.m-pt", { x: a, y: b + d * 0.72, "text-anchor": "middle" }, st)); }
   }
   return s("svg", { class: `m-svg ${cls}`.trim(), viewBox: `0 0 ${w} ${hh}`, style: { maxWidth: `${Math.round(w * 1.08)}px` }, role: "img", "aria-label": lbl }, kids);
 }
 const mSec = (id, t, lead, ...k) => h("section.block.m-sec", { id, "aria-labelledby": `${id}-t` }, h("header.m-sh", h("h2", { id: `${id}-t` }, t), lead ? h("p.m-lead", lead) : null), k);
 const mFold = (t, ...k) => h("details.m-fold", h("summary", t), h("div.m-fb", k));
 const mPill = (t, c = "muted") => h("span", { class: `m-b ${c}` }, t);
-const mJump = (id, t) => h("button.m-p", { type: "button", onclick: () => $(id)?.scrollIntoView({ behavior: "smooth", block: "start" }) }, t);
+const mJump = (id, t) => h("button.m-p", { onclick: () => $(id)?.scrollIntoView({ behavior: "smooth", block: "start" }) }, t);
 const mLI = (b, t) => h("li", bold(b), t);
 const mArr = id => ({ "stroke-width": 1.6, "marker-end": `url(#${id})` });
 const mDash = { "stroke-dasharray": "3 2" };
@@ -142,9 +144,9 @@ function mPipe(m, host) {
       mLI("Fetch/stream: ", "SRA fallback if ENA <1.5 MB/s; 250 MB slices (≥200k spots)."),
       mLI("K-mer gate: ", "auto_seed k∈[15,31] (≤0.5% FP), Bloom + exact table (CPU/CUDA)."),
       mLI("fastp: ", "200k-read probe; trims adapters, poly-G, Q3, Q20 window, min 10 bp."),
-      mLI("Align: ", "short reads: bwa mem (-T 20, +500 bp pad); long reads: minimap2; host hg38 no-EBV, GENCODE v50."),
-      mLI("Filter & reads: ", `5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "Pass/Ambiguous/P1–2" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
-      mLI("Saved archives: ", "ref-free assembly, background screen & re-ranking."))));
+      mLI("Align: ", "bwa mem (donor/host), minimap2 -ax sr (keeps unusual reads + 1-kb depth in CRAM), minimap2 (LR); hg38 no-EBV, GENCODE v50."),
+      mLI("Filter & reads: ", `5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "Pass, clonal Ambiguous & held" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
+      mLI("Add-ons: ", "saved CRAMs run ref-free assembly, background screen & re-ranking."))));
 }
 
 function mDonors(m) {
@@ -256,7 +258,7 @@ function mChance(m) {
     h("div.m-two",
       h("div.m-card", h("h3", "1. Inside one read"), h("p.small", "Chance rate 2L/4ᵃ. For a 9 kb donor in 300 M reads, 20 bp hits ~10 reads; 24 bp hits ~0.04. Independent fragments must agree at one base.")),
       h("div.m-card", h("h3", "2. At one place"), h("p.small", "Noise λ = max(alone, 1) / G. Threshold k rises logarithmically with stray fragments, staying sensitive in infected samples."))),
-    svg, h("p.note", dots.length ? `Orange dots show ${plural(dots.length, "finished sample")} with stray-fragment counts.` : "No finished samples report stray-fragment noise yet; curve uses this run's G, reach, and α."),
+    svg, pNote(dots.length ? `Orange dots show ${plural(dots.length, "finished sample")} with stray-fragment counts.` : "No finished samples report stray-fragment noise yet; curve uses this run's G, reach, and α."),
     mFold("Exact equations", h("ul.plain.small",
       mLI("Single: ", `reach = gap+150 = ${number(r)} bp. E(k) = G·λ·e^(−λr)·q^(k−1), q = 1−e^(−λr), cutoff log₁₀(α) = ${fixed(Math.log10(a), 3)}.`),
       mLI("Joint: ", "log₁₀(E) = log₁₀(G/r) + Σ fᵢ·log₁₀(1−e^(−rateᵢ·r)). Chance cannot rule out repeats/homology — the artifact gate does."))));
@@ -267,7 +269,7 @@ function mTiers() {
     ["r", 10, 14, 240, 182, "t", "t1", { rx: 8 }],
     ["t", 130, 36, "Axis 1 · Physical Grade", "b", "m"],
     ["t", 130, 52, "donor-label & noise-blind", "n", "m"],
-    ...[["P1", 66, "t1", "Complete (TE/NHEJ/2+LR)"], ["P2", 100, "t2", "Strong (2-end/5f+2p/1LR)"], ["P3", 134, "t3", "Moderate (3f/2s+1p/5p/asm)"], ["P4", 168, "t4", "Low (sparse / <35 bp)"]].flatMap(([g, y, c, d]) => [
+    ...[["P1a/b", 66, "t1", "Complete (TE scar/NHEJ/2+LR)"], ["P2", 100, "t2", "Strong (2-end/5f+2p/1LR)"], ["P3", 134, "t3", "Moderate (3f/2s+1p/5p/asm)"], ["P4", 168, "t4", "Low (sparse / <35 bp)"]].flatMap(([g, y, c, d]) => [
       ["r", 22, y, 216, 26, "bg", c, { rx: 5 }], ["t", 30, y + 17, `${g} · ${d}`, "s"],
     ]),
     ["l", 250, 105, 290, 105, "e", mArr("ma-t")], ["t", 270, 96, "×", "b", "m"],
@@ -326,7 +328,7 @@ function mLongRead() {
     ["Saved archives drop", "Post-trim Q-scores, original read names, extra secondary records, and clean ref-spanning pairs."],
     ["Long-read tag rule", "ONT soft-clip alignment keeps 5mC methylation and duplex tags (Q20+ simplex & duplex); archives target-locus slices only."],
   ];
-  return mSec("m-longread", "Long-read 5mC methylation & saved archives (Profile B)", "Uninterrupted host→insert→host reads with strict mammalian 5mC CpG scoring (bacterial 6mA/4mC dropped) and selective archive retention.", svg,
+  return mSec("m-longread", "5mC methylation & saved CRAM archives", "Uninterrupted host→insert→host reads with strict mammalian 5mC CpG scoring (bacterial 6mA/4mC dropped) and selective archive retention.", svg,
     mTbl(["Topic", "What Wallaby stores, checks & enforces"], rows));
 }
 
@@ -413,7 +415,7 @@ function mGroups(m) {
   const tot = Math.max(1, SAMPLES.length);
   return mSec("m-groups", "9. Sample groups, depth & Donor RPM", "Five sample groups; use Cohort only to exclude lab controls.",
     h("div.m-gg", SAMPLE_GROUPS.map(g => { const n = m.gc.get(g.key) ?? 0; return h("div.m-tile", h("span", { class: `dtag ${g.cls}` }, g.label), h("b.m-tv", number(n)), h("small.muted", `${g.role === "cohort" ? "Cohort only" : "Pos. control"} · ${percent(n / tot)}`)); })),
-    m.ungrp ? h("p.note", `${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
+    m.ungrp ? pNote(`${plural(m.ungrp, "sample")} lacked metadata and ${m.ungrp === 1 ? "is" : "are"} ungrouped.`) : null,
     h("div.m-two",
       h("div.m-card", h("h3", "WGS depth formula"),
         h("ul.ev-bullets.small",
@@ -451,7 +453,7 @@ function mCautions(m) {
     })));
   };
   const inp = h("input", { type: "search", placeholder: "Filter cautions (vector, chrM, overhang)…", "aria-label": "Filter cautions", oninput: e => { st.q = e.target.value; draw(); } });
-  const chips = h("div.m-row", { role: "group", "aria-label": "Caution groups" }, [["all", "All"], ...Object.entries(CG_NAME)].map(([k, l]) => { const b = h("button.m-p", { type: "button", "aria-pressed": String(k === "all"), onclick: () => { st.grp = k; if (chips.children) for (const ch of chips.children) ch.setAttribute("aria-pressed", String(ch === b)); draw(); } }, l); return b; }));
+  const chips = h("div.m-row", { role: "group", "aria-label": "Caution groups" }, [["all", "All"], ...Object.entries(CG_NAME)].map(([k, l]) => { const b = h("button.m-p", { "aria-pressed": String(k === "all"), onclick: () => { st.grp = k; if (chips.children) for (const ch of chips.children) ch.setAttribute("aria-pressed", String(ch === b)); draw(); } }, l); return b; }));
   draw();
   return mSec("m-caut", "Cautions", `Short label in tables; full sentence on each insertion page. Held back sorts first on calls lowered from ${V4_SCHEMA ? "P1–P2 (excluded by a gate)" : "Tier 1–2"}.`, h("div.m-ct", inp, chips), host);
 }

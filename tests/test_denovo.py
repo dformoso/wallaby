@@ -427,3 +427,34 @@ def test_l7_4_denovo_mmseqs_reverse_qstart_sets_minus_strand():
     assert bps["L"]["orientation"] == "-" and bps["R"]["orientation"] == "-"
     assert bps["L"]["donor"] == 380 and bps["R"]["donor"] == 300
 
+
+def test_l9_9_denovo_tandem_satellite_per_flank_n_and_longer_unmerged_stub():
+    from wallaby.denovo import _is_low_complexity, assemble_flanks, sites_to_loci
+
+    # 1. Period-5/10 HSATII tandem satellite rejected by _is_low_complexity
+    hsatii = "AATGGAATCA" * 6
+    assert _is_low_complexity(hsatii) is True
+    telomere = "TTAGGG" * 8
+    assert _is_low_complexity(telomere) is True
+
+    # 2. Per-flank N-fraction rejects an N-heavy stub even when the other flank is long & clean
+    clean_flank = "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGTAGCTTCCGATAGCAATGGCTACCTGACGTTATCAGTCGATGCAGCTTACGGT"
+    n_heavy_flank = "ACGT" + "N" * 20 + "TGCA"
+    asm = assemble_flanks([clean_flank], [n_heavy_flank], min_overlap=12)
+    assert asm["merged"] is False
+    assert asm["consensus_ok"] is False
+
+    # 3. sites_to_loci selects the LONGER unmerged flank so contig_len matches len(contig_seq)
+    short_l = "ACGTTAGCGCTTAGCTAGGCTAGCATGGCC"  # 30 bp
+    long_r = "GGATCCAGTCATGCTACGTAGCTTCCGATAGCAATGGCTACCTGACGTTATCAGTCGATGCAGCTTACGGTCAATGCTAGTCACGATGGATCCTAGCATG"  # 100 bp
+    site = {
+        "chr": "chr1", "left_pos": 1004, "right_pos": 1001, "tsd_bp": 4,
+        "left_clips": 5, "right_clips": 5, "total_clips": 10, "distinct_starts": 10,
+        "left_contig": short_l, "right_contig": long_r, "merged_contig": "", "merged": False,
+        "assembly_mode": "two_flank_stubs", "low_complexity": False, "consensus_ok": True, "supported_contig": True,
+    }
+    loc = sites_to_loci("S1", [site])[0]
+    assert loc["assembly"]["contig_len"] == len(long_r)
+    assert loc["assembly"]["contig_seq"] == long_r
+
+

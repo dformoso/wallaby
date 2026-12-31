@@ -8,7 +8,7 @@ function strength(tier) {
     mark.append(s("circle.blk", { cx: 9.5, cy: 6, r: 4.8 }), s("line.blk", { x1: 6.2, y1: 9.3, x2: 12.8, y2: 2.7 }));
     return mark;
   }
-  for (let bar = 0; bar < 4; bar++) mark.append(s("rect", { x: bar * 5, y: 12 - (3 + bar * 3), width: 3.4, height: 3 + bar * 3, rx: 0.8, class: bar < 5 - tier && tier ? `on t${tier}` : "off" }));
+  for (let bar = 0; bar < 4; bar++) mark.append(sRect(bar * 5, 12 - (3 + bar * 3), 3.4, 3 + bar * 3, { rx: 0.8, class: bar < 5 - tier && tier ? `on t${tier}` : "off" }));
   return mark;
 }
 const DISP_PATHS = {
@@ -118,7 +118,7 @@ function menu(label, options, { key, wide, list = "insertions" } = {}) {
 // The same kind of choice for what only changes a drawing: nothing is counted, so it stays out of the address
 function seg(label, options, value, onChange) {
   const box = h("div.seg", { role: "group", "aria-label": label });
-  for (const [key, text] of options) box.append(h("button", { type: "button", "aria-pressed": String(key === value), onclick: () => onChange(key) }, text));
+  for (const [key, text] of options) box.append(h("button", { "aria-pressed": String(key === value), onclick: () => onChange(key) }, text));
   return box;
 }
 function choose(label, options, value, onChange) {
@@ -216,7 +216,7 @@ function chart(id, title, { hint, note, draw, table, actions, legend, level = "h
   if (table) toggle = makeToggle();
   box.append(h("header", h(level, { id: `${id}-title` }, title), hint ? h("p.hint", hint) : null, h("div.actions", actions ?? null, toggle)), host);
   if (legend) box.append(legend);
-  if (note) box.append(h("p.note", note));
+  if (note) box.append(pNote(note));
   box.redraw = redraw;
   registerDraw(redraw, box); // drawn once the view is on the page, where the width is known
   return box;
@@ -225,8 +225,8 @@ function tableFrom({ head, rows, note }) {
   const right = head.map((_, at) => at > 0 && rows.length > 0 && rows.slice(0, 20).every(row => typeof row[at] === "number" || row[at] === "" || row[at] === "–"));
   const box = h("div", h("div.tablewrap", h("table", h("thead", h("tr", head.map((text, at) => h("th", { scope: "col", class: right[at] ? "r" : "" }, text)))),
     h("tbody", rows.slice(0, 400).map(row => h("tr", row.map((cell, at) => h(at === 0 ? "th" : "td", { class: right[at] ? "r" : "", scope: at === 0 ? "row" : undefined }, cell instanceof Node ? cell : typeof cell === "number" ? number(cell) : cell ?? ""))))))));
-  if (rows.length > 400) box.append(h("p.note", `The first 400 of ${number(rows.length)} rows.`));
-  if (note) box.append(h("p.note", note));
+  if (rows.length > 400) box.append(pNote(`The first 400 of ${number(rows.length)} rows.`));
+  if (note) box.append(pNote(note));
   return box;
 }
 
@@ -255,7 +255,7 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
     }).map(each => each[2]) : rows;
     const head = h("tr", columns.map(each => {
       const th = h("th", { scope: "col", class: `c-${each.key}${each.numeric ? " r" : ""}`, title: each.tip ? undefined : each.title, "data-tip": each.tip ? "" : undefined, "aria-sort": each.key === state.key ? (state.descending ? "descending" : "ascending") : undefined },
-        each.value ? h("button", { type: "button", "data-key": `${id}-sort-${each.key}`, onclick: () => { state.descending = each.key === state.key ? !state.descending : Boolean(each.numeric); state.key = each.key; draw(); wrap.querySelector(`[data-key="${id}-sort-${each.key}"]`)?.focus(); } }, each.label) : each.label ?? "");
+        each.value ? h("button", { "data-key": `${id}-sort-${each.key}`, onclick: () => { state.descending = each.key === state.key ? !state.descending : Boolean(each.numeric); state.key = each.key; draw(); wrap.querySelector(`[data-key="${id}-sort-${each.key}"]`)?.focus(); } }, each.label) : each.label ?? "");
       return each.tip ? tipOn(th, each.tip) : th;
     }));
     const body = h("tbody", ordered.slice(0, state.limit).map(row => {
@@ -273,8 +273,8 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
     if (ordered.length > state.limit) {
       const more = Math.min(limit, ordered.length - state.limit);
       wrap.append(h("div.pager", h("span", `${number(state.limit)} of ${number(ordered.length)} rows drawn`),
-        h("button.btn", { type: "button", onclick: () => { state.limit += limit; draw(); } }, `Show ${number(more)} more`),
-        ordered.length > state.limit + limit ? h("button.btn.quiet", { type: "button", "data-all": "", onclick: () => { state.limit = ordered.length; draw(); } }, "Show all") : null));
+        h("button.btn", { onclick: () => { state.limit += limit; draw(); } }, `Show ${number(more)} more`),
+        ordered.length > state.limit + limit ? h("button.btn.quiet", { "data-all": "", onclick: () => { state.limit = ordered.length; draw(); } }, "Show all") : null));
     }
     shownOrder.set(id, ordered);
   };
@@ -282,6 +282,7 @@ function sortableTable(columns, rows, { id, list, initial, limit = 100, rowClass
   return wrap;
 }
 const shownOrder = new Map(); // the rows of each table as the reader last saw them ordered
+const depthCol = () => (HAS_DEPTH ? [{ key: "depth", label: "Depth", numeric: true, render: s => formatDepthX(s) || "–", value: s => SAMPLE_DEPTH.get(s.name)?.x ?? -1 }] : []);
 
 // ---------- Notices: what the reader must know ----------
 

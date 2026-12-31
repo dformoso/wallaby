@@ -370,6 +370,7 @@ class Findings:
     cohort_target: int = 0  # optional multi-batch cohort target (e.g. 5000) shown on the site
     dataset_title: str = ""  # optional display name shown on the site instead of internal `dataset`
     cohort_plan: list = field(default_factory=list)  # optional master ordered sample plan for #/samples
+    archive_dir: object = None  # optional archive directory with <sample>.wra.depth.gz for local VAF
 
 
 _HGNC_CACHE = None
@@ -1106,6 +1107,9 @@ def assemble(found):
         }
         for name in names
     }
+    if getattr(found, "archive_dir", None):
+        from .clonality import annotate_transfer_vaf
+        annotate_transfer_vaf(transfers, found.archive_dir, loci=loci)
     rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels,
                    contigs=rank_contigs, sample_studies=sample_studies, repeats=found.repeats,
                    sample_meta=assemble_sample_meta, n_done=len(results_map) or len(names))
@@ -1227,7 +1231,7 @@ class _SavedRepeats:
         return self.by_site.get((chrom, start, stop))
 
 
-def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longread_sidecar=None, hic_sidecar=None, cohort_plan=None, longread_summaries=None, adapter_contigs=None):
+def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longread_sidecar=None, hic_sidecar=None, cohort_plan=None, longread_summaries=None, adapter_contigs=None, archive_dir=None):
     """Re-ranks an existing results.json document in place and updates all derived tables, summaries, and kept reads.
 
     Accepts optional additive sidecars:
@@ -1422,6 +1426,10 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     if effective_repeats is None and any(each.get("human_repeat") or each.get("outside_known_human_te") for each in transfers):
         effective_repeats = _SavedRepeats(transfers)
 
+    eff_archive = archive_dir or (document.get("run") or {}).get("archive_dir")
+    if eff_archive:
+        from .clonality import annotate_transfer_vaf
+        annotate_transfer_vaf(transfers, eff_archive, loci=loci)
     screen_cells = (document.get("screen") or {}).get("cells")
     n_done_samples = sum(1 for s in samples if isinstance(s, dict) and s.get("stage") == "done") or len(samples) or 1
     rank_transfers(transfers, loci, calling, len(samples), donor.get("name", "donor"), noise, labels or None,

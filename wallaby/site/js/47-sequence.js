@@ -44,7 +44,7 @@ const seqMemory = new Map(); // where each sequence was left, so that a redraw w
 function sequenceBlock(contig, o, ready) {
   const box = block("The sequence", { id: "sequence" });
   if (!contig.sequence) {
-    box.append(h("p.note", `The bases of ${contig.label} are not in these results. The FASTA file that the run was given has them.`));
+    box.append(pNote(`The bases of ${contig.label} are not in these results. The FASTA file that the run was given has them.`));
     return box;
   }
   const sequence = contig.sequence, length = sequence.length, wholeGc = gcPercent(sequence);
@@ -190,18 +190,18 @@ function sequenceBlock(contig, o, ready) {
     say(motifStatus, `${number(motifHits.length)}${motifHits.length >= 500 ? "+" : ""} hits (${fwd} +, ${rev} −)`);
   };
   const motifInput = h("input.small", { type: "search", placeholder: "DNA motif (≥3 bp, e.g. ATGC)", "aria-label": "Find a DNA motif on either strand", style: { width: "210px" }, oninput: runMotif, onkeydown: event => { if (event.key === "Enter") { runMotif(); if (motifHits.length) goHit(1); event.preventDefault(); } } });
-  const dlRegionBtn = h("button.btn.quiet", { type: "button", disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region");
+  const dlRegionBtn = h("button.btn.quiet", { disabled: !state.region, onclick: () => { if (state.region) download(`${contig.name.replace(/[^\w.-]+/g, "_")}_${state.region[0]}-${state.region[1]}${state.rc ? "_rc" : ""}.fasta`, fastaOf(`${contig.name}:${state.region[0]}-${state.region[1]}${state.rc ? ":rc" : ""}`, contig.label, regionText()), "text/plain"); } }, "Download the region");
   const tools = h("div.seqtools",
-    h("div.line", h("span.label", "Go to"), goInput, h("button.btn", { type: "button", onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
+    h("div.line", h("span.label", "Go to"), goInput, h("button.btn", { onclick: () => jump(Number(goInput.value) || 1) }, "Go"), geneSelect, joinSelect),
     h("div.line", h("span.label", "Find"), motifInput,
-      h("button.btn.quiet", { type: "button", onclick: () => goHit(-1) }, "Prev"),
-      h("button.btn.quiet", { type: "button", onclick: () => goHit(1) }, "Next"), motifStatus),
+      h("button.btn.quiet", { onclick: () => goHit(-1) }, "Prev"),
+      h("button.btn.quiet", { onclick: () => goHit(1) }, "Next"), motifStatus),
     h("div.line", h("span.label", "Region"), from, "–", to,
-      h("button.btn", { type: "button", onclick: () => { if (state.region) copy(regionText(), `${plural(state.region[1] - state.region[0] + 1, "base")}${state.rc ? " (reverse complement)" : ""}`); else toast("Choose a region first: shift-click two bases, or fill in From and To."); } }, icon("copy"), "Copy region"),
+      h("button.btn", { onclick: () => { if (state.region) copy(regionText(), `${plural(state.region[1] - state.region[0] + 1, "base")}${state.rc ? " (reverse complement)" : ""}`); else toast("Choose a region first: shift-click two bases, or fill in From and To."); } }, icon("copy"), "Copy region"),
       h("label.check", h("input", { type: "checkbox", checked: state.rc, onchange: event => { state.rc = event.target.checked; syncInputs(); } }), "reverse complement"),
-      h("button.btn.quiet", { type: "button", onclick: () => { state.region = null; redraw(); syncInputs(); } }, "Clear")),
-    h("div.line", h("button.btn", { type: "button", onclick: () => copy(sequence, plural(length, "base")) }, icon("copy"), "Copy the whole sequence"),
-      h("button.btn", { type: "button", onclick: () => download(`${contig.name.replace(/[^\w.-]+/g, "_")}.fasta`, fastaOf(contig.name, contig.label, sequence), "text/plain") }, icon("download"), "Download as FASTA"),
+      h("button.btn.quiet", { onclick: () => { state.region = null; redraw(); syncInputs(); } }, "Clear")),
+    h("div.line", h("button.btn", { onclick: () => copy(sequence, plural(length, "base")) }, icon("copy"), "Copy the whole sequence"),
+      h("button.btn", { onclick: () => download(`${contig.name.replace(/[^\w.-]+/g, "_")}.fasta`, fastaOf(contig.name, contig.label, sequence), "text/plain") }, icon("download"), "Download as FASTA"),
       dlRegionBtn,
       h("label.check", h("input", { type: "checkbox", checked: state.colour, onchange: event => { state.colour = event.target.checked; view.classList.toggle("plain", !state.colour); } }), "colour the bases")));
   // a click marks a base, a shift-click ends a region

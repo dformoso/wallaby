@@ -42,6 +42,14 @@ def _window_dust(clean):
     return sum(v * (v - 1) / 2.0 for v in counts.values()) / (length - 1)
 
 
+def _non_n_frac(seq):
+    """Fraction of ACGT (non-N) bases in a raw consensus sequence."""
+    if not seq:
+        return 0.0
+    s = seq.upper()
+    return sum(1 for ch in s if ch in "ACGT") / len(s)
+
+
 def _is_low_complexity(
     seq,
     max_homopolymer=8,
@@ -49,8 +57,9 @@ def _is_low_complexity(
     max_mean_dust=2.0,
     max_win_dust=4.0,
     min_di_entropy=2.6,
+    max_tandem_match=0.72,
 ):
-    """Returns True for homopolymers, tandem repeats, low 1-mer/2-mer entropy, or elevated sliding-window SDUST."""
+    """Returns True for homopolymers, tandem satellites (p=2..12), low 1-mer/2-mer entropy, or elevated sliding-window SDUST."""
     clean = [b for b in seq.upper() if b in "ACGT"]
     n = len(clean)
     if n < 12:
@@ -70,6 +79,14 @@ def _is_low_complexity(
         dinucs_shift = Counter("".join(clean[i:i + 2]) for i in range(1, n - 1, 2))
         if dinucs_shift and dinucs_shift.most_common(1)[0][1] / max(1, sum(dinucs_shift.values())) >= 0.80:
             return True
+    if n >= 24:
+        for period in range(3, 13):
+            if n < 3 * period:
+                continue
+            span = n - period
+            matches = sum(1 for i in range(period, n) if clean[i] == clean[i - period])
+            if matches / span >= max_tandem_match:
+                return True
     counts = Counter(clean)
     entropy = -sum((c / n) * math.log2(c / n) for c in counts.values() if c > 0)
     if entropy < min_entropy:
@@ -243,10 +260,10 @@ def assemble_flanks(
     mm_parts = [m for m, c in ((l_mm, left_cons), (r_mm, right_cons)) if c]
     mm_rate = round(sum(mm_parts) / len(mm_parts), 4) if mm_parts else 0.0
     probe = merged or (left_cons + _STUB_SPACER + right_cons if left_cons and right_cons else left_cons or right_cons)
-    acgt_src = merged or (left_cons + right_cons)
-    non_n = (sum(1 for ch in acgt_src if ch in "ACGT") / len(acgt_src)) if acgt_src else 0.0
+    flank_parts = [merged] if merged else [c for c in (left_cons, right_cons) if c]
+    non_n_ok = bool(flank_parts) and all(_non_n_frac(c) >= 0.80 for c in flank_parts)
     low_comp = _is_low_complexity(probe) if probe else True
-    consensus_ok = bool(mean_agree >= min_mean_agree and not low_comp and non_n >= 0.80)
+    consensus_ok = bool(mean_agree >= min_mean_agree and not low_comp and non_n_ok)
     return {
         "left_contig": left_cons,
         "right_contig": right_cons,
@@ -776,8 +793,8 @@ def sites_to_loci(sample_name, sites, start_id=1):
                 "consensus_ok": site.get("consensus_ok", False),
                 "supported_contig": site.get("supported_contig", False),
                 "tsd_bp": site.get("tsd_bp", 0),
-                "contig_len": merged_len or max(l_len, r_len),
-                "contig_seq": (site.get("merged_contig") or site.get("left_contig") or site.get("right_contig") or "")[:600],
+                "contig_len": len(site.get("merged_contig") or max(site.get("left_contig") or "", site.get("right_contig") or "", key=len)),
+                "contig_seq": (site.get("merged_contig") or max(site.get("left_contig") or "", site.get("right_contig") or "", key=len))[:600],
                 "classification": cls,
             },
         })

@@ -72,7 +72,7 @@ function genesMatrixBlock(filter, rows) {
   const host = h("div.overview-body");
   const section = h("section.block.overview", { id: "genes-matrix", "aria-label": "Genes by donors heatmap" });
   const redraw = () => {
-    const toggle = h("button.btn.quiet.small", { type: "button", onclick: () => { genesMatrixState.collapsed = !genesMatrixState.collapsed; redraw(); } }, genesMatrixState.collapsed ? "Show chart" : "Hide");
+    const toggle = h("button.btn.quiet.small", { onclick: () => { genesMatrixState.collapsed = !genesMatrixState.collapsed; redraw(); } }, genesMatrixState.collapsed ? "Show chart" : "Hide");
     const head = h("header.overview-head", h("h2", MULTI ? "Genes × Donors" : "Genes"), h("div.actions", toggle));
     if (genesMatrixState.collapsed) { section.replaceChildren(head); return; }
     host.replaceChildren();
@@ -144,7 +144,7 @@ function viewGene(route) {
   const shown = select(filter), maxS = Math.max(1, top(shown.map(t => t.v.nsamples)));
   root.append(h("div.stepper", h("a.back", { href: address("genes", scopeOf(filter)) }, icon("left"), "All genes hit")),
     h("div.title", viewTitle("Gene ", hTip(sym, () => geneHoverLines(sym, { link: false }))),
-      h("p.sub", [gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location ? `band ${gInfo.location}` : ""].filter(Boolean).join(" · "), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
+      h("p.sub", joinDot(gInfo?.name ? upper(gInfo.name) : "", gInfo?.type, gInfo?.location ? `band ${gInfo.location}` : ""), [gInfo?.name, gInfo?.type, gInfo?.location].some(Boolean) ? " · " : null, "On ", unique(all.map(transfer => transfer.chr)).flatMap((c, i) => [i ? ", " : "", hTip(c, () => chrHoverLines(c))])),
       gInfo?.group ? h("p.sub.small", gInfo.group) : null,
       idParts.length ? h("p.sub.small", idParts.join(" · ")) : null),
     h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)),

@@ -243,3 +243,87 @@ def local_ref_depth(bam_path, chrom, pos, window=20, reference_fasta=None, allow
             if rec.mapping_quality >= 20 and rec.reference_start <= target and (rec.reference_end or 0) >= target + 1:
                 count += 1
     return count
+
+
+MIN_VAF_REF_DEPTH = 8
+
+
+def annotate_transfer_vaf(transfers, archive_dir, loci=None, *, min_ref_depth=MIN_VAF_REF_DEPTH):
+    """Attaches `vaf` and `clonality` to transfers using archived `<sample>.wra.depth.gz` 1-kb tracks.
+
+    Strictly guards on `ref_depth >= min_ref_depth` (default 8) so zero-MAPQ or unmappable regions
+    never emit spurious `vaf = 1.0`. Returns count of annotated transfers.
+    """
+    if not archive_dir or not transfers:
+        return 0
+    from pathlib import Path
+    root = Path(archive_dir)
+    if not root.is_dir():
+        return 0
+    depth_files = {}
+    for dp in root.glob("*.wra.depth.gz"):
+        if dp.is_file():
+            depth_files[dp.name[:-len(".wra.depth.gz")]] = dp
+    if not depth_files:
+        return 0
+
+    by_loc = {loc["key"]: loc for loc in (loci or ()) if isinstance(loc, dict) and loc.get("key")}
+    annotated = 0
+    for tr in transfers:
+        chrom = tr.get("chr") or ""
+        if not chrom:
+            continue
+        bp = tr.get("breakpoint") or {}
+        pos = bp.get("recipient")
+        if pos is None:
+            start = tr.get("start")
+            stop = tr.get("stop")
+            if start is None or stop is None:
+                continue
+            pos = (int(start) + int(stop)) // 2
+
+        sample_frags = {}
+        if tr.get("by_sample"):
+            for row in tr["by_sample"]:
+                sn = row.get("sample")
+                if sn:
+                    sample_frags[sn] = sample_frags.get(sn, 0) + int(row.get("fragments") or 0)
+        elif by_loc and tr.get("loci"):
+            for key in tr["loci"]:
+                loc = by_loc.get(key)
+                if loc and loc.get("sample"):
+                    sn = loc["sample"]
+                    sample_frags[sn] = sample_frags.get(sn, 0) + int(loc.get("fragments") or 0)
+        elif tr.get("samples"):
+            samps = list(tr["samples"])
+            if len(samps) == 1:
+                sample_frags[samps[0]] = int(tr.get("fragments") or 0)
+
+        matched_tracks = [sn for sn in sample_frags if sn in depth_files]
+        if not matched_tracks:
+            continue
+
+        alt_sum = 0
+        ref_sum = 0
+        used_any = False
+        for sn in matched_tracks:
+            rd = read_depth_track(depth_files[sn], chrom, pos)
+            if rd is None or rd < min_ref_depth:
+                continue
+            alt_sum += max(0, int(sample_frags[sn]))
+            ref_sum += int(rd)
+            used_any = True
+
+        if not used_any or ref_sum < min_ref_depth:
+            tr.pop("vaf", None)
+            tr.pop("clonality", None)
+            continue
+        af = allele_fraction(alt_sum, ref_sum)
+        if af["vaf"] is not None:
+            tr["vaf"] = af["vaf"]
+            tr["clonality"] = af["clonality"]
+            annotated += 1
+        else:
+            tr.pop("vaf", None)
+            tr.pop("clonality", None)
+    return annotated

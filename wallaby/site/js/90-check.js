@@ -128,7 +128,7 @@ function viewCheck() {
     const report = await wallabyCheck({ most, progress: (done, left, bad) => say(note, `${number(done)} pages visited, ${number(left)} to go${bad ? `, ${number(bad)} problems so far` : ""}…`) });
     lastCheck = report;
     render({ keep: true });
-  }, note = h("p", ""), button = (text, most, main) => h("button", { class: main ? "btn main" : "btn", type: "button", onclick: () => { $("announce").textContent = "The check has begun"; showChecking(note); run(most); } }, text);
+  }, note = h("p", ""), button = (text, most, main) => h("button", { class: main ? "btn main" : "btn", onclick: () => { $("announce").textContent = "The check has begun"; showChecking(note); run(most); } }, text);
   root.append(pageHead("Check the numbers", "Audits every insertion count across the site by opening its linked list and recounting."),
     h("div.row", button("Check now", 1500, true), button("Deep check (20,000 pages)", 20000)), out);
   if (lastCheck) {

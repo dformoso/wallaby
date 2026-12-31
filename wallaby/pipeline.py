@@ -21,6 +21,7 @@ import re
 import shlex
 import shutil
 import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -648,6 +649,7 @@ class Run:
         self.failures = {}
         self.warnings = []
         self._earlier = None  # the run record already on disk, read once, for a run that redoes nothing
+        self._external_meta = None  # cached datasets/sample_metadata.json loaded once per Run
         self._source = None  # "ena" or "sra", decided once for the whole run
         self.sra = {}  # {accession: bytes of its SRA file} for the runs that are fetched that way
         self.begun = time.monotonic()
@@ -696,13 +698,16 @@ class Run:
         span = (min((job["start"] for job in jobs), default=0), max((job["end"] or 0 for job in jobs), default=0))
         settings = self.settings
         sample_meta = {}
-        meta_file = Path(__file__).resolve().parent.parent / "datasets" / "sample_metadata.json"
-        external_meta = {}
-        if meta_file.exists():
-            try:
-                external_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                external_meta = {}
+        if self._external_meta is None:
+            meta_file = Path(__file__).resolve().parent.parent / "datasets" / "sample_metadata.json"
+            if meta_file.exists():
+                try:
+                    self._external_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    self._external_meta = {}
+            else:
+                self._external_meta = {}
+        external_meta = self._external_meta
         for each in self.dataset.samples:
             merged = dict(external_meta.get(each.accession or each.name) or external_meta.get(each.name) or {})
             if each.study:
@@ -735,7 +740,8 @@ class Run:
             contigs=[dict(each) for each in self.contigs], donor_library=self.library,
             sample_meta=sample_meta, repeats=self.repeats, cohort_target=self.dataset.cohort_target,
             dataset_title=self.dataset.dataset_title,
-            cohort_plan=getattr(self.dataset, "cohort_plan", None))
+            cohort_plan=getattr(self.dataset, "cohort_plan", None),
+            archive_dir=settings.archive_dir)
 
     def keys(self, sample, donor, recipient):
         """What each step of a sample is made from. A step is redone when its key is not the one it was stamped with."""
@@ -1166,36 +1172,60 @@ class Run:
                 lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
                 t0 = time.monotonic()
                 ena_lr_fallback = False
+                cancelled = threading.Event()
+                worker_active = threading.Event()
+
+                def _run_guarded(fn, *args, **kwargs):
+                    worker_active.set()
+                    try:
+                        return fn(*args, **kwargs)
+                    finally:
+                        worker_active.clear()
+                        if cancelled.is_set():
+                            shutil.rmtree(tmp_dir, ignore_errors=True)
+
                 while True:
+                    phase = "align"
                     try:
                         loop = asyncio.get_running_loop()
 
                         def _on_lr_align(pct, note):
+                            if cancelled.is_set():
+                                return
                             def _upd():
+                                if cancelled.is_set():
+                                    return
                                 self.stage(name, "longread", note=note, pct=pct)
                                 self._set_job_pct(name, "longread", pct)
                             loop.call_soon_threadsafe(_upd)
 
                         def _on_lr_call(pct, note):
+                            if cancelled.is_set():
+                                return
                             def _upd():
+                                if cancelled.is_set():
+                                    return
                                 self.stage(name, "evidence", note=note, pct=pct)
-                                self._set_job_pct(name, "evidence", pct)
+                                self._set_job_pct(name, "longread", pct)
                             loop.call_soon_threadsafe(_upd)
 
                         self.stage(name, "waiting", note="waiting for long-read slot")
                         async with self.archive_sem, self.budget.reserve("longread", name, least=lr_least, most=lr_most, memory_gb=lr_mem) as threads:
                             self.stage(name, "longread", note=f"checking {sample.modality} index")
                             async with self._mm2_lock:
-                                await asyncio.to_thread(longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
+                                await asyncio.to_thread(_run_guarded, longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
                             self.stage(name, "longread", note=f"minimap2 ({sample.modality})", pct=0.0)
                             await asyncio.to_thread(
+                                _run_guarded,
                                 longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
                                 platform=sample.modality, threads=threads, sort_mem="256M",
                                 on_progress=_on_lr_align,
                             )
+                            phase = "call"
                             self.stage(name, "evidence", note="single-molecule + 5mC + MMseqs2", pct=0.0)
                             cpg_map = longread.load_cpg_islands(str(cpg_path)) if cpg_path.exists() else None
                             out = await asyncio.to_thread(
+                                _run_guarded,
                                 longread.call_insertions_from_bam, tmp_bam,
                                 platform=sample.modality, cpg_islands=cpg_map,
                                 sample=name, mmseqs_db=mmseqs_path, threads=threads,
@@ -1203,10 +1233,13 @@ class Run:
                             )
                             if settings.archive_dir and out.get("regions"):
                                 roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
-                                await asyncio.to_thread(longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
+                                await asyncio.to_thread(_run_guarded, longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
                         break
-                    except Exception as error:
-                        if not ena_lr_fallback and sample.accession and Path(raw_path).suffix.lower() == ".sra":
+                    except BaseException as error:
+                        if not isinstance(error, Exception):
+                            cancelled.set()
+                            raise
+                        if phase == "align" and not ena_lr_fallback and sample.accession and Path(raw_path).suffix.lower() == ".sra":
                             try:
                                 ena_files = await fetch.file_report_any(sample.accession)
                             except Exception:
@@ -1228,8 +1261,9 @@ class Run:
                         raise
                 elapsed = round(time.monotonic() - t0, 2)
         finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            self.delete_reads(sample, scratch)
+            if not worker_active.is_set():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                self.delete_reads(sample, scratch)
 
         summary = dict(out.get("summary") or {})
         loci = list(out.get("standalone_loci") or ())

@@ -129,7 +129,7 @@ function overviewBlock(filter) {
   const section = h("section.block.overview", { id: "overview", "aria-label": "Summary charts" });
 
   const redraw = () => {
-    const toggle = h("button.btn.quiet.small", { type: "button", "data-key": "overview-toggle", onclick: () => { overviewState.collapsed = !overviewState.collapsed; redraw(); } }, overviewState.collapsed ? "Show charts" : "Hide");
+    const toggle = h("button.btn.quiet.small", { "data-key": "overview-toggle", onclick: () => { overviewState.collapsed = !overviewState.collapsed; redraw(); } }, overviewState.collapsed ? "Show charts" : "Hide");
     const switcher = overviewState.collapsed ? null : seg("Summary chart", tabs, overviewState.tab, key => { overviewState.tab = key; redraw(); });
     const head = h("header.overview-head", h("h2", "Charts"), switcher, h("div.actions", toggle));
     if (overviewState.collapsed) {
@@ -227,7 +227,13 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
 
   const matrix = new Map(), interByRow = new Map(), restGeneByRow = new Map(), rowTotals = new Map();
   let maxCell = 1;
-  const betterT = (a, b) => !a || (b.v.tier || 9) < (a.v.tier || 9) || ((b.v.tier || 9) === (a.v.tier || 9) && ((EV_RANK[b.v.evGrade] ?? 9) < (EV_RANK[a.v.evGrade] ?? 9) || (b.v.fragments || 0) > (a.v.fragments || 0)));
+  const betterT = (a, b) => {
+    if (!a) return true;
+    const ta = a.v.tier || 9, tb = b.v.tier || 9;
+    if (tb !== ta) return tb < ta;
+    const ea = EV_RANK[a.v.evGrade] ?? 9, eb = EV_RANK[b.v.evGrade] ?? 9;
+    return eb !== ea ? eb < ea : (b.v.fragments || 0) > (a.v.fragments || 0);
+  };
   const bump = (map, k, t) => { const cur = map.get(k) ?? { n: 0, best: 9, bestT: null }; cur.n++; cur.best = Math.min(cur.best, t.v.tier || 9); if (betterT(cur.bestT, t)) cur.bestT = t; map.set(k, cur); if (cur.n > maxCell) maxCell = cur.n; };
   for (const t of rows) { const rk = rkOf(t); rowTotals.set(rk, (rowTotals.get(rk) ?? 0) + 1); }
   for (const g of shownGenes) for (const t of g.rows) { const rk = rkOf(t); let rm = matrix.get(rk); if (!rm) matrix.set(rk, rm = new Map()); bump(rm, g.gene, t); }
@@ -291,7 +297,7 @@ function drawGeneDonorHeatmap(host, filter, rows, redraw, { preview = false, sta
       ...(interN ? [tdMuted(shownGenes.length, restInter, "", " hm-inter-col")] : []),
       ...(restGenes.length ? [tdMuted(shownGenes.length + (interN ? 1 : 0), restOther, "", " hm-rollup-col")] : []),
     ] : [tdMuted(0, restRows.length)];
-    bodyRows.push(h("tr.hm-rollup", h("th.hm-row", { scope: "row" }, h("span.hm-r", preview && ANNOTATED ? h("a.muted", { href: address("genes", askOf(filter)) }, `${number(restRows.length)} more ${noun} →`) : h("span.muted", `${number(restRows.length)} more ${noun}`), " ", h("small.hm-pill", "other"))), rCells));
+    bodyRows.push(h("tr.hm-rollup", h("th.hm-row", { scope: "row" }, h("span.hm-r", preview && ANNOTATED ? h("a.muted", { href: address("genes", askOf(filter)) }, `${number(restRows.length)} more ${noun} →`) : sMuted(`${number(restRows.length)} more ${noun}`), " ", h("small.hm-pill", "other"))), rCells));
   }
 
   const table = h("table.heatmap", { "aria-label": isFam ? "Donor families by genes heatmap" : "Donors by genes heatmap" },
@@ -312,9 +318,9 @@ function drawHBarSvg(items, { width, cls, ariaLabel, lblCap, leftMin, leftMax, l
   items.forEach((it, i) => {
     const y = topPad + i * rowH, barW = Math.max(3, it.val / maxV * plotW), ty = y + (barH === 13 ? 10.5 : 11);
     const link = s("a", { href: it.href },
-      s("rect", { x: 0, y: y - 2, width: vw, height: rowH - 2, rx: 4, fill: "transparent" }),
+      sRect(0, y - 2, vw, rowH - 2, { rx: 4, fill: "transparent" }),
       s("text.fb-label", { x: left - 10, y: ty, "text-anchor": "end" }, short(it.label, lblCap)),
-      s("rect", { x: left, y: y + 1, width: plotW, height: barH, rx: 4, fill: "var(--tint)" }),
+      sRect(left, y + 1, plotW, barH, { rx: 4, fill: "var(--tint)" }),
       s("rect", { x: left, y: y + 1, width: barW, height: barH, rx: 4, fill: it.fill, ...(it.opacity != null ? { "fill-opacity": it.opacity } : {}) }),
       s("text.num.fb-val", { x: left + plotW + 10, y: ty }, it.valText));
     if (it.tip) tipOn(link, it.tip);
@@ -502,7 +508,7 @@ function drawOverviewScatter(host, filter, rows) {
     if (px - lastX < 20) continue;
     lastX = px;
     svg.append(s("line.grid", { x1: px, x2: px, y1: topPad, y2: topPad + plotH }),
-      s("text.num", { x: px, y: topPad + plotH + 16, "text-anchor": "middle" }, tv >= 1000 ? `${tv / 1000}k` : String(tv)));
+      sNum(px, topPad + plotH + 16, tv >= 1000 ? `${tv / 1000}k` : String(tv), { "text-anchor": "middle" }));
   }
   const yTicks = [0, 1, 2, 5, 10, 25, 50, 100, 200, 300].filter(v => Math.log1p(v) <= yMaxL);
   let lastY = 1e9;
@@ -511,10 +517,10 @@ function drawOverviewScatter(host, filter, rows) {
     if (lastY - py < 14) continue;
     lastY = py;
     svg.append(s("line.grid", { x1: left, x2: left + plotW, y1: py, y2: py }),
-      s("text.num", { x: left - 8, y: py + 4, "text-anchor": "end" }, String(tv)));
+      sNum(left - 8, py + 4, String(tv), { "text-anchor": "end" }));
   }
-  svg.append(s("line.axis", { x1: left, x2: left + plotW, y1: topPad + plotH, y2: topPad + plotH }),
-    s("line.axis", { x1: left, x2: left, y1: topPad, y2: topPad + plotH }),
+  svg.append(sAxis(left, topPad + plotH, left + plotW, topPad + plotH),
+    sAxis(left, topPad, left, topPad + plotH),
     s("text.sc-axis-lbl", { x: left + plotW / 2, y: height - 8, "text-anchor": "middle" }, "Independent supporting fragments (log scale)"),
     s("text.sc-axis-lbl", { x: 14, y: topPad + plotH / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${topPad + plotH / 2})` }, "Significance (−log₁₀ E)"));
 
@@ -557,7 +563,7 @@ function drawOverviewScatter(host, filter, rows) {
       `${donorCommonName(t.v.donor)} at ${t.v.locusText}`,
       `${evTag(t.v)} · ${plural(t.v.fragments, "fragment")} · ${plural(t.v.nsamples, "sample")}${studies > 1 ? ` (${plural(studies, "study", "studies")})` : ""}`,
       reasons,
-      [t.chance ? tidyChance(t.chance) : "", t.v.genes.length ? t.v.genes[0] : ""].filter(Boolean).join(" · "),
+      joinDot(t.chance ? tidyChance(t.chance) : "", t.v.genes.length ? t.v.genes[0] : ""),
       status,
     ].filter(Boolean);
   };
@@ -683,7 +689,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         continue;
       }
       const isOpen = overviewState.expanded.has(group.key);
-      const toggleBtn = h("button.cm-expand", { type: "button", "aria-expanded": String(isOpen), onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); } }, h("b", group.label), h("span.exp-ico", { "aria-hidden": "true" }, isOpen ? "−" : "+"));
+      const toggleBtn = h("button.cm-expand", { "aria-expanded": String(isOpen), onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); } }, h("b", group.label), h("span.exp-ico", { "aria-hidden": "true" }, isOpen ? "−" : "+"));
       const ages = unique(group.samples.map(shortDonorAge).filter(Boolean));
       const sexes = unique(group.samples.map(s => s.donor_sex).filter(Boolean));
       const lines = unique(group.samples.map(s => s.cell_line).filter(Boolean));
@@ -703,9 +709,7 @@ function drawCohortDonorMatrix(host, filter, rows, redraw) {
         donors.map((contig, ci) => {
           const stats = cellStatsForSamples(group.samples, contig.name, transfersByDonor.get(contig.name) ?? []);
           if (!stats.readSamples && !stats.insertions) return h("td.hm-td", { "data-col": ci }, h("span.hm-empty", { "aria-hidden": "true" }));
-          const cell = h("button", {
-            type: "button",
-            class: `cm-cell cm-btn${stats.insertions ? " joined" : ""}`,
+          const cell = h("button", { class: `cm-cell cm-btn${stats.insertions ? " joined" : ""}`,
             style: { "--level": stats.maxRpm ? rpmShade(stats.maxRpm) : 0 },
             "aria-label": `${group.label} × ${contig.label}: max ${perMillion(stats.maxRpm, stats.readsTotal)} RPM across ${stats.readSamples} samples, ${stats.insertions} insertions`,
             onclick: () => { if (isOpen) overviewState.expanded.delete(group.key); else overviewState.expanded.add(group.key); redraw(); },
@@ -752,7 +756,7 @@ function drawCohortCanvas(host, filter, donors) {
   const dCols = donors.slice(0, maxC), cssW = left + dCols.length * (cellW + gap) + 12;
   const maxR = Math.max(1, Math.min(maxR0, Math.floor(((Math.floor(268e6 / Math.max(1, Math.round(cssW * dpr))) - 1) / dpr - top - 12) / (cellH + gap))));
   const sRows = SAMPLES.slice(0, maxR);
-  if (sRows.length < SAMPLES.length || dCols.length < donors.length) host.append(h("p.note", `Showing ${number(sRows.length)} of ${plural(SAMPLES.length, "sample")}${dCols.length < donors.length ? `, ${number(dCols.length)} of ${number(donors.length)} donors` : ""} (use By group or search).`));
+  if (sRows.length < SAMPLES.length || dCols.length < donors.length) host.append(pNote(`Showing ${number(sRows.length)} of ${plural(SAMPLES.length, "sample")}${dCols.length < donors.length ? `, ${number(dCols.length)} of ${number(donors.length)} donors` : ""} (use By group or search).`));
   const cssH = top + sRows.length * (cellH + gap) + 12;
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);

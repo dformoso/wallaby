@@ -19,11 +19,11 @@ function tsdEndTag(t) {
   const kind = CONTIG.get(t.v.donor)?.kind, fp = t.te_fingerprint, obs = observedTsdBp(t);
   const muted = Boolean(t.is_control || t.is_vector || kind === "control" || kind === "negative_control" || kind === "vector");
   if (fp?.verdict === "canonical_transposition" || fp?.verdict === "canonical_te_insertion" || fp?.verdict === "canonical_vector") {
-    return dtag("ok", fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓", () => [fp.verdict === "canonical_vector" ? "Canonical transposition (lab-tool vector)" : "Canonical transposition", [obs != null ? `${obs} bp TSD` : "", fp.terminal ? `${fp.terminal} end matched` : ""].filter(Boolean).join(" · ")]);
+    return dtag("ok", fp.terminal === "LTR" ? "TSD + LTR ✓" : "TSD + TIR ✓", () => [fp.verdict === "canonical_vector" ? "Canonical transposition (lab-tool vector)" : "Canonical transposition", joinDot(obs != null ? `${obs} bp TSD` : "", fp.terminal ? `${fp.terminal} end matched` : "")]);
   }
   if (obs != null && obs >= 1 && obs <= 30) {
     const note = fp?.termini_ok && fp.terminal && fp.terminal !== "none" ? `${fp.terminal} end matched` : fp?.verdict === "internal_fragment" ? "internal break" : "";
-    return dtag(muted ? "muted" : "info", `TSD ${obs} bp`, () => [`${obs} bp target-site duplication observed`, [note, "Both insertion ends resolved"].filter(Boolean).join(" · ")]);
+    return dtag(muted ? "muted" : "info", `TSD ${obs} bp`, () => [`${obs} bp target-site duplication observed`, joinDot(note, "Both insertion ends resolved")]);
   }
   if (fp?.verdict === "terminus_matched" || fp?.verdict === "vector_terminus" || fp?.left_at_end === true || fp?.right_at_end === true || fp?.termini_ok === true || Boolean(t.v?.checks?.bonus)) {
     const term = fp?.terminal && fp.terminal !== "none" ? fp.terminal : t.v?.checks?.bonus ? "LTR" : "";
@@ -106,12 +106,12 @@ function insertionColumns(fixed = {}) {
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: transfer => { const { v } = transfer, st = statusTag(transfer), ex = extraTags(transfer); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span.d-tags", st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => (V4_SCHEMA ? evidenceV4(v) : evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : ""))), value: ({ v }) => (V4_SCHEMA ? (DISP_ORDER.indexOf(v.disp) * 10 + (EV_RANK[v.evGrade] || 9)) * 1e7 - v.fragments : (v.tier || 9) * 1e7 - v.fragments) },
-    { key: "reads", label: "", render: transfer => h("span.row-acts", h("a.see", { href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "Reads"), h("button.copy-locus", { type: "button", title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
+    { key: "reads", label: "", render: transfer => h("span.row-acts", h("a.see", { href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "Reads"), h("button.copy-locus", { title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
 function geneCell(t) {
   const { genes: gs, where: w, nearest: nr } = t.v;
-  if (!gs.length) return [h("span.muted", w === "intergenic" ? "between genes" : "unannotated"), nr ? [" ", tipOn(h("small", `near ${nr}`), () => geneHoverLines(nr))] : null];
+  if (!gs.length) return [sMuted(w === "intergenic" ? "between genes" : "unannotated"), nr ? [" ", tipOn(h("small", `near ${nr}`), () => geneHoverLines(nr))] : null];
   return [watch.has(t) ? h("span.star", { title: "On your watchlist" }, icon("star")) : null, tipOn(h("span", short(gs[0], 22)), () => geneHoverLines(gs[0])), " ", h("small", WHERE[w] ?? w, gs.length > 1 ? [WHERE[w] || w ? " " : "", tipOn(h("span", `and ${plural(gs.length - 1, "more gene")}`), () => gs.slice(1).map(g => { const i = geneInfoOf(g); return i?.name ? `${g} — ${i.name}` : g; }))] : null)];
 }
 
@@ -164,10 +164,10 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
       return tipFn && typeof pill?.addEventListener === "function" ? tipOn(pill, tipFn) : pill;
     }),
     loose.length > 1 ? h("a.small", { href: at({ ...fixed, ...scopeOf(f) }) }, "Clear") : null,
-    watch.names.length > 0 && !fixed.gene ? tipOn(h("button.pill", { type: "button", onclick: () => showFold("more-filters") }, icon("star"), `Watching ${number(watch.names.length)}`), () => [`Watchlist (${watch.names.length})`, watch.names.join(", "), "Pinned to top across all sorts — click to edit"]) : null,
+    watch.names.length > 0 && !fixed.gene ? tipOn(h("button.pill", { onclick: () => showFold("more-filters") }, icon("star"), `Watching ${number(watch.names.length)}`), () => [`Watchlist (${watch.names.length})`, watch.names.join(", "), "Pinned to top across all sorts — click to edit"]) : null,
     found ? h("div.row.end",
-      tipOn(h("button.btn.quiet", { type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)"),
-      tipOn(h("button.btn.quiet", { type: "button", onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
+      tipOn(h("button.btn.quiet", { onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)"),
+      tipOn(h("button.btn.quiet", { onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
 }
 
 const rpmLabel = () => (SCREEN?.cells ? "Donor RPM" : "All-pair RPM");
@@ -355,7 +355,7 @@ function moreFilters(filter, at = listHref) {
 function watchField() {
   const box = h("div.watch"), add = txt => { for (const n of txt.split(/[\s,;]+/)) watch.add(n); render({ keep: true }); };
   box.append(h("label.menu", h("span", "Genes to watch, listed first"), h("input", { type: "text", "data-key": "watch", placeholder: "Such as MYC, then Enter", autocomplete: "off", spellcheck: "false", onkeydown: e => { if (e.key === "Enter" && e.target.value.trim()) { const t = e.target.value; e.target.value = ""; add(t); } } })),
-    ...watch.names.map(n => h("button.pill", { type: "button", "aria-label": `Stop watching ${n}`, onclick: () => { watch.remove(n); render({ keep: true }); } }, icon("star"), n, icon("x"))));
+    ...watch.names.map(n => h("button.pill", { "aria-label": `Stop watching ${n}`, onclick: () => { watch.remove(n); render({ keep: true }); } }, icon("star"), n, icon("x"))));
   return box;
 }
 function facetChips(enabled, label, fld, order, labels, tips, f, at, list, matchFn, allKeysFn) {
@@ -392,12 +392,11 @@ function headline() {
 }
 function datasetLine() {
   const part = (k, v) => h("div", h("dt", k), h("dd", v));
-  const srSamples = SAMPLES.filter(s => !isLrSample(s)), lrSamples = SAMPLES.filter(isLrSample);
-  const doneSr = srSamples.filter(s => stageOf(s) === "done").length, doneLr = lrSamples.filter(s => stageOf(s) === "done").length;
+  const { sr: srSamples, lr: lrSamples, doneSr, doneLr } = sampleArms();
   const lrTot = lrSamples.length || addonsOf()?.longread?.target || 0;
   const dTot = DONOR_TOTAL || CONTIGS.length;
   const dTip = () => [DONOR.name, ...(DONOR_LIB_COUNTS ? Object.entries(DONOR_LIB_COUNTS).filter(([, n]) => n > 0).map(([k, n]) => `${number(n)} ${kindName(k)}`) : KINDS.map(k => `${number(CONTIGS.filter(c => c.kind === k).length)} ${kindName(k)}`))];
-  const dDd = MULTI ? tipOn(h("span.tipq", { tabindex: "0" }, `${number(dTot)} sequences`), dTip) : CONTIGS[0] ? tipOn(h("span.h-tip", { tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
+  const dDd = MULTI ? tipQ(`${number(dTot)} sequences`, dTip) : CONTIGS[0] ? tipOn(h("span.h-tip", { tabindex: "0" }, DONOR.name), () => donorHoverLines(CONTIGS[0].name)) : DONOR.name;
   const isEnr = Boolean(META.enriched || /\/out_enriched(\/|$)/.test(String(location.pathname ?? "")));
   const dsBase = META.dataset_title || META.dataset;
   const ds = dsBase ? `${dsBase}${isEnr ? " (offline add-on pass)" : ""}` : "";
@@ -439,7 +438,7 @@ function viewPlaces(route) {
       { key: "start", label: "Start", numeric: true, render: l => number(l.start), value: l => l.start },
       { key: "end", label: "End", numeric: true, render: l => number(l.stop), value: l => l.stop },
       { key: "pairs", label: "Pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: l => number(l.pairs), value: l => l.pairs },
-      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: l => (l.genes ? geneListTips(geneNames(l.genes), 3) : l.nearest ? h("span.muted", "near ", hTip(l.nearest, () => geneHoverLines(l.nearest, { link: false }))) : h("span.muted", l.where === "intergenic" ? "between genes" : "unannotated")), value: l => l.genes || `~${l.nearest ?? ""}` }] : []),
+      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: l => (l.genes ? geneListTips(geneNames(l.genes), 3) : l.nearest ? sMuted("near ", hTip(l.nearest, () => geneHoverLines(l.nearest, { link: false }))) : sMuted(l.where === "intergenic" ? "between genes" : "unannotated")), value: l => l.genes || `~${l.nearest ?? ""}` }] : []),
       ...(MULTI ? [{ key: "donor", label: "Donor", render: l => tipOn(h("span", donorShortLabel(donorOfLocus(l))), () => donorHoverLines(donorOfLocus(l))), value: l => donorLabel(donorOfLocus(l)) }] : []),
       { key: "reads", label: "", render: l => h("a.see", { href: placeHref(l) }, "Reads") },
     ], rows, { id: "places", list: "places", initial: { key: "pairs", descending: true }, rowHref: placeHref, class: "cards", label: "Excluded sites" })
