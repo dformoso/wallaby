@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS, adaptive cgroup-aware `Budget` scheduler live, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps cap)** at `2026-12-31 ~11:33 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS, adaptive cgroup-aware `Budget` scheduler live, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps cap)** at `2026-12-31 ~13:05 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -66,13 +66,13 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (40GB WSL2, Clonal+HiFi/ONT-first queue, adaptive cgroup-aware `Budget` scheduler live, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps day / uncapped night)** (`2026-12-31 ~11:33 UTC+11`).
+**ACTIVE (40GB WSL2, Clonal+HiFi/ONT-first queue, adaptive cgroup-aware `Budget` scheduler live, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps day / uncapped night)** (`2026-12-31 ~13:05 UTC+11`).
 - **Docker containers (`2` running):**
-  - `670d8b00b021` — `wallaby-engine-run-8256868cb492` (`lgt_ageing` Clonal+HiFi/ONT batch; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, **`in_flight=12`**, **`disk_gb=750`**, **`92 done`** incl. recovered `SRR31902433`, `n_eff_70 = 7.84 / 600`, `foreign_k = 0`, `neg_ctrl_k = 0`; adaptive cgroup-aware `Budget` + split `gate_sem`/`archive_sem` + `arch_most=28`/`mm2_k=150M` + CuPy leak fix + ENA fallback + mid-archive resume live; `6` downloads active: `2` ONT + `4` HiFi)
+  - `cdbc98b9aa24` — `wallaby-engine-run-b2ba676837f2` (`lgt_ageing` Clonal+HiFi/ONT batch; `threads=32`, **`memory_gb=33`**, **container limit `35g`**, **`in_flight=12`**, **`disk_gb=750`**, **`93 done`** incl. recovered `SRR31902433` + `SRR31902368`; `SRR31902407` archiving; `SRR31902420` via automatic ENA fallback; adaptive cgroup-aware `Budget` + split `gate_sem`/`archive_sem` + `arch_most=28`/`mm2_k=150M` + CuPy leak fix + mid-archive resume live; `6` downloads active: `1` ENA clonal + `2` ONT + `3` HiFi)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`3` active + `wallaby_control.py` + Docker Desktop keep-alive):**
   - `wallaby_control.py` (`127.0.0.1:8771`): PID **`31720`** (uv launcher `17048`; `ok: true`, exact 3-daemon `DAEMON_SPECS`, dynamic cap, `-InFlight 12 -DiskGB 750`)
-  - `keep-going.ps1`: PID **`26812`** (`-InFlight 12 -DiskGB 750`, sole queue runner: `lgt_005..029.toml`)
+  - `keep-going.ps1`: PID **`27276`** (`-InFlight 12 -DiskGB 750`, sole queue runner: `lgt_005..029.toml`)
   - `watch_archive.ps1`: PID **`16812`** (Loop 7 `8g` light caps active)
   - `bandwidth-schedule.ps1`: PID **`22652`** (dynamic cap across active downloads, `15s` poll)
 - **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (currently **`outputs/.download_limit_kbps = 1017`** across `6` active downloads = `~49.99 Mbps`, `07:00–22:00`; uncapped `22:00–07:00`).
