@@ -106,23 +106,33 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
     longread_summaries = {}
     longread_calls = 0
     standalone_lr_loci = 0
+    lr_sources = []
+    # Collect native unified-queue longread.json under <out-root>/addons/<sample>/ AND legacy <longread-root>/<sample>/
+    seen_lr_samples = set()
+    for sdir in sorted(p for p in addons_dir.iterdir() if p.is_dir()):
+        lr_fp = sdir / "longread.json"
+        if lr_fp.exists():
+            lr_sources.append((sdir.name, lr_fp))
+            seen_lr_samples.add(sdir.name)
     if longread_root and longread_root.exists():
         for ldir in sorted(p for p in longread_root.iterdir() if p.is_dir() and not p.name.startswith("_")):
             lr_fp = ldir / "longread.json"
-            if not lr_fp.exists():
-                continue
-            lr = _read_json_safe(lr_fp)
-            if not isinstance(lr, dict):
-                continue
-            longread_calls += len(lr.get("calls") or [])
-            by_t = lr.get("by_transfer") or {}
-            if isinstance(by_t, dict):
-                merged_longread.update(by_t)
-            for loc in lr.get("standalone_loci") or []:
-                extra_loci.append(loc)
-                standalone_lr_loci += 1
-            if isinstance(lr.get("summary"), dict):
-                longread_summaries[lr.get("sample") or ldir.name] = lr["summary"]
+            if lr_fp.exists() and ldir.name not in seen_lr_samples:
+                lr_sources.append((ldir.name, lr_fp))
+                seen_lr_samples.add(ldir.name)
+    for sample_name, lr_fp in lr_sources:
+        lr = _read_json_safe(lr_fp)
+        if not isinstance(lr, dict):
+            continue
+        longread_calls += len(lr.get("calls") or [])
+        by_t = lr.get("by_transfer") or {}
+        if isinstance(by_t, dict):
+            merged_longread.update(by_t)
+        for loc in lr.get("standalone_loci") or []:
+            extra_loci.append(loc)
+            standalone_lr_loci += 1
+        if isinstance(lr.get("summary"), dict):
+            longread_summaries[lr.get("sample") or sample_name] = lr["summary"]
 
     _write_json_atomic(addons_dir / "merged_sentinel.json", merged_sentinel)
     _write_json_atomic(addons_dir / "merged_extra_loci.json", {"loci": extra_loci})

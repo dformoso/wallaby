@@ -1107,6 +1107,49 @@ def assemble(found):
         }
         for name in names
     }
+    lr_from_results = {}
+    for done in results_map.values():
+        bt = done.get("longread_by_transfer")
+        if isinstance(bt, dict):
+            lr_from_results.update(bt)
+    if lr_from_results:
+        by_locus_asm = {each["key"]: each for each in loci}
+        lr_by_chr_asm = {}
+        for k, val in lr_from_results.items():
+            if ":" in k:
+                ch, rest = k.split(":", 1)
+                try:
+                    lr_by_chr_asm.setdefault(ch, []).append((int(rest), val))
+                except ValueError:
+                    pass
+        for tr in transfers:
+            anchor = (tr.get("breakpoint") or {}).get("recipient")
+            hit = lr_from_results.get(f"{tr.get('chr')}:{tr.get('start')}") or (
+                lr_from_results.get(f"{tr.get('chr')}:{anchor}") if anchor is not None else None
+            )
+            if hit is None:
+                cand = lr_by_chr_asm.get(tr.get("chr")) or ()
+                lo = (anchor - 50) if anchor is not None else (tr.get("start", 0) - 50)
+                hi = (anchor + 50) if anchor is not None else (tr.get("stop", 0) + 50)
+                mid = anchor if anchor is not None else ((tr.get("start", 0) + tr.get("stop", 0)) // 2)
+                best = None
+                for pos, val in cand:
+                    if lo <= pos <= hi:
+                        d = abs(pos - mid)
+                        if best is None or d < best[0]:
+                            best = (d, val)
+                if best is not None:
+                    hit = best[1]
+            if not hit:
+                continue
+            if "meth" in hit and "meth" not in tr:
+                tr["meth"] = hit["meth"]
+            if "hic" in hit and "hic" not in tr:
+                tr["hic"] = hit["hic"]
+            if hit.get("long_reads") and tr.get("loci"):
+                tloc = by_locus_asm.get(tr["loci"][0])
+                if tloc is not None and not tloc.get("long_reads"):
+                    tloc["long_reads"] = list(hit["long_reads"])[:10]
     if getattr(found, "archive_dir", None):
         from .clonality import annotate_transfer_vaf
         annotate_transfer_vaf(transfers, found.archive_dir, loci=loci)

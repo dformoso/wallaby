@@ -13,6 +13,7 @@ dependencies:
   - fastp=1.4.0
   - isa-l=2.32.1
   - minimap2=2.31
+  - mmseqs2
   - numba=0.68.1
   - numpy=2.5.5
   - nvidia-ml-py=13.620.70

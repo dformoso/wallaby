@@ -73,7 +73,7 @@ def test_align_cmd_uses_lowercase_y_and_uppercase_Y():
 def test_align_cmd_supports_sra_streaming():
     fq, mm = build_align_cmd("reads.sra", "hg38.fa", platform="ont", threads=4)
     assert fq == ["fastq-dump", "--stdout", "--skip-technical", "--defline-seq", "@$ac.$si/$ri", "--defline-qual", "+", "reads.sra"]
-    assert mm == ["minimap2", "-ax", "map-ont", "-Y", "--secondary=no", "-t", "4", "hg38.fa", "-"]
+    assert mm == ["minimap2", "-ax", "map-ont", "-Y", "--secondary=no", "-M", "0.8", "-t", "4", "hg38.fa", "-"]
     assert "-y" not in mm
     fq_raw, mm_raw = build_align_cmd("reads.fastq.gz", "hg38.fa", platform="hifi", threads=4)
     assert fq_raw is None and "-y" not in mm_raw and "map-hifi" in mm_raw
@@ -525,6 +525,169 @@ def test_longread_progress_helpers(monkeypatch):
         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout='<Run spot_count="15480779" />', stderr=""),
     )
     assert longread._sra_spot_count("fake.sra") == 15_480_779
+
+
+@pytest.mark.skipif(not (shutil.which("samtools") and shutil.which("minimap2")), reason="samtools/minimap2 not installed")
+def test_l9_3_real_minimap2_3k_6k_3k_hifi_and_ont_plus_secondary_and_sa_bridge(tmp_path):
+    """L9-3: real minimap2 on synthetic 3 kb chr1 + 6 kb chr2 + 3 kb chr1 must call the 6 kb insert
+    on BOTH map-hifi and map-ont (flag=2048 supplementary), plus flag=256 high-identity secondary
+    records and 1–2 intervening SA segments, with per-read dedup and primary-only Q20 throughput."""
+    import random
+    pysam = pytest.importorskip("pysam")
+    from wallaby import longread
+
+    rng = random.Random(2026)
+    chr1 = "".join(rng.choices("ACGT", k=20_000))
+    chr2 = "".join(rng.choices("ACGT", k=20_000))
+    ins_seq = chr2[5_000:11_000]  # 6,000 bp from chr2
+    read_seq = chr1[5_000:8_000] + ins_seq + chr1[8_000:11_000]  # 12,000 bp
+
+    ref_fa = tmp_path / "two_chr.fa"
+    ref_fa.write_text(f">chr1\n{chr1}\n>chr2\n{chr2}\n", encoding="utf-8")
+    pysam.faidx(str(ref_fa))
+    fq = tmp_path / "reads.fq"
+    fq.write_text(f"@syn1\n{read_seq}\n+\n{'?' * len(read_seq)}\n", encoding="utf-8")
+
+    for plat in ("hifi", "ont"):
+        bam_p = tmp_path / f"aln_{plat}.bam"
+        align_long_reads(fq, ref_fa, bam_p, platform=plat, threads=2)
+        out = call_insertions_from_bam(bam_p, min_insert_bp=50, min_flank_bp=200, sample=f"S_{plat}", platform=plat)
+        assert len(out["calls"]) == 1, f"{plat} failed to call 6 kb insert: {out['calls']}"
+        c = out["calls"][0]
+        assert c["chr"] == "chr1"
+        assert abs(c["pos"] - 8_001) <= 50
+        assert abs(c["ins_len"] - 6_000) <= 50
+        assert c["meth"]["n_span"] == 1
+        # Primary-only Q20 throughput: supplementary must NOT inflate n_q20_reads
+        assert out["summary"]["n_q20_reads"] == 1
+
+    # Flag=256 secondary (MAPQ=0, SA=None) + noisy secondary rejection + empty '*' skip + primary/supp dedup
+    sec_bam = tmp_path / "sec_test.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 30_000}, {"SN": "chr2", "LN": 30_000}]}
+    with pysam.AlignmentFile(str(sec_bam), "wb", header=header) as out_b:
+        # Clean high-identity flag=256 secondary (NM=6000 -> 0 flank errors)
+        r1 = pysam.AlignedSegment(out_b.header)
+        r1.query_name = "sec_good"
+        r1.reference_id = 0
+        r1.reference_start = 5_000
+        r1.flag = 256
+        r1.mapping_quality = 0
+        r1.cigar = [(0, 3_000), (1, 6_000), (0, 3_000)]
+        r1.query_sequence = read_seq
+        r1.query_qualities = pysam.qualitystring_to_array("?" * len(read_seq))
+        r1.set_tag("NM", 6_000)
+        out_b.write(r1)
+
+        # Noisy flag=256 secondary (NM=7500 -> 1500/6000 = 25% flank error > 15% -> rejected)
+        r2 = pysam.AlignedSegment(out_b.header)
+        r2.query_name = "sec_noisy"
+        r2.reference_id = 0
+        r2.reference_start = 12_000
+        r2.flag = 256
+        r2.mapping_quality = 0
+        r2.cigar = [(0, 3_000), (1, 6_000), (0, 3_000)]
+        r2.query_sequence = read_seq
+        r2.query_qualities = pysam.qualitystring_to_array("?" * len(read_seq))
+        r2.set_tag("NM", 7_500)
+        out_b.write(r2)
+
+        # Empty-sequence '*' secondary must skip cleanly without error
+        r3 = pysam.AlignedSegment(out_b.header)
+        r3.query_name = "sec_star"
+        r3.reference_id = 0
+        r3.reference_start = 15_000
+        r3.flag = 256
+        r3.mapping_quality = 0
+        r3.cigar = [(0, 3_000), (1, 6_000), (0, 3_000)]
+        r3.query_sequence = None
+        r3.set_tag("NM", 6_000)
+        out_b.write(r3)
+
+        # Primary + supplementary for same read at same locus must dedup to n_span == 1
+        for flg in (0, 2048):
+            rd = pysam.AlignedSegment(out_b.header)
+            rd.query_name = "dup_read"
+            rd.reference_id = 0
+            rd.reference_start = 18_000
+            rd.flag = flg
+            rd.mapping_quality = 60
+            rd.cigar = [(0, 1_000), (1, 500), (0, 1_000)]
+            rd.query_sequence = "A" * 2_500
+            rd.query_qualities = pysam.qualitystring_to_array("?" * 2_500)
+            out_b.write(rd)
+    pysam.index(str(sec_bam))
+
+    out_sec = call_insertions_from_bam(sec_bam, min_insert_bp=50, min_flank_bp=200, sample="SEC", platform="ont")
+    by_pos = {c["pos"]: c for c in out_sec["calls"]}
+    assert 8_001 in by_pos and by_pos[8_001]["ins_len"] == 6_000
+    assert 15_001 not in by_pos  # noisy secondary rejected
+    assert 19_001 in by_pos and by_pos[19_001]["meth"]["n_span"] == 1  # deduped primary+supp
+    assert out_sec["summary"]["n_q20_reads"] == 1  # only dup_read primary counted
+
+    # SA bridge across 1 and 2 intervening segments
+    sa_bam = tmp_path / "sa_bridge.bam"
+    with pysam.AlignmentFile(str(sa_bam), "wb", header=header) as out_sa:
+        rs = pysam.AlignedSegment(out_sa.header)
+        rs.query_name = "sa_bridge_2"
+        rs.reference_id = 0
+        rs.reference_start = 5_000
+        rs.flag = 0
+        rs.mapping_quality = 60
+        rs.cigar = [(0, 1_000), (4, 5_000)]
+        rs.query_sequence = "A" * 6_000
+        rs.query_qualities = pysam.qualitystring_to_array("?" * 6_000)
+        # Intervening chr2 + chr2 segments between chr1[5000..6000] and chr1[6000..7000]
+        rs.set_tag(
+            "SA",
+            "chr2,1001,+,1000S1500M3500S,60,0;chr2,4001,+,2500S1500M2000S,60,0;chr1,6001,+,5000S1000M,60,0;",
+        )
+        out_sa.write(rs)
+    with pysam.AlignmentFile(str(sa_bam), "rb") as in_sa:
+        rec = next(iter(in_sa))
+        evs = longread._find_sa_insertions(rec, min_insert_bp=50, min_flank_bp=500, min_mapq=30)
+    assert len(evs) == 1 and evs[0][0] == 6_001 and evs[0][3] == 4_000 and evs[0][5] == "sa_split"
+
+
+def test_l9_2_missing_mmseqs_raises_and_cli_mei_truth_bed(tmp_path, monkeypatch):
+    pysam = pytest.importorskip("pysam")
+    from wallaby import cli, longread
+
+    bam_p = tmp_path / "ins.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 20_000}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        r = pysam.AlignedSegment(out.header)
+        r.query_name = "r1"
+        r.reference_id = 0
+        r.reference_start = 4_700
+        r.flag = 0
+        r.mapping_quality = 60
+        r.cigar = [(0, 300), (1, 120), (0, 300)]
+        r.query_sequence = "A" * 300 + "CGAT" * 30 + "G" * 300
+        r.query_qualities = pysam.qualitystring_to_array("?" * 720)
+        out.write(r)
+    pysam.index(str(bam_p))
+
+    # Non-existent DB still returns cleanly
+    res_nodb = longread.call_insertions_from_bam(bam_p, sample="S1", mmseqs_db=str(tmp_path / "missing_db"))
+    assert len(res_nodb["calls"]) == 1
+
+    # Existing DB + missing mmseqs binary MUST raise RuntimeError loudly
+    fake_db = tmp_path / "wallaby_nt_v2"
+    fake_db.with_suffix(".dbtype").write_bytes(b"ok")
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "mmseqs" else "/usr/bin/true")
+    with pytest.raises(RuntimeError, match="mmseqs binary not found"):
+        longread.call_insertions_from_bam(bam_p, sample="S1", mmseqs_db=str(fake_db))
+
+    # CLI --mei-truth-bed wiring computes germline_mei_recall
+    mei_bed = tmp_path / "mei_truth.bed"
+    mei_bed.write_text("chr1\t4950\t5050\tAluY\n", encoding="utf-8")
+    out_json = tmp_path / "lr_out.json"
+    rc = cli.main(["longread-scan", "--input", str(bam_p), "--sample", "S1", "--out", str(out_json), "--mei-truth-bed", str(mei_bed)])
+    assert rc == 0
+    import json
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["summary"]["germline_mei_recall"] == 1.0
+
 
 
 

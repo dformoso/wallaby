@@ -957,6 +957,7 @@ def command_longread_scan(arguments):
             mmseqs_db=arguments.mmseqs_db or None,
             threads=arguments.threads,
             platform=arguments.platform,
+            mei_truth_bed=getattr(arguments, "mei_truth_bed", "") or None,
         )
         if arguments.roi_bam and out["regions"]:
             longread.slice_roi_bam(bam_path, arguments.roi_bam, out["regions"], pad=5000)
@@ -1138,6 +1139,7 @@ def main(argv=None):
     lr_cmd.add_argument("--cpg-islands", default="", help="optional CpG island BED file")
     lr_cmd.add_argument("--hic-json", default="", help="optional matched cis Hi-C JSON sidecar")
     lr_cmd.add_argument("--mmseqs-db", default="", help="optional wallaby_nt_v2 MMseqs2 DB for standalone classification")
+    lr_cmd.add_argument("--mei-truth-bed", default="", help="optional known germline MEI truth BED for recall calibration")
     lr_cmd.add_argument("--min-insert-bp", type=at_least(20), default=50)
     lr_cmd.add_argument("--min-flank-bp", type=at_least(50), default=200)
     lr_cmd.add_argument("--min-mapq", type=at_least(0), default=20)

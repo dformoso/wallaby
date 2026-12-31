@@ -12,7 +12,9 @@ Provides:
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -244,13 +246,13 @@ def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
     target = str(mmi) if (mmi.is_file() and mmi.stat().st_size > 0) else str(recipient_ref)
     if is_bam:
         fq_cmd = ["samtools", "fastq", "-T", tags, inp]
-        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-t", str(threads), target, "-"]
+        mm_cmd = ["minimap2", "-ax", preset, "-Y", "-y", "--secondary=no", "-M", "0.8", "-t", str(threads), target, "-"]
         return fq_cmd, mm_cmd
     if is_sra:
         fq_cmd = ["fastq-dump", "--stdout", "--skip-technical", "--defline-seq", "@$ac.$si/$ri", "--defline-qual", "+", inp]
-        mm_cmd = ["minimap2", "-ax", preset, "-Y", "--secondary=no", "-t", str(threads), target, "-"]
+        mm_cmd = ["minimap2", "-ax", preset, "-Y", "--secondary=no", "-M", "0.8", "-t", str(threads), target, "-"]
         return fq_cmd, mm_cmd
-    mm_cmd = ["minimap2", "-ax", preset, "-Y", "--secondary=no", "-t", str(threads), target, inp]
+    mm_cmd = ["minimap2", "-ax", preset, "-Y", "--secondary=no", "-M", "0.8", "-t", str(threads), target, inp]
     return None, mm_cmd
 
 
@@ -573,32 +575,36 @@ def _find_sa_insertions(rec, min_insert_bp, min_flank_bp=500, min_mapq=30):
     segs.sort(key=lambda s: s[0])
     events = []
     for i in range(len(segs) - 1):
-        a, b = segs[i], segs[i + 1]
-        # Same chrom, same strand (reject palindromic fold-backs), both flanks >= min_flank_bp & MAPQ >= min_mapq
-        if a[2] != b[2] or a[5] != b[5]:
+        a = segs[i]
+        if (a[1] - a[0]) < min_flank_bp or a[6] < min_mapq:
             continue
-        if (a[1] - a[0]) < min_flank_bp or (b[1] - b[0]) < min_flank_bp:
-            continue
-        if a[6] < min_mapq or b[6] < min_mapq:
-            continue
-        ins_q0, ins_q1 = a[1], b[0]
-        ins_len = ins_q1 - ins_q0
-        if not (min_insert_bp <= ins_len <= 25_000):
-            continue
-        # Reject adapter-adjacent joins (within 50 bp of read end)
-        if ins_q0 < 50 or (q_len - ins_q1) < 50:
-            continue
-        # Host gap / TSD tolerance (-25..+30 bp)
-        if a[5] == "+":
-            host_delta = a[4] - b[3]
-            ref_1 = a[4] + 1
-        else:
-            host_delta = b[4] - a[3]
-            ref_1 = b[4] + 1
-        if -25 <= host_delta <= 30:
-            # Map insert span to aligned `rec.query_sequence` (genomic +) coordinates
-            aln_q0, aln_q1 = (q_len - ins_q1, q_len - ins_q0) if rec.is_reverse else (ins_q0, ins_q1)
-            events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_split", min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6])))
+        # Bridge 0, 1, or 2 intervening segments (e.g., an inserted segment that partially aligns elsewhere)
+        for j in range(i + 1, min(len(segs), i + 4)):
+            b = segs[j]
+            # Same chrom, same strand (reject palindromic fold-backs), both flanks >= min_flank_bp & MAPQ >= min_mapq
+            if a[2] != b[2] or a[5] != b[5]:
+                continue
+            if (b[1] - b[0]) < min_flank_bp or b[6] < min_mapq:
+                continue
+            ins_q0, ins_q1 = a[1], b[0]
+            ins_len = ins_q1 - ins_q0
+            if not (min_insert_bp <= ins_len <= 25_000):
+                continue
+            # Reject adapter-adjacent joins (within 50 bp of read end)
+            if ins_q0 < 50 or (q_len - ins_q1) < 50:
+                continue
+            # Host gap / TSD tolerance (-25..+30 bp)
+            if a[5] == "+":
+                host_delta = a[4] - b[3]
+                ref_1 = a[4] + 1
+            else:
+                host_delta = b[4] - a[3]
+                ref_1 = b[4] + 1
+            if -25 <= host_delta <= 30:
+                # Map insert span to aligned `rec.query_sequence` (genomic +) coordinates
+                aln_q0, aln_q1 = (q_len - ins_q1, q_len - ins_q0) if rec.is_reverse else (ins_q0, ins_q1)
+                events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_split", min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6])))
+                break
     return events
 
 
@@ -718,16 +724,41 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4):
                     wrote += 1
         if not wrote:
             return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+        mmseqs_bin = shutil.which("mmseqs")
+        if mmseqs_bin is None:
+            raise RuntimeError(
+                f"mmseqs binary not found on PATH while mmseqs_db={db_p} was requested "
+                f"to classify {wrote} long-read insert(s); install mmseqs2 in the engine image."
+            )
         cmd = [
-            "mmseqs", "easy-search", str(qfa), str(db_p), str(tsv), str(tmp),
+            mmseqs_bin, "easy-search", str(qfa), str(db_p), str(tsv), str(tmp),
             "--search-type", "3", "--threads", str(max(1, threads)),
             "--format-output", "query,target,pident,alnlen,evalue,bits,qstart,qend,qlen,tstart,tend",
         ]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             if res.returncode != 0 or not tsv.exists():
+                err_tail = (res.stderr or res.stdout or "").strip()[-400:]
+                print(
+                    f"wallaby.longread: mmseqs easy-search failed (rc={res.returncode}, "
+                    f"tsv_exists={tsv.exists()}, inserts={wrote}): {err_tail}",
+                    file=sys.stderr, flush=True,
+                )
                 return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
-        except (OSError, subprocess.TimeoutExpired):
+        except FileNotFoundError as exc:
+            raise RuntimeError(f"mmseqs binary failed to execute for {db_p}: {exc}") from exc
+        except subprocess.TimeoutExpired as exc:
+            print(
+                f"wallaby.longread: mmseqs easy-search timed out after {exc.timeout}s "
+                f"on {wrote} long-read insert(s) against {db_p}",
+                file=sys.stderr, flush=True,
+            )
+            return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+        except OSError as exc:
+            print(
+                f"wallaby.longread: mmseqs easy-search OS error on {db_p}: {exc}",
+                file=sys.stderr, flush=True,
+            )
             return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
         hits = denovo.parse_mmseqs_tsv(tsv, min_pident=85.0, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0)
         h_te_som = g_mei = 0
@@ -772,6 +803,7 @@ def call_insertions_from_bam(
     import pysam
 
     raw_events = defaultdict(list)
+    seen_read_pos = defaultdict(list)
     modbase_seen = False
     total_q20_bp = 0
     total_span_bp = 0.0
@@ -779,6 +811,7 @@ def call_insertions_from_bam(
     scanned = 0
     bam_size = Path(bam_path).stat().st_size if (on_progress is not None and Path(bam_path).exists()) else 0
     span_flank_bp = max(500, int(min_flank_bp))
+    sec_max_err = 0.12 if str(platform or "").strip().lower() == "hifi" else 0.15
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
         for rec in bam.fetch(until_eof=True):
             scanned += 1
@@ -788,23 +821,46 @@ def call_insertions_from_bam(
                     on_progress(round(min(85.0, 85.0 * off / bam_size), 1), f"scanning BAM ({_fmt_reads(n_q20_reads)} Q20 reads)")
                 except Exception:
                     pass
-            if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.mapping_quality < min_mapq:
+            if rec.is_unmapped:
+                continue
+            is_primary = not rec.is_secondary and not rec.is_supplementary
+            is_supp = rec.is_supplementary and not rec.is_secondary
+            is_sec = rec.is_secondary and not rec.is_supplementary
+            if is_primary or is_supp:
+                if rec.mapping_quality < min_mapq:
+                    continue
+            elif not is_sec:
                 continue
             seq = rec.query_sequence
             if not seq:
                 continue
             mean_q = _mean_phred(rec)
             mm, ml, dx = _extract_tags(rec)
-            if mm is not None and ml is not None:
+            if is_primary and mm is not None and ml is not None:
                 modbase_seen = True
             if not dx and mean_q is not None and mean_q < min_q:
                 continue
             rlen = len(seq)
-            total_q20_bp += rlen
-            n_q20_reads += 1
-            total_span_bp += rlen * read_span_factor(rlen, flank_bp=span_flank_bp)
-            events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
-            events.extend(_find_sa_insertions(rec, min_insert_bp, max(500, min_flank_bp), max(30, min_mapq)))
+            if is_primary:
+                total_q20_bp += rlen
+                n_q20_reads += 1
+                total_span_bp += rlen * read_span_factor(rlen, flank_bp=span_flank_bp)
+                events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
+                events.extend(_find_sa_insertions(rec, min_insert_bp, max(500, min_flank_bp), max(30, min_mapq)))
+            elif is_supp:
+                events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
+            else:
+                # High-identity secondary CIGAR-I fallback (e.g. map-ont demoting host-insert-host to flag=256, MAPQ=0)
+                if not rec.has_tag("NM"):
+                    continue
+                cand = _find_large_insertions(rec, min_insert_bp, max(500, min_flank_bp))
+                if not cand:
+                    continue
+                aligned_bases = sum(length for op, length in (rec.cigartuples or ()) if op in (0, 7, 8))
+                if aligned_bases <= 0:
+                    continue
+                nm = int(rec.get_tag("NM"))
+                events = [ev for ev in cand if (max(0, nm - ev[3]) / aligned_bases) <= sec_max_err]
             if not events:
                 continue
             cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse, prob_threshold=None) if (mm and ml) else []
@@ -812,6 +868,10 @@ def call_insertions_from_bam(
             strand = "-" if rec.is_reverse else "+"
             ins_spans = [(q0, q1) for _, q0, q1, *_ in events]
             for ref_1, ins_q0, ins_q1, ins_len, host_delta, mode, min_fl, min_mq in events:
+                dedup_k = (rec.query_name, rec.reference_name)
+                if any(abs(ref_1 - prev_p) <= cluster_gap for prev_p in seen_read_pos[dedup_k]):
+                    continue
+                seen_read_pos[dedup_k].append(ref_1)
                 host_probs = [p for pos, p in cpg_hits if not any(a <= pos < b for a, b in ins_spans)]
                 ins_probs = [p for pos, p in cpg_hits if ins_q0 <= pos < ins_q1]
                 cgi_masked = _overlaps_cgi(rec.reference_name, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])

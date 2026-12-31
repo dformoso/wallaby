@@ -17,6 +17,7 @@ import ctypes
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shlex
 import shutil
@@ -1098,10 +1099,20 @@ class Run:
         cpg_path = repo_root / "data" / "annotation" / "hg38.cpgIslandExt.bed"
         mmseqs_base = repo_root / "data" / "mmseqs2_db" / "wallaby_nt_v2"
         mmseqs_path = str(mmseqs_base) if mmseqs_base.with_suffix(".dbtype").exists() else None
+        mei_truth_path = getattr(settings, "mei_truth_bed", None) or os.environ.get("WALLABY_MEI_TRUTH_BED") or None
+        if not mei_truth_path:
+            for cand in (
+                repo_root / "data" / "annotation" / "hg38.mei_truth.bed",
+                repo_root / "data" / "annotation" / "mei_truth.bed",
+            ):
+                if cand.exists():
+                    mei_truth_path = str(cand)
+                    break
         cpg_tag = cpg_path.stat().st_size if cpg_path.exists() else 0
         mmseqs_tag = mmseqs_base.with_suffix(".dbtype").stat().st_size if mmseqs_path else 0
+        mei_tag = Path(mei_truth_path).stat().st_size if (mei_truth_path and Path(mei_truth_path).exists()) else 0
         source_id = sample.accession or file_key(*sample.fastq)
-        lr_key = digest("longread", SCHEMA, source_id, recipient.folder.name, sample.modality, cpg_tag, mmseqs_tag)
+        lr_key = digest("longread", SCHEMA, source_id, recipient.folder.name, sample.modality, cpg_tag, mmseqs_tag, mei_tag)
         earlier = finished(scratch / "result", lr_key) if settings.reuse else None
         if earlier:
             self.delete_reads(sample, scratch)
@@ -1120,6 +1131,8 @@ class Run:
         self.stage(name, "waiting", note="waiting for disk")
         tmp_dir = scratch / "longread"
         folder = self.reads_folder(sample, scratch)
+        cancelled = threading.Event()
+        worker_active = threading.Event()
         try:
             async with self.space.hold(index, size):
                 self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
@@ -1172,8 +1185,6 @@ class Run:
                 lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
                 t0 = time.monotonic()
                 ena_lr_fallback = False
-                cancelled = threading.Event()
-                worker_active = threading.Event()
 
                 def _run_guarded(fn, *args, **kwargs):
                     worker_active.set()
@@ -1229,6 +1240,7 @@ class Run:
                                 longread.call_insertions_from_bam, tmp_bam,
                                 platform=sample.modality, cpg_islands=cpg_map,
                                 sample=name, mmseqs_db=mmseqs_path, threads=threads,
+                                mei_truth_bed=mei_truth_path,
                                 on_progress=_on_lr_call,
                             )
                             if settings.archive_dir and out.get("regions"):
@@ -1260,17 +1272,50 @@ class Run:
                                 continue
                         raise
                 elapsed = round(time.monotonic() - t0, 2)
-        finally:
+        except Exception:
             if not worker_active.is_set():
                 shutil.rmtree(tmp_dir, ignore_errors=True)
-                self.delete_reads(sample, scratch)
+            self.delete_reads(sample, scratch)
+            raise
+        except BaseException:
+            # A run that is stopped/cancelled keeps its downloaded reads to resume from later.
+            cancelled.set()
+            if not worker_active.is_set():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise
+
+        if not worker_active.is_set():
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
         summary = dict(out.get("summary") or {})
         loci = list(out.get("standalone_loci") or ())
+        calls_list = list(out.get("calls") or ())
+        by_transfer = dict(out.get("by_transfer") or {})
+        regions_list = list(out.get("regions") or ())
         n_loci = len(loci)
         n_reads = int(summary.get("n_q20_reads") or 0)
         mean_len = summary.get("mean_q20_read_len")
         actual_gb = round((base_bytes or 0) / 1e9, 2) or None
+        lr_sidecar = {
+            "sample": name,
+            "calls": calls_list,
+            "by_transfer": by_transfer,
+            "regions": regions_list,
+            "standalone_loci": loci,
+            "summary": summary,
+        }
+        (scratch / "result").mkdir(parents=True, exist_ok=True)
+        for lr_dst in (
+            scratch / "result" / "longread.json",
+            settings.out.parent / "addons" / name / "longread.json",
+        ):
+            try:
+                lr_dst.parent.mkdir(parents=True, exist_ok=True)
+                tmp_lr = lr_dst.with_name(f".{lr_dst.name}.{os.getpid()}.tmp")
+                tmp_lr.write_text(json.dumps(lr_sidecar, indent=2) + "\n", encoding="utf-8")
+                os.replace(tmp_lr, lr_dst)
+            except OSError:
+                pass
         result = {
             "name": name,
             "status": "done",
@@ -1289,15 +1334,17 @@ class Run:
             },
             "loci": loci,
             "donor_pairs": sum(int(loc.get("fragments") or 0) for loc in loci),
-            "profile": {"longread": {"platform": sample.modality, "seconds": elapsed, "n_calls": len(out.get("calls") or ())}},
+            "profile": {"longread": {"platform": sample.modality, "seconds": elapsed, "n_calls": len(calls_list)}},
             "donor_depth": None,
             "accession": sample.accession,
             "input_gb": actual_gb,
             "unpaired": 0,
             "longread_summary": summary,
+            "longread_by_transfer": by_transfer,
+            "longread_calls": calls_list,
         }
-        (scratch / "result").mkdir(parents=True, exist_ok=True)
         finish(scratch / "result", lr_key, result=result)
+        self.delete_reads(sample, scratch)
         return result
 
     async def process(self, index, sample, donor, recipient, scratch):

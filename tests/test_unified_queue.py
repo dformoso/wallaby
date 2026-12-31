@@ -381,3 +381,99 @@ def test_process_longread_falls_back_to_ena_on_sra_failure(tmp_path, monkeypatch
     res = asyncio.run(_go())
     assert inputs == ["SRR_LRFB.sra", "reads.fastq.gz"]
     assert res["quality"]["sequenced"] == 100
+
+
+def test_l9_2_process_longread_sidecar_mei_truth_and_cancel_preserves_reads(tmp_path, monkeypatch):
+    """L9-2 + cancel-safety: process_longread emits longread.json + by_transfer/calls, passes mei_truth_bed,
+    and preserves downloaded .sra reads when cancelled with asyncio.CancelledError."""
+    import sys
+    from wallaby import longread
+
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">D1\n" + "A" * 500 + "\n", encoding="utf-8")
+    recip = tmp_path / "recip.fa"
+    recip.write_text(">chr1\n" + "C" * 5000 + "\n", encoding="utf-8")
+    mei_bed = tmp_path / "mei_truth.bed"
+    mei_bed.write_text("chr1\t950\t1050\tAluY\n", encoding="utf-8")
+    monkeypatch.setenv("WALLABY_MEI_TRUTH_BED", str(mei_bed))
+
+    sample = Sample("SRR_LRCAN", accession="SRR_LRCAN", bytes=1000, modality="ont")
+    ds = Dataset("test_lrcan", donor, recip, (sample,))
+    settings = pipeline.Settings(
+        threads=4, memory_gb=8, work=tmp_path / "work", out=tmp_path / "out_root" / "out",
+        reads=tmp_path / "reads", keep=False,
+    )
+    run = pipeline.Run(ds, settings, Budget(4, 8))
+
+    async def fake_sra_bytes(_a):
+        return 1000
+
+    async def fake_fetch_lr(acc, folder, connections=8):
+        p = Path(folder) / f"{acc}.sra"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"VALUABLE_107GB_SRA")
+        return p
+
+    monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
+    monkeypatch.setattr(fetch, "fetch_longread", fake_fetch_lr)
+    monkeypatch.setattr(longread, "ensure_minimap2_index", lambda ref, platform="ont", threads=4: str(ref))
+
+    # 1. CancelledError during alignment MUST preserve downloaded .sra reads!
+    def cancel_align(*a, **kw):
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(longread, "align_long_reads", cancel_align)
+    scratch_can = tmp_path / "scratch_can"
+
+    async def _run_cancel():
+        recip_obj = SimpleNamespace(prefix=recip, folder=tmp_path / "ridx", ready=asyncio.get_running_loop().create_future())
+        recip_obj.ready.set_result(None)
+        await run.process_longread(0, sample, recip_obj, scratch_can)
+
+    import pytest
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(_run_cancel())
+    sra_kept = run.reads_folder(sample, scratch_can) / "SRR_LRCAN.sra"
+    assert sra_kept.exists() and sra_kept.read_bytes() == b"VALUABLE_107GB_SRA"
+
+    # 2. Restarted run completes normally: emits longread.json + by_transfer + calls, passes mei_truth_bed, and deletes reads
+    run2 = pipeline.Run(ds, settings, Budget(4, 8))
+    seen_mei = []
+    monkeypatch.setattr(longread, "align_long_reads", lambda inp, ref, out_bam, **kw: Path(out_bam).write_bytes(b"bam"))
+
+    def fake_call(bam, **kw):
+        seen_mei.append(kw.get("mei_truth_bed"))
+        return {
+            "sample": "SRR_LRCAN",
+            "calls": [{"chr": "chr1", "pos": 1000, "ins_len": 500}],
+            "by_transfer": {"chr1:1000": {"meth": {"n_span": 2, "ok": True}, "long_reads": []}},
+            "regions": [["chr1", 500, 1500]],
+            "standalone_loci": [],
+            "summary": {"platform": "ont", "n_q20_reads": 50, "total_q20_bp": 500000, "n_eff_lr": 0.0, "mean_q20_read_len": 10000.0, "germline_mei_recall": 1.0},
+        }
+
+    monkeypatch.setattr(longread, "call_insertions_from_bam", fake_call)
+
+    async def _run_ok():
+        recip_obj = SimpleNamespace(prefix=recip, folder=tmp_path / "ridx", ready=asyncio.get_running_loop().create_future())
+        recip_obj.ready.set_result(None)
+        return await run2.process_longread(0, sample, recip_obj, scratch_can)
+
+    res = asyncio.run(_run_ok())
+    assert seen_mei == [str(mei_bed)]
+    assert res["longread_by_transfer"]["chr1:1000"]["meth"]["ok"] is True
+    assert len(res["longread_calls"]) == 1
+    assert not sra_kept.exists()  # deleted on normal completion
+
+    addon_lr = settings.out.parent / "addons" / "SRR_LRCAN" / "longread.json"
+    scratch_lr = scratch_can / "result" / "longread.json"
+    assert addon_lr.exists() and scratch_lr.exists()
+    data = json.loads(addon_lr.read_text(encoding="utf-8"))
+    assert data["sample"] == "SRR_LRCAN" and "chr1:1000" in data["by_transfer"] and len(data["calls"]) == 1
+
+    # merge_addon_sidecars picks up native addons/<sample>/longread.json cleanly
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import merge_addon_sidecars
+    ms = merge_addon_sidecars.merge_sidecars(settings.out.parent, tmp_path / "empty_lr")
+    assert ms["longread_calls"] == 1 and ms["longread_transfer_keys"] == 1
+
