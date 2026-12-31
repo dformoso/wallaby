@@ -658,14 +658,14 @@ class Run:
             if self.budget.memory_gb > 24:
                 self.heavy_sem = None
                 self.gate_sem = asyncio.Semaphore(1)
-                self.archive_sem = asyncio.Semaphore(1)
+                self.archive_sem = asyncio.Semaphore(2 if self.budget.memory_gb >= 40 else 1)
             else:
                 self.heavy_sem = asyncio.Semaphore(1)
                 self.archive_sem = self.heavy_sem
                 self.gate_sem = self.heavy_sem
         else:
             self.heavy_sem = None
-            self.archive_sem = asyncio.Semaphore(1)
+            self.archive_sem = asyncio.Semaphore(2 if self.budget.memory_gb >= 40 else 1)
             self.gate_sem = None
         self._mm2_lock = asyncio.Lock()
         self.lookups = asyncio.Semaphore(8)  # questions to the archive at once
@@ -1158,7 +1158,7 @@ class Run:
                 await recipient.ready
                 tmp_dir.mkdir(parents=True, exist_ok=True)
                 tmp_bam = tmp_dir / "aligned.bam"
-                lr_least = min(4, max(1, settings.threads))
+                lr_least = min(max(4, settings.threads // 2), max(1, settings.threads))
                 lr_most = max(lr_least, settings.threads - 4 if settings.threads >= 12 else settings.threads)
                 lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
                 t0 = time.monotonic()

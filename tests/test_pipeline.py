@@ -267,8 +267,9 @@ def test_option2b_split_heavy_sem_above_24gb_and_budget_overlap(tmp_path, monkey
     assert r_lo.heavy_sem is not None
     assert r_lo.gate_sem is r_lo.archive_sem
 
-    # > 24 GB (incl. 33 GB under 40 GB WSL2 and 48 GB): split gate_sem and archive_sem for cgroup-aware overlap
-    for mem in (33, 48):
+    # > 24 GB (incl. 33 GB under 40 GB WSL2 and 43/48 GB): split gate_sem and archive_sem for cgroup-aware overlap
+    # >= 40 GB allows 2 concurrent archive/longread workloads
+    for mem, expected_arch in ((33, 1), (43, 2), (48, 2)):
         r_hi = pipeline.Run(
             ds, pipeline.Settings(work=tmp_path / f"w{mem}", out=tmp_path / f"o{mem}", threads=32, memory_gb=mem, gate="on"),
             SimpleNamespace(memory_gb=mem), pool=None,
@@ -276,6 +277,7 @@ def test_option2b_split_heavy_sem_above_24gb_and_budget_overlap(tmp_path, monkey
         assert r_hi.heavy_sem is None
         assert r_hi.gate_sem is not None and r_hi.archive_sem is not None
         assert r_hi.gate_sem is not r_hi.archive_sem
+        assert r_hi.archive_sem._value == expected_arch
 
     # Verify concurrent scan + archive reservation fits inside 33 GB budget
     scan_mem = min(pipeline.scan_memory_gb(gate=True, donor_bases=105_765_744), 33)

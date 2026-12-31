@@ -249,8 +249,9 @@ while ($true) {
     $poolGB = try { [math]::Ceiling((Get-Counter '\Memory\Pool Nonpaged Bytes').CounterSamples[0].CookedValue / 1GB) } catch { 0 }
     $dockerBytes = [double]((docker info --format '{{.MemTotal}}' 2>$null) -join '')
     $dockerVMGB = if ($dockerBytes -gt 0) { [math]::Floor($dockerBytes / 1GB) } else { 31 }
-    # Reserve 20 GB for Windows + shared apps (Rollie v2) + sibling archive/longread containers, plus live kernel non-paged pool
-    $hostSafeCap = [math]::Max(8, $totalHostGB - $poolGB - 20)
+    # Reserve 15 GB (on >=48 GB hosts) or 20 GB for Windows + shared apps + sibling archive containers, plus live kernel non-paged pool
+    $hostReserve = if ($totalHostGB -ge 48) { 15 } else { 20 }
+    $hostSafeCap = [math]::Max(8, $totalHostGB - $poolGB - $hostReserve)
     $dockerCapGB = [math]::Max(8, [math]::Min($dockerVMGB - 2, $hostSafeCap))
     $memBudget = [math]::Max(8, $dockerCapGB - 4)
     $env:WALLABY_MEM_LIMIT = "$([math]::Min($dockerVMGB - 1, $memBudget + 2))g"

@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 EPSILON = 1e-6  # of a gigabyte, so that adding and taking away the same amounts never leaves a request one rounding error short
-ARCHIVE_JOB_KINDS = frozenset({"archive", "human-align", "save-cram"})
+ARCHIVE_JOB_KINDS = frozenset({"archive", "human-align", "save-cram", "longread"})
 
 
 def _parse_cgroup_kv(path):
@@ -142,13 +142,15 @@ class Budget:
             )
             need = 0
             for _, o_label, o_least, o_most, o_mem in self.queue:
-                if o_label == label:
-                    continue
-                if o_mem > rem_mem + EPSILON or o_least > avail - least:
+                if o_mem > rem_mem + EPSILON or o_least > avail - least - need:
                     continue
                 if live_rem is not None and o_mem > live_rem + EPSILON:
                     continue
-                need += o_most
+                peer_t = min(o_most, max(o_least, self.threads // 2))
+                need += min(peer_t, max(0, avail - least - need))
+                rem_mem = max(0.0, rem_mem - o_mem)
+                if live_rem is not None:
+                    live_rem = max(0.0, live_rem - o_mem)
             need = min(need, max(0, avail - least))
             return min(most, max(least, avail - need))
         return min(most, avail)

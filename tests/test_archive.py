@@ -658,6 +658,85 @@ def test_option2c_high_mem_caps_arch_most_to_24_and_leaves_scan_threads(tmp_path
     assert sort_cmd[sort_cmd.index("-m") + 1] == "256M"
 
 
+def test_compact_mem_stays_active_at_43gb_with_disk_feed(tmp_path: Path, monkeypatch):
+    import asyncio
+    import json
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from wallaby import archive, fetch, stream
+
+    seen = {}
+
+    class Fake43Budget:
+        memory_gb = 43
+
+        @asynccontextmanager
+        async def reserve(self, kind, name, *, least=1, most=1, memory_gb=1):
+            seen["least"] = least
+            seen["most"] = most
+            seen["memory_gb"] = memory_gb
+            yield most
+
+    r1, r2 = tmp_path / "p1.fq", tmp_path / "p2.fq"
+    r1.write_text("@r\nAAAA\n+\nFFFF\n", encoding="utf-8")
+    r2.write_text("@r\nTTTT\n+\nFFFF\n", encoding="utf-8")
+    sra_f = tmp_path / "S43.sra"
+    sra_f.write_bytes(b"SRA")
+    scan_d = tmp_path / "scan_43"
+    scan_d.mkdir()
+    (scan_d / "fastp.json").write_text(json.dumps({"adapter_cutting": {}}), encoding="utf-8")
+    work_root = tmp_path / "work_43"
+
+    class FakeFeed:
+        def __init__(self, folder):
+            seen["feed_folder"] = str(folder)
+            self.mates = (r1, r2)
+            self.ranges = [(1, 10)]
+            self._ready = [asyncio.Event()]
+            self._ready[0].set()
+            self._consumed = [2]
+
+        async def start(self, decoders):
+            seen["decoders"] = decoders
+            return self.mates
+
+        async def finish(self):
+            return {"pairs": 10}
+
+        async def abort(self):
+            pass
+
+        def close(self):
+            pass
+
+    async def fake_open(sra, folder):
+        return FakeFeed(folder)
+
+    async def fake_run_chain(commands, log_path, label):
+        seen["commands"] = commands
+        st_idx = commands[2].index("--stats") + 1
+        Path(commands[2][st_idx]).write_text(json.dumps({"total_pairs": 10, "kept_pairs": 1, "kept_fraction": 0.1}), encoding="utf-8")
+        c_p, i_p = str(commands[-1][commands[-1].index("-o") + 1]).split("##idx##", 1)
+        Path(c_p).write_bytes(b"CRAM")
+        Path(i_p).write_bytes(b"CRAI")
+        return []
+
+    monkeypatch.setattr(stream.Feed, "open", staticmethod(fake_open))
+    monkeypatch.setattr(archive, "run_chain", fake_run_chain)
+    monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+
+    asyncio.run(archive.archive_sample(
+        "S43", fetch.Streamed(sra_f), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
+        tmp_path / "arch_43", work_root, scan_d, None,
+        Fake43Budget(), SimpleNamespace(threads=32), trim=True, floor_gb=0.0, auto_trim=(0, 0),
+    ))
+    mm2_cmd = seen["commands"][1]
+    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 28
+    assert mm2_cmd[mm2_cmd.index("-K") + 1] == "150M"
+    assert seen["memory_gb"] == 16
+    assert str(seen["feed_folder"]).startswith(str(work_root / "archive_tmp" / "S43" / "feed"))
+
+
 def test_option2d_fused_cached_depth_kernel_exact_parity_and_retry_safety(tmp_path: Path):
     import gzip
     from wallaby import archive

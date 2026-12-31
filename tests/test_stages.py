@@ -442,3 +442,38 @@ def test_budget_backfills_light_jobs_when_human_align_is_active():
         return events
 
     assert asyncio.run(scenario()) == ["ha-start", "scan-start", "scan-end", "ha-end", "recipient"]
+
+
+def test_budget_splits_two_concurrent_heavy_jobs_16_and_16():
+    from wallaby.scheduler import ARCHIVE_JOB_KINDS, Budget
+
+    assert "longread" in ARCHIVE_JOB_KINDS
+
+    async def pair_threads(label1, mem1, label2, mem2):
+        budget = Budget(32, 43, memory_probe=None)
+        granted = {}
+        hold = asyncio.Event()
+
+        async def holder():
+            async with budget.reserve("tmp", least=1, most=32, memory_gb=1):
+                await hold.wait()
+
+        h = asyncio.create_task(holder())
+        await asyncio.sleep(0.01)
+
+        async def job(key, label, mem):
+            async with budget.reserve(label, least=16, most=28, memory_gb=mem) as g:
+                granted[key] = g
+                await asyncio.sleep(0.05)
+
+        t1 = asyncio.create_task(job("j1", label1, mem1))
+        await asyncio.sleep(0.005)
+        t2 = asyncio.create_task(job("j2", label2, mem2))
+        await asyncio.sleep(0.02)
+        hold.set()
+        await asyncio.gather(h, t1, t2)
+        return granted
+
+    assert asyncio.run(pair_threads("human-align", 16, "human-align", 16)) == {"j1": 16, "j2": 16}
+    assert asyncio.run(pair_threads("human-align", 16, "longread", 14)) == {"j1": 16, "j2": 16}
+    assert asyncio.run(pair_threads("longread", 14, "human-align", 16)) == {"j1": 16, "j2": 16}

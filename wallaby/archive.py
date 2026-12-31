@@ -1474,7 +1474,7 @@ async def archive_sample(
                 pass
 
     try:
-        compact_mem = budget.memory_gb <= 36
+        compact_mem = budget.memory_gb <= 48
         very_low_mem = budget.memory_gb <= 24
         arch_least = min(max(6, settings.threads // 2), settings.threads)
         arch_most = (
