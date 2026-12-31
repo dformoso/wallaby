@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS+LR, `50GB` WSL2 + 2-slot `archive_sem` + Wallaby-only cgroup/GPU telemetry + Loops 9–10 + Option A `mmseqs2` + Simplified `H1` + `U12` parity LIVE on `f933a8b89440`, `-InFlight 14 -DiskGB 750`, `scheduled` 50 Mbps day / uncapped night)** at `2026-12-31 ~17:46 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS+LR, `50GB` WSL2 + 2-slot `archive_sem` + Wallaby-only cgroup/GPU telemetry + Loops 9–10 + Option A `mmseqs2` + Simplified `H1` + `U12` parity + `a2273fd` LR SA/ROI fix LIVE on `5bb973d79440`, `-InFlight 14 -DiskGB 750`, `full_24_7` bandwidth)** at `2026-12-31 ~21:29 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -21,7 +21,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **NEVER kill processes by name** (`Stop-Process -Name python` or `-Name node`). The owner's other AI session (**Rollie v2**) and other desktop tools share this PC. Stop only processes you started, by exact PID.
 
 ### Bandwidth & schedule windows (owner-mandated)
-- **Active mode (2026-12-31 ~17:46):** `outputs\.bandwidth_mode` is **`scheduled`** (currently **`outputs/.download_limit_kbps = 1017`** across `6` active downloads = `~49.99 Mbps`, `07:00–22:00`; uncapped `22:00–07:00`). `full_24_7` remains available via the Run page toggle or `wallaby_control.py`.
+- **Active mode (2026-12-31 ~21:29):** `outputs\.bandwidth_mode` is **`full_24_7`** (`outputs/.download_limit_kbps` absent; uncapped). `scheduled` (`07:00–22:00` 50 Mbps / `22:00–07:00` uncapped) remains available via the Run page toggle or `wallaby_control.py`.
 - **Default `scheduled` mode (`07:00–22:00` local time):** Total pipeline downloads capped at **≤ 50 Mbps**, **split dynamically across active `reading` downloads** (`tools/bandwidth-schedule.ps1`, `15s` poll with 1-poll step-up confirmation; `tools/wallaby_control.py` matches this via `active_downloads_from_status()`). E.g. `2` active downloads get **`3051 KB/s` each (`~49.99 Mbps` total)** instead of idle-wasting `1017 KB/s`; falls back safely to `6` (`1017 KB/s`) if `status.json` is missing/stale (`>180s`). Reloaded live by `aria2c` without dropping partial `.sra` progress.
 - **Nighttime `22:00–07:00` local time:** Uncapped full speed (`outputs/.download_limit_kbps` removed).
 - **Single unified queue (`keep-going.ps1` → `wallaby run`):** The separate `run_longread_cohort.ps1` second queue was **retired on `2026-12-30`**. `wallaby/pipeline.py` now executes `hifi` and `ont` natively (`Run.process_longread`), automatically migrating any partial `.sra` from `/work/longread_tmp/<acc>/` (preserving the `65.4 GiB` `SRR24181842.sra` download byte-for-byte), reusing `.hifi.mmi`/`.ont.mmi`, serializing heavy `minimap2` with `archive_sem`, writing compact ROI BAMs to `D:\wallaby_archive\longread_roi`, and propagating `longread_summary` + `meth` directly into `results.py`/`ageing.py`.
@@ -66,16 +66,16 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, rebuilt `mmseqs2 20.ae60e` GPU image `6685fcde49d5` + Simplified `H1` + Loop 10 LIVE on `f933a8b89440`, `-InFlight 14 -DiskGB 750`, `scheduled` 50 Mbps day / uncapped night)** (`2026-12-31 ~17:46 UTC+11`).
+**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, rebuilt `mmseqs2 20.ae60e` GPU image `6685fcde49d5` + Simplified `H1` + Loop 10 + `a2273fd` LR SA/ROI fix LIVE on `5bb973d79440`, `-InFlight 14 -DiskGB 750`, `full_24_7` uncapped)** (`2026-12-31 ~21:29 UTC+11`).
 - **Docker containers (`2` running):**
-  - `f933a8b89440` — `wallaby-engine-run-06b7004a7765` (rebuilt `dformoso/wallaby-engine:2026.12-gpu` `6685fcde49d5` w/ **`mmseqs2 20.ae60e`**, Option A `L9-2`+`L9-3`+cancel-safety, Loop 9 `L9-1`/`L9-4`–`L9-17`, Loop 10 `L10-1`–`L10-11`, Simplified `H1` [`-x 8 -s 32`, `1.0×` LR disk, skip download tracker on complete `.sra`, startup orphan cleanup], `U12` parity; `threads=32`, **`memory_gb=42`**, **container limit `44g`** [`47,244,640,256` B], **`in_flight=14`**, **`disk_gb=750`**, **`95 done`** [all 4 `PRJNA1206464` clonal recovered!], **`6/6` downloads active**, `SRR24181842` ONT aligning live, **`/work` `433 GB` free (`55%` used)**, `max=0`/`oom=0`/`oom_kill=0`)
+  - `5bb973d79440` — `wallaby-engine-run-a91ba587f05b` (rebuilt `dformoso/wallaby-engine:2026.12-gpu` `6685fcde49d5` w/ **`mmseqs2 20.ae60e`**, Option A `L9-2`+`L9-3`+cancel-safety, Loop 9 `L9-1`/`L9-4`–`L9-17`, Loop 10 `L10-1`–`L10-11`, Simplified `H1`, `U12` parity, **`a2273fd` cross-chrom SA chrom attribution + `standalone_loci`-scoped atomic ROI BAM**; `threads=32`, **`memory_gb=42`**, **container limit `44g`**, **`in_flight=14`**, **`disk_gb=750`**, **`95 done`**, **`0 failed`** [`SRR24181842` cleared & re-queued!], **`6/6` downloads active**, `SRR24181843` ONT aligning live, **`/work` `486 GB` free (`50%` used)**, `max=0`/`oom=0`/`oom_kill=0`)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`3` active + `wallaby_control.py` + Docker Desktop keep-alive):**
   - `wallaby_control.py` (`127.0.0.1:8771`): PID **`31720`** (uv launcher `17048`; `ok: true`, exact 3-daemon `DAEMON_SPECS`, dynamic cap, `-InFlight 14 -DiskGB 750`)
-  - `keep-going.ps1`: PID **`37688`** (`-InFlight 14 -DiskGB 750 -Downloads 6`, `hostReserve=15`, sole queue runner: `lgt_005..029.toml`; auto-cleaned `22.6 GB` stale `longread/` dirs on startup)
+  - `keep-going.ps1`: PID **`28712`** (`-InFlight 14 -DiskGB 750 -Downloads 6`, `hostReserve=15`, sole queue runner: `lgt_005..029.toml`; auto-cleaned `25.3 GB` stale `longread/` dirs on startup)
   - `watch_archive.ps1`: PID **`16812`** (Loop 7 `8g` light caps active)
-  - `bandwidth-schedule.ps1`: PID **`22652`** (`scheduled` active, `limit_kbps = 1017` across `6` active downloads, `15s` poll)
-- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (`outputs/.download_limit_kbps = 1017`).
+  - `bandwidth-schedule.ps1`: PID **`22652`** (`full_24_7` active, `15s` poll)
+- **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = full_24_7`** (`limit_kbps = null`).
 - **`.wslconfig` active (`50GB` WSL2):** `MemTotal = 52,623,499,264` (**`49.01 GiB`**, `memory=50GB` + `autoMemoryReclaim=gradual` verified live); `keep-going.ps1` `host_cap=46`, `pool_gb=2`, `memory_gb=42`, `container limit 44g`; Wallaby-only telemetry verified (`cpu 0.1–0.4%` vs `host_cpu 9–15%`, `memory_gb 3.51 GB` matching `docker stats 3.34 GiB` vs `host_memory_gb 27.09 GB`, `gpu 0%` / `VRAM 0 GB` idle, `oom_kill=0`).
 
 ### Live web URLs
