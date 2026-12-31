@@ -674,9 +674,50 @@ def test_l9_2_missing_mmseqs_raises_and_cli_mei_truth_bed(tmp_path, monkeypatch)
     # Existing DB + missing mmseqs binary MUST raise RuntimeError loudly
     fake_db = tmp_path / "wallaby_nt_v2"
     fake_db.with_suffix(".dbtype").write_bytes(b"ok")
-    monkeypatch.setattr(shutil, "which", lambda name: None if name == "mmseqs" else "/usr/bin/true")
+    orig_which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "mmseqs" else orig_which(name))
     with pytest.raises(RuntimeError, match="mmseqs binary not found"):
         longread.call_insertions_from_bam(bam_p, sample="S1", mmseqs_db=str(fake_db))
+
+    # Non-zero mmseqs exit (e.g. OOM rc=137), missing TSV, & timeout MUST raise RuntimeError loudly AND pass --split-memory-limit
+    assert longread._mmseqs_split_mem("12G") == "12G"
+    monkeypatch.setenv("WALLABY_MMSEQS_SPLIT_MEM", "9G")
+    assert longread._mmseqs_split_mem() == "9G"
+    monkeypatch.delenv("WALLABY_MMSEQS_SPLIT_MEM", raising=False)
+    from wallaby import scheduler as _sched
+    monkeypatch.setattr(_sched, "read_cgroup_memory", lambda: {"limit_gb": 44.0})
+    assert longread._mmseqs_split_mem() == "10G"
+    monkeypatch.setattr(_sched, "read_cgroup_memory", lambda: {"limit_gb": 12.0})
+    assert longread._mmseqs_split_mem() == "10G"
+    monkeypatch.setattr(_sched, "read_cgroup_memory", lambda: {"limit_gb": 8.0})
+    assert longread._mmseqs_split_mem() == "6G"
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/opt/env/bin/mmseqs" if name == "mmseqs" else orig_which(name))
+    seen_cmds = []
+
+    def fake_oom(cmd, **kw):
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 137, stdout="", stderr="Killed")
+
+    monkeypatch.setattr(longread.subprocess, "run", fake_oom)
+    with pytest.raises(RuntimeError, match="mmseqs easy-search failed.*rc=137"):
+        longread.call_insertions_from_bam(bam_p, sample="S1", mmseqs_db=str(fake_db))
+    assert seen_cmds and "--split-memory-limit" in seen_cmds[0]
+
+    def fake_missing_tsv(cmd, **kw):
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(longread.subprocess, "run", fake_missing_tsv)
+    with pytest.raises(RuntimeError, match="tsv_exists=False"):
+        longread.call_insertions_from_bam(bam_p, sample="S1", mmseqs_db=str(fake_db))
+
+    def fake_timeout(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, 1800)
+
+    monkeypatch.setattr(longread.subprocess, "run", fake_timeout)
+    with pytest.raises(RuntimeError, match="mmseqs easy-search timed out"):
+        longread.call_insertions_from_bam(bam_p, sample="S1", mmseqs_db=str(fake_db))
+    monkeypatch.undo()
 
     # CLI --mei-truth-bed wiring computes germline_mei_recall
     mei_bed = tmp_path / "mei_truth.bed"

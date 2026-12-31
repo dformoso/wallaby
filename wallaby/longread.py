@@ -704,7 +704,32 @@ def _is_lr_neg_ctrl_target(tgt):
     return False
 
 
-def _classify_lr_inserts(calls, mmseqs_db, threads=4):
+def _mmseqs_split_mem(split_memory_limit=None):
+    """Picks a cgroup-safe `--split-memory-limit` for `mmseqs easy-search`.
+
+    MMseqs2 reads host `/proc/meminfo` (e.g. 50 GB WSL2) instead of the container cgroup cap,
+    which causes OOM / swap-thrashing without an explicit limit. Nucleotide `--search-type 3`
+    needs >= 9G (`4^15 * 8 B = 8 GiB` k-mer index + 1 GB reserve), and real `762 MB`
+    `wallaby_nt_v2` succeeds cleanly at `10G` (`~8.84 GiB` peak RSS, inside 14 GB `lr_mem` /
+    44 GB container cap). Defaults to `min(10G, max(1G, floor(cgroup_gb - 2)))`.
+    """
+    if split_memory_limit:
+        return str(split_memory_limit)
+    env_lim = os.environ.get("WALLABY_MMSEQS_SPLIT_MEM", "").strip()
+    if env_lim:
+        return env_lim
+    try:
+        from .scheduler import read_cgroup_memory
+        cg = read_cgroup_memory()
+        if cg and cg.get("limit_gb"):
+            cap_gb = min(10, max(1, int(float(cg["limit_gb"]) - 2.0)))
+            return f"{cap_gb}G"
+    except Exception:
+        pass
+    return "10G"
+
+
+def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None):
     """Optional MMseqs2 easy-search classification of inserted long-read sequences against `wallaby_nt_v2`."""
     import tempfile
     from . import denovo
@@ -730,36 +755,36 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4):
                 f"mmseqs binary not found on PATH while mmseqs_db={db_p} was requested "
                 f"to classify {wrote} long-read insert(s); install mmseqs2 in the engine image."
             )
+        split_mem = _mmseqs_split_mem(split_memory_limit)
         cmd = [
             mmseqs_bin, "easy-search", str(qfa), str(db_p), str(tsv), str(tmp),
             "--search-type", "3", "--threads", str(max(1, threads)),
+            "--split-memory-limit", split_mem,
             "--format-output", "query,target,pident,alnlen,evalue,bits,qstart,qend,qlen,tstart,tend",
         ]
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
             if res.returncode != 0 or not tsv.exists():
                 err_tail = (res.stderr or res.stdout or "").strip()[-400:]
-                print(
-                    f"wallaby.longread: mmseqs easy-search failed (rc={res.returncode}, "
-                    f"tsv_exists={tsv.exists()}, inserts={wrote}): {err_tail}",
-                    file=sys.stderr, flush=True,
+                msg = (
+                    f"mmseqs easy-search failed (rc={res.returncode}, tsv_exists={tsv.exists()}, "
+                    f"inserts={wrote}, split_memory_limit={split_mem}): {err_tail}"
                 )
-                return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+                print(f"wallaby.longread: {msg}", file=sys.stderr, flush=True)
+                raise RuntimeError(msg)
         except FileNotFoundError as exc:
             raise RuntimeError(f"mmseqs binary failed to execute for {db_p}: {exc}") from exc
         except subprocess.TimeoutExpired as exc:
-            print(
-                f"wallaby.longread: mmseqs easy-search timed out after {exc.timeout}s "
-                f"on {wrote} long-read insert(s) against {db_p}",
-                file=sys.stderr, flush=True,
+            msg = (
+                f"mmseqs easy-search timed out after {exc.timeout}s on {wrote} "
+                f"long-read insert(s) against {db_p} (split_memory_limit={split_mem})"
             )
-            return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+            print(f"wallaby.longread: {msg}", file=sys.stderr, flush=True)
+            raise RuntimeError(msg) from exc
         except OSError as exc:
-            print(
-                f"wallaby.longread: mmseqs easy-search OS error on {db_p}: {exc}",
-                file=sys.stderr, flush=True,
-            )
-            return {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+            msg = f"mmseqs easy-search OS error on {db_p}: {exc}"
+            print(f"wallaby.longread: {msg}", file=sys.stderr, flush=True)
+            raise RuntimeError(msg) from exc
         hits = denovo.parse_mmseqs_tsv(tsv, min_pident=85.0, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0)
         h_te_som = g_mei = 0
         for i, c in enumerate(calls):
