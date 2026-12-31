@@ -74,7 +74,7 @@ svg :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .small { font-size: var(--f-1); }
 .mono { font: 14px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .ico { width: 16px; height: 16px; flex: none; }
-.chip .n, .chip small, table, .age-n, .study-badge, .te-diagram .te-tsd-lbl, .reg-row, .tg-row, .reg-stats, .rgroup .n, .rcount, .bar-num, svg text.num, #tip .kv, .live p, .cohort-pct, .live-job, .s-dx, .s-more, .st-pill b, .hm-pill, .hm-tot, .hm-cell, .hm-muted-n, .cm-cell, .chr-bar, .m-tv, .m-pt, .m-num, .meth-val, .ds-prog-pct { font-variant-numeric: tabular-nums; }
+.chip .n, .chip small, table, .age-n, .study-badge, .te-diagram .te-tsd-lbl, .reg-row, .tg-row, .reg-stats, .rgroup .n, .rcount, .bar-num, svg text.num, #tip .kv, .live p, .cohort-pct, .live-job, .s-dx, .s-more, .st-pill b, .hm-pill, .hm-tot, .hm-cell, .hm-muted-n, .cm-cell, .chr-bar, .m-tv, .m-pt, .m-num, .meth-val { font-variant-numeric: tabular-nums; }
 .wrap { width: 100%; max-width: calc(1680px + 2 * var(--pad)); margin-inline: auto; padding-inline: var(--pad); }
 .stack { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); }
 .stack-s { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); }
@@ -808,12 +808,8 @@ tr.active-row td:first-child{box-shadow:inset 4px 0 0 var(--donor)}
 tr.queued-row td:first-child{box-shadow:inset 4px 0 0 var(--line-2)}
 tr.queued-row{color:var(--ink-2)}
 .order-note{margin:0}
-.ds-prog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
-.ds-prog-row{display:block;color:inherit;text-decoration:none;cursor:pointer}
 .ds-prog-track{position:relative;height:20px;border-radius:6px;background:var(--tint-2);border:var(--b1);overflow:hidden}
 .ds-prog-track>i{display:block;height:100%;border-radius:5px;opacity:.3;transition:width 0.35s ease}
-.ds-prog-track.ind>i{width:100%;opacity:.16}
-.ds-prog-pct{position:absolute;inset:0;display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--ink)}
 .age-kpi a{color:var(--link);text-decoration:none}.age-kpi a:hover{text-decoration:underline}
 .age-story{gap:var(--s-5)}
 .age-step{display:grid;gap:var(--s-3);padding-top:var(--s-4);border-top:var(--b1)}

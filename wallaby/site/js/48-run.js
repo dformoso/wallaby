@@ -179,18 +179,6 @@ function jobsBlock(jobs) {
     { key: "most", label: "Longest", numeric: true, render: r => duration(r.most), value: r => r.most },
   ], ks, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })), ks.map(k => `${k.kind}:${k.count}:${duration(k.total)}:${duration(k.most)}`).join("|")];
 }
-function datasetProgressBlock() {
-  const { active, failed } = liveActivityItems();
-  const shown = [...failed, ...active].slice(0, 24);
-  if (!shown.length) return null;
-  const items = shown.map(it => {
-    const track = h(it.ind ? "div.ds-prog-track.ind" : "div.ds-prog-track", { role: "progressbar", ...(it.hasPct ? { "aria-valuenow": String(Math.round(it.pct)), "aria-valuemin": "0", "aria-valuemax": "100" } : {}), "aria-label": `${it.name}: ${it.hasPct ? `${Math.round(it.pct)}% ` : ""}${stageWord(it.stage)}` },
-      h("i", { style: { width: `${clamp(it.fillPct, 0, 100).toFixed(1)}%`, background: it.col } }),
-      h("span.ds-prog-pct", it.label));
-    return tipOn(h("a.ds-prog-row", { href: it.href }, track), it.tipLines);
-  });
-  return block("Active sample progress", { id: "dataset-progress", hint: "Hover or click any bar for sample ID, modality & stage" }, h("div.ds-prog-grid", items));
-}
 function updateRunLive() {
   if (!runLive || runLive.root.isConnected === false) return false;
   const r = effectiveRunReadings(), u = effectiveRunUsage(r), j = effectiveRunJobs(r);
@@ -198,11 +186,6 @@ function updateRunLive() {
   if (runLive.sub) runLive.sub.textContent = runSub(u, (liveTelemetry.length > 0 || liveHistory.length > 0) && (r.length > (RUN.telemetry?.length ?? 0) || Boolean(r._jobOffset)));
   patchFacts(runLive.tiles, usageTiles(r, u));
   runLive.charts.update(r, j, u);
-  if (runLive.progHost) {
-    const pb = datasetProgressBlock();
-    runLive.progHost.hidden = !pb;
-    runLive.progHost.replaceChildren(...(pb ? [pb] : []));
-  }
   const np = cohortPaceBlock(u, r);
   if (Boolean(runLive.pace) !== Boolean(np)) return false;
   if (runLive.pace) { const dl = p => p.querySelector?.("dl.facts") ?? p.children?.find?.(n => n.tag === "dl"); patchFacts(dl(runLive.pace), dl(np)); }
@@ -248,10 +231,6 @@ function viewRun() {
   let tiles = null, charts = null;
   if (readings.length) { tiles = usageTiles(readings, used); charts = runCharts(readings, jobs, used); root.append(tiles, charts); }
   else root.append(empty("No machine readings", "Not recorded for this run."));
-  const progHost = h("div"), pb = datasetProgressBlock();
-  progHost.hidden = !pb;
-  if (pb) progHost.append(pb);
-  root.append(progHost);
   const pace = cohortPaceBlock(used, readings);
   if (pace) root.append(pace);
   const addonsHost = h("div"), ab = addonsBlock(addonsOf());
@@ -273,7 +252,7 @@ function viewRun() {
   }
   const [jb, sig] = jobsBlock(jobs);
   if (jb) root.append(jb);
-  runLive = { root, sub, tiles, charts, progHost, pace, addonsHost, jobs: jb, sig };
+  runLive = { root, sub, tiles, charts, pace, addonsHost, jobs: jb, sig };
   return finish("The run", root, "run");
 }
 
@@ -579,30 +558,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     event.preventDefault();
   });
 
-  holder.append(foldedTables(() => readings, () => jobs));
   holder.update = (r, j, u) => { readings = r; jobs = j; used = u; draw(); if (!cursor.hidden && frame) atMoment(clamp(cursorAt, 0, frame.end), lastPtr); };
   registerDraw(draw, "run");
   return holder;
-}
-
-// The same charts as tables, in a few steps of time, for those who cannot read the charts
-function foldedTables(getR, getJ) {
-  const box = h("div.folds"), fn = v => (typeof v === "function" ? v() : v);
-  const foldT = (title, build) => fold(title, () => tableFrom(build()), { id: title });
-  box.append(foldT("Machine usage table", () => {
-    const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps)), dk = r.some(x => finite(x.disk_used_gb)), st = runStartEpoch(r);
-    const multiDay = st != null && r.length > 0 && wallDayKey(st) !== wallDayKey(st + r.at(-1).t), fmtT = t => (st != null ? wallClock(st + t, { withDate: multiDay }) : clock(t));
-    const avg = (c, f) => { const v = c.map(x => x[f]).filter(finite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-    const pk = (c, f) => maxFin(c.map(x => x[f])), fmt = (v, u, d = 1) => (v == null ? "–" : `${fixed(v, d)}${u}`), rows = [];
-    for (let i = 0; i < r.length; i += step) {
-      const c = r.slice(i, i + step);
-      rows.push([fmtT(c[0].t), fmtT(c.at(-1).t), fmt(avg(c, "cpu"), "%"), fmt(pk(c, "cpu"), "%"), fmt(pk(c, "memory_gb"), " GB"), ...(dk ? [fmt(pk(c, "disk_used_gb"), " GB")] : []), ...(dn ? [fmt(avg(c, "down_mbps"), " Mbps"), fmt(pk(c, "down_mbps"), " Mbps")] : []), ...(gpu ? [fmt(avg(c, "gpu"), "%"), fmt(pk(c, "gpu_memory_gb"), " GB")] : [])]);
-    }
-    return { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(dk ? ["Disk peak"] : []), ...(dn ? ["Down avg", "Down peak"] : []), ...(gpu ? ["GPU average", "VRAM peak"] : [])], rows };
-  }));
-  if (fn(getJ).length) box.append(foldT("Jobs table", () => {
-    const all = fn(getJ), r = fn(getR), st = runStartEpoch(r), multiDay = st != null && all.length > 0 && wallDayKey(st) !== wallDayKey(st + top(all.map(j => j.end ?? 0))), fmtT = t => (st != null ? wallClock(st + t, { withDate: multiDay }) : clock(t));
-    return { head: ["Job", "Sample", "Threads", "Start", "End", "Took"], rows: all.slice(0, 300).map(j => [jobLabel(j), j.sample || "–", j.threads, fmtT(j.start), fmtT(j.end), clock(j.end - j.start)]), note: all.length > 300 ? `The first 300 of ${number(all.length)} jobs.` : undefined };
-  }));
-  return box;
 }
