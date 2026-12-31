@@ -256,14 +256,28 @@ async def check_file(url, size, attempts=3):
 
 
 async def fetch_file(url, md5, size, folder, connections):
-    """One file from ENA, in pieces, checked against its checksum; fetched again once if the checksum fails."""
+    """One file from ENA, in pieces, checked against its checksum; retries cleanly with 1 stream on MD5 mismatch."""
     path = Path(folder) / url.rsplit("/", 1)[1]
-    for attempt in range(2):
-        if not path.exists() or Path(f"{path}.aria2").exists() or (size > 0 and path.stat().st_size != size) or path.stat().st_size == 0:
-            await run(aria_command(url, folder, connections), folder)
-        if not md5 or await asyncio.to_thread(md5_of, path) == md5:
+    ctrl = Path(f"{path}.aria2")
+    for attempt in range(3):
+        use_conns = connections if attempt == 0 else 1
+        if not path.exists() or ctrl.exists() or (size > 0 and path.stat().st_size != size) or path.stat().st_size == 0:
+            await run(aria_command(url, folder, use_conns), folder)
+        if not md5:
             return path
-        path.unlink()
+        got = await asyncio.to_thread(md5_of, path)
+        if got == md5:
+            return path
+        sz = path.stat().st_size if path.exists() else 0
+        print(
+            f"  MD5 mismatch on {path.name} (attempt {attempt + 1}/3, size={sz:,}, expected={md5}, got={got}); "
+            f"removing file+.aria2 and retrying single-stream",
+            file=sys.stderr, flush=True,
+        )
+        path.unlink(missing_ok=True)
+        ctrl.unlink(missing_ok=True)
+        if attempt == 1:
+            await asyncio.sleep(10.0)
     raise RuntimeError(f"{path.name} still fails its checksum after a second download")
 
 

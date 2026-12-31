@@ -501,3 +501,30 @@ def test_h1_sra_complete_and_fetch_longread_ena_connections(tmp_path, monkeypatc
     assert got_conns == [8]
 
 
+def test_fetch_file_unlinks_aria2_and_retries_single_stream_on_md5_mismatch(tmp_path, monkeypatch):
+    import hashlib
+    good_data = b"GOOD_FASTQ_PAYLOAD"
+    good_md5 = hashlib.md5(good_data).hexdigest()
+    conns_seen = []
+    aria2_present_at_retry = []
+
+    async def fake_run(cmd, folder):
+        x_val = int(cmd[cmd.index("-x") + 1])
+        conns_seen.append(x_val)
+        p = Path(folder) / "SRR_MD5_1.fastq.gz"
+        ctrl = Path(f"{p}.aria2")
+        aria2_present_at_retry.append(ctrl.exists())
+        if len(conns_seen) == 1:
+            p.write_bytes(b"CORRUPT_FASTQ_DATA")
+            ctrl.write_bytes(b"stale-ctrl")
+        else:
+            p.write_bytes(good_data)
+            ctrl.unlink(missing_ok=True)
+
+    monkeypatch.setattr(fetch, "run", fake_run)
+    got = asyncio.run(fetch.fetch_file("https://ftp.sra.ebi.ac.uk/SRR_MD5_1.fastq.gz", good_md5, len(good_data), tmp_path, 4))
+    assert got.read_bytes() == good_data
+    assert conns_seen == [4, 1]
+    assert aria2_present_at_retry == [False, False]
+
+

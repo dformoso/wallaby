@@ -458,3 +458,27 @@ def test_l9_9_denovo_tandem_satellite_per_flank_n_and_longer_unmerged_stub():
     assert loc["assembly"]["contig_seq"] == long_r
 
 
+def test_parse_mmseqs_tsv_min_qcov_and_human_veto(tmp_path):
+    from wallaby.denovo import parse_mmseqs_tsv
+
+    tsv = tmp_path / "hits.tsv"
+    tsv.write_text(
+        "\n".join([
+            # Short 73/1634 (4.5%) foreign stub -> dropped when min_qcov=0.50
+            "stub_only\tDFAM_EUK|DF000003087\t89.0\t73\t1e-18\t95\t1\t73\t1634\t980\t1051",
+            # Partial HUMAN_SELF| hit still vetoes foreign hit even when qcov < 0.50
+            "vetoed\tHUMAN_SELF|AluY\t96.0\t80\t1e-30\t140\t1\t80\t300\t1\t80",
+            "vetoed\tDFAM_EUK|GOOD\t95.0\t200\t1e-50\t155\t1\t200\t300\t1\t200",
+            # High-qcov foreign hit with no human veto survives
+            "good\tVIRAL|REAL\t96.0\t200\t1e-60\t320\t1\t200\t260\t10\t209",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    hits_loose = parse_mmseqs_tsv(tsv, min_qcov=0.0)
+    assert "stub_only" in hits_loose and "good" in hits_loose and "vetoed" not in hits_loose
+    hits_strict = parse_mmseqs_tsv(tsv, min_qcov=0.50)
+    assert "stub_only" not in hits_strict
+    assert "vetoed" not in hits_strict
+    assert hits_strict["good"]["target"] == "VIRAL|REAL"
+
+

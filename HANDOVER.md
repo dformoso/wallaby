@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS+LR, `97 done · 0 failed` [`SRR24181843` ONT + `SRR30646151` HiFi done; `SRR30646149` HiFi active], `full_24_7` uncapped, Run/Samples/Long-Read Viz & Cross-Sample Scoping fixes committed locally — `out_enriched/` clean, `out/results.json` pending container rollover after `SRR30646149` finishes)** at `2027-01-01 ~03:14 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS+LR, `98 done · 0 failed` [`SRR24181843` ONT + `SRR30646151` HiFi + `SRR30646149` HiFi re-called on human+SDUST-masked `wallaby_nt_v2` → `22/22` FPs eliminated; `SRR27378495` retrying w/ single-stream MD5 retry], `full_24_7` uncapped, LIVE on `473b7a74fd95` w/ `pass: 29, cross_sample_lr: 0`)** at `2027-01-01 ~04:38 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -66,12 +66,14 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, `full_24_7` uncapped; `2027-01-01` Run/Samples/Long-Read fixes committed on `rewrite-2026-12` & hot-rebuilt into `out/index.html` + `out_enriched/`)** (`2027-01-01 ~03:14 UTC+11`).
-- **Pending safe rollover & owner DB decision:**
-  - Live container `5bb973d794d4` is still running pre-fix Python code in memory while `SRR30646149` HiFi finishes (do **not** kill mid-job). Because of that, `out_enriched/results.json` is permanently clean (`cross_sample_lr=0`, `stale_non_lr=0`; `watch_archive.ps1` runs the updated `merge_addon_sidecars.py` + `rerank`), whereas `out/results.json` is periodically republished with the old coordinate-only LR leaks (`182`) until the next safe container rollover after `SRR30646149` completes.
-  - Biological audit (`#519`) confirmed `SRR24181843`'s `8/8` `standalone_loci` (`DF000003087`, `DF003450210`, `DF007624959`, etc.) are false positives from unmasked `dfam_nonhuman_all` in `wallaby_nt_v2` plus missing `min_qcov`/DUST filters in `parse_mmseqs_tsv`. **Pending owner approval** before rebuilding `wallaby_nt_v2` or re-calling `SRR24181843`/`SRR30646151`.
+**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, `full_24_7` uncapped; rebuilt human+SDUST-masked `wallaby_nt_v2` + `min_qcov=0.50` / low-complexity LR guard + `ba6e49a` cross-sample scoping & LR viz + `fetch.py` single-stream MD5 retry ALL LIVE on `473b7a74fd95`)** (`2027-01-01 ~04:38 UTC+11`).
+- **Rebuilt `wallaby_nt_v2` & LR false-positive cleanup (`2027-01-01`):**
+  - `tools/build_mmseqs_db.py`: added hg38 masking of `dfam_nonhuman_all` (`19,168` kept, `1,612` masked, `216,470 bp → N`, `50` dropped >50%) plus C-speed `sdust -w 64 -t 20` masking across `68,063` non-human target records (`43,906` masked, `16,362,841 bp → N`, `77` dropped; `HUMAN_SELF|` firewall untouched). Old DB archived at `data/mmseqs2_db/archive_v2_unmasked/`.
+  - `wallaby/denovo.py` + `wallaby/longread.py`: added `min_qcov=0.50` (with `HUMAN_SELF|` veto preserved before qcov drop) and `_is_low_complexity()` filtering on non-`HUMAN_SELF|` long-read insert hits.
+  - `tools/recall_lr_roi.py` re-called all 3 completed LR samples from archived `.roi.bam` files (`22/22` FPs eliminated; `SRR24181843/longread.json` shrunk `214.9 MB → 23.6 KB`): `SRR24181843` (`14 → 0`), `SRR30646151` (`11 → 0`), `SRR30646149` (`9 → 0`).
+  - `wallaby/fetch.py`: on MD5 mismatch, unlinks both file and `.aria2` and retries single-stream (`connections=1`, up to 3 attempts). Cleared `SRR27378495` partial cache; retrying cleanly (`reading 2.1%`).
 - **Docker containers (`2` running):**
-  - `5bb973d794d4` — `wallaby-engine-run-a91ba587f05b` (rebuilt `dformoso/wallaby-engine:2026.12-gpu` `6685fcde49d5` w/ **`mmseqs2 20.ae60e`**, `threads=32`, **`memory_gb=42`**, **container limit `44g`**, **`in_flight=14`**, **`disk_gb=750`**, **`97 done · 0 failed`** [`SRR24181843` ONT + `SRR30646151` HiFi done; `SRR30646149` HiFi active], `oom_kill=0`; pending safe rollover to activate new `results.py`/`pipeline.py`/`longread.py` in memory)
+  - `473b7a74fd95` — `wallaby-engine-run-f618b5ce6200` (rebuilt `dformoso/wallaby-engine:2026.12-gpu` `6685fcde49d5` w/ **`mmseqs2 20.ae60e`**, live `wallaby_nt_v2` hg38+SDUST masked + `ba6e49a` + `min_qcov`/low-complexity + `fetch.py` fix; `threads=32`, **`memory_gb=42`**, **container limit `44g`**, **`in_flight=14`**, **`disk_gb=750`**, **`98 done · 0 failed`**, `6/6` downloads active, `out/results.json`: `4,143` transfers, **`pass: 29, own_lr: 0, cross_lr: 0`**, `prof_type=list` for all 3 LR samples)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`3` active + `wallaby_control.py` + Docker Desktop keep-alive):**
   - `wallaby_control.py` (`127.0.0.1:8771`): PID **`31720`** (uv launcher `17048`; `ok: true`, exact 3-daemon `DAEMON_SPECS`, dynamic cap, `-InFlight 14 -DiskGB 750`)

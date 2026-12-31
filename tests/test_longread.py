@@ -799,5 +799,49 @@ def test_cross_chrom_sa_uses_sa_chrom_and_slice_roi_bam_clamps_atomically(tmp_pa
     assert len(res_mm["calls"]) == 1 and res_mm["standalone_loci"] == [] and res_mm["regions"] == []
 
 
+def test_classify_lr_inserts_rejects_low_complexity_and_short_qcov(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+    from wallaby import longread
+    fake_db = tmp_path / "nt_v2"
+    fake_db.with_suffix(".dbtype").write_bytes(b"ok")
+    monkeypatch.setattr(shutil, "which", lambda name: "/opt/env/bin/mmseqs" if name == "mmseqs" else None)
+
+    polypurine = ("AGAAAGGGAGAGGAAGGAAGAGAAAGGGAGAGGAAGGAAGAGAAAGGGAGAGGAAGGAAG" * 3)[:140]
+    gc_repeat = ("CGGCGCCGCGGCGGCCGGCGCCGCGGCGGCCGGCGCCGCGGCGGCCGGCGCCGCGGCGGC" * 3)[:140]
+    complex_seq = (
+        "ATGCTACGTTAGCGCAATTCGGAATCCTAGCTTGACGATCCGTTAGCTAGTCAGCTGATC"
+        "CGTACGTTAGCGGAATTCGGATCCTAGCTTGGCGATCCGTTAGCTAGTCAGCTGATCCGA"
+        "TCGAAATTCCCGGGAATTCC"
+    )
+    calls = [
+        {"_ins_seq": polypurine, "meth": {"n_span": 1}, "local_depth": 30},
+        {"_ins_seq": gc_repeat, "meth": {"n_span": 1}, "local_depth": 30},
+        {"_ins_seq": complex_seq, "meth": {"n_span": 3}, "local_depth": 30},
+        {"_ins_seq": complex_seq, "meth": {"n_span": 3}, "local_depth": 30},
+    ]
+
+    def fake_mmseqs(cmd, **kw):
+        from pathlib import Path as _P
+        tsv = _P(cmd[4])
+        tsv.write_text(
+            "\n".join([
+                "lr_0\tVIRAL|NC_021858.1\t86.5\t120\t1e-20\t110\t1\t120\t140\t1\t120",
+                "lr_1\tVIRAL|NC_055561.1\t86.0\t120\t1e-20\t110\t1\t120\t140\t1\t120",
+                "lr_2\tDFAM_EUK|DF000003087\t89.0\t60\t1e-18\t95\t1\t60\t140\t1\t60",
+                "lr_3\tVIRAL|REAL_GOOD\t96.0\t130\t1e-55\t240\t1\t130\t140\t10\t139",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(longread.subprocess, "run", fake_mmseqs)
+    longread._classify_lr_inserts(calls, str(fake_db), threads=2)
+    assert "classification" not in calls[0]  # 85%+ A+G polypurine dropped
+    assert "classification" not in calls[1]  # 100% GC repeat dropped
+    assert "classification" not in calls[2]  # 60/140 (42.9% < 50% qcov) dropped
+    assert calls[3]["classification"]["target"] == "VIRAL|REAL_GOOD"
+
+
 
 

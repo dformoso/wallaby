@@ -785,13 +785,28 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None):
             msg = f"mmseqs easy-search OS error on {db_p}: {exc}"
             print(f"wallaby.longread: {msg}", file=sys.stderr, flush=True)
             raise RuntimeError(msg) from exc
-        hits = denovo.parse_mmseqs_tsv(tsv, min_pident=85.0, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0)
+        hits = denovo.parse_mmseqs_tsv(
+            tsv, min_pident=85.0, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0, min_qcov=0.50
+        )
         h_te_som = g_mei = 0
         for i, c in enumerate(calls):
             hit = hits.get(f"lr_{i}")
             if not hit:
                 continue
             tgt = hit["target"]
+            if not tgt.startswith("HUMAN_SELF|"):
+                ins_seq = c.get("_ins_seq") or ""
+                if ins_seq:
+                    qs, qe = hit.get("qstart"), hit.get("qend")
+                    if isinstance(qs, int) and isinstance(qe, int) and qs > 0 and qe > 0:
+                        lo, hi = min(qs, qe) - 1, max(qs, qe)
+                        aln_slice = ins_seq[max(0, lo):min(len(ins_seq), hi)] or ins_seq
+                    else:
+                        aln_slice = ins_seq
+                    if denovo._is_low_complexity(aln_slice):
+                        continue
+                    if len(ins_seq) <= 300 and denovo._is_low_complexity(ins_seq):
+                        continue
             c["classification"] = hit
             meth = c.get("meth") or {}
             depth = c.get("local_depth")

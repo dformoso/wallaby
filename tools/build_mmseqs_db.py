@@ -30,7 +30,8 @@ HERV_RE = re.compile(r"human endogenous retrovirus|\bHERV\b|endogenous retroviru
 CIGAR_RE = re.compile(r"(\d+)([MIDNSHP=X])")
 SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9_.:-]+")
 DEFAULT_HUMAN_REF = "/work/indexes/hg38-977b85a30d/hg38.analysisSet.noEBV.fa"
-WATCH_ACCESSIONS = ("NC_032111.1", "NC_055235.1", "NC_022518.1")
+WATCH_ACCESSIONS = ("NC_032111.1", "NC_055235.1", "NC_022518.1", "NC_021858.1", "NC_055561.1", "NC_071046.1", "NC_025471.1")
+WATCH_DFAM = ("DF000003087", "DF003450210", "DF007624959", "DF003894085", "DF000003871", "DF000003855")
 
 
 def is_herv_header(header_line):
@@ -214,8 +215,8 @@ def parse_sam_tile_hits(sam_lines, pad_bp=25, min_aligned=30):
     return hits
 
 
-def mask_viral_against_human(
-    viral_gz,
+def mask_fasta_against_human(
+    src_fa,
     masked_gz,
     human_ref,
     threads=16,
@@ -225,17 +226,21 @@ def mask_viral_against_human(
     tile_len=150,
     step=100,
     force=False,
+    gz=True,
+    herv_redirect=True,
+    label="viral RefSeq",
+    watch_accessions=WATCH_ACCESSIONS,
 ):
-    """Stream-tile non-HERV `viral_gz` into `bwa mem` vs `human_ref`, mask hits, drop `>max_masked_frac`, cache gzip."""
-    viral_gz = Path(viral_gz)
+    """Stream-tile `src_fa` into `bwa mem` vs `human_ref`, mask hits, drop `>max_masked_frac`, cache gzip."""
+    src_fa = Path(src_fa)
     masked_gz = Path(masked_gz)
     stats_path = masked_gz.with_suffix("").with_suffix(".stats.json")
-    if not force and masked_gz.exists() and stats_path.exists() and masked_gz.stat().st_size > 1_000_000:
-        print(f"Using cached masked viral FASTA {masked_gz} ({masked_gz.stat().st_size:,} bytes)", flush=True)
+    if not force and masked_gz.exists() and stats_path.exists() and masked_gz.stat().st_size > 100_000:
+        print(f"Using cached masked {label} FASTA {masked_gz} ({masked_gz.stat().st_size:,} bytes)", flush=True)
         return json.loads(stats_path.read_text(encoding="utf-8"))
 
     cmd = ["bwa", "mem", "-t", str(threads), "-T", str(min_score), str(human_ref), "-"]
-    print(f"Masking viral RefSeq against {human_ref} ({' '.join(cmd)}) ...", flush=True)
+    print(f"Masking {label} against {human_ref} ({' '.join(cmd)}) ...", flush=True)
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,
@@ -252,8 +257,8 @@ def mask_viral_against_human(
 
     def feed_tiles():
         try:
-            for rec_idx, (header, seq) in enumerate(iter_fasta(viral_gz, gz=True)):
-                if is_herv_header(header):
+            for rec_idx, (header, seq) in enumerate(iter_fasta(src_fa, gz=gz)):
+                if herv_redirect and is_herv_header(header):
                     continue
                 upper = seq.upper()
                 for offset, tile in iter_tiles(upper, tile_len=tile_len, step=step, min_non_n=min_score):
@@ -283,7 +288,7 @@ def mask_viral_against_human(
     t_err.join()
     rc = proc.wait()
     if feed_state["error"] is not None:
-        raise RuntimeError(f"Error feeding viral tiles to bwa mem: {feed_state['error']}")
+        raise RuntimeError(f"Error feeding {label} tiles to bwa mem: {feed_state['error']}")
     if rc != 0:
         raise RuntimeError(f"bwa mem failed (exit {rc}): {' | '.join(stderr_tail[-10:])}")
 
@@ -298,14 +303,14 @@ def mask_viral_against_human(
     top_masked = []
 
     with gzip.open(tmp_gz, "wt", encoding="utf-8", newline="\n", compresslevel=5) as out_fh:
-        for rec_idx, (header, seq) in enumerate(iter_fasta(viral_gz, gz=True)):
+        for rec_idx, (header, seq) in enumerate(iter_fasta(src_fa, gz=gz)):
             acc = header.split()[0]
             seq_len = len(seq)
-            if is_herv_header(header):
+            if herv_redirect and is_herv_header(header):
                 out_fh.write(f">{header}\n")
                 _write_wrapped(out_fh, seq.upper())
                 herv_kept += 1
-                if acc in WATCH_ACCESSIONS:
+                if acc in watch_accessions:
                     watch[acc] = {"action": "herv_redirected", "length": seq_len, "masked_bp": 0, "masked_frac": 0.0}
                 continue
             rec_hits = hits.get(rec_idx)
@@ -325,7 +330,7 @@ def mask_viral_against_human(
                     masked_records += 1
                     total_masked_bp += masked_bp
                 action = "masked" if masked_bp > 0 else "kept"
-            if acc in WATCH_ACCESSIONS:
+            if acc in watch_accessions:
                 watch[acc] = {
                     "action": action,
                     "length": seq_len,
@@ -362,8 +367,105 @@ def mask_viral_against_human(
     }
     stats_path.write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     print(
-        f"Masked viral RefSeq: {kept:,} kept ({masked_records:,} masked, {total_masked_bp:,} bp -> N), "
+        f"Masked {label}: {kept:,} kept ({masked_records:,} masked, {total_masked_bp:,} bp -> N), "
         f"{dropped:,} dropped (>{max_masked_frac:.0%}), {herv_kept:,} HERV preserved -> {masked_gz}",
+        flush=True,
+    )
+    return stats
+
+
+def mask_viral_against_human(*args, **kwargs):
+    """Backwards-compatible alias for `mask_fasta_against_human`."""
+    return mask_fasta_against_human(*args, **kwargs)
+
+
+def mask_low_complexity_sdust(
+    combined_fa,
+    out_fa,
+    skip_prefixes=("HUMAN_SELF|",),
+    window=64,
+    threshold=20,
+    max_masked_frac=0.80,
+    min_non_n=50,
+):
+    """Masks low-complexity intervals in non-`skip_prefixes` records using C-speed `sdust`."""
+    import shutil
+    import tempfile
+
+    sdust_bin = shutil.which("sdust")
+    if sdust_bin is None:
+        return {"skipped": True, "reason": "sdust not found on PATH"}
+    combined_fa = Path(combined_fa)
+    out_fa = Path(out_fa)
+    checked = masked_records = dropped = total_masked_bp = 0
+    with tempfile.TemporaryDirectory(prefix="wallaby-sdust-") as td:
+        nonhuman_fa = Path(td) / "nonhuman.fa"
+        with open(nonhuman_fa, "w", encoding="utf-8", newline="\n") as nh_fh:
+            for header, seq in iter_fasta(combined_fa, gz=False):
+                rec_id = header.split()[0]
+                if rec_id.startswith(skip_prefixes):
+                    continue
+                nh_fh.write(f">{rec_id}\n{seq}\n")
+                checked += 1
+        print(f"Running sdust -w {window} -t {threshold} on {checked:,} non-human target records ...", flush=True)
+        intervals = {}
+        proc = subprocess.Popen(
+            [sdust_bin, "-w", str(window), "-t", str(threshold), str(nonhuman_fa)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        for line in proc.stdout:
+            parts = line.strip().split("\t")
+            if len(parts) < 3:
+                continue
+            try:
+                intervals.setdefault(parts[0], []).append((int(parts[1]), int(parts[2])))
+            except ValueError:
+                continue
+        err = proc.stderr.read()
+        rc = proc.wait()
+        if rc != 0:
+            raise RuntimeError(f"sdust failed (exit {rc}): {err[-400:]}")
+    tmp_out = out_fa.with_suffix(out_fa.suffix + ".tmp")
+    with open(tmp_out, "w", encoding="utf-8", newline="\n") as out_fh:
+        for header, seq in iter_fasta(combined_fa, gz=False):
+            rec_id = header.split()[0]
+            if rec_id.startswith(skip_prefixes):
+                out_fh.write(f">{rec_id}\n")
+                _write_wrapped(out_fh, seq)
+                continue
+            ivs = intervals.get(rec_id)
+            if ivs:
+                new_seq, mbp = apply_mask(seq, ivs)
+                if mbp > 0:
+                    masked_records += 1
+                    total_masked_bp += mbp
+            else:
+                new_seq = seq.upper()
+            n_cnt = new_seq.count("N")
+            non_n = len(new_seq) - n_cnt
+            if non_n < min_non_n or (len(new_seq) > 0 and (n_cnt / len(new_seq)) > max_masked_frac):
+                dropped += 1
+                continue
+            out_fh.write(f">{rec_id}\n")
+            _write_wrapped(out_fh, new_seq)
+    tmp_out.replace(out_fa)
+    stats = {
+        "window": window,
+        "threshold": threshold,
+        "max_masked_frac": max_masked_frac,
+        "min_non_n": min_non_n,
+        "records_checked": checked,
+        "records_masked": masked_records,
+        "records_dropped": dropped,
+        "total_masked_bp": total_masked_bp,
+    }
+    print(
+        f"SDUST low-complexity masking: {masked_records:,}/{checked:,} records masked "
+        f"({total_masked_bp:,} bp -> N), {dropped:,} dropped",
         flush=True,
     )
     return stats
@@ -476,6 +578,9 @@ def main(argv=None):
     parser.add_argument("--skip-mask", action="store_true", help="skip bwa mem human masking of viral RefSeq")
     parser.add_argument("--force-mask", action="store_true", help="rebuild cached viral.1.1.human_masked.fna.gz")
     parser.add_argument("--skip-docker", action="store_true", help="only write combined wallaby_nt.fna")
+    parser.add_argument("--local-createdb", action="store_true", help="run `mmseqs createdb` directly in current environment")
+    parser.add_argument("--skip-sdust", action="store_true", help="skip sdust low-complexity masking of non-human targets")
+    parser.add_argument("--sdust-threshold", type=int, default=20)
     parser.add_argument("--db-name", default="wallaby_nt", help="Output MMseqs2 DB base name")
     parser.add_argument("--use-v5", action="store_true", help="Build wallaby_nt_v2 from screen_v5 + sentinel_v2 + full Dfam + human firewall")
     parser.add_argument("--keep-fna", action="store_true", help="keep intermediate fasta after createdb")
@@ -486,13 +591,14 @@ def main(argv=None):
     viral_raw_gz = download_viral(out_dir / "sources" / "viral.1.1.genomic.fna.gz")
 
     mask_stats = None
+    dfam_mask_stats = None
     viral_input_gz = viral_raw_gz
     if not args.skip_mask:
         human_ref_p = Path(args.human_ref)
         if not human_ref_p.exists():
             raise SystemExit(f"Human reference for viral masking not found: {human_ref_p} (pass --human-ref or --skip-mask)")
         masked_gz = out_dir / "sources" / "viral.1.1.human_masked.fna.gz"
-        mask_stats = mask_viral_against_human(
+        mask_stats = mask_fasta_against_human(
             viral_raw_gz,
             masked_gz,
             human_ref_p,
@@ -501,6 +607,10 @@ def main(argv=None):
             min_score=args.min_score,
             max_masked_frac=args.max_masked_frac,
             force=args.force_mask,
+            gz=True,
+            herv_redirect=True,
+            label="viral RefSeq",
+            watch_accessions=WATCH_ACCESSIONS,
         )
         viral_input_gz = masked_gz
 
@@ -510,6 +620,26 @@ def main(argv=None):
     v5_fa = ROOT / "data/ref_genomes/screen_v5/donors.fa"
     sent_v2_fa = ROOT / "data/ref_genomes/sentinel_v2/sentinel_markers.fa"
     dfam_all_fa = ROOT / "data/ref_genomes/screen_v5/sources/dfam_nonhuman_all.fa"
+    dfam_input_fa = dfam_all_fa
+    dfam_input_gz = False
+    if args.use_v5 and dfam_all_fa.exists() and not args.skip_mask:
+        dfam_masked_gz = out_dir / "sources" / "dfam_nonhuman_all.human_masked.fna.gz"
+        dfam_mask_stats = mask_fasta_against_human(
+            dfam_all_fa,
+            dfam_masked_gz,
+            Path(args.human_ref),
+            threads=args.mask_threads,
+            pad_bp=args.pad_bp,
+            min_score=args.min_score,
+            max_masked_frac=args.max_masked_frac,
+            force=args.force_mask,
+            gz=False,
+            herv_redirect=False,
+            label="dfam_nonhuman_all",
+            watch_accessions=WATCH_DFAM,
+        )
+        dfam_input_fa = dfam_masked_gz
+        dfam_input_gz = True
     dfam_hum_fa = ROOT / "data/ref_genomes/screen_v5/sources/dfam_human.fa"
     gencode_cds_fa = ROOT / "data/ref_genomes/screen_v5/sources/gencode_cds.fa"
     v3_fa = select_donor_fasta(ROOT / "data/ref_genomes/screen_v3")
@@ -533,8 +663,9 @@ def main(argv=None):
         if args.use_v5:
             stats["screen_v5"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(v5_fa, out_fh, "V5|", seen)))
             stats["screen_v5"]["file"] = v5_fa.name
-            if dfam_all_fa.exists():
-                stats["dfam_nonhuman_all"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(dfam_all_fa, out_fh, "DFAM_EUK|", seen)))
+            if dfam_input_fa.exists():
+                stats["dfam_nonhuman_all"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(dfam_input_fa, out_fh, "DFAM_EUK|", seen, gz=dfam_input_gz)))
+                stats["dfam_nonhuman_all"]["file"] = dfam_input_fa.name
             if dfam_hum_fa.exists():
                 stats["human_dfam_firewall"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(dfam_hum_fa, out_fh, "HUMAN_SELF|", seen)))
             if gencode_cds_fa.exists():
@@ -551,6 +682,10 @@ def main(argv=None):
             rmsk_bed_p = ROOT / rmsk_bed_p
         stats["human_rmsk_exemplars"] = extract_rmsk_exemplars(rmsk_bed_p, args.human_ref, out_fh, seen)
 
+    lc_stats = {"skipped": True}
+    if not args.skip_sdust:
+        lc_stats = mask_low_complexity_sdust(combined, combined, threshold=args.sdust_threshold)
+
     total_rec = sum(v["records"] for v in stats.values())
     total_bp = sum(v["bases"] for v in stats.values())
     summary = {
@@ -558,6 +693,8 @@ def main(argv=None):
         "total_records": total_rec,
         "total_bases": total_bp,
         "human_masking": mask_stats if mask_stats is not None else {"skipped": True},
+        "dfam_human_masking": dfam_mask_stats if dfam_mask_stats is not None else {"skipped": True},
+        "low_complexity_masking": lc_stats,
         "sources": stats,
     }
     (out_dir / f"{db_name}.summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -566,8 +703,11 @@ def main(argv=None):
     if args.skip_docker:
         return 0
 
-    mount = f"{out_dir.as_posix()}:/db"
-    cmd = ["docker", "run", "--rm", "-v", mount, args.image, "createdb", f"/db/{db_name}.fna", f"/db/{db_name}", "--dbtype", "2"]
+    if args.local_createdb:
+        cmd = ["mmseqs", "createdb", str(combined), str(out_dir / db_name), "--dbtype", "2"]
+    else:
+        mount = f"{out_dir.as_posix()}:/db"
+        cmd = ["docker", "run", "--rm", "-v", mount, args.image, "createdb", f"/db/{db_name}.fna", f"/db/{db_name}", "--dbtype", "2"]
     print("Running:", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
     if not args.keep_fna:

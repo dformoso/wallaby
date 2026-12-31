@@ -584,11 +584,12 @@ def parse_mmseqs_tsv(
     min_bits=75.0,
     max_evalue=1e-10,
     human_margin=25.0,
+    min_qcov=0.0,
 ):
     """Parses 6- or 11-column MMseqs2/BLAST TSV (`query target pident alnlen evalue bits [qstart qend qlen tstart tend]`).
 
-    Applies bitscore/E-value/length floors and vetoes foreign hits when any `HUMAN_SELF|` hit
-    for the same query scores within `human_margin` bits.
+    Applies bitscore/E-value/length floors (plus optional `min_qcov` on non-`HUMAN_SELF|` hits when `qlen` is present)
+    and vetoes foreign hits when any `HUMAN_SELF|` hit for the same query scores within `human_margin` bits.
     """
     hits = {}
     best_human = {}
@@ -611,29 +612,33 @@ def parse_mmseqs_tsv(
                 bits = float(cols[5])
             except ValueError:
                 continue
-            if target.startswith("HUMAN_SELF|"):
+            is_human = target.startswith("HUMAN_SELF|")
+            if is_human:
                 if bits > best_human.get(qid, -1.0):
                     best_human[qid] = bits
             if pident < min_pident or alnlen < min_alnlen or bits < min_bits or evalue > max_evalue:
                 continue
+            entry = {
+                "target": target,
+                "pident": pident,
+                "alnlen": alnlen,
+                "evalue": evalue,
+                "bits": bits,
+            }
+            if len(cols) >= 11:
+                try:
+                    entry["qstart"] = int(float(cols[6]))
+                    entry["qend"] = int(float(cols[7]))
+                    entry["qlen"] = int(float(cols[8]))
+                    entry["tstart"] = int(float(cols[9]))
+                    entry["tend"] = int(float(cols[10]))
+                except ValueError:
+                    pass
+            if min_qcov > 0.0 and not is_human and (entry.get("qlen") or 0) > 0:
+                if (alnlen / entry["qlen"]) < min_qcov:
+                    continue
             prev = hits.get(qid)
             if prev is None or bits > prev["bits"]:
-                entry = {
-                    "target": target,
-                    "pident": pident,
-                    "alnlen": alnlen,
-                    "evalue": evalue,
-                    "bits": bits,
-                }
-                if len(cols) >= 11:
-                    try:
-                        entry["qstart"] = int(float(cols[6]))
-                        entry["qend"] = int(float(cols[7]))
-                        entry["qlen"] = int(float(cols[8]))
-                        entry["tstart"] = int(float(cols[9]))
-                        entry["tend"] = int(float(cols[10]))
-                    except ValueError:
-                        pass
                 hits[qid] = entry
     for qid in list(hits):
         hit = hits[qid]
