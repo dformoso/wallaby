@@ -308,6 +308,9 @@ def sample_host_cov(sample, read_len=None):
     """Estimated host sequencing coverage (`sequenced * 2 * L / 3.1e9`), matching `10-model.js:sampleDepthX`."""
     if not isinstance(sample, dict):
         return 0.0
+    lr_bp = (sample.get("longread_summary") or {}).get("total_q20_bp") if isinstance(sample.get("longread_summary"), dict) else None
+    if isinstance(lr_bp, (int, float)) and not isinstance(lr_bp, bool) and lr_bp > 0:
+        return lr_bp / 3.1e9  # long reads: Q20 bases over the genome, not read pairs
     seq = sample.get("sequenced") or 0
     if not isinstance(seq, (int, float)) or isinstance(seq, bool) or seq <= 0:
         return 0.0
@@ -628,9 +631,12 @@ def ev_grade_of(point, bp_fr, bp_sp, ep, both_flanks_2, calling, *, canonical_sc
     reach = reach_of(point) if resolved(point) else None
     mh_val = (point or {}).get("microhomology")
     mh_num = mh_val if isinstance(mh_val, (int, float)) and not isinstance(mh_val, bool) else 0.0
-    # P1a: Canonical TE / LTR scar OR >=2 spanning long reads
-    if lr_rep or (not is_assembled and proven_35 and both_flanks_2 and bp_fr >= some and ep >= 1 and canonical_scar):
+    # P1a: Canonical TE / LTR scar (short reads, or >=2 spanning long reads that also show it)
+    if (lr_rep and canonical_scar) or (not is_assembled and proven_35 and both_flanks_2 and bp_fr >= some and ep >= 1 and canonical_scar):
         return "P1", "P1a", ""
+    # P1b (long reads): >=2 spanning single molecules without a canonical scar
+    if lr_rep:
+        return "P1", "P1b", ""
     # P1b: Clean NHEJ break-capture architecture
     nhej_gap_ok = (left_right_gap is not None and left_right_gap <= 100) or ep >= 5
     nhej_frag_ok = (not te_internal_fragment) or ep >= 10
@@ -1582,10 +1588,12 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         mol_clip_frac = (k_mol / n_mol) if n_mol > 0 else 0.0
         if has_clip_mol and n_mol > 0:
             transfer["clipped_mol_stats"] = [k_mol, n_mol]
-        clipped_unverified = bool(not has_clip_mol and any(loc.get("clipped_mates") for loc in members))
-        if not has_clip_mol and not any(loc.get("clipped_stats") for loc in members) and transfer["resolved"]:
+        # Clipped-mate checks are short-read only: long-read loci have no mates and no stored detail
+        sr_members = [loc for loc in members if loc.get("source") != "longread"]
+        clipped_unverified = bool(not has_clip_mol and any(loc.get("clipped_mates") for loc in sr_members))
+        if sr_members and not has_clip_mol and not any(loc.get("clipped_stats") for loc in sr_members) and transfer["resolved"]:
             clipped_unverified = bool(was_clipped_mates)
-        if not has_clip_mol and any(not loc.get("detail") and "clipped_stats_all" not in loc for loc in members):
+        if not has_clip_mol and any(not loc.get("detail") and "clipped_stats_all" not in loc for loc in sr_members):
             clipped_unverified = True
         both_flanks_2 = has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], min_split=2)
         canonical_scar = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, min_split=2)

@@ -208,6 +208,7 @@ def test_round3_longread_c5_c7_regressions(tmp_path):
     assert out["calls"][0]["meth"]["n_cpg"] == 4
     assert out["calls"][0]["meth"]["host_pct"] == 25.0
     assert out["by_transfer"]["chr1:202"]["hic"]["cis_confirmed"] is True
+    assert out["by_transfer"]["chr1:202"]["lr_sample"] == "LR1"  # tagged so rerank never attaches it to another sample
 
 
 def test_round9_longread_multimod_and_multi_insert_host_probs(tmp_path):

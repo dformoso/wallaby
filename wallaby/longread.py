@@ -1007,7 +1007,6 @@ def call_insertions_from_bam(
             if hic_map and key in hic_map:
                 entry["hic"] = score_hic_cis_support(**hic_map[key])
             calls.append(entry)
-            by_transfer[key] = {"meth": meth, "long_reads": long_reads, **({"hic": entry["hic"]} if "hic" in entry else {})}
             regions.append([chrom, max(1, mid_pos - 500), mid_pos + 500])
     finally:
         if bam_depth is not None:
@@ -1088,6 +1087,19 @@ def call_insertions_from_bam(
                 "meth": entry["meth"],
                 "long_reads": entry["long_reads"],
             })
+
+    # by_transfer is built only after classification: with MMseqs2 active, HUMAN_SELF| and unclassified inserts never
+    # reach short-read transfers; every entry names its own long-read sample so rerank can refuse cross-sample attachment.
+    for entry in calls:
+        hit = entry.get("classification")
+        if mmseqs_active and (not hit or str(hit.get("target") or "").startswith("HUMAN_SELF|") or not hit.get("target")):
+            continue
+        val = {"lr_sample": sample, "meth": entry["meth"], "long_reads": entry["long_reads"]}
+        if hit and hit.get("target"):
+            val["target"] = hit["target"]
+        if "hic" in entry:
+            val["hic"] = entry["hic"]
+        by_transfer[f"{entry['chr']}:{entry['pos']}"] = val
 
     if mmseqs_active:
         regions = [[loc["chr"], max(1, int(loc["start"]) - 500), int(loc["stop"]) + 500] for loc in standalone_loci]

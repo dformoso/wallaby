@@ -1343,7 +1343,7 @@ class Run:
             },
             "loci": loci,
             "donor_pairs": sum(int(loc.get("fragments") or 0) for loc in loci),
-            "profile": {"longread": {"platform": sample.modality, "seconds": elapsed, "n_calls": len(calls_list)}},
+            "profile": {"longread": [{"name": f"minimap2 ({sample.modality})", "seconds": elapsed, "n_calls": len(calls_list)}]},
             "donor_depth": None,
             "accession": sample.accession,
             "input_gb": actual_gb,

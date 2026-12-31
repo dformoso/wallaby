@@ -78,10 +78,10 @@ function studyBucketsOf(t) {
   for (const s of unique(t.v.samples)) { const k = BY_SAMPLE.get(s)?.study || ""; (g.get(k) ?? g.set(k, []).get(k)).push(s); }
   return [...g].map(([study, samples]) => ({ study, samples })).sort((a, b) => (!a.study - !b.study) || (b.samples.length - a.samples.length) || (a.study === p ? -1 : b.study === p ? 1 : 0) || a.study.localeCompare(b.study));
 }
-function insertionColumns(fixed = {}) {
-  const showSt = !fixed.sample && !fixed.study && SAMPLES.length > 1 && SAMPLES.some(s => s.study), pad = n => `~${String(1e6 - n).padStart(7, "0")}`;
+function insertionColumns(fx = {}) {
+  const showSt = !fx.sample && !fx.study && SAMPLES.length > 1 && SAMPLES.some(s => s.study), pad = n => `~${String(1e6 - n).padStart(7, "0")}`;
   return [
-    fixed.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
+    fx.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
       : { key: "sample", label: "Sample", cellStyle: ({ v }) => { if (SAMPLES.length < 2 || !v.samples[0]) return null; const bar = v.nsamples > 1 ? sampleBar(v.samples) : ""; return { "--sc": sampleColor(v.samples[0]), ...(bar ? { "--sc-bar": bar, "--sc-a": "8%" } : {}) }; }, render: t => {
         const { v } = t, sn = v.samples[0], st = studyCountOf(t), dx = sn ? formatDepthX(sn) : "";
         const top = h("div.s-top", sn ? tipOn(h("span", breakable(sn)), () => sampleHoverLines(sn)) : "–", dx ? h("span.s-dx", dx) : null);
@@ -95,8 +95,8 @@ function insertionColumns(fixed = {}) {
     ...(showSt ? [{ key: "study", label: "Study", tip: ["BioProject / study", "Color-coded per study; ×N = multiple samples from one study"], render: t => {
       const bs = studyBucketsOf(t).filter(b => b.study);
       if (!bs.length) return "–";
-      const shown = bs.length <= 3 ? bs : bs.slice(0, 2), rest = bs.length <= 3 ? [] : bs.slice(2);
-      return h("div.st-list", ...shown.map(b => { const c = studyColor(b.study); return tipOn(h("span.st-pill", { style: { "--stc": c }, tabindex: "0" }, scDot(c), b.study, b.samples.length > 1 ? h("b", `×${b.samples.length}`) : null), () => (ensureColors(), [b.study, stMeta.get(b.study) || "", `${b.samples.length} of ${plural(stTot.get(b.study) ?? b.samples.length, "sample")} in study${bs.length === 1 && t.v.nsamples > 1 ? " (single study)" : ""}`, ...capL(b.samples, 10, sDx)].filter(Boolean))); }), rest.length ? tipOn(h("span.st-pill.st-more", { tabindex: "0" }, scDots(rest.slice(0, 3).map(b => studyColor(b.study))), `+${rest.length} more`), () => [`${plural(bs.length, "study", "studies")} (${plural(t.v.nsamples, "sample")})`, ...capL(rest, 12, b => `${b.study}${b.samples.length > 1 ? ` ×${b.samples.length}` : ""}${stMeta.get(b.study) ? ` — ${short(stMeta.get(b.study), 50)}` : ""}`)]) : null);
+      const sh = bs.length <= 3 ? bs : bs.slice(0, 2), rs = bs.length <= 3 ? [] : bs.slice(2);
+      return h("div.st-list", ...sh.map(b => { const c = studyColor(b.study); return tipOn(h("span.st-pill", { style: { "--stc": c }, tabindex: "0" }, scDot(c), b.study, b.samples.length > 1 ? h("b", `×${b.samples.length}`) : null), () => (ensureColors(), [b.study, stMeta.get(b.study) || "", `${b.samples.length} of ${plural(stTot.get(b.study) ?? b.samples.length, "sample")} in study${bs.length === 1 && t.v.nsamples > 1 ? " (single study)" : ""}`, ...capL(b.samples, 10, sDx)].filter(Boolean))); }), rs.length ? tipOn(h("span.st-pill.st-more", { tabindex: "0" }, scDots(rs.slice(0, 3).map(b => studyColor(b.study))), `+${rs.length} more`), () => [`${plural(bs.length, "study", "studies")} (${plural(t.v.nsamples, "sample")})`, ...capL(rs, 12, b => `${b.study}${b.samples.length > 1 ? ` ×${b.samples.length}` : ""}${stMeta.get(b.study) ? ` — ${short(stMeta.get(b.study), 50)}` : ""}`)]) : null);
     }, value: t => { const n = studyBucketsOf(t).filter(b => b.study); return !n.length ? "~~" : n.length === 1 ? n[0].study : `${pad(n.length)}|${n[0].study}`; } }] : []),
     { key: "id", label: "ID", render: ({ id }) => String(id), value: ({ id }) => id },
     { key: "chr", label: "Chr", render: ({ chr }) => [hTip(breakable(chr), () => chrHoverLines(chr)), MITOCHONDRIAL.test(chr) ? [" ", tipOn(h("small.dtag.warn", { tabindex: "0" }, "chrM"), V4_SCHEMA ? "Mitochondrial genome (chrM → Compartment verdict, excluded from nuclear Pass)" : "Mitochondrial lane (blocked to Tier 5 · Blocked; candidate foreign→mtDNA)")] : null], value: ({ v }) => v.position },
@@ -104,9 +104,9 @@ function insertionColumns(fixed = {}) {
     { key: "end", label: "End", numeric: true, render: ({ stop }) => number(stop), value: ({ stop }) => stop },
     { key: "pairs", label: "Crossing pairs", numeric: true, tip: ["Crossing read pairs", "Pairs whose reads together match host and donor DNA"], render: ({ v }) => number(v.crossing), value: ({ v }) => v.crossing },
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
-    ...(MULTI && !fixed.donor?.length ? [{ key: "donor", label: "Donor", render: transfer => { const { v } = transfer, st = statusTag(transfer), ex = extraTags(transfer); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span.d-tags", st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
+    ...(MULTI && !fx.donor?.length ? [{ key: "donor", label: "Donor", render: t => { const { v } = t, st = statusTag(t), ex = extraTags(t); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span.d-tags", st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => (V4_SCHEMA ? evidenceV4(v) : evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : ""))), value: ({ v }) => (V4_SCHEMA ? (DISP_ORDER.indexOf(v.disp) * 10 + (EV_RANK[v.evGrade] || 9)) * 1e7 - v.fragments : (v.tier || 9) * 1e7 - v.fragments) },
-    { key: "reads", label: "", render: transfer => h("span.row-acts", h("a.see", { href: insertionHref(transfer), "aria-label": `See the reads of insertion ${transfer.id}, ${donorLabel(transfer.v.donor)} at ${transfer.v.locusText}` }, "Reads"), h("button.copy-locus", { title: `Copy ${igvLocus(transfer)}`, "aria-label": `Copy locus ${igvLocus(transfer)}`, onclick: event => { event.stopPropagation(); copyText(igvLocus(transfer), "Locus copied"); } }, icon("copy"))) },
+    { key: "reads", label: "", render: t => h("span.row-acts", h("a.see", { href: insertionHref(t), "aria-label": `See the reads of insertion ${t.id}, ${donorLabel(t.v.donor)} at ${t.v.locusText}` }, "Reads"), h("button.copy-locus", { title: `Copy ${igvLocus(t)}`, "aria-label": `Copy locus ${igvLocus(t)}`, onclick: ev => { ev.stopPropagation(); copyText(igvLocus(t), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
 function geneCell(t) {
@@ -277,24 +277,37 @@ function donorChips(filter, at = listHref, list = "insertions") {
     shown.map(r => { const node = mChip(donorShortLabel(r.name), "donor", r.name, f.donor, f, at, r.count, { title: "", list }); return typeof node?.addEventListener === "function" ? tipOn(node, () => [...donorHoverLines(r.name), ...(!r.count ? ["None under these conditions"] : [])]) : node; }),
     more.length ? menu("More donors", [{ text: `${number(more.length)} more`, href: at(f), current: true }, ...more.map(r => ({ text: donorShortLabel(r.name, 28) + (multi ? ` (${number(r.count)})` : ""), title: donorCommonName(r.name), group: kindName(CONTIG.get(r.name)?.kind ?? "donor"), href: at({ ...f, donor: toggleIn(f.donor, r.name) }), count: multi ? null : r.count }))], { key: "donor-more", list }) : null);
 }
-function sampleGroupChips(f, at = listHref, list = "insertions") {
+const sampleStatusOf = s => {
+  const st = stageOf(s);
+  if (st === "done" || st === "failed") return st;
+  return st === "queued" || st === "waiting" || isWaitingStage({ stage: st, note: noteOf(s), pct: liveStages.get(s.name)?.pct }) ? "queued" : "running";
+};
+function filterSamples(f, statusQ = "", skip = "") {
+  return SAMPLES.filter(s =>
+    (skip === "status" || !statusQ || sampleStatusOf(s) === statusQ)
+    && (skip === "group" || !f.group || sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", f.group))
+    && (skip === "age" || !f.age || ageMatches(SAMPLE_AGE.get(s.name) ?? null, f.age))
+    && (skip === "mod" || !f.mod || modMatches(SAMPLE_MOD.get(s.name) ?? "bulk", f.mod))
+    && (skip === "ctx" || !f.ctx || ctxMatches(SAMPLE_CTX.get(s.name) ?? "other", f.ctx)));
+}
+function sampleGroupChips(f, at = listHref, list = "insertions", statusQ = "") {
   if (!HAS_SAMPLE_GROUPS) return null;
   f = tidy(f); const isS = list === "samples", rest = without(f, "group"), cur = curOf(f.group, "cohort", "control"), ex = { list, exactCount: !isS };
   const p = SAMPLE_GROUPS.filter(g => SAMPLES.some(s => SAMPLE_GROUP.get(s.name) === g.key) || cur.includes(g.key));
-  const base = isS ? SAMPLES : list === "insertions" ? select(rest) : null;
-  const nOf = c => (isS ? SAMPLES.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", c)).length : base ? base.filter(t => t.v.samples.some(n => sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", c))).length : sizeOf(list, { ...rest, group: c }));
+  const base = isS ? filterSamples(f, statusQ, "group") : list === "insertions" ? select(rest) : null;
+  const nOf = c => (isS ? base.filter(s => sampleGroupMatches(SAMPLE_GROUP.get(s.name) ?? "", c)).length : base ? base.filter(t => t.v.samples.some(n => sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", c))).length : sizeOf(list, { ...rest, group: c }));
   return choiceRow("Sample group", "Group", "",
     chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f.group, key: "group-", val: "", ...ex }),
     p.some(g => g.role === "control") && p.some(g => g.role === "cohort") ? chip("Cohort only", { href: at({ ...rest, group: "cohort" }), count: nOf("cohort"), current: f.group === "cohort", key: "group-cohort", val: "cohort", tip: SG_TIPS.cohort, ...ex }) : null,
     f.group === "control" ? chip("Pos. controls only", { href: at(rest), count: nOf("control"), current: true, key: "group-control", val: "control", ...ex }) : null,
     p.map(g => mChip(g.label, "group", g.key, cur, rest, at, nOf(g.key), { mark: h("i", { class: `kdot ${g.cls}`, "aria-hidden": "true" }), tip: SG_TIPS[g.key], ...ex })));
 }
-function ageChips(filter, at = listHref, list = "insertions") {
+function ageChips(filter, at = listHref, list = "insertions", statusQ = "") {
   if (!HAS_AGES) return null;
   const f = tidy(filter), isS = list === "samples", rest = without(f, "age"), cur = curOf(f.age, "known"), ex = { list, exactCount: !isS };
   const std = [...AGE_GROUPS.map(g => g.key), ...(SAMPLES.some(s => SAMPLE_AGE.get(s.name) == null) ? ["unknown"] : [])], keys = unique([...std, ...cur]), counts = new Map(keys.map(k => [k, 0]));
   let total = 0, nKnown = 0;
-  if (isS) { total = SAMPLES.length; for (const s of SAMPLES) { const a = SAMPLE_AGE.get(s.name) ?? null; if (ageMatches(a, "known")) nKnown++; for (const k of keys) if (ageMatches(a, k)) counts.set(k, (counts.get(k) ?? 0) + 1); } }
+  if (isS) { const baseS = filterSamples(f, statusQ, "age"); total = baseS.length; for (const s of baseS) { const a = SAMPLE_AGE.get(s.name) ?? null; if (ageMatches(a, "known")) nKnown++; for (const k of keys) if (ageMatches(a, k)) counts.set(k, (counts.get(k) ?? 0) + 1); } }
   else if (list === "insertions") { const base = select(rest); total = base.length; for (const t of base) { const ages = t.v.samples.map(n => SAMPLE_AGE.get(n) ?? null); if (ages.some(a => ageMatches(a, "known"))) nKnown++; for (const k of keys) if (ages.some(a => ageMatches(a, k))) counts.set(k, (counts.get(k) ?? 0) + 1); } }
   else { total = sizeOf(list, rest); if (f.age === "known") nKnown = sizeOf(list, { ...rest, age: "known" }); for (const k of keys) counts.set(k, sizeOf(list, { ...rest, age: k })); }
   const lbl = k => AGE_GROUPS.find(g => g.key === k)?.label ?? (k === "unknown" ? "No age" : k === "known" ? "With age" : `${k.replace("-", "–")}y`);
@@ -358,19 +371,19 @@ function watchField() {
     ...watch.names.map(n => h("button.pill", { "aria-label": `Stop watching ${n}`, onclick: () => { watch.remove(n); render({ keep: true }); } }, icon("star"), n, icon("x"))));
   return box;
 }
-function facetChips(enabled, label, fld, order, labels, tips, f, at, list, matchFn, allKeysFn) {
+function facetChips(enabled, label, fld, order, labels, tips, f, at, list, matchFn, allKeysFn, statusQ = "") {
   if (!enabled) return null;
   f = tidy(f); const isS = list === "samples", rest = without(f, fld), cur = curOf(f[fld]), ex = { list, exactCount: !isS };
   const present = order.filter(k => allKeysFn(k) || cur.includes(k));
   if (present.length < (fld === "proof" ? 1 : 2) && !cur.length) return null;
-  const base = isS ? SAMPLES : list === "insertions" ? select(rest) : null;
+  const base = isS ? filterSamples(f, statusQ, fld) : list === "insertions" ? select(rest) : null;
   const nOf = k => (base ? base.filter(x => matchFn(x, k)).length : sizeOf(list, { ...rest, [fld]: k }));
   return choiceRow(label, label === "Tissue context" ? "Context" : label, "",
     chip("All", { href: at(rest), count: base ? base.length : sizeOf(list, rest), current: !f[fld], key: `${fld}-`, val: "", ...ex }),
     present.map(k => mChip(labels[k] ?? k, fld, k, cur, rest, at, nOf(k), { tip: tips?.[k], ...ex }, fld === "proof" ? null : present)));
 }
-const modChips = (f, at = listHref, list = "insertions") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (x, k) => (list === "samples" ? (SAMPLE_MOD.get(x.name) ?? "bulk") === k : x.v.samples.some(n => (SAMPLE_MOD.get(n) ?? "bulk") === k)), k => activeModKeys().includes(k));
-const ctxChips = (f, at = listHref, list = "insertions") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (x, k) => (list === "samples" ? (SAMPLE_CTX.get(x.name) ?? "other") === k : x.v.samples.some(n => (SAMPLE_CTX.get(n) ?? "other") === k)), k => activeCtxKeys().includes(k));
+const modChips = (f, at = listHref, list = "insertions", statusQ = "") => facetChips(HAS_MODALITIES, "Modality", "mod", MOD_ORDER, MOD_LABEL, MOD_TIPS, f, at, list, (x, k) => (list === "samples" ? modMatches(SAMPLE_MOD.get(x.name) ?? "bulk", k) : x.v.samples.some(n => modMatches(SAMPLE_MOD.get(n) ?? "bulk", k))), k => activeModKeys().includes(k), statusQ);
+const ctxChips = (f, at = listHref, list = "insertions", statusQ = "") => facetChips(HAS_CONTEXTS, "Tissue context", "ctx", CTX_ORDER, CTX_LABEL, null, f, at, list, (x, k) => (list === "samples" ? ctxMatches(SAMPLE_CTX.get(x.name) ?? "other", k) : x.v.samples.some(n => ctxMatches(SAMPLE_CTX.get(n) ?? "other", k))), k => activeCtxKeys().includes(k), statusQ);
 const proofChips = (f, at = listHref, list = "insertions") => facetChips(HAS_PROOFS, "Proof", "proof", PROOF_ORDER, PROOF_LABEL, PROOF_TIPS, f, at, list, (t, k) => transferProofs(t).includes(k), k => TRANSFERS.some(t => transferProofs(t).includes(k)));
 const tsdChips = (f, at = listHref, list = "insertions") => facetChips(TRANSFERS.length > 0, "TSD & ends", "tsd", TSD_ORDER, TSD_LABEL, TSD_TIPS, f, at, list, (t, k) => t.v.tsdEnds === k, () => true);
 function filterBar(filter, { at = listHref } = {}) {

@@ -518,6 +518,11 @@ def merge_samples(loci, calling=Calling()):
         }
         if all("counted_pairs_exact" in locus for locus in members):
             item["counted_pairs_exact"] = max(0, sum(locus["counted_pairs_exact"] for locus in members) - dup_dc)
+        if members and all(locus.get("source") == "longread" for locus in members):
+            item["source"] = "longread"
+        m_src = next((locus for locus in members if locus.get("meth")), None)
+        if m_src:
+            item["meth"] = dict(m_src["meth"])
         merged.append(item)
     merged.sort(key=lambda each: (-each["score"], each["chr"], each["start"]))
     for number, each in enumerate(merged, 1):

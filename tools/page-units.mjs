@@ -3010,7 +3010,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const lrG = new FakeNode("div");
     dom.appendLongReads(lrG, { longReads: [["lr1", 1000, [0, 300, "+"], [300, 700, "+", 0], [700, 1000, "+"], 1, "5555"]] }, 360, 400);
     const dxText = lrG.findAll(n => n.tag === "text" && n.textContent === "duplex")[0];
-    assert.ok(dxText && lrG.findAll(n => n.tag === "rect").every(r => Number(r.attrs.x) + Number(r.attrs.width) <= 355), "hR bar must not collide with duplex");
+    assert.ok(dxText && lrG.findAll(n => n.tag === "rect" && !/rowmark|segmark/.test(n.attrs.class ?? "")).every(r => Number(r.attrs.x) + Number(r.attrs.width) <= 355), "hR bar must not collide with duplex");
     // [V10] genesUnder sees wrapped circular gene piece
     const wrapSvg = dom.genesUnder([{ from: 1, to: 100, x0: 0, x1: 200, x: b => (b - 1) * 2 }], [{ name: "LMP-2A", start: 160000, end: 170000, pieces: [[160000, 165000], [1, 50]] }], 200, { own: false });
     assert.ok(wrapSvg && wrapSvg.textContent.includes("LMP-2A"));
@@ -5425,7 +5425,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
 {
   // Strict real-browser-like Node mock where append(null) literally renders "null" (catches L1-3 regressions)
   class StrictN {
-    constructor(t, tx = "") { this.tag = t; this.text = tx; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.dataset = {}; this.open = false; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    constructor(t, tx = "") { this.tag = t; this.text = tx; this.attrs = {}; this.children = []; this.listeners = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.clientWidth = 900; this.scrollWidth = 900; this.scrollLeft = 0; this.offsetLeft = 0; this.offsetWidth = 80; this.dataset = {}; this.open = false; this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+    querySelector(s) { return s === '[aria-current="true"]' ? this.findAll(n => n.attrs["aria-current"] === "true")[0] ?? null : null; }
     setAttribute(k, v) { this.attrs[k] = String(v); if (k === "open") this.open = true; }
     getAttribute(k) { return this.attrs[k] ?? null; }
     removeAttribute(k) { delete this.attrs[k]; if (k === "open") this.open = false; }
@@ -5433,6 +5434,9 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     append(...xs) { for (const x of xs) this.children.push(x instanceof StrictN ? x : new StrictN("#text", String(x))); }
     prepend(...xs) { this.children.unshift(...xs.map(x => (x instanceof StrictN ? x : new StrictN("#text", String(x))))); }
     appendChild(x) { this.append(x); return x; }
+    insertBefore(x, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, x); else this.children.unshift(x); return x; }
+    get firstChild() { return this.children[0] ?? null; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: Number(this.attrs.width || this.clientWidth || 800), height: Number(this.attrs.height || 200) }; }
     replaceChildren(...xs) { this.children = []; this.append(...xs); }
     get textContent() { return this.tag === "#text" ? this.text : this.children.map(c => c.textContent).join(""); }
     set textContent(v) { this.text = String(v); this.children = []; }
@@ -5445,7 +5449,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, drawLrOnly, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -6366,6 +6370,134 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.setLiveStages(new Map([["DONE_A", { stage: "done" }], ["WAIT_Q", { stage: "queued" }]]));
     assert.equal(l1.datasetProgressBlock(), null, "U12 datasetProgressBlock hidden when no active/failed");
     l1.setLiveStages(new Map());
+  });
+
+  runL1("LR frontend 7-11: stepTimes dict/list, LR depth, junction-aligned LR viewer + table + hover, LR/dual checks & verdict, #/samples cross-filter", () => {
+    const bpL = { recipient: 21143679, flank: "L", orientation: "+", donor_chrom: "DF1", donor: 980, split: 31, fragments: 31, reach: [11149, 1634], microhomology: 0 };
+    const bpR = { recipient: 21143680, flank: "R", orientation: "+", donor_chrom: "DF1", donor: 1051, split: 31, fragments: 31, reach: [11149, 1634], microhomology: 0 };
+    const lrTuple = ["LR.1", 10000, [0, 4000, "+"], [4000, 5000, "+", 0], [5000, 10000, "+"], 1, "8888222299"];
+    const lrTupleShort = ["LR.2", 8000, [0, 3500, "-"], [3500, 4000, "-", 0], [4000, 8000, "-"], 0, "1111....99"];
+    const lrMeth = { n_span: 31, n_simplex_q20: 29, n_duplex: 2, min_flank: 11149, min_mapq: 60, local_depth: 36, platform: "ont", ok: true, cgi_masked: false, n_cpg: 20 };
+    const dualMeth = { n_span: 2, n_simplex_q20: 0, n_duplex: 2, min_flank: 4200, min_mapq: 60, local_depth: 40, platform: "hifi", ok: true, cgi_masked: false, n_cpg: 14, lr_sample: "S_LR2" };
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [
+        {
+          ...engineCall(1, { tier: 1, rank: 1 }), virus: "DF1", source: "longread", chr: "chr3", start: 21143629, stop: 21143730,
+          samples: ["S_LR1"], n_samples: 1, loci: ["S_LR1:lr1"], fragments: 31, split: 31, discordant: 0, reads: 31,
+          both_flanks: true, breakpoint: bpL, joins: [bpL, bpR], meth: lrMeth, ev_grade: "P1", ev_sub: "P1b", disposition: "pass",
+          clipped_unverified: true, canonical_scar: null, log10_e: -205.1, significant: true,
+        },
+        {
+          ...engineCall(2, { tier: 1, rank: 2 }), virus: "hpv18", chr: "chr1", start: 1000, stop: 1200,
+          samples: ["S_SR1"], n_samples: 1, loci: ["S_SR1:1"], fragments: 10, split: 6, discordant: 4,
+          both_flanks: true, breakpoint: joinFor(1050, { donor_chrom: "hpv18" }), joins: [joinFor(1050, { donor_chrom: "hpv18" })],
+          meth: dualMeth, ev_grade: "P1", ev_sub: "P1b", disposition: "pass", canonical_scar: null,
+        },
+      ]),
+      meta: { tier_schema: 6, annotated: true, finished: false, cohort_target: 4 },
+      donor: { name: "screen_v5", length: 50000, genes: [], contigs: [{ name: "DF1", label: "DF1", kind: "foreign_euk_te", length: 5000 }, { name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] },
+      samples: [
+        { name: "S_LR1", stage: "done", modality: "ont", sample_group: "primary_solid", tissue_context: "mucosal", donor_age_years: 65, sequenced: 100, longread_summary: { total_q20_bp: 72210327696 }, profile: { longread: { platform: "ont", seconds: 13461, n_calls: 84283 } } },
+        { name: "S_LR2", stage: "running", modality: "hifi", sample_group: "primary_blood", donor_age_years: 28, sequenced: 100, longread_summary: { total_q20_bp: 31e9 }, profile: { longread: [{ name: "minimap2 (hifi)", seconds: 420, n_calls: 12 }] } },
+        { name: "S_SR1", stage: "done", modality: "clonal", sample_group: "primary_blood", donor_age_years: 28, sequenced: 1e6 },
+        { name: "S_Q1", stage: "queued", modality: "bulk", sample_group: "primary_solid", donor_age_years: 65 },
+      ],
+      loci: [
+        { key: "S_LR1:lr1", sample: "S_LR1", source: "longread", chr: "chr3", start: 21143629, stop: 21143730, pairs: 31, fragments: 31, split: 31, discordant: 0, shared: 0, reads: 31, viruses: { DF1: 31 }, breakpoints: [bpL, bpR], meth: lrMeth, long_reads: [lrTuple, lrTupleShort] },
+        { key: "S_SR1:1", sample: "S_SR1", chr: "chr1", start: 1000, stop: 1200, pairs: 10, fragments: 10, split: 6, discordant: 4, shared: 0, reads: 10, viruses: { hpv18: 10 }, breakpoints: [joinFor(1050, { donor_chrom: "hpv18" })], detail: [[0, "S_SR1.1", [[980, 1050, 0, 70, "+"]], [[50, 119, 70, 0, "+", "hpv18"]], 3]], long_reads: [lrTuple] },
+      ],
+    });
+
+    // 7. stepTimes normalizes dict and list profile.longread
+    const stRows = l1.stepTimes();
+    assert.equal(stRows.find(r => r.step === "longread: ont")?.total, 13461, "7: stepTimes handles legacy dict profile.longread");
+    assert.equal(stRows.find(r => r.step === "longread: minimap2 (hifi)")?.total, 420, "7: stepTimes handles list profile.longread");
+
+    // 8. sampleDepthX LR depth + helpers + EV_DEF P1a/P1b
+    const d1 = l1.sampleDepthX(l1.SAMPLES[0]);
+    assert.ok(d1?.exact && Math.abs(d1.x - 72210327696 / 3.1e9) < 0.01, "8: sampleDepthX uses longread_summary.total_q20_bp");
+    assert.equal(l1.formatDepthX(d1), "23×", "8: formatDepthX formats 23.3x as 23x");
+    assert.ok(l1.EV_DEF.P1b[1].includes("≥2 spanning long reads") && !l1.EV_DEF.P1a[1].includes("≥2 spanning long reads"), "8: P1a/P1b EV_DEF updated");
+    const tLr = l1.TRANSFERS.find(t => t.id === 1), tDual = l1.TRANSFERS.find(t => t.id === 2);
+    assert.ok(l1.isLrOnly(tLr) && !l1.isDual(tLr) && l1.hasLrCall(tLr), "8: tLr is LR-only");
+    assert.ok(!l1.isLrOnly(tDual) && l1.isDual(tDual) && l1.hasLrCall(tDual), "8: tDual is dual");
+
+    // 9. LR-only tabs (Across join | Table), fallback from human/donor, longReadTable, junction alignment, paired header, hover popups, drawSketch clamp
+    l1.clearDraws();
+    const rbLr = l1.readsBlock(l1.readsOf(tLr, "S_LR1"), { view: "human", at: v => `#/insertion/1?view=${v}`, href: () => "#/", key: "lr-1", title: "Reads", genes: [] });
+    for (const n of rbLr.findAll(() => true)) n.isConnected = true;
+    l1.redrawAll();
+    const navLinks = rbLr.findAll(n => n.tag === "a" && n.attrs["data-key"]?.startsWith("view-"));
+    same(navLinks.map(a => a.textContent), ["Across join", "Table"], "9: LR-only shows only Across join & Table tabs");
+    assert.equal(navLinks[0].attrs["aria-current"], "true", "9: view=human falls back to Across join on LR-only");
+    assert.ok(!rbLr.textContent.includes("Summary sketch only") && rbLr.textContent.includes("aligned at join") && rbLr.textContent.includes("median 750 bp insert"), `9: LR-only renders aligned LR viewer: ${rbLr.textContent}`);
+    // Verify pickRows wired on lrSvg & per-segment hover popups work
+    const lrSvg = rbLr.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("lr-rows"))[0];
+    assert.ok(lrSvg && lrSvg.findAll(n => (n.attrs.class ?? "").includes("segmark")).length === 1, "9: lrSvg has pickRows segmark");
+    const tipEl = new StrictN("div"); tipEl.offsetWidth = 120; tipEl.offsetHeight = 40;
+    const prevGet = ctx.document.getElementById;
+    ctx.document.getElementById = id => (id === "tip" ? tipEl : prevGet(id));
+    try {
+      const bars = lrSvg.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").includes("read "));
+      const midX = r => Number(r.attrs.x) + Number(r.attrs.width) / 2;
+      for (const fn of lrSvg.listeners.pointermove ?? []) fn({ clientX: midX(bars[0]), clientY: 11 });
+      assert.ok(tipEl.textContent.includes("Human left") && tipEl.textContent.includes("4,000 bp"), `9: left flank hover popup: ${tipEl.textContent}`);
+      for (const fn of lrSvg.listeners.pointermove ?? []) fn({ clientX: Number(bars[1].attrs.x) + 1, clientY: 11 });
+      assert.ok(tipEl.textContent.includes("DF1") && tipEl.textContent.includes("1,000 bp"), `9: donor hover popup: ${tipEl.textContent}`);
+      const cpg0 = lrSvg.findAll(n => (n.attrs.class ?? "") === "lr-cpg")[0];
+      for (const fn of lrSvg.listeners.pointermove ?? []) fn({ clientX: Number(cpg0.attrs.cx), clientY: 11 });
+      assert.ok(tipEl.textContent.includes("5mC CpG"), `9: CpG tick hover priority: ${tipEl.textContent}`);
+    } finally { ctx.document.getElementById = prevGet; }
+
+    // LR-only Table tab
+    l1.clearDraws();
+    const rbTbl = l1.readsBlock(l1.readsOf(tLr, "S_LR1"), { view: "table", at: v => `#/insertion/1?view=${v}`, href: () => "#/", key: "lr-1t", title: "Reads", genes: [] });
+    for (const n of rbTbl.findAll(() => true)) n.isConnected = true;
+    l1.redrawAll();
+    const ths = rbTbl.findAll(n => n.tag === "th").map(x => x.textContent);
+    same(ths, ["Read ID", "Length", "Left Host", "Insert", "Right Host", "Strand", "Chemistry", "5mC"], "9: longReadTable columns");
+    assert.ok(rbTbl.textContent.includes("LR.1") && rbTbl.textContent.includes("ONT duplex"), "9: longReadTable row contents");
+
+    // Paired lr_sample header note on dual read viewer
+    const dualHost = new StrictN("div");
+    l1.drawAcross(dualHost, l1.readsOf(tDual, "S_SR1"), l1.readsOf(tDual, "S_SR1").pairs);
+    assert.ok(dualHost.textContent.includes("from paired HIFI S_LR2"), `9: paired lr_sample header note: ${dualHost.textContent}`);
+
+    // drawSketch clamps bars inside [0, W]
+    const skHost = new StrictN("div"); skHost.clientWidth = 300;
+    l1.drawSketch(skHost, { chr: "chr1", start: 1, stop: 100, donor: "DF1", joins: [{ flank: "L", recipient: 50, donor: 10, orientation: "+", reach: [5000, 5000], split: 5 }], pairs: [], hybrid: 2, chimeric: 5, fragments: 7, crossing: 7 });
+    assert.ok(skHost.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").includes("read ")).every(r => Number(r.attrs.x) >= 0 && Number(r.attrs.x) + Number(r.attrs.width) <= 300.1), "9: drawSketch clamps bars to [0, W]");
+    const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
+    assert.ok(css.includes(".lr-rows.lr-aligned"), "9: style.css includes transparent .lr-aligned");
+
+    // 10. checklistOf + EVIDENCE_FACTORS + verdict for LR-only & Dual
+    assert.equal(tLr.v.checks.failed, 0, `10: LR-only checks failed=0 (got ${JSON.stringify(tLr.v.checks)})`);
+    const chkLr = l1.checklistOf(tLr, tLr.v, true);
+    assert.equal(chkLr.rows.find(r => r.key === "pairs")?.state, "na", "10: LR-only checklist pairs is na");
+    assert.equal(chkLr.rows.find(r => r.key === "donor")?.state, "na", "10: LR-only checklist donor is na");
+    const balLr = l1.evidenceBalance(tLr);
+    assert.equal(balLr.tension, "", "10: LR-only bal.tension is empty");
+    const lrSpanRow = balLr.rows.find(r => r.id === "pairs");
+    assert.ok(lrSpanRow?.label === "Single-molecule span" && lrSpanRow.forText.includes("31 spanning long reads") && !balLr.rows.some(r => r.againstText.includes("0 non-split hybrid")), `10: Single-molecule span row: ${JSON.stringify(lrSpanRow)}`);
+    const vLrNode = l1.verdict(tLr);
+    assert.ok(!vLrNode.textContent.includes("Clipped stats unverified") && vLrNode.textContent.includes("31 spanning long reads"), `10: LR-only verdict suppresses clipped chip & shows spanning long reads: ${vLrNode.textContent}`);
+    const vLrWhy = l1.verdictWhy(tLr);
+    assert.ok(vLrWhy.startsWith("P1 · Complete (≥2 long reads) — 31 spanning long reads") && !vLrWhy.includes("NHEJ") && !vLrWhy.includes("TSD &"), `10: non-scar LR-only verdictWhy avoids NHEJ/TSD claims: ${vLrWhy}`);
+    const balDual = l1.evidenceBalance(tDual);
+    const lrConf = balDual.rows.find(r => r.id === "longread");
+    assert.ok(lrConf?.label === "Long-read confirmation" && lrConf.forText.includes("HIFI: 2 spanning reads") && lrConf.forText.includes("paired S_LR2"), `10: dual Long-read confirmation row: ${JSON.stringify(lrConf)}`);
+    assert.ok(l1.verdictWhy(tDual).includes("Long-read") === false && l1.verdictWhy(tDual).includes("clean end-joining (NHEJ)") === false, "10: dual with n_span=2 uses P1 >=2 long reads label");
+
+    // 11. #/samples cross-filtering without status= leak into #/insertions
+    const vs = l1.viewSamples({ query: new URLSearchParams("status=done&mod=ont") }).node;
+    const statusChips = vs.findAll(n => n.attrs["aria-label"] === "Processing status")[0].findAll(n => n.tag === "a");
+    same(statusChips.map(a => a.textContent), ["All 1", "Processed 1", "Running 0", "Queued 0"], "11: Status counts cross-filter by mod=ont");
+    const modChipsS = vs.findAll(n => n.attrs["aria-label"] === "Modality")[0].findAll(n => (n.attrs.class ?? "").includes("chip"));
+    const ontChip = modChipsS.find(a => a.textContent.startsWith("ONT")), clChip = modChipsS.find(a => a.textContent.startsWith("Clonal")), hifiChip = modChipsS.find(a => a.textContent.startsWith("HiFi"));
+    assert.ok(ontChip.textContent.includes("1") && clChip.textContent.includes("1") && hifiChip.textContent.includes("0"), `11: Modality counts cross-filter by status=done: ${modChipsS.map(a => a.textContent)}`);
+    const insLinks = vs.findAll(n => n.tag === "a" && (n.attrs.href ?? "").startsWith("#/insertions"));
+    assert.ok(insLinks.every(a => !a.attrs.href.includes("status=")), "11: #/insertions links never leak status=");
+    assert.ok(!statusChips[0].attrs.href.includes("status="), "11: Status: All link clears status=");
   });
 }
 

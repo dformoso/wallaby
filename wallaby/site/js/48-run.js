@@ -348,8 +348,8 @@ function stepTimes() {
   const steps = new Map();
   for (const sample of SAMPLES) {
     for (const [phase, tools] of Object.entries(sample.profile ?? {})) {
-      for (const tool of tools ?? []) {
-        const key = `${phase}: ${tool.name}`, row = steps.get(key) ?? { step: key, count: 0, total: 0, cpu: 0, memory: 0 };
+      for (const tool of Array.isArray(tools) ? tools : tools && typeof tools === "object" ? [tools] : []) {
+        const key = `${phase}: ${tool.name || tool.platform || phase}`, row = steps.get(key) ?? { step: key, count: 0, total: 0, cpu: 0, memory: 0 };
         row.count++;
         row.total += tool.seconds ?? 0;
         row.cpu += tool.cpu_seconds ?? 0;

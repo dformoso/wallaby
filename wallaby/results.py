@@ -748,6 +748,117 @@ def _filter_adapter_loci_and_transfers(document, adapter_names, calling):
     return dropped_transfers, len(dropped_locus_keys)
 
 
+_LR_TARGET_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
+
+
+def _lr_entries(val):
+    """Long-read sidecar value -> list of entries (merged sidecars store `{key: [entries]}`, older ones `{key: entry}`)."""
+    if isinstance(val, dict):
+        return [val]
+    if isinstance(val, list):
+        return [e for e in val if isinstance(e, dict)]
+    return []
+
+
+def _lr_donor_name(name, aliases=None):
+    raw = str(name or "")
+    stripped = raw
+    for pfx in _LR_TARGET_PREFIXES:
+        if stripped.startswith(pfx):
+            stripped = stripped[len(pfx):]
+            break
+    if aliases:
+        return aliases.get(raw) or aliases.get(stripped) or stripped
+    return stripped
+
+
+def _lr_matches_transfer(entry, tr, sample_meta, aliases=None, allow_untagged=False):
+    """True when long-read evidence `entry` may attach to transfer `tr`.
+
+    The long-read sample must be one of the transfer's samples, or a paired sample of the same biological donor
+    (both with a non-empty, equal study and an equal non-empty `ageing.biological_donor_id`). When the entry carries
+    its MMseqs2 `target`, that donor must also be one of the transfer's donors. Untagged (legacy) entries attach only
+    when `allow_untagged` is set.
+    """
+    lr = entry.get("lr_sample")
+    if not lr:
+        return bool(allow_untagged)
+    samples = tr.get("samples") or ()
+    if lr not in samples:
+        from .ageing import biological_donor_id
+        lm = sample_meta.get(lr) or {}
+        l_study = str(lm.get("study") or "").strip()
+        l_id = str(biological_donor_id({"name": lr, **lm}) or "").strip() if lm else ""
+        if not (l_study and l_id):
+            return False
+        if not any(
+            str((sample_meta.get(s) or {}).get("study") or "").strip() == l_study
+            and str(biological_donor_id({"name": s, **(sample_meta.get(s) or {})}) or "").strip() == l_id
+            for s in samples
+        ):
+            return False
+    tgt = entry.get("target")
+    if tgt:
+        names = {_lr_donor_name(n, aliases) for n in (tr.get("virus"), *(tr.get("viruses") or {})) if n}
+        if names and _lr_donor_name(tgt, aliases) not in names:
+            return False
+    return True
+
+
+def _lr_index(sc):
+    """`{chr: [(pos, [entries])]}` index of a long-read sidecar keyed by `chr:pos`."""
+    by_chr = {}
+    for k, val in sc.items():
+        if ":" not in str(k):
+            continue
+        chrom, rest = str(k).split(":", 1)
+        try:
+            by_chr.setdefault(chrom, []).append((int(rest), _lr_entries(val)))
+        except ValueError:
+            continue
+    return by_chr
+
+
+def _find_lr_hit(sc, by_chr, tr, accept, tol=50):
+    """Nearest accepted long-read entry for `tr`: exact id/`chr:start`/`chr:anchor` keys first, then within `tol` bp."""
+    anchor = (tr.get("breakpoint") or {}).get("recipient")
+    tid = tr.get("id")
+    keys = (*([str(tid)] if tid is not None else []), f"{tr.get('chr')}:{tr.get('start')}",
+            *([f"{tr.get('chr')}:{anchor}"] if anchor is not None else []))
+    for k in keys:
+        hit = next((e for e in _lr_entries(sc.get(k)) if accept(e)), None)
+        if hit is not None:
+            return hit
+    if anchor is None:
+        lo, hi = tr.get("start", 0) - tol, tr.get("stop", 0) + tol
+        mid = (tr.get("start", 0) + tr.get("stop", 0)) // 2
+    else:
+        lo, hi, mid = anchor - tol, anchor + tol, anchor
+    best = None
+    for pos, entries in by_chr.get(tr.get("chr")) or ():
+        if lo <= pos <= hi and (best is None or abs(pos - mid) < best[0]):
+            e = next((e for e in entries if accept(e)), None)
+            if e is not None:
+                best = (abs(pos - mid), e)
+    return best[1] if best else None
+
+
+def _attach_lr_hit(tr, hit, by_locus):
+    """Copies `meth`/`hic`/`long_reads` of a matched long-read entry onto `tr`, noting a paired donor's LR sample."""
+    if "meth" in hit:
+        meth = dict(hit["meth"] or {})
+        lr = hit.get("lr_sample")
+        if lr and lr not in (tr.get("samples") or ()):
+            meth["lr_sample"] = lr
+        tr["meth"] = meth
+    if "hic" in hit and "hic" not in tr:
+        tr["hic"] = hit["hic"]
+    if hit.get("long_reads") and tr.get("loci"):
+        tloc = by_locus.get(tr["loci"][0])
+        if tloc is not None:
+            tloc["long_reads"] = list(hit["long_reads"])[:10]
+
+
 def _load_donor_aliases(path=None):
     """Loads {alias: canonical} donor deduplication map (cached; returns {} if absent)."""
     global _DONOR_ALIASES_CACHE
@@ -1108,48 +1219,23 @@ def assemble(found):
         for name in names
     }
     lr_from_results = {}
-    for done in results_map.values():
+    for lr_name, done in results_map.items():
         bt = done.get("longread_by_transfer")
         if isinstance(bt, dict):
-            lr_from_results.update(bt)
+            for k, val in bt.items():
+                for e in _lr_entries(val):
+                    lr_from_results.setdefault(k, []).append({"lr_sample": lr_name, **e})
     if lr_from_results:
         by_locus_asm = {each["key"]: each for each in loci}
-        lr_by_chr_asm = {}
-        for k, val in lr_from_results.items():
-            if ":" in k:
-                ch, rest = k.split(":", 1)
-                try:
-                    lr_by_chr_asm.setdefault(ch, []).append((int(rest), val))
-                except ValueError:
-                    pass
+        lr_by_chr_asm = _lr_index(lr_from_results)
+        lr_aliases = _load_donor_aliases()
         for tr in transfers:
-            anchor = (tr.get("breakpoint") or {}).get("recipient")
-            hit = lr_from_results.get(f"{tr.get('chr')}:{tr.get('start')}") or (
-                lr_from_results.get(f"{tr.get('chr')}:{anchor}") if anchor is not None else None
-            )
-            if hit is None:
-                cand = lr_by_chr_asm.get(tr.get("chr")) or ()
-                lo = (anchor - 50) if anchor is not None else (tr.get("start", 0) - 50)
-                hi = (anchor + 50) if anchor is not None else (tr.get("stop", 0) + 50)
-                mid = anchor if anchor is not None else ((tr.get("start", 0) + tr.get("stop", 0)) // 2)
-                best = None
-                for pos, val in cand:
-                    if lo <= pos <= hi:
-                        d = abs(pos - mid)
-                        if best is None or d < best[0]:
-                            best = (d, val)
-                if best is not None:
-                    hit = best[1]
-            if not hit:
+            if "meth" in tr:
                 continue
-            if "meth" in hit and "meth" not in tr:
-                tr["meth"] = hit["meth"]
-            if "hic" in hit and "hic" not in tr:
-                tr["hic"] = hit["hic"]
-            if hit.get("long_reads") and tr.get("loci"):
-                tloc = by_locus_asm.get(tr["loci"][0])
-                if tloc is not None and not tloc.get("long_reads"):
-                    tloc["long_reads"] = list(hit["long_reads"])[:10]
+            hit = _find_lr_hit(lr_from_results, lr_by_chr_asm, tr,
+                               lambda e, tr=tr: _lr_matches_transfer(e, tr, assemble_sample_meta, lr_aliases))
+            if hit:
+                _attach_lr_hit(tr, hit, by_locus_asm)
     if getattr(found, "archive_dir", None):
         from .clonality import annotate_transfer_vaf
         annotate_transfer_vaf(transfers, found.archive_dir, loci=loci)
@@ -1368,6 +1454,10 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                     hit_tr["counted_pairs_exact"] = max(0, sum(m["counted_pairs_exact"] for m in members) - sum(c["dup_dc"] for c in sc))
                 else:
                     hit_tr.pop("counted_pairs_exact", None)
+                if members and all(m.get("source") == "longread" for m in members):
+                    hit_tr["source"] = "longread"
+                else:
+                    hit_tr.pop("source", None)
             if standalone:
                 added_transfers = merge_samples(standalone, calling)
                 for tr in added_transfers:
@@ -1419,21 +1509,37 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 if best is None or dist < best[0]:
                     best = (dist, val)
         return best[1] if best else None
-    if longread_sidecar:
+    loc_by_key = {each.get("key"): each for each in loci}
+    for tr in transfers:  # a transfer is long-read-only when every member locus came from long reads
+        mem = [loc_by_key[k] for k in tr.get("loci") or () if k in loc_by_key]
+        if mem and all(m.get("source") == "longread" for m in mem):
+            tr["source"] = "longread"
+        else:
+            tr.pop("source", None)
+    if longread_sidecar is not None:
         by_locus = {each["key"]: each for each in loci}
-        lr_by_chr = _index_sidecar(longread_sidecar)
+        lr_meta = {each["name"]: each for each in samples if isinstance(each, dict) and each.get("name")}
+        lr_aliases = _load_donor_aliases()
+        lr_by_chr = _lr_index(longread_sidecar)
         for tr in transfers:
-            hit = _find_sidecar(longread_sidecar, lr_by_chr, tr)
-            if not hit:
+            members = [by_locus[k] for k in tr.get("loci") or () if k in by_locus]
+            hit = _find_lr_hit(longread_sidecar, lr_by_chr, tr,
+                               lambda e, tr=tr: _lr_matches_transfer(e, tr, lr_meta, lr_aliases, allow_untagged=True))
+            if hit:
+                for m in members:
+                    if m.get("source") != "longread":
+                        m.pop("long_reads", None)
+                _attach_lr_hit(tr, hit, by_locus)
                 continue
-            if "meth" in hit:
-                tr["meth"] = hit["meth"]
-            if "hic" in hit and "hic" not in tr:
-                tr["hic"] = hit["hic"]
-            if hit.get("long_reads") and tr.get("loci"):
-                target_locus = by_locus.get(tr["loci"][0])
-                if target_locus is not None:
-                    target_locus["long_reads"] = list(hit["long_reads"])[:10]
+            # No verified match: purge stale (possibly cross-sample) evidence, keeping only the transfer's own LR loci.
+            own = next((m for m in members if m.get("source") == "longread" and m.get("meth")), None)
+            if own is not None:
+                tr["meth"] = dict(own["meth"])
+            else:
+                tr.pop("meth", None)
+            for m in members:
+                if m.get("source") != "longread":
+                    m.pop("long_reads", None)
     if hic_sidecar:
         hic_by_chr = _index_sidecar(hic_sidecar)
         for tr in transfers:

@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS+LR, `50GB` WSL2 + 2-slot `archive_sem` + Wallaby-only cgroup/GPU telemetry + Loops 9–10 + Option A `mmseqs2` + Simplified `H1` + `U12` parity + `a2273fd` LR SA/ROI fix LIVE on `5bb973d79440`, `-InFlight 14 -DiskGB 750`, `full_24_7` bandwidth)** at `2026-12-31 ~21:29 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS+LR, `97 done · 0 failed` [`SRR24181843` ONT + `SRR30646151` HiFi done; `SRR30646149` HiFi active], `full_24_7` uncapped, Run/Samples/Long-Read Viz & Cross-Sample Scoping fixes committed locally — `out_enriched/` clean, `out/results.json` pending container rollover after `SRR30646149` finishes)** at `2027-01-01 ~03:14 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -40,7 +40,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt in Loop 10 + `U12`: **`without_data = 714,212 / 720,000 B`**, **`+5,788 B` free**).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt `2027-01-01`: **`without_data = 716,848 / 720,000 B` on `out/index.html` [`+3,152 B` free] / `716,557 B` on `out_enriched/index.html`**).
 - **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
   - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
   - **Axis 2 — 6 MECE Final Verdicts (UI renamed from `Outcome` → `Verdict`; `Control` chip → `Decoy / Vector`; `Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Decoy / Vector` (internal enum `"control"`), `Artifact` (multi-select `Verdict` chips + animated `.choice-sub` `Reason` row + 3-line plain-English hover popups for all 6 Verdicts, 4 Grades, and 26 Reasons; literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
@@ -66,9 +66,12 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, rebuilt `mmseqs2 20.ae60e` GPU image `6685fcde49d5` + Simplified `H1` + Loop 10 + `a2273fd` LR SA/ROI fix LIVE on `5bb973d79440`, `-InFlight 14 -DiskGB 750`, `full_24_7` uncapped)** (`2026-12-31 ~21:29 UTC+11`).
+**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, `full_24_7` uncapped; `2027-01-01` Run/Samples/Long-Read fixes committed on `rewrite-2026-12` & hot-rebuilt into `out/index.html` + `out_enriched/`)** (`2027-01-01 ~03:14 UTC+11`).
+- **Pending safe rollover & owner DB decision:**
+  - Live container `5bb973d794d4` is still running pre-fix Python code in memory while `SRR30646149` HiFi finishes (do **not** kill mid-job). Because of that, `out_enriched/results.json` is permanently clean (`cross_sample_lr=0`, `stale_non_lr=0`; `watch_archive.ps1` runs the updated `merge_addon_sidecars.py` + `rerank`), whereas `out/results.json` is periodically republished with the old coordinate-only LR leaks (`182`) until the next safe container rollover after `SRR30646149` completes.
+  - Biological audit (`#519`) confirmed `SRR24181843`'s `8/8` `standalone_loci` (`DF000003087`, `DF003450210`, `DF007624959`, etc.) are false positives from unmasked `dfam_nonhuman_all` in `wallaby_nt_v2` plus missing `min_qcov`/DUST filters in `parse_mmseqs_tsv`. **Pending owner approval** before rebuilding `wallaby_nt_v2` or re-calling `SRR24181843`/`SRR30646151`.
 - **Docker containers (`2` running):**
-  - `5bb973d79440` — `wallaby-engine-run-a91ba587f05b` (rebuilt `dformoso/wallaby-engine:2026.12-gpu` `6685fcde49d5` w/ **`mmseqs2 20.ae60e`**, Option A `L9-2`+`L9-3`+cancel-safety, Loop 9 `L9-1`/`L9-4`–`L9-17`, Loop 10 `L10-1`–`L10-11`, Simplified `H1`, `U12` parity, **`a2273fd` cross-chrom SA chrom attribution + `standalone_loci`-scoped atomic ROI BAM**; `threads=32`, **`memory_gb=42`**, **container limit `44g`**, **`in_flight=14`**, **`disk_gb=750`**, **`95 done`**, **`0 failed`** [`SRR24181842` cleared & re-queued!], **`6/6` downloads active**, `SRR24181843` ONT aligning live, **`/work` `486 GB` free (`50%` used)**, `max=0`/`oom=0`/`oom_kill=0`)
+  - `5bb973d794d4` — `wallaby-engine-run-a91ba587f05b` (rebuilt `dformoso/wallaby-engine:2026.12-gpu` `6685fcde49d5` w/ **`mmseqs2 20.ae60e`**, `threads=32`, **`memory_gb=42`**, **container limit `44g`**, **`in_flight=14`**, **`disk_gb=750`**, **`97 done · 0 failed`** [`SRR24181843` ONT + `SRR30646151` HiFi done; `SRR30646149` HiFi active], `oom_kill=0`; pending safe rollover to activate new `results.py`/`pipeline.py`/`longread.py` in memory)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`3` active + `wallaby_control.py` + Docker Desktop keep-alive):**
   - `wallaby_control.py` (`127.0.0.1:8771`): PID **`31720`** (uv launcher `17048`; `ok: true`, exact 3-daemon `DAEMON_SPECS`, dynamic cap, `-InFlight 14 -DiskGB 750`)

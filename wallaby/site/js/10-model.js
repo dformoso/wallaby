@@ -6,8 +6,8 @@ const LABELS = TIER_LABELS;
 const EV_ORDER = ["P1", "P2", "P3", "P4"], EV_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
 const EV_DEF = {
   P1: ["P1 · Complete", "Both ends + TE/LTR scar or NHEJ, or ≥2 spanning long reads", "Gold-standard proof; non-viral Pass counts in Ageing v2."],
-  P1a: ["P1a · Complete (TE/LTR scar)", "Both ends at element termini + matching TSD, or ≥2 spanning long reads", "Canonical transposition or long-read spanned integration."],
-  P1b: ["P1b · Complete (NHEJ)", "Both ends resolved with clean end-joining (NHEJ) & spanning pairs", "Clean break-capture integration without TE/LTR termini."],
+  P1a: ["P1a · Complete (TE/LTR scar)", "Both ends at element termini + matching TSD (short or long reads)", "Canonical transposition, by short or long reads."],
+  P1b: ["P1b · Complete (NHEJ)", "Both ends resolved with clean end-joining (NHEJ) & spanning pairs, or ≥2 spanning long reads", "Integration without TE/LTR termini."],
   P2: ["P2 · Strong", "Both ends, ≥5 frags + ≥2 pairs, or 1 HiFi/duplex read", "Strong proof; non-viral Pass counts in Ageing v2."],
   P3: ["P3 · Moderate", "≥3 frags (≥2 split), 2 split + 1 pair, ≥5 pairs, or verified contig", "Enters Pass if clean; inspect reads for flank reach & geometry."],
   P4: ["P4 · Low", "Below proof floor (<35 bp reach, <2 split, or <5 pairs)", "Never enters Pass; Sub-threshold if clean, else excluded."],
@@ -488,6 +488,8 @@ function sentinelBadge(s) {
 function sampleDepthX(s) {
   if (!s || META?.library === "rna") return null;
   if (Number.isFinite(s.depth_x) && s.depth_x > 0) return { x: s.depth_x, exact: true };
+  const lrBp = s.longread_summary?.total_q20_bp;
+  if (lrBp > 0) return { x: lrBp / (GENOME >= 2.5e9 ? GENOME : 3.1e9), exact: true };
   if (s.sequenced > 0) {
     const bm = new Map(), add = q => q.points?.length && bm.set(q.mate, Math.max(bm.get(q.mate) ?? 0, top(q.points.map(p => p[0]))));
     for (const q of s.quality ?? []) if (!q.trimmed) add(q);
@@ -499,6 +501,11 @@ function sampleDepthX(s) {
   const d = String(s.description ?? ""), m = [...d.matchAll(/\|\s*~?(\d+(?:\.\d+)?)\s*[x×]\b/gi)].at(-1) ?? [...d.matchAll(/(?:^|[\s(|,;])~?(\d+(?:\.\d+)?)\s*[x×](?=$|[\s),;])(?!\s*(?:genomics|chromium|visium|pbmc|single.?cell|buffer|master\s*mix|tris|pbs|ssc|tbe))/gi)].at(-1), v = m ? Number(m[1]) : 0;
   return v >= 0.1 && v <= 1000 ? { x: v, exact: false } : null;
 }
+// Long-read evidence of a call: any LR span (hasLrCall), only LR loci (isLrOnly), or short reads confirmed by long reads (isDual)
+const lrMeta = (t, v = t?.v) => t?.meth ?? v?.loci?.find(l => l.meth)?.meth ?? {};
+const hasLrCall = (t, v = t?.v) => (lrMeta(t, v).n_span ?? 0) > 0 || (v?.loci ?? []).some(l => l.source === "longread" || l.long_reads?.length);
+const isLrOnly = (t, v = t?.v) => !(v?.hybrid ?? t?.discordant) && (t?.source === "longread" || (Boolean(v?.loci?.length) && v.loci.every(l => l.source === "longread")));
+const isDual = (t, v = t?.v) => hasLrCall(t, v) && !isLrOnly(t, v);
 function formatDepthX(s) {
   const d = s && typeof s === "object" && "x" in s ? s : typeof s === "string" ? SAMPLE_DEPTH.get(s) ?? sampleDepthX(BY_SAMPLE.get(s)) : SAMPLE_DEPTH.get(s?.name) ?? sampleDepthX(s);
   return d ? `${d.exact ? "" : "~"}${d.x >= 10 ? Math.round(d.x) : fixed(d.x, 1)}×` : "";
@@ -827,122 +834,84 @@ function sampleHoverLines(sampleOrName) {
 
 // Donor contigs with annotations and metadata.
 function buildContigs(doc) {
-  const listed = [...(doc.donor?.contigs ?? [])], seen = new Set(listed.map(each => each.name));
-  const library = new Map((doc.library ?? []).map(each => [each.name, each])), screened = new Map((doc.screen?.donors ?? []).map(each => [each.name, each]));
-  for (const each of [...(doc.library ?? []), ...(doc.screen?.donors ?? [])]) if (!seen.has(each.name)) { seen.add(each.name); listed.push(each); }
+  const listed = [...(doc.donor?.contigs ?? [])], seen = new Set(listed.map(e => e.name));
+  const lib = new Map((doc.library ?? []).map(e => [e.name, e])), scr = new Map((doc.screen?.donors ?? []).map(e => [e.name, e]));
+  for (const e of [...(doc.library ?? []), ...(doc.screen?.donors ?? [])]) if (!seen.has(e.name)) { seen.add(e.name); listed.push(e); }
   if (listed.length !== 1) {
-    const mk = (name, label, kind, Description, Accession, ref) => ({ name, label, kind, length: ref?.length ?? 0, circular: Boolean(ref?.circular), info: { ...(ref?.info ?? {}), Description: ref?.info?.Description || Description, ...(Accession ? { Accession } : {}) } });
-    const synthDonor = name => {
-      if (name === "assembled_unknown") return mk(name, "Unclassified contig", "donor", "Ref-free assembled contig with no database hit");
-      if (name.startsWith("V5|") || name.startsWith("V3|")) { const id = name.slice(3), ref = library.get(id) ?? screened.get(id); return mk(name, ref?.label ? `${ref.label} (assembled)` : id, ref?.kind ?? "donor", `Ref-free assembled contig (MMseqs2 screen_${name[1] === "5" ? "v5" : "v3"})`, "", ref); }
-      for (const [pf, k, d] of [["VIRAL|", "virus", "Ref-free assembled contig (MMseqs2 viral RefSeq)"], ["DFAM_EUK|", "foreign_euk_te", "Dfam 4.0 non-mammalian eukaryotic TE (MMseqs2)"], ["V4ADDON|", "donor", "Ref-free assembled contig (MMseqs2 add-on library)"]]) if (name.startsWith(pf)) { const id = name.slice(pf.length); return mk(name, id, k, d, id); }
-      if (name.startsWith("SENTINEL_")) { const bar = name.indexOf("|"), bk = bar > 9 ? name.slice(9, bar) : "sentinel", acc = bar >= 0 ? name.slice(bar + 1) : name; return mk(name, `${bk}: ${acc}`, /fungi|parasite|protozoa|diet|vector/.test(bk) ? "euk_microbe_diet" : "negative_control", `Ref-free assembled contig (MMseqs2 ${bk} sentinel)`, acc); }
-      return mk(name, name, "donor", "Add-on library donor sequence", name);
+    const mk = (nm, lb, k, D, A, r) => ({ name: nm, label: lb, kind: k, length: r?.length ?? 0, circular: Boolean(r?.circular), info: { ...(r?.info ?? {}), Description: r?.info?.Description || D, ...(A ? { Accession: A } : {}) } });
+    const synth = nm => {
+      if (nm === "assembled_unknown") return mk(nm, "Unclassified contig", "donor", "Ref-free assembled contig with no database hit");
+      if (nm.startsWith("V5|") || nm.startsWith("V3|")) { const id = nm.slice(3), r = lib.get(id) ?? scr.get(id); return mk(nm, r?.label ? `${r.label} (assembled)` : id, r?.kind ?? "donor", `Ref-free assembled contig (MMseqs2 screen_${nm[1] === "5" ? "v5" : "v3"})`, "", r); }
+      for (const [pf, k, d] of [["VIRAL|", "virus", "Ref-free assembled contig (MMseqs2 viral RefSeq)"], ["DFAM_EUK|", "foreign_euk_te", "Dfam 4.0 non-mammalian eukaryotic TE (MMseqs2)"], ["V4ADDON|", "donor", "Ref-free assembled contig (MMseqs2 add-on library)"]]) if (nm.startsWith(pf)) { const id = nm.slice(pf.length); return mk(nm, id, k, d, id); }
+      if (nm.startsWith("SENTINEL_")) { const br = nm.indexOf("|"), bk = br > 9 ? nm.slice(9, br) : "sentinel", ac = br >= 0 ? nm.slice(br + 1) : nm; return mk(nm, `${bk}: ${ac}`, /fungi|parasite|protozoa|diet|vector/.test(bk) ? "euk_microbe_diet" : "negative_control", `Ref-free assembled contig (MMseqs2 ${bk} sentinel)`, ac); }
+      return mk(nm, nm, "donor", "Add-on library donor sequence", nm);
     };
     for (const t of doc.transfers ?? []) {
-      const name = t.virus || t.breakpoint?.donor_chrom || t.joins?.find(j => j.donor_chrom)?.donor_chrom;
-      if (name && !seen.has(name)) { seen.add(name); listed.push(synthDonor(name)); }
+      const nm = t.virus || t.breakpoint?.donor_chrom || t.joins?.find(j => j.donor_chrom)?.donor_chrom;
+      if (nm && !seen.has(nm)) { seen.add(nm); listed.push(synth(nm)); }
     }
   }
   if (!listed.length && DONOR.length) listed.push({ name: DONOR.name, label: DONOR.name, length: DONOR.length, circular: DONOR.circular });
   MULTI = listed.length > 1;
   SCREEN = doc.screen?.donors?.length ? doc.screen : null;
-  const genes = groupedBy(doc.donor?.genes ?? [], gene => gene.contig ?? "");
-  CONTIG.clear();
-  LABEL_COUNTS = new Map();
-  BY_LABEL = new Map();
-  BY_ID_KEY = new Map();
-  BY_LABEL_LOWER = new Map();
-  CONTIGS = listed.map((each, index) => {
-    const lib = library.get(each.name) ?? {}, scr = screened.get(each.name) ?? {};
-    const length = each.length ?? lib.length ?? scr.length ?? DONOR.length, circular = Boolean(each.circular ?? lib.circular ?? DONOR.circular);
-    const mine = MULTI ? genes.get(each.name) ?? [] : doc.donor?.genes ?? [];
-    const id = MULTI ? (each.label || lib.label || scr.label || each.name) : DONOR.name; // as the results call it
-    const contig = { name: each.name, id, label: VIRUS_NAMES[id] ?? id, kind: each.kind ?? lib.kind ?? scr.kind ?? "donor", length, circular, index,
-      genes: mine.map(gene => withPieces(gene, length, circular)), info: lib.info ?? each.info ?? null, sequence: lib.sequence ?? "" };
-    CONTIG.set(contig.name, contig);
-    LABEL_COUNTS.set(contig.label, (LABEL_COUNTS.get(contig.label) ?? 0) + 1);
-    if (!BY_LABEL.has(contig.label)) BY_LABEL.set(contig.label, contig.name);
-    if (!BY_ID_KEY.has(contig.id)) BY_ID_KEY.set(contig.id, contig.name);
-    const lower = contig.label.toLowerCase();
-    if (!BY_LABEL_LOWER.has(lower)) BY_LABEL_LOWER.set(lower, contig.name);
-    return contig;
+  const gs = groupedBy(doc.donor?.genes ?? [], g => g.contig ?? "");
+  CONTIG.clear(); LABEL_COUNTS = new Map(); BY_LABEL = new Map(); BY_ID_KEY = new Map(); BY_LABEL_LOWER = new Map();
+  CONTIGS = listed.map((e, i) => {
+    const lb = lib.get(e.name) ?? {}, sc = scr.get(e.name) ?? {}, len = e.length ?? lb.length ?? sc.length ?? DONOR.length, circ = Boolean(e.circular ?? lb.circular ?? DONOR.circular);
+    const mn = MULTI ? gs.get(e.name) ?? [] : doc.donor?.genes ?? [], id = MULTI ? (e.label || lb.label || sc.label || e.name) : DONOR.name;
+    const c = { name: e.name, id, label: VIRUS_NAMES[id] ?? id, kind: e.kind ?? lb.kind ?? sc.kind ?? "donor", length: len, circular: circ, index: i, genes: mn.map(g => withPieces(g, len, circ)), info: lb.info ?? e.info ?? null, sequence: lb.sequence ?? "" };
+    CONTIG.set(c.name, c); LABEL_COUNTS.set(c.label, (LABEL_COUNTS.get(c.label) ?? 0) + 1);
+    if (!BY_LABEL.has(c.label)) BY_LABEL.set(c.label, c.name);
+    if (!BY_ID_KEY.has(c.id)) BY_ID_KEY.set(c.id, c.name);
+    const lw = c.label.toLowerCase();
+    if (!BY_LABEL_LOWER.has(lw)) BY_LABEL_LOWER.set(lw, c.name);
+    return c;
   });
-  KINDS = ["virus", "foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "human_te_control", "negative_control", "bacterial_te", "shared_te", "transposon", "vector", "control", "donor"].filter(kind => CONTIGS.some(contig => contig.kind === kind));
-  for (const contig of CONTIGS) if (!KINDS.includes(contig.kind)) KINDS.push(contig.kind);
+  KINDS = ["virus", "foreign_euk_te", "bacterial_mge", "euk_microbe_diet", "human_te_control", "negative_control", "bacterial_te", "shared_te", "transposon", "vector", "control", "donor"].filter(k => CONTIGS.some(c => c.kind === k));
+  for (const c of CONTIGS) if (!KINDS.includes(c.kind)) KINDS.push(c.kind);
   DONOR_TOTAL = doc.donor?.total_contigs || CONTIGS.length;
   DONOR_LIB_COUNTS = doc.donor?.library_counts || null;
 }
-function groupedBy(list, key) {
-  const groups = new Map();
-  for (const each of list) { const name = key(each), group = groups.get(name); if (group) group.push(each); else groups.set(name, [each]); }
-  return groups;
-}
-// A gene as the stretches of the sequence it covers, inside the sequence: on a circular one a gene may run past the end (its end is then
-// beyond the length) and goes on from the start, and the exons that transcripts add up to may overlap
-function withPieces(gene, length, circular) {
-  const raw = gene.parts?.length ? gene.parts : [[gene.start, gene.end]], cut = [];
+function groupedBy(ls, key) { const gs = new Map(); for (const e of ls) { const nm = key(e), g = gs.get(nm); if (g) g.push(e); else gs.set(nm, [e]); } return gs; }
+function withPieces(g, len, circ) {
+  const raw = g.parts?.length ? g.parts : [[g.start, g.end]], cut = [];
   for (let [a, b] of raw) {
-    if (!length) { cut.push([a, b]); continue; }
-    if (circular) while (a > length) { a -= length; b -= length; }
-    if (b > length && circular) cut.push([a, length], [1, b - length]); else cut.push([a, Math.min(b, length)]);
+    if (!len) { cut.push([a, b]); continue; }
+    if (circ) while (a > len) { a -= len; b -= len; }
+    if (b > len && circ) cut.push([a, len], [1, b - len]); else cut.push([a, Math.min(b, len)]);
   }
-  const merged = [];
-  for (const [a, b] of cut.filter(([a, b]) => b >= a).sort((x, y) => x[0] - y[0] || x[1] - y[1])) {
-    if (merged.length && a <= merged.at(-1)[1] + 1) merged.at(-1)[1] = Math.max(merged.at(-1)[1], b); else merged.push([a, b]);
-  }
-  return { ...gene, pieces: merged, wraps: circular && Boolean(length) && Math.max(gene.end ?? 0, ...raw.map(each => each[1])) > length, spliced: Boolean(gene.parts?.length > 1) };
+  const m = [];
+  for (const [a, b] of cut.filter(([a, b]) => b >= a).sort((x, y) => x[0] - y[0] || x[1] - y[1])) if (m.length && a <= m.at(-1)[1] + 1) m.at(-1)[1] = Math.max(m.at(-1)[1], b); else m.push([a, b]);
+  return { ...g, pieces: m, wraps: circ && Boolean(len) && Math.max(g.end ?? 0, ...raw.map(e => e[1])) > len, spliced: Boolean(g.parts?.length > 1) };
 }
-const contigOf = name => CONTIG.get(name) ?? (MULTI ? null : CONTIGS[0] ?? null);
-const donorLabel = name => (MULTI ? CONTIG.get(name)?.label ?? name ?? "" : DONOR.name);
-const kindName = kind => KIND_NAMES[kind] ?? `${upper(kind)} sequences`;
-// How a donor is written in an address: its label, unless two share one
-const donorKey = name => { const label = donorLabel(name); return (LABEL_COUNTS.get(label) ?? 0) > 1 ? name : label; };
-const donorFromKey = key => {
-  if (key == null) return null;
-  const s = String(key);
-  return CONTIG.has(s) ? s : BY_LABEL.get(s) ?? BY_ID_KEY.get(s) ?? BY_LABEL_LOWER.get(s.toLowerCase()) ?? null;
-};
-// The place on a donor sequence as it is written: "HPV16:223" (with one sequence, the donor's name)
-const donorPlace = (point, fallback) => (point?.donor != null ? `${donorLabel(point.donor_chrom ?? fallback)}:${number(point.donor)}` : "");
-
-// Who is joined to whom: for each donor sequence, the samples that have reads of it and the insertions of it in them
+const contigOf = nm => CONTIG.get(nm) ?? (MULTI ? null : CONTIGS[0] ?? null);
+const donorLabel = nm => (MULTI ? CONTIG.get(nm)?.label ?? nm ?? "" : DONOR.name);
+const kindName = k => KIND_NAMES[k] ?? `${upper(k)} sequences`;
+const donorKey = nm => { const lb = donorLabel(nm); return (LABEL_COUNTS.get(lb) ?? 0) > 1 ? nm : lb; };
+const donorFromKey = key => { if (key == null) return null; const s = String(key); return CONTIG.has(s) ? s : BY_LABEL.get(s) ?? BY_ID_KEY.get(s) ?? BY_LABEL_LOWER.get(s.toLowerCase()) ?? null; };
+const donorPlace = (pt, fb) => (pt?.donor != null ? `${donorLabel(pt.donor_chrom ?? fb)}:${number(pt.donor)}` : "");
 function buildRelations() {
-  PAIRS = new Map();
-  READS = new Map();
-  SAMPLE_READS = new Map();
-  DONOR_READS_CACHE = new Map();
-  for (const transfer of TRANSFERS) {
-    const bySample = PAIRS.get(transfer.v.donor) ?? new Map();
-    PAIRS.set(transfer.v.donor, bySample);
-    for (const sample of transfer.v.samples) { const list = bySample.get(sample); if (list) list.push(transfer); else bySample.set(sample, [transfer]); }
+  PAIRS = new Map(); READS = new Map(); SAMPLE_READS = new Map(); DONOR_READS_CACHE = new Map();
+  for (const t of TRANSFERS) {
+    const byS = PAIRS.get(t.v.donor) ?? new Map();
+    PAIRS.set(t.v.donor, byS);
+    for (const s of t.v.samples) (byS.get(s) ?? byS.set(s, []).get(s)).push(t);
   }
-  const put = (donor, sample, reads, rate) => {
-    const info = { reads, per_million: rate };
-    let row = READS.get(donor);
-    if (!row) { row = new Map(); READS.set(donor, row); }
-    row.set(sample, info);
-    let sRow = SAMPLE_READS.get(sample);
-    if (!sRow) { sRow = new Map(); SAMPLE_READS.set(sample, sRow); }
-    sRow.set(donor, info);
+  const put = (d, s, rd, rt) => {
+    const info = { reads: rd, per_million: rt };
+    (READS.get(d) ?? READS.set(d, new Map()).get(d)).set(s, info);
+    (SAMPLE_READS.get(s) ?? SAMPLE_READS.set(s, new Map()).get(s)).set(d, info);
   };
-  if (SCREEN?.cells) {
-    for (const cell of SCREEN.cells) if (cell.reads || cell.per_million) put(cell.donor, cell.sample, cell.reads ?? 0, cell.per_million ?? 0);
-  } else {
-    for (const sample of SAMPLES) {
-      const depth = sample.donor_depth;
-      if (depth?.contigs?.length) { for (const each of depth.contigs) if (each.reads) put(each.name, sample.name, each.reads, sample.sequenced ? each.reads / sample.sequenced * 1e6 : 0); }
-      else if (CONTIGS.length && sample.donor_pairs) put(CONTIGS[0].name, sample.name, sample.donor_pairs, sample.viral_fraction != null ? sample.viral_fraction * 1e6 : 0);
-    }
+  if (SCREEN?.cells) for (const c of SCREEN.cells) { if (c.reads || c.per_million) put(c.donor, c.sample, c.reads ?? 0, c.per_million ?? 0); }
+  else for (const s of SAMPLES) {
+    const dp = s.donor_depth;
+    if (dp?.contigs?.length) for (const e of dp.contigs) { if (e.reads) put(e.name, s.name, e.reads, s.sequenced ? e.reads / s.sequenced * 1e6 : 0); }
+    else if (CONTIGS.length && s.donor_pairs) put(CONTIGS[0].name, s.name, s.donor_pairs, s.viral_fraction != null ? s.viral_fraction * 1e6 : 0);
   }
-  for (const [donor, row] of READS) {
+  for (const [d, row] of READS) {
     let reads = 0, perMillion = 0, peak = 0;
-    for (const each of row.values()) {
-      reads += each.reads ?? 0;
-      perMillion += each.per_million ?? 0;
-      if ((each.per_million ?? 0) > peak) peak = each.per_million;
-    }
-    DONOR_READS_CACHE.set(donor, { samples: row.size, reads, perMillion, peak });
+    for (const e of row.values()) { reads += e.reads ?? 0; perMillion += e.per_million ?? 0; if ((e.per_million ?? 0) > peak) peak = e.per_million; }
+    DONOR_READS_CACHE.set(d, { samples: row.size, reads, perMillion, peak });
   }
 }
 // Reads of a donor that match it over 20 to 29 bases only: a human genome has them by the thousand, so they do not say that the donor is there
@@ -950,7 +919,7 @@ const onlyShort = (donor, sample) => !READS.get(donor)?.has(sample) && (DEPTH_BY
 // How much of a donor the samples hold: {samples: with reads of it, reads, perMillion: added over the samples, peak: the most in one}
 const donorReads = name => DONOR_READS_CACHE.get(name) ?? EMPTY_READS;
 const sampleStrongRpm = s => { const sr = SAMPLE_READS.get(s?.name); if (!sr) return null; let reads = 0, rpm = 0; for (const x of sr.values()) { reads += x.reads ?? 0; rpm += x.per_million ?? 0; } return { reads, rpm }; };
-const studyCountOf = transfer => transfer.n_studies ?? unique(transfer.v.samples.map(s => BY_SAMPLE.get(s)?.study || s)).length;
+const studyCountOf = t => t.n_studies ?? unique(t.v.samples.map(s => BY_SAMPLE.get(s)?.study || s)).length;
 
 // What is worked out once for each insertion, and kept in `transfer.v`. What takes longer to make (the joins, each sample's share, the cautions and the reasons in
 // words) is made the first time it is asked for: a run of many samples has tens of thousands of insertions and most are never opened.
@@ -978,51 +947,34 @@ function legacyDisp(tier, codes, sig) {
   if (!sig || codes.some(c => c === "short_mates")) return ["P4", "sub_threshold"];
   return ["P4", "artifact"];
 }
-function prepare(transfer, index) {
-  const loci = transfer._m ?? (transfer.loci ?? []).map(key => BY_KEY.get(key)).filter(Boolean);
-  const lead = loci.reduce((best, locus) => (!best || (locus.score ?? 0) > (best.score ?? 0) ? locus : best), null);
-  const point = transfer.breakpoint ?? null;
-  const samples = transfer.samples ?? unique(loci.map(locus => locus.sample));
-  const genes = geneNames(transfer.genes), tier = Number(transfer.tier) || 0;
-  const at = point?.recipient ?? Math.round(((transfer.start ?? 0) + (transfer.stop ?? 0)) / 2);
-  const donor = transfer.virus || point?.donor_chrom || transfer.joins?.find(join => join.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "";
-  const locusText = point ? place(transfer.chr, point.recipient) : region(transfer.chr, transfer.start, transfer.stop);
-  const rawCodes = transfer.flag_codes ?? (transfer.flags ?? []).map(flag => flag.code);
-  const effTier = tier === 5 ? 5 : tier && transfer.significant === false ? 4 : tier;
-  const [fbGrade, fbDisp] = transfer.ev_grade && transfer.disposition ? [transfer.ev_grade, transfer.disposition] : legacyDisp(effTier, rawCodes, transfer.significant !== false);
+function prepare(t, idx) {
+  const loci = t._m ?? (t.loci ?? []).map(k => BY_KEY.get(k)).filter(Boolean);
+  const lead = loci.reduce((b, l) => (!b || (l.score ?? 0) > (b.score ?? 0) ? l : b), null), pt = t.breakpoint ?? null;
+  const ss = t.samples ?? unique(loci.map(l => l.sample)), gs = geneNames(t.genes), tier = Number(t.tier) || 0;
+  const at = pt?.recipient ?? Math.round(((t.start ?? 0) + (t.stop ?? 0)) / 2);
+  const donor = t.virus || pt?.donor_chrom || t.joins?.find(j => j.donor_chrom)?.donor_chrom || CONTIGS[0]?.name || "";
+  const locusText = pt ? place(t.chr, pt.recipient) : region(t.chr, t.start, t.stop);
+  const rawCodes = t.flag_codes ?? (t.flags ?? []).map(f => f.code), effT = tier === 5 ? 5 : tier && t.significant === false ? 4 : tier;
+  const [fbG, fbD] = t.ev_grade && t.disposition ? [t.ev_grade, t.disposition] : legacyDisp(effT, rawCodes, t.significant !== false);
   const v = Object.assign(Object.create(LAZY_V), {
-    transfer, index, loci, lead, point, samples, genes, at, donor, locusText, autoFlags: NONE,
-    tier: effTier,
-    evGrade: transfer.ev_grade || fbGrade,
-    evSub: transfer.ev_sub || fbGrade,
-    disp: transfer.disposition || fbDisp,
-    dispReasons: Array.isArray(transfer.disp_reasons) ? transfer.disp_reasons : NONE,
-    originTag: transfer.origin_tag || "",
-    proofGap: transfer.proof_gap || "",
-    log10ECohort: finite(transfer.log10_e_cohort) ? transfer.log10_e_cohort : null,
-    cohSig: transfer.coh_sig !== false,
-    significant: transfer.significant !== false,
-    rank: transfer.rank ?? index + 1,
-    held: [1, 2].includes(Number(transfer.held)) ? Number(transfer.held) : 0,
-    counted: finite(transfer.counted_pairs) ? transfer.counted_pairs : null,
-    nsamples: samples.length || transfer.n_samples || 0,
-    crossing: sum(loci, "pairs") || transfer.reads || 0,
-    fragments: transfer.fragments ?? sum(loci, "fragments"),
-    sure: loci.length && loci.every(locus => locus.unique != null) ? sum(loci, "unique") : null,
-    chimeric: transfer.split ?? sum(loci, "split"), hybrid: transfer.discordant ?? sum(loci, "discordant"), shared: sum(loci, "shared"),
-    reads: transfer.reads ?? sum(loci, "reads"),
-    orientation: transfer.orientation ?? point?.orientation ?? null,
-    where: transfer.where ?? lead?.where ?? "", nearest: lead?.nearest ?? "", distance: lead?.distance,
-    source: transfer.source === "assembled" ? "assembled" : "library",
-    comp: transfer.compartment === "mitochondrial" || MITOCHONDRIAL.test(transfer.chr ?? "") ? "mitochondrial" : "nuclear",
-    meth: transfer.meth ?? null,
-    name: genes.length ? genes[0] : locusText,
-    position: (CHROM.get(transfer.chr)?.index ?? 999) * 1e10 + at,
-    joinText: donorPlace(point, donor),
+    transfer: t, index: idx, loci, lead, point: pt, samples: ss, genes: gs, at, donor, locusText, autoFlags: NONE,
+    tier: effT, evGrade: t.ev_grade || fbG, evSub: t.ev_sub || fbG, disp: t.disposition || fbD,
+    dispReasons: Array.isArray(t.disp_reasons) ? t.disp_reasons : NONE, originTag: t.origin_tag || "", proofGap: t.proof_gap || "",
+    log10ECohort: finite(t.log10_e_cohort) ? t.log10_e_cohort : null, cohSig: t.coh_sig !== false, significant: t.significant !== false,
+    rank: t.rank ?? idx + 1, held: [1, 2].includes(Number(t.held)) ? Number(t.held) : 0, counted: finite(t.counted_pairs) ? t.counted_pairs : null,
+    nsamples: ss.length || t.n_samples || 0, crossing: sum(loci, "pairs") || t.reads || 0, fragments: t.fragments ?? sum(loci, "fragments"),
+    sure: loci.length && loci.every(l => l.unique != null) ? sum(loci, "unique") : null,
+    chimeric: t.split ?? sum(loci, "split"), hybrid: t.discordant ?? sum(loci, "discordant"), shared: sum(loci, "shared"),
+    reads: t.reads ?? sum(loci, "reads"), orientation: t.orientation ?? pt?.orientation ?? null,
+    where: t.where ?? lead?.where ?? "", nearest: lead?.nearest ?? "", distance: lead?.distance,
+    source: t.source === "assembled" ? "assembled" : "library",
+    comp: t.compartment === "mitochondrial" || MITOCHONDRIAL.test(t.chr ?? "") ? "mitochondrial" : "nuclear",
+    meth: t.meth ?? null, name: gs.length ? gs[0] : locusText,
+    position: (CHROM.get(t.chr)?.index ?? 999) * 1e10 + at, joinText: donorPlace(pt, donor),
   });
   v.engineCodes = rawCodes;
-  v.checks = checklistOf(transfer, v);
-  v.tsdEnds = transferTsdEnds(transfer, v);
+  v.checks = checklistOf(t, v);
+  v.tsdEnds = transferTsdEnds(t, v);
   v.t5Bucket = t5Bucket(v);
   return v;
 }
@@ -1030,19 +982,14 @@ function prepare(transfer, index) {
 // A sample's share of an insertion, for a document that does not say it (by_sample is new in version 3)
 function deriveBySample(loci) {
   const rows = new Map();
-  for (const locus of loci) {
-    const row = rows.get(locus.sample) ?? { sample: locus.sample, locus: locus.key, reads: 0, fragments: 0, split: 0, discordant: 0, score: 0, confidence: "low", breakpoint: null, best: -1 };
-    for (const key of ["reads", "fragments", "split", "discordant", "score"]) row[key] += locus[key] ?? 0;
-    if ((CONFIDENCE[locus.confidence] ?? 0) > CONFIDENCE[row.confidence]) row.confidence = locus.confidence;
-    if ((locus.score ?? 0) > row.best) {
-      row.best = locus.score ?? 0;
-      row.locus = locus.key;
-      const point = locus.breakpoints?.[0];
-      row.breakpoint = point ? { recipient: point.recipient, donor: point.donor } : null;
-    }
-    rows.set(locus.sample, row);
+  for (const l of loci) {
+    const rw = rows.get(l.sample) ?? { sample: l.sample, locus: l.key, reads: 0, fragments: 0, split: 0, discordant: 0, score: 0, confidence: "low", breakpoint: null, best: -1 };
+    for (const k of ["reads", "fragments", "split", "discordant", "score"]) rw[k] += l[k] ?? 0;
+    if ((CONFIDENCE[l.confidence] ?? 0) > CONFIDENCE[rw.confidence]) rw.confidence = l.confidence;
+    if ((l.score ?? 0) > rw.best) { rw.best = l.score ?? 0; rw.locus = l.key; const p = l.breakpoints?.[0]; rw.breakpoint = p ? { recipient: p.recipient, donor: p.donor } : null; }
+    rows.set(l.sample, rw);
   }
-  return [...rows.values()].map(({ best, ...row }) => row).sort((a, b) => b.fragments - a.fragments);
+  return [...rows.values()].map(({ best, ...rw }) => rw).sort((a, b) => b.fragments - a.fragments);
 }
 
 // ---------- Addresses ----------
@@ -1078,55 +1025,48 @@ function endsOf(joins, best) {
   return { left, right };
 }
 // The two ends, and the stretch of the donor between them as far as the joins say
-function joinsOf(transfer) {
-  const { joins, orientation, point } = transfer.v, { left, right } = endsOf(joins, point);
-  const solved = [left, right].filter(join => join?.donor != null);
-  const towards = join => (join.flank === "L") === ((join.orientation ?? orientation) === "+"); // the inserted DNA lies at higher donor bases than this join
+function joinsOf(t) {
+  const { joins, orientation, point } = t.v, { left, right } = endsOf(joins, point);
+  const solved = [left, right].filter(j => j?.donor != null);
+  const towards = j => (j.flank === "L") === ((j.orientation ?? orientation) === "+");
   let stretch = null;
-  const [first, last] = transfer.donor ?? [0, 0];
-  const contig = contigOf(left?.donor_chrom ?? right?.donor_chrom ?? transfer.v.donor) ?? CONTIGS[0] ?? null;
+  const [first, last] = t.donor ?? [0, 0];
+  const contig = contigOf(left?.donor_chrom ?? right?.donor_chrom ?? t.v.donor) ?? CONTIGS[0] ?? null;
   if (left?.donor != null && right?.donor != null && (left.orientation ?? orientation)) {
-    const forward = (left.orientation ?? orientation) === "+", [from, to] = [left.donor, right.donor];
-    const isSpan = forward ? from <= to : from >= to;
-    stretch = isSpan || !contig?.circular ? { kind: "span", from: Math.min(from, to), to: Math.max(from, to) } : { kind: "wrap", from: forward ? from : to, to: forward ? to : from };
+    const fwd = (left.orientation ?? orientation) === "+", [from, to] = [left.donor, right.donor], span = fwd ? from <= to : from >= to;
+    stretch = span || !contig?.circular ? { kind: "span", from: Math.min(from, to), to: Math.max(from, to) } : { kind: "wrap", from: fwd ? from : to, to: fwd ? to : from };
   } else if (solved.length) {
-    const join = solved[0], up = towards(join);
-    stretch = { kind: "rough", from: up ? join.donor : Math.min(first || join.donor, join.donor), to: up ? Math.max(last, join.donor) : join.donor };
+    const j = solved[0], up = towards(j);
+    stretch = { kind: "rough", from: up ? j.donor : Math.min(first || j.donor, j.donor), to: up ? Math.max(last, j.donor) : j.donor };
   } else if (last > 0) stretch = { kind: "rough", from: first, to: last };
   return { left, right, solved, stretch, towards, contig };
 }
 function genesInStretch(stretch, contig = CONTIGS[0]) {
   if (!stretch) return [];
   const spans = stretch.kind === "wrap" && contig?.circular ? [[stretch.from, contig.length || DONOR.length], [1, stretch.to]] : [[Math.min(stretch.from, stretch.to), Math.max(stretch.from, stretch.to)]];
-  return (contig?.genes ?? []).filter(gene => gene.kind !== "LTR" && spans.some(([a, b]) => gene.pieces.some(([first, last]) => last >= a && first <= b))).sort((a, b) => a.start - b.start);
+  return (contig?.genes ?? []).filter(g => g.kind !== "LTR" && spans.some(([a, b]) => g.pieces.some(([f, l]) => l >= a && f <= b))).sort((a, b) => a.start - b.start);
 }
-// The donor's own parts at a position: "in gag", "in the 5' LTR"
-function featureText(position, contig) {
-  if (position == null) return "";
-  const found = ((typeof contig === "string" ? contigOf(contig) : contig ?? CONTIGS[0])?.genes ?? []).filter(gene => gene.pieces.some(([a, b]) => position >= a && position <= b));
+function featureText(pos, contig) {
+  if (pos == null) return "";
+  const found = ((typeof contig === "string" ? contigOf(contig) : contig ?? CONTIGS[0])?.genes ?? []).filter(g => g.pieces.some(([a, b]) => pos >= a && pos <= b));
   if (!found.length) return "";
-  const narrow = [...found].sort((a, b) => (a.end - a.start) - (b.end - b.start)), ltr = narrow.find(gene => gene.kind === "LTR");
-  return ltr ? `in the ${ltr.name} LTR` : `in ${narrow[0].name}`;
+  const nr = [...found].sort((a, b) => (a.end - a.start) - (b.end - b.start)), ltr = nr.find(g => g.kind === "LTR");
+  return ltr ? `in the ${ltr.name} LTR` : `in ${nr[0].name}`;
 }
-
-// Where a place lies in words: "in an intron of MCL1", or the nearest gene when it is between genes
-function spotText(transfer) {
+function spotText(t) {
   if (!ANNOTATED) return "";
-  const { genes, where, nearest, distance: away } = transfer.v;
-  if (genes.length) {
-    const named = genes.length > 1 ? `${genes[0]} and ${plural(genes.length - 1, "more gene")}` : genes[0];
-    return where === "exon" ? `in an exon of ${named}` : where === "intron" ? `in an intron of ${named}` : `in ${named}`;
+  const { genes: gs, where: w, nearest: nr, distance: away } = t.v;
+  if (gs.length) {
+    const nm = gs.length > 1 ? `${gs[0]} and ${plural(gs.length - 1, "more gene")}` : gs[0];
+    return w === "exon" ? `in an exon of ${nm}` : w === "intron" ? `in an intron of ${nm}` : `in ${nm}`;
   }
-  return nearest ? `between genes, ${distance(away)} from ${nearest}` : where === "intergenic" ? "between genes" : "";
+  return nr ? `between genes, ${distance(away)} from ${nr}` : w === "intergenic" ? "between genes" : "";
 }
-
-// ---------- The watchlist: genes the reader cares about. Their rows come first and carry a star; they never add or remove a row. ----------
-
 const watch = {
   names: store.get("watch", []),
-  has: transfer => watch.names.length > 0 && transfer.v.genes.some(name => watch.names.includes(name.toUpperCase())),
-  add(name) { const clean = name.trim().toUpperCase(); if (clean && !watch.names.includes(clean)) { watch.names.push(clean); store.set("watch", watch.names); } },
-  remove(name) { watch.names = watch.names.filter(each => each !== name); store.set("watch", watch.names); },
+  has: t => watch.names.length > 0 && t.v.genes.some(n => watch.names.includes(n.toUpperCase())),
+  add(n) { const c = n.trim().toUpperCase(); if (c && !watch.names.includes(c)) { watch.names.push(c); store.set("watch", watch.names); } },
+  remove(n) { watch.names = watch.names.filter(e => e !== n); store.set("watch", watch.names); },
 };
 
 // ---------- Places as text ----------
@@ -1154,35 +1094,28 @@ function csvField(value) {
 const checksText = checks => checks.states.map(state => ({ pass: "P", fail: "F", na: "." }[state])).join("") + (checks.bonus ? "*" : "");
 // `sample`: when the list is of one sample, what its reads alone would make of each insertion goes into a column of its own.
 function insertionsCsv(list, sample = "") {
-  const header = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "ev_grade", "ev_sub", "disposition", "disp_reasons", "origin_tag", "log10_e", "log10_e_cohort", "evidence", "tier", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
-    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...activeChecks().map(check => `check_${check.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
-  const rows = list.map(transfer => {
-    const v = transfer.v;
-    return [v.samples.join("|"), transfer.id, transfer.chr, transfer.start, transfer.stop, v.crossing, transfer.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor),
-      v.evGrade || "", v.evSub || "", v.disp || "", (v.dispReasons ?? []).join("|"), v.originTag || "", transfer.log10_e ?? "", v.log10ECohort ?? "",
-      v.tier ? tierInfo(v.tier).label : "", v.tier || "",
-      v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(transfer.chance ?? ""), v.flags.map(flag => flag.code).join("|"), v.why.join("; "), v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, checksText(v.checks),
-      ...v.checks.states.map(state => ({ pass: "yes", fail: "no", na: "" }[state])), v.checks.bonus ? "yes" : "", ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
+  const hd = ["samples", "locus_id", "chr", "start", "stop", "read_pairs", "genes", "where", "donor", "ev_grade", "ev_sub", "disposition", "disp_reasons", "origin_tag", "log10_e", "log10_e_cohort", "evidence", "tier", "join_recipient", "join_donor", "orientation", "n_samples", "fragments", "fit_only_here",
+    "chimeric", "hybrid", "significant", "chance", "cautions", "why", "reads_stored", "checks_passed", "checks_failed", "checks_that_apply", "fingerprint", ...activeChecks().map(c => `check_${c.key}`), "check_ltr_end", ...(sample ? ["tier_from_this_sample_alone"] : [])];
+  const rows = list.map(t => {
+    const v = t.v;
+    return [v.samples.join("|"), t.id, t.chr, t.start, t.stop, v.crossing, t.genes ?? "", v.where, CONTIG.get(v.donor)?.id ?? donorLabel(v.donor),
+      v.evGrade || "", v.evSub || "", v.disp || "", (v.dispReasons ?? []).join("|"), v.originTag || "", t.log10_e ?? "", v.log10ECohort ?? "",
+      v.tier ? tierInfo(v.tier).label : "", v.tier || "", v.point?.recipient, v.point?.donor, v.orientation, v.nsamples, v.fragments, v.sure, v.chimeric, v.hybrid, v.significant, tidyChance(t.chance ?? ""), v.flags.map(f => f.code).join("|"), v.why.join("; "), v.checks.reads ? "yes" : "no", v.checks.passed, v.checks.failed, v.checks.applicable, checksText(v.checks),
+      ...v.checks.states.map(s => ({ pass: "yes", fail: "no", na: "" }[s])), v.checks.bonus ? "yes" : "", ...(sample ? [v.own.get(sample)?.tier ?? ""] : [])].map(csvField).join(",");
   });
-  return `${header.join(",")}\n${rows.join("\n")}\n`;
+  return `${hd.join(",")}\n${rows.join("\n")}\n`;
 }
 function insertionsBed(list, name = "Wallaby") {
-  const cleanName = String(name || "Wallaby").replace(/["\r\n]+/g, " ").trim();
-  const header = `track name="${cleanName}" description="Wallaby putative insertions (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)" useScore=1`;
-  const scores = { P1: 1000, P2: 750, P3: 500, P4: 250 };
-  const dCode = { pass: "PA", sub_threshold: "ST", ambiguous: "AM", compartment: "CP", control: "CT", artifact: "AR" };
-  const rows = list.map(transfer => {
-    const v = transfer.v;
-    const dShort = donorShortLabel(v.donor, 24).replace(/[\s|]+/g, "_");
-    const gene = (v.genes[0] || "intergenic").replace(/[\s|]+/g, "_");
-    const start = Math.max(0, (transfer.start ?? 1) - 1);
-    const stop = Math.max(start + 1, transfer.stop ?? start + 1);
-    const score = V4_SCHEMA ? (v.disp === "pass" ? scores[v.evGrade] ?? 500 : Math.min(scores[v.evGrade] ?? 250, 300)) : ({ 1: 1000, 2: 750, 3: 500, 4: 250, 5: 100 }[v.tier] ?? 250);
-    const tag = V4_SCHEMA ? `${v.evGrade || "P4"}-${dCode[v.disp] ?? "XX"}` : `T${v.tier || 0}`;
-    const strand = v.orientation === "+" || v.orientation === "-" ? v.orientation : ".";
-    return [transfer.chr, start, stop, `L${transfer.id}|${dShort}|${gene}|${tag}`, score, strand].join("\t");
+  const cn = String(name || "Wallaby").replace(/["\r\n]+/g, " ").trim();
+  const hd = `track name="${cn}" description="Wallaby putative insertions (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)" useScore=1`;
+  const sc = { P1: 1000, P2: 750, P3: 500, P4: 250 }, dc = { pass: "PA", sub_threshold: "ST", ambiguous: "AM", compartment: "CP", control: "CT", artifact: "AR" };
+  const rows = list.map(t => {
+    const v = t.v, dS = donorShortLabel(v.donor, 24).replace(/[\s|]+/g, "_"), g = (v.genes[0] || "intergenic").replace(/[\s|]+/g, "_"), st = Math.max(0, (t.start ?? 1) - 1), sp = Math.max(st + 1, t.stop ?? st + 1);
+    const val = V4_SCHEMA ? (v.disp === "pass" ? sc[v.evGrade] ?? 500 : Math.min(sc[v.evGrade] ?? 250, 300)) : ({ 1: 1000, 2: 750, 3: 500, 4: 250, 5: 100 }[v.tier] ?? 250);
+    const tag = V4_SCHEMA ? `${v.evGrade || "P4"}-${dc[v.disp] ?? "XX"}` : `T${v.tier || 0}`, sd = v.orientation === "+" || v.orientation === "-" ? v.orientation : ".";
+    return [t.chr, st, sp, `L${t.id}|${dS}|${g}|${tag}`, val, sd].join("\t");
   });
-  return `${header}\n${rows.join("\n")}${rows.length ? "\n" : ""}`;
+  return `${hd}\n${rows.join("\n")}${rows.length ? "\n" : ""}`;
 }
 function download(name, text, type = "text/csv") {
   const link = h("a", { href: URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), download: name });

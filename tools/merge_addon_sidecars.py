@@ -124,10 +124,29 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
         lr = _read_json_safe(lr_fp)
         if not isinstance(lr, dict):
             continue
-        longread_calls += len(lr.get("calls") or [])
+        calls = lr.get("calls") or []
+        longread_calls += len(calls)
         by_t = lr.get("by_transfer") or {}
         if isinstance(by_t, dict):
-            merged_longread.update(by_t)
+            lr_name = lr.get("sample") or sample_name
+            # Older longread.json files filled by_transfer before MMseqs2 classification: when the calls were
+            # classified, keep only foreign (non-HUMAN_SELF|) hits and remember each one's target donor.
+            classified = any(isinstance(c, dict) and "classification" in c for c in calls)
+            tgt_by_key = {}
+            for c in calls:
+                if isinstance(c, dict) and isinstance(c.get("classification"), dict) and c.get("chr") is not None:
+                    tgt_by_key[f"{c['chr']}:{c.get('pos')}"] = str(c["classification"].get("target") or "")
+            for key, val in by_t.items():
+                entries = val if isinstance(val, list) else [val]
+                for e in entries:
+                    if not isinstance(e, dict):
+                        continue
+                    tgt = e.get("target") or tgt_by_key.get(key) or ""
+                    if classified and (not tgt or tgt.startswith("HUMAN_SELF|")):
+                        continue
+                    merged_longread.setdefault(key, []).append(
+                        {**e, "lr_sample": e.get("lr_sample") or lr_name, **({"target": tgt} if tgt else {})}
+                    )
         for loc in lr.get("standalone_loci") or []:
             extra_loci.append(loc)
             standalone_lr_loci += 1

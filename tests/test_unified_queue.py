@@ -463,6 +463,9 @@ def test_l9_2_process_longread_sidecar_mei_truth_and_cancel_preserves_reads(tmp_
     assert seen_mei == [str(mei_bed)]
     assert res["longread_by_transfer"]["chr1:1000"]["meth"]["ok"] is True
     assert len(res["longread_calls"]) == 1
+    assert isinstance(res["profile"]["longread"], list)
+    assert res["profile"]["longread"][0]["name"] == "minimap2 (ont)"
+    assert res["profile"]["longread"][0]["n_calls"] == 1
     assert not sra_kept.exists()  # deleted on normal completion
 
     addon_lr = settings.out.parent / "addons" / "SRR_LRCAN" / "longread.json"

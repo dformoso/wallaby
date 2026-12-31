@@ -11,34 +11,29 @@ function sentinelBlock(sample) {
     items.length ? h("ul.ev-bullets", items) : h("p.muted.small", "No diagnostic non-human organism k-mers detected."));
 }
 
-function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
+function cohortSummaryBlock(filter, byS = new Map()) {
   if (SAMPLES.length < 2) return null;
-  const hasMeta = SAMPLES.some(sample => sample.donor_age || sample.donor_age_years != null || sample.cell_line || sample.tissue || sample.study) || HAS_MODALITIES || HAS_SENTINEL;
+  const hasMeta = SAMPLES.some(s => s.donor_age || s.donor_age_years != null || s.cell_line || s.tissue || s.study) || HAS_MODALITIES || HAS_SENTINEL;
   if (!hasMeta) return null;
 
   const brackets = [...AGE_GROUPS.map(g => ({ key: g.key, label: g.label, total: 0, withIns: 0, ins: 0 })), { key: "unknown", label: "Unrecorded", total: 0, withIns: 0, ins: 0 }];
-  const gCounts = new Map(), gHits = new Map();
-  const studyMap = new Map();
-  for (const sample of SAMPLES) {
-    const hits = bySampleFiltered.get(sample.name)?.length ?? 0;
-    const age = SAMPLE_AGE.get(sample.name) ?? null;
+  const gCounts = new Map(), gHits = new Map(), studyMap = new Map();
+  for (const s of SAMPLES) {
+    const hits = byS.get(s.name)?.length ?? 0, age = SAMPLE_AGE.get(s.name) ?? null;
     let idx = brackets.length - 1;
-    if (age != null) {
-      const found = AGE_GROUPS.findIndex(g => age >= g.min && age < g.max);
-      if (found >= 0) idx = found;
-    }
+    if (age != null) { const f = AGE_GROUPS.findIndex(g => age >= g.min && age < g.max); if (f >= 0) idx = f; }
     brackets[idx].total++;
     if (hits) brackets[idx].withIns++;
     brackets[idx].ins += hits;
-    const gCode = SAMPLE_GROUP.get(sample.name) ?? "";
-    gCounts.set(gCode, (gCounts.get(gCode) ?? 0) + 1);
-    if (hits) gHits.set(gCode, (gHits.get(gCode) ?? 0) + 1);
-    if (sample.study) {
-      let st = studyMap.get(sample.study);
-      if (!st) { st = { study: sample.study, title: sample.study_title || "", count: 0, tissues: new Set(), ages: [] }; studyMap.set(sample.study, st); }
+    const gC = SAMPLE_GROUP.get(s.name) ?? "";
+    gCounts.set(gC, (gCounts.get(gC) ?? 0) + 1);
+    if (hits) gHits.set(gC, (gHits.get(gC) ?? 0) + 1);
+    if (s.study) {
+      let st = studyMap.get(s.study);
+      if (!st) { st = { study: s.study, title: s.study_title || "", count: 0, tissues: new Set(), ages: [] }; studyMap.set(s.study, st); }
       st.count++;
-      if (!st.title && sample.study_title) st.title = sample.study_title;
-      if (sample.tissue) st.tissues.add(sample.tissue);
+      if (!st.title && s.study_title) st.title = s.study_title;
+      if (s.tissue) st.tissues.add(s.tissue);
       if (age != null) st.ages.push(age);
     }
   }
@@ -110,9 +105,8 @@ function cohortSummaryBlock(filter, bySampleFiltered = new Map()) {
 function viewSamples(route) {
   const filter = ofPage(filterFrom(route.query)), statusQ = ["done", "running", "queued", "failed"].includes(route.query.get("status")) ? route.query.get("status") : "";
   const at = (other, st = statusQ) => address("samples", { ...askOf(ofPage(other)), ...(st ? { status: st } : {}) }), root = h("div.stack");
+  const isQ = s => sampleStatusOf(s) === "queued";
   const stages = groupedBy(SAMPLES, stageOf), done = stages.get("done")?.length ?? 0, failed = stages.get("failed")?.length ?? 0;
-  const isQ = s => { const st = stageOf(s); return st !== "done" && st !== "failed" && (st === "queued" || st === "waiting" || isWaitingStage({ stage: st, note: noteOf(s), pct: liveStages.get(s.name)?.pct })); };
-  const queuedCnt = SAMPLES.filter(isQ).length, activeCnt = SAMPLES.length - done - failed - queuedCnt;
   const { sr: srSamples, lr: lrSamples, doneSr, doneLr } = sampleArms();
   const totalTarget = Math.max(SAMPLES.length, META.cohort_target || 0);
   const state = done === SAMPLES.length ? "all processed" : [...stages].map(([stage, list]) => `${number(list.length)} ${stageWord(stage)}`).join(", ");
@@ -129,52 +123,37 @@ function viewSamples(route) {
   const hasStudy = SAMPLES.some(sample => sample.study);
   const hasOrder = SAMPLES.some(sample => sample.order != null);
   const hasWave = SAMPLES.some(sample => sample.wave);
-  const bySampleFiltered = new Map();
-  for (const transfer of select(filter)) {
-    for (const sName of transfer.v.samples) {
-      let bucket = bySampleFiltered.get(sName);
-      if (!bucket) { bucket = []; bySampleFiltered.set(sName, bucket); }
-      bucket.push(transfer);
-    }
-  }
-  const statusMatch = s => {
-    const st = stageOf(s);
-    if (!statusQ) return true;
-    if (statusQ === "done") return st === "done";
-    if (statusQ === "failed") return st === "failed";
-    if (statusQ === "queued") return isQ(s);
-    return st !== "done" && st !== "failed" && !isQ(s);
-  };
-  const donorIdsOf = sample => unique((bySampleFiltered.get(sample.name) ?? []).map(transfer => transfer.v.donor));
-  const shownSamples = SAMPLES.filter(sample => statusMatch(sample) && (!filter.age || ageMatches(SAMPLE_AGE.get(sample.name) ?? null, filter.age)) && (!filter.group || sampleGroupMatches(SAMPLE_GROUP.get(sample.name) ?? "", filter.group)) && (!filter.mod || modMatches(SAMPLE_MOD.get(sample.name) ?? "bulk", filter.mod)) && (!filter.ctx || ctxMatches(SAMPLE_CTX.get(sample.name) ?? "other", filter.ctx)));
+  const byS = new Map();
+  for (const t of select(filter)) for (const sn of t.v.samples) (byS.get(sn) ?? byS.set(sn, []).get(sn)).push(t);
+  const donorIdsOf = s => unique((byS.get(s.name) ?? []).map(t => t.v.donor));
+  const shownSamples = filterSamples(filter, statusQ), stPool = filterSamples(filter, "", "status"), stC = groupedBy(stPool, sampleStatusOf);
   const statusBar = choiceRow("Processing status", "Status", "",
-    [["", "All", SAMPLES.length], ["done", "Processed", done], ["running", "Running", activeCnt], ["queued", "Queued", queuedCnt], ...(failed ? [["failed", "Failed", failed]] : [])].map(([k, lbl, n]) =>
+    [["", "All", stPool.length], ["done", "Processed", stC.get("done")?.length ?? 0], ["running", "Running", stC.get("running")?.length ?? 0], ["queued", "Queued", stC.get("queued")?.length ?? 0], ...(failed || statusQ === "failed" ? [["failed", "Failed", stC.get("failed")?.length ?? 0]] : [])].map(([k, lbl, n]) =>
       h("a.chip", { href: at(filter, k), "aria-current": statusQ === k ? "true" : undefined }, lbl, " ", h("small", number(n)))));
-  const bars = [statusBar, sampleGroupChips(filter, at, "samples"), ageChips(filter, at, "samples"), modChips(filter, at, "samples"), ctxChips(filter, at, "samples")].filter(Boolean);
+  const bars = [statusBar, sampleGroupChips(filter, at, "samples", statusQ), ageChips(filter, at, "samples", statusQ), modChips(filter, at, "samples", statusQ), ctxChips(filter, at, "samples", statusQ)].filter(Boolean);
   root.append(h("div.filters", ...bars));
   if (hasOrder || hasWave) {
     const lr = addonsOf()?.longread, hasLr = SAMPLES.some(isLrSample);
     root.append(h("p.small.muted.order-note", hasLr ? "Unified queue order: positive controls (Wave 0) → interleaved HiFi, clonal, barrier/solid & remaining WGS waves. " : "Short-read WGS order: positive controls (Wave 0) → interleaved clonal & matched bulk WGS waves. ", lr?.roi_bams ? `${number(lr.roi_bams)} target-locus BAMs · ` : "", h("a", { href: address("run") }, "Run tab →")));
   }
-  const summary = cohortSummaryBlock(filter, bySampleFiltered);
+  const summary = cohortSummaryBlock(filter, byS);
   if (summary) root.append(summary);
-  const sampleIdx = new Map(SAMPLES.map((s, i) => [s, i]));
-  const orderOf = sample => (sample.order != null ? sample.order : (sampleIdx.get(sample) ?? 0) + 1);
+  const sIdx = new Map(SAMPLES.map((s, i) => [s, i])), ordOf = s => (s.order != null ? s.order : (sIdx.get(s) ?? 0) + 1);
   root.append(sortableTable([
-    ...(hasOrder ? [{ key: "order", label: "#", numeric: true, render: sample => number(orderOf(sample)), value: sample => orderOf(sample) }] : []),
-    ...(hasWave ? [{ key: "wave", label: "Wave", render: sample => (sample.wave ? h("small.dtag.info", sample.wave) : "–"), value: sample => String(sample.wave || "~") }] : []),
-    { key: "name", label: "Sample", render: sample => { const mt = sampleModalityTag(sample, { showBulk: true }), facts = sampleDonorFacts(sample, { showMod: false }); return [tipOn(h("a.main", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)), mt ? h("div.s-meta", mt) : null, sample.accession && sample.accession !== sample.name ? h("small", sample.accession) : null, facts ? h("small", facts) : shortStudyDesc(sample) ? h("small", { title: sample.description }, shortStudyDesc(sample)) : null]; }, value: sample => sample.name },
-    ...(HAS_SAMPLE_GROUPS ? [{ key: "group", label: "Group", render: sample => sampleGroupTag(sample) ?? "–", value: sample => SAMPLE_GROUPS.findIndex(g => g.key === SAMPLE_GROUP.get(sample.name)) }] : []),
-    ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: sample => formatAgeShort(SAMPLE_AGE.get(sample.name) ?? null), value: sample => SAMPLE_AGE.get(sample.name) ?? -1 }] : []),
-    ...(hasStudy ? [{ key: "study", label: "Study", render: sample => (sample.study ? hTip(sample.study, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : "–"), value: sample => sample.study || "" }] : []),
-    { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: sample => (sample.sequenced === undefined ? "–" : tallyLink(bySampleFiltered.get(sample.name)?.length ?? 0, { ...filter, sample: sample.name })), value: sample => bySampleFiltered.get(sample.name)?.length ?? 0 },
-    ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: sample => donorNameList(donorIdsOf(sample), 3), value: sample => donorIdsOf(sample).length }] : []),
+    ...(hasOrder ? [{ key: "order", label: "#", numeric: true, render: s => number(ordOf(s)), value: s => ordOf(s) }] : []),
+    ...(hasWave ? [{ key: "wave", label: "Wave", render: s => (s.wave ? h("small.dtag.info", s.wave) : "–"), value: s => String(s.wave || "~") }] : []),
+    { key: "name", label: "Sample", render: s => { const mt = sampleModalityTag(s, { showBulk: true }), fc = sampleDonorFacts(s, { showMod: false }); return [tipOn(h("a.main", { href: sampleHref(s.name) }, s.name), () => sampleHoverLines(s)), mt ? h("div.s-meta", mt) : null, s.accession && s.accession !== s.name ? h("small", s.accession) : null, fc ? h("small", fc) : shortStudyDesc(s) ? h("small", { title: s.description }, shortStudyDesc(s)) : null]; }, value: s => s.name },
+    ...(HAS_SAMPLE_GROUPS ? [{ key: "group", label: "Group", render: s => sampleGroupTag(s) ?? "–", value: s => SAMPLE_GROUPS.findIndex(g => g.key === SAMPLE_GROUP.get(s.name)) }] : []),
+    ...(HAS_AGES ? [{ key: "age", label: "Age", numeric: true, render: s => formatAgeShort(SAMPLE_AGE.get(s.name) ?? null), value: s => SAMPLE_AGE.get(s.name) ?? -1 }] : []),
+    ...(hasStudy ? [{ key: "study", label: "Study", render: s => (s.study ? hTip(s.study, () => [s.study, s.study_title || shortStudyDesc(s) || "BioProject accession"]) : "–"), value: s => s.study || "" }] : []),
+    { key: "found", label: "Calls", numeric: true, tip: "Matching putative insertions in this sample", render: s => (s.sequenced === undefined ? "–" : tallyLink(byS.get(s.name)?.length ?? 0, { ...filter, sample: s.name })), value: s => byS.get(s.name)?.length ?? 0 },
+    ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: s => donorNameList(donorIdsOf(s), 3), value: s => donorIdsOf(s).length }] : []),
     { key: "reach", label: rpmLabel(), numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => rpmPair(s)[0], value: s => rpmPair(s)[1] },
     ...depthCol(),
-    { key: "pairs", label: "Total pairs", numeric: true, tip: "Total sequenced read pairs", render: sample => (sample.sequenced === undefined ? "–" : number(sample.sequenced)), value: sample => sample.sequenced ?? -1 },
-    { key: "state", label: "State", render: sample => { const st = stageOf(sample); return [st === "done" ? h("small.dtag.ok", "Processed") : stageMark(st), noteOf(sample) ? h("small", noteOf(sample)) : null]; }, value: sample => STAGES.indexOf(stageOf(sample)) },
-    { key: "quality", label: "", render: sample => (sample.sequenced === undefined ? "" : h("a.see", { href: qualityHref(sample.name) }, "Quality")) },
-  ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? 1000 : 100, rowHref: sample => sampleHref(sample.name), rowClass: sample => { const st = stageOf(sample); return st === "done" ? "processed-row" : st === "failed" ? "failed" : isQ(sample) ? "queued-row" : "active-row"; }, label: "All samples" }));
+    { key: "pairs", label: "Total pairs", numeric: true, tip: "Total sequenced read pairs", render: s => (s.sequenced === undefined ? "–" : number(s.sequenced)), value: s => s.sequenced ?? -1 },
+    { key: "state", label: "State", render: s => { const st = stageOf(s); return [st === "done" ? h("small.dtag.ok", "Processed") : stageMark(st), noteOf(s) ? h("small", noteOf(s)) : null]; }, value: s => STAGES.indexOf(stageOf(s)) },
+    { key: "quality", label: "", render: s => (s.sequenced === undefined ? "" : h("a.see", { href: qualityHref(s.name) }, "Quality")) },
+  ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? 1000 : 100, rowHref: s => sampleHref(s.name), rowClass: s => { const st = stageOf(s); return st === "done" ? "processed-row" : st === "failed" ? "failed" : isQ(s) ? "queued-row" : "active-row"; }, label: "All samples" }));
   const doneSamples = SAMPLES.filter(sample => stageOf(sample) === "done");
   if (doneSamples.length > 1 && TRANSFERS.length) {
     root.append(sharedBlock(filter));
@@ -195,10 +174,10 @@ function sharedBlock(filter) {
   const best = [...rows].sort((a, b) => b.v.nsamples - a.v.nsamples || (a.v.tier || 9) - (b.v.tier || 9) || b.v.fragments - a.v.fragments || a.id - b.id);
   box.append(h("p", tally(shared, found => plural(found, "insertion")), " in 2+ samples · ", tipQ("why shared?", "Shared sites may be real recurrent integrations or stretches where reads misalign in every sample.")),
     sortableTable([
-      { key: "place", label: "Place", render: transfer => tipOn(h("a.main", { href: insertionHref(transfer) }, transfer.v.locusText), () => chrHoverLines(transfer.chr)), value: transfer => transfer.v.position },
-      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: transfer => transfer.v.genes[0] ?? "~" }] : []), ...(MULTI ? [{ key: "donor", label: "Donor", render: transfer => tipOn(h("span", donorShortLabel(transfer.v.donor)), () => donorHoverLines(transfer.v.donor)), value: transfer => donorLabel(transfer.v.donor) }] : []),
-      { key: "evidence", label: "Evidence", render: transfer => (V4_SCHEMA ? evidenceV4(transfer.v) : evidence(transfer.v.tier)), value: transfer => (V4_SCHEMA ? (DISP_ORDER.indexOf(transfer.v.disp) * 10 + (EV_RANK[transfer.v.evGrade] || 9)) * 1e7 - transfer.v.fragments : (transfer.v.tier || 9) * 1e7 - transfer.v.fragments) },
-      { key: "samples", label: "Samples", numeric: true, render: transfer => number(transfer.v.nsamples), value: transfer => transfer.v.nsamples },
+      { key: "place", label: "Place", render: t => tipOn(h("a.main", { href: insertionHref(t) }, t.v.locusText), () => chrHoverLines(t.chr)), value: t => t.v.position },
+      ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: t => t.v.genes[0] ?? "~" }] : []), ...(MULTI ? [{ key: "donor", label: "Donor", render: t => tipOn(h("span", donorShortLabel(t.v.donor)), () => donorHoverLines(t.v.donor)), value: t => donorLabel(t.v.donor) }] : []),
+      { key: "evidence", label: "Evidence", render: t => (V4_SCHEMA ? evidenceV4(t.v) : evidence(t.v.tier)), value: t => (V4_SCHEMA ? (DISP_ORDER.indexOf(t.v.disp) * 10 + (EV_RANK[t.v.evGrade] || 9)) * 1e7 - t.v.fragments : (t.v.tier || 9) * 1e7 - t.v.fragments) },
+      { key: "samples", label: "Samples", numeric: true, render: t => number(t.v.nsamples), value: t => t.v.nsamples },
     ], best, { id: "shared", limit: 10, rowHref: insertionHref, label: "Insertions that samples share, most samples first" }));
   return box;
 }

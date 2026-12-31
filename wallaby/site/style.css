@@ -437,6 +437,7 @@ button.ev-chip { cursor: pointer; }
 .rgraph:focus-visible { box-shadow: 0 0 0 4px var(--bg), 0 0 0 6px var(--link); }
 .rgraph > svg { position: relative; z-index: 2; display: block; overflow: visible; }
 .rgraph > svg.lr-rows { background: var(--bg); }
+.rgraph > svg.lr-rows.lr-aligned { background: transparent; }
 .ground { position: absolute; inset-block: 0; }
 .ground.human { background: var(--human-ground); } .ground.donor { background: var(--donor-ground); }
 .joinline { position: absolute; z-index: 1; inset-block: 22px 0; width: 0; margin-left: -1px; border-left: 2px dashed var(--ink-3); }
@@ -617,7 +618,8 @@ td .dtag { white-space: nowrap; }
 .d-tags { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 4px; vertical-align: middle; }
 .d-tags .dtag { margin-top: 0; }
 .legend .k.cpg { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-.lr-cpg { stroke: var(--bg); stroke-width: 0.6; }
+.lr-cpg { stroke: var(--bg); stroke-width: 0.6; cursor: pointer; }
+.lr-edge { stroke: var(--ink-3); stroke-width: 1.5; }
 .stag { display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--t2) 14%, transparent); color: light-dark(var(--t1), var(--t3)); font-size: 11px; font-weight: 600; line-height: 1.4; }
 .s-top { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 5px; white-space: nowrap; }
 .s-dx, .s-more { font-size: 12px; color: var(--ink-3); }

@@ -146,62 +146,61 @@ function shareText(fraction) {
   if ((Number(text) >= 100 * SPLIT_SHARE) !== (fraction >= SPLIT_SHARE)) text = fixed(100 * fraction, 2);
   return `${text}%`;
 }
-function checklistOf(transfer, v, words = false) {
-  const point = v.point, resolved = Boolean(point && point.donor != null && (point.split ?? 0) > 0), both = Boolean(transfer.both_flanks), contig = CONTIG.get(v.donor);
-  const stored = v.loci.some(locus => locus.has_reads ?? locus.detail?.length), seen = stored ? pairEvidence(v.loci) : null;
+function checklistOf(t, v, words = false) {
+  const pt = v.point, res = Boolean(pt && pt.donor != null && (pt.split ?? 0) > 0), both = Boolean(t.both_flanks), cg = CONTIG.get(v.donor);
+  const lr = isLrOnly(t, v) ? lrMeta(t, v) : null, stored = v.loci.some(l => l.has_reads ?? l.detail?.length), seen = !lr && stored ? pairEvidence(v.loci) : null;
   const states = [], rows = [], cautions = [];
-  const put = (key, state, value) => { states.push(state); if (words) rows.push({ ...CHECKS.find(each => each.key === key), state, value: value() }); };
-  const caution = (code, numbers = {}) => cautions.push(words ? { code, text: CHECK_CAUTIONS[code].replace(/\{(\w)\}/g, (_, name) => number(numbers[name])) } : { code });
-  const said = code => (v.transfer.flags ?? []).find(flag => flag.code === code)?.text ?? ""; // what the engine's own caution says, in its words
-  if (v.held) cautions.push(words ? { code: "held", text: heldText(v) } : { code: "held" }); // first, so that it is the first thing said of the call
-  // 1. the join read through, by enough fragments
-  const rEnds = resolved ? resolvedEndsOf(v.joins, point) : { left: null, right: null, count: 0 };
-  const ends = rEnds.count === 2 ? rEnds : { left: point, right: null };
-  const resolvedEnds = [ends.left, ends.right].filter(end => end && end.donor != null && (end.split ?? 0) > 0);
-  put("joined", resolvedEnds.length && resolvedEnds.every(end => end.split >= SPLIT_MIN) ? "pass" : "fail", () => (resolved ? (resolvedEnds.length > 1 ? `L ${number(ends.left.split)}, R ${number(ends.right.split)} split fragments` : plural(point.split, "split fragment")) : "no split read at the best join"));
-  // 2. read reach on both genomes (worse of page numbers vs engine short_overhang)
-  const reach = resolved ? point.reach : null, shortest = reach ? Math.min(...reach) : null, shortByNumbers = Boolean(reach) && shortest < REACH_MIN, shortByEngine = resolved && v.engineCodes.includes("short_overhang");
-  put("reach", shortByNumbers || shortByEngine ? "fail" : !resolved || !reach ? "na" : "pass", () => {
-    const numbers = reach ? `${number(reach[0])} and ${number(reach[1])} bases` : resolved ? "not known: these results do not keep it" : "";
-    if (!shortByEngine) return numbers;
-    return `${numbers} · ${shortByNumbers ? "page (<35 bp) & engine failed" : reach ? "page passed, engine failed" : "engine failed"}: ${said("short_overhang")}`;
-  });
-  if (reach && !shortByEngine) { // when the engine omits short_overhang, apply the page's overhang check
-    if (reach[1] < REACH_MIN) caution("short_donor_overhang", { n: reach[1] });
-    if (reach[0] < REACH_MIN) caution("short_host_overhang", { n: reach[0] });
+  const put = (k, st, val) => { states.push(st); if (words) rows.push({ ...CHECKS.find(e => e.key === k), state: st, value: val() }); };
+  const caution = (c, ns = {}) => cautions.push(words ? { code: c, text: CHECK_CAUTIONS[c].replace(/\{(\w)\}/g, (_, n) => number(ns[n])) } : { code: c });
+  const said = c => (v.transfer.flags ?? []).find(f => f.code === c)?.text ?? "";
+  if (v.held) cautions.push(words ? { code: "held", text: heldText(v) } : { code: "held" });
+  const rE = res ? resolvedEndsOf(v.joins, pt) : { left: null, right: null, count: 0 }, ends = rE.count === 2 ? rE : { left: pt, right: null };
+  if (lr) {
+    const n = lr.n_span ?? v.fragments ?? 0, mf = lr.min_flank ?? 0, mq = lr.min_mapq ?? 0, obs = t.te_fingerprint?.observed_tsd_bp ?? observedTsdBp(t), sm = () => "Single-molecule span";
+    put("joined", n >= SPLIT_MIN ? "pass" : "fail", () => plural(n, "spanning long read"));
+    put("reach", mf >= 500 && mq >= 30 ? "pass" : "fail", () => (lr.min_flank != null ? `${number(mf)} bp · MAPQ ${number(mq)}` : "flank <500 bp or MAPQ <30"));
+    for (const k of ["share", "pairs", "homology"]) put(k, "na", sm);
+    put("gap", obs == null ? "na" : Math.abs(obs) <= 30 ? "pass" : "fail", () => (obs == null ? "1 end" : plural(Math.abs(obs), "base")));
+    if (obs != null && Math.abs(obs) > 30) caution("wide_gap", { n: Math.abs(obs) });
+  } else {
+    const resE = [ends.left, ends.right].filter(e => e && e.donor != null && (e.split ?? 0) > 0);
+    put("joined", resE.length && resE.every(e => e.split >= SPLIT_MIN) ? "pass" : "fail", () => (res ? (resE.length > 1 ? `L ${number(ends.left.split)}, R ${number(ends.right.split)} split fragments` : plural(pt.split, "split fragment")) : "no split read at the best join"));
+    const reach = res ? pt.reach : null, sh = reach ? Math.min(...reach) : null, sN = Boolean(reach) && sh < REACH_MIN, sE = res && v.engineCodes.includes("short_overhang");
+    put("reach", sN || sE ? "fail" : !res || !reach ? "na" : "pass", () => {
+      const ns = reach ? `${number(reach[0])} and ${number(reach[1])} bases` : res ? "not known: these results do not keep it" : "";
+      return !sE ? ns : `${ns} · ${sN ? "page (<35 bp) & engine failed" : reach ? "page passed, engine failed" : "engine failed"}: ${said("short_overhang")}`;
+    });
+    if (reach && !sE) {
+      if (reach[1] < REACH_MIN) caution("short_donor_overhang", { n: reach[1] });
+      if (reach[0] < REACH_MIN) caution("short_host_overhang", { n: reach[0] });
+    }
+    const fr = v.fragments ? v.chimeric / v.fragments : 0;
+    put("share", !v.fragments ? "na" : fr >= SPLIT_SHARE ? "pass" : "fail", () => (v.fragments ? `${number(v.chimeric)} of ${number(v.fragments)} fragments (${shareText(fr)})` : "not known: these results do not count the fragments"));
+    if (v.fragments && fr < SPLIT_SHARE && v.chimeric > 0) caution("few_split_reads");
+    const dist = Math.max(v.hybrid, seen?.distinct ?? 0);
+    let pOk = dist >= PAIRS_MIN, pNote = () => plural(dist, "distinct pair");
+    if (!res) {
+      pOk = Boolean(seen) && seen.distinct >= PAIRS_ONLY_MIN && seen.places >= PAIRS_ONLY_MIN && seen.covered >= PAIRS_ONLY_BASES;
+      pNote = () => (seen ? `${number(seen.distinct)} distinct ${seen.distinct === 1 ? "pair" : "pairs"} of the ${number(seen.stored)} stored fit${seen.distinct === 1 ? "s" : ""} only here, in ${plural(seen.places, "place")}, on ${plural(seen.covered, "base")} of the donor`
+        : `${plural(v.hybrid, "pair")}; their reads are not in the results, so this cannot be checked`);
+      if (seen && !pOk && seen.covered < PAIRS_ONLY_BASES) caution("pairs_one_stretch", { n: seen.covered, m: seen.places });
+    }
+    const fM = v.engineCodes.includes("short_mates"), unk = !res && !seen;
+    put("pairs", fM ? "fail" : unk ? "na" : pOk ? "pass" : "fail", () => {
+      if (!fM) return pNote();
+      const cnt = v.counted != null ? `${v.counted ? number(v.counted) : "0"} of ${number(v.hybrid)} pairs counted (need ≥30 bp human mate)` : said("short_mates");
+      return `${pNote()} · ${unk ? "engine failed" : pOk ? "page passed, engine failed" : "page & engine failed"}: ${cnt}`;
+    });
+    const hom = res && pt.microhomology != null && pt.microhomology >= 0 ? pt.microhomology : null;
+    put("homology", !res || hom == null ? "na" : hom <= HOMOLOGY_MAX ? "pass" : "fail", () => (hom == null ? "" : plural(hom, "base")));
+    if (hom != null && hom > HOMOLOGY_MAX) caution("long_homology", { n: hom });
+    const gap = (both || rE.count === 2) && ends.left && ends.right ? Math.abs(ends.right.recipient - ends.left.recipient) : null;
+    put("gap", gap == null ? "na" : gap <= GAP_MAX ? "pass" : "fail", () => (gap == null ? "only one end was found" : plural(gap, "base")));
+    if (gap != null && gap > GAP_MAX) caution("wide_gap", { n: gap });
   }
-  // 3. split reads among the fragments
-  const fraction = v.fragments ? v.chimeric / v.fragments : 0;
-  put("share", !v.fragments ? "na" : fraction >= SPLIT_SHARE ? "pass" : "fail", () => (v.fragments ? `${number(v.chimeric)} of ${number(v.fragments)} fragments (${shareText(fraction)})` : "not known: these results do not count the fragments"));
-  if (v.fragments && fraction < SPLIT_SHARE && v.chimeric > 0) caution("few_split_reads");
-  // 3b. the pairs, counted once each; with no join read through, they must lie on more of the donor than one repeated stretch
-  const distinct = Math.max(v.hybrid, seen?.distinct ?? 0); // the engine counts each fragment once; the stored reads may add what it did not count as a pair across the join
-  let pairsOk = distinct >= PAIRS_MIN, pairsNote = () => plural(distinct, "distinct pair");
-  if (!resolved) { // without a join, only the pairs themselves can be judged, and for that their reads have to be kept
-    pairsOk = Boolean(seen) && seen.distinct >= PAIRS_ONLY_MIN && seen.places >= PAIRS_ONLY_MIN && seen.covered >= PAIRS_ONLY_BASES;
-    pairsNote = () => (seen ? `${number(seen.distinct)} distinct ${seen.distinct === 1 ? "pair" : "pairs"} of the ${number(seen.stored)} stored fit${seen.distinct === 1 ? "s" : ""} only here, in ${plural(seen.places, "place")}, on ${plural(seen.covered, "base")} of the donor`
-      : `${plural(v.hybrid, "pair")}; their reads are not in the results, so this cannot be checked`);
-    if (seen && !pairsOk && seen.covered < PAIRS_ONLY_BASES) caution("pairs_one_stretch", { n: seen.covered, m: seen.places });
-  }
-  // the engine's own check (short_mates: the pairs that can be shown to count are too few) counts too: the worse verdict wins
-  const fewMates = v.engineCodes.includes("short_mates"), unknown = !resolved && !seen;
-  put("pairs", fewMates ? "fail" : unknown ? "na" : pairsOk ? "pass" : "fail", () => {
-    if (!fewMates) return pairsNote();
-    const counts = v.counted != null ? `${v.counted ? number(v.counted) : "0"} of ${number(v.hybrid)} pairs counted (need ≥30 bp human mate)` : said("short_mates");
-    return `${pairsNote()} · ${unknown ? "engine failed" : pairsOk ? "page passed, engine failed" : "page & engine failed"}: ${counts}`;
-  });
-  // 4. the bases that both genomes share at the join, and the gap between the two ends
-  const homology = resolved && point.microhomology != null && point.microhomology >= 0 ? point.microhomology : null;
-  put("homology", !resolved || homology == null ? "na" : homology <= HOMOLOGY_MAX ? "pass" : "fail", () => (homology == null ? "" : plural(homology, "base")));
-  if (homology != null && homology > HOMOLOGY_MAX) caution("long_homology", { n: homology });
-  const gap = (both || rEnds.count === 2) && ends.left && ends.right ? Math.abs(ends.right.recipient - ends.left.recipient) : null;
-  put("gap", gap == null ? "na" : gap <= GAP_MAX ? "pass" : "fail", () => (gap == null ? "only one end was found" : plural(gap, "base")));
-  if (gap != null && gap > GAP_MAX) caution("wide_gap", { n: gap });
-  // 5. chance
-  put("chance", v.significant ? "pass" : "fail", () => (transfer.chance ? tidyChance(transfer.chance) : v.significant ? "" : "within what chance gives"));
-  // 6. places and donors that are known to mislead, and a repeat's way of showing in many samples at the same place
+  put("chance", v.significant ? "pass" : "fail", () => (t.chance ? tidyChance(t.chance) : v.significant ? "" : "within what chance gives"));
   const why = [], ec = v.engineCodes;
-  if (MITOCHONDRIAL.test(transfer.chr) || ec.includes("mitochondrial")) { why.push("on the mitochondrial genome"); if (!ec.includes("mitochondrial")) caution("mitochondrial"); }
+  if (MITOCHONDRIAL.test(t.chr) || ec.includes("mitochondrial")) { why.push("on the mitochondrial genome"); if (!ec.includes("mitochondrial")) caution("mitochondrial"); }
   for (const [k, msg] of [
     ["unplaced_contig", "on an unplaced, alternate, or decoy scaffold"],
     ["masked_patch", "reads span only a short host segment enclosed by donor matches (masked donor patch)"],
@@ -211,22 +210,22 @@ function checklistOf(transfer, v, words = false) {
     ["organism_background", "bulk DNA from the donor organism was detected in the sample"],
     ["low_uniqueness", "most reads fit other places too"],
   ]) if (ec.includes(k)) why.push(msg);
-  if (contig?.kind === "vector" || ec.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
-  if (contig?.kind === "control" || contig?.kind === "negative_control" || ec.includes("negative_control")) why.push("matches a negative-control element (expected absent in human DNA)");
-  if (ec.includes("numt_paralog") || transfer.numt_paralog) why.push("matches a human nuclear mitochondrial pseudogene (NUMT)");
-  if (contig?.kind === "transposon" && String(contig.info?.["Tool in human cells"]).toLowerCase() !== "true") { why.push(`an element of ${contig.info?.Organism ?? "another species"}`); caution("other_species"); }
+  if (cg?.kind === "vector" || ec.includes("lab_vector")) why.push("matches a lab vector or plasmid-backbone decoy");
+  if (cg?.kind === "control" || cg?.kind === "negative_control" || ec.includes("negative_control")) why.push("matches a negative-control element (expected absent in human DNA)");
+  if (ec.includes("numt_paralog") || t.numt_paralog) why.push("matches a human nuclear mitochondrial pseudogene (NUMT)");
+  if (cg?.kind === "transposon" && String(cg.info?.["Tool in human cells"]).toLowerCase() !== "true") { why.push(`an element of ${cg.info?.Organism ?? "another species"}`); caution("other_species"); }
   put("clean", why.length ? "fail" : "pass", () => why.join("; "));
-  if (!resolved && v.nsamples >= REPEAT_SAMPLES) caution("recurs_like_repeat", { n: v.nsamples });
-  // 7. engine donor presence check (judged on all V4 calls; legacy: tiers 1-2 or held calls; ENGINE_ONLY)
+  if (!res && !lr && v.nsamples >= REPEAT_SAMPLES) caution("recurs_like_repeat", { n: v.nsamples });
   if (PROVEN_BY_ENGINE) {
-    const absent = v.engineCodes.includes("donor_absent"), judged = V4_SCHEMA || (v.tier >= 1 && v.tier <= 2) || v.held > 0;
-    put("donor", absent ? "fail" : judged ? "pass" : "na", () => (absent ? said("donor_absent") : judged ? `Donor DNA present in all showing samples (≥${V4_SCHEMA ? 6 : 3} frags judged)` : "Not judged by engine (only Tier 1–2 and held-back calls)"));
+    if (lr) put("donor", "na", () => "Single-molecule span");
+    else {
+      const ab = ec.includes("donor_absent"), j = V4_SCHEMA || (v.tier >= 1 && v.tier <= 2) || v.held > 0;
+      put("donor", ab ? "fail" : j ? "pass" : "na", () => (ab ? said("donor_absent") : j ? `Donor DNA present in all showing samples (≥${V4_SCHEMA ? 6 : 3} frags judged)` : "Not judged by engine (only Tier 1–2 and held-back calls)"));
+    }
   }
-  // the bonus: a retrovirus joins at the end of its LTR
-  const bonus = resolved && ltrEnds(contig).some(end => Math.abs(point.donor - end) <= 5);
-  const count = state => states.filter(each => each === state).length;
-  const light = { states, passed: count("pass"), failed: count("fail"), applicable: states.length - count("na"), bonus, resolved, reads: stored, codes: cautions.length ? cautions.map(flag => flag.code) : NONE,
-    fingerprint: states.map(state => ({ pass: "+", fail: "-", na: "." }[state])).join("") + (bonus ? "*" : "") };
+  const bonus = res && ltrEnds(cg).some(e => Math.abs(pt.donor - e) <= 5), cnt = st => states.filter(e => e === st).length;
+  const light = { states, passed: cnt("pass"), failed: cnt("fail"), applicable: states.length - cnt("na"), bonus, resolved: res, reads: stored, codes: cautions.length ? cautions.map(f => f.code) : NONE,
+    fingerprint: states.map(s => ({ pass: "+", fail: "-", na: "." }[s])).join("") + (bonus ? "*" : "") };
   return words ? { ...light, rows, cautions, pairs: seen } : light;
 }
 
@@ -240,12 +239,23 @@ const evOut = (f = [], a = [], note = "") => {
   const against = a.filter(Boolean).map(x => (Array.isArray(x) ? { text: x[0], block: true } : { text: x, block: false }));
   return { forText: f.filter(Boolean).join("; "), againstText: against.map(x => x.text).join("; "), note, block: against.some(x => x.block), against };
 };
+const lr5mC = lr => (lr.cgi_masked ? "5mC CGI-masked" : lr.ok === true ? "5mC ✓" : lr.ok === false ? "5mC discordant" : "5mC insufficient CpG");
 const EVIDENCE_FACTORS = [
   {
     id: "junction", label: "Junction proof",
     codes: ["unresolved", "single_fragment", "short_overhang", "short_donor_overhang", "short_host_overhang", "few_split_reads", "long_homology", "long_homology_cap", "contig_unverified", "clipped_unverified", "weak_unverified"],
     eval(t, v, c) {
-      const a = [], f = [], p = v.point, { has: H } = c;
+      const a = [], f = [], p = v.point, { has: H, lrOnly, lr } = c;
+      if (lrOnly) {
+        const n = lr.n_span ?? v.fragments ?? 0, mf = lr.min_flank, mq = lr.min_mapq;
+        if (n >= 2) f.push(`Long-read span: ${number(n)} read(s)${lr.n_duplex ? ` (${number(lr.n_duplex)} duplex)` : ""}`);
+        else if (n === 1 && (v.evGrade === "P2" || v.tier === 2)) f.push("1-mol HiFi/duplex read");
+        else a.push("Only 1 spanning long read");
+        if (mf != null && mf < 500) a.push(B(`Flank <500 bp (${number(mf)} bp)`));
+        if (mq != null && mq < 30) a.push(B(`MAPQ <30 (${number(mq)})`));
+        if (mf >= 500 && mq >= 30) f.push(`Flanks ≥${number(mf)} bp · MAPQ ≥${number(mq)}`);
+        return evOut(f, a);
+      }
       if (!c.res || H("unresolved")) a.push(B(`No split read crosses the join (position known only within ${number(Math.max(1, (t.stop ?? 0) - (t.start ?? 0) + 1))} bp)`));
       if (H("contig_unverified")) a.push(B("Assembled contig lacks full support (≥5 frags, 2 flanks, ≥0.90 consensus, sequence hit)"));
       if (H("long_homology_cap")) a.push(B(V4_SCHEMA ? "Shared microhomology >20 bp blocks Pass (Artifact)" : "Shared microhomology >20 bp blocks call (Tier 5)"));
@@ -272,6 +282,16 @@ const EVIDENCE_FACTORS = [
     id: "pairs", label: "Spanning pairs",
     codes: ["short_mates", "pairs_one_stretch", "clipped_mates", "duplicates", "chimera_dup"],
     eval(_, v, c) {
+      if (c.lrOnly) {
+        const f = [], a = [], m = c.lr, n = m.n_span ?? v.fragments ?? 0;
+        const ch = m.platform === "hifi" ? "HiFi" : m.n_duplex ? `${number(m.n_duplex)} duplex${m.n_simplex_q20 ? `+${number(m.n_simplex_q20)} Q20+` : ""}` : m.n_simplex_q20 ? `${number(m.n_simplex_q20)} ONT Q20+` : "";
+        const dp = m.local_depth != null ? `, ${number(m.local_depth)}× depth${n ? ` (${fixed(n / Math.max(1, m.local_depth) * 100, 0)}% VAF)` : ""}` : "";
+        const sp = [ch, m.min_flank != null ? `≥${number(m.min_flank)} bp` : "", m.min_mapq != null ? `MAPQ ≥${number(m.min_mapq)}` : ""].filter(Boolean).join(", ");
+        if (n >= 2 || (n === 1 && (v.evGrade === "P2" || v.tier === 2))) f.push(`${plural(n, "spanning long read")}${sp ? ` (${sp})` : ""}${dp} · ${lr5mC(m)}`);
+        else a.push(`Only ${plural(n, "spanning long read")}${sp ? ` (${sp})` : ""}`);
+        if (m.ok === false && !m.cgi_masked) a.push("5mC discordant");
+        return { ...evOut(f, a), label: "Single-molecule span" };
+      }
       const a = [], f = [], s = c.seen, st = c.state("pairs"), { has: H } = c;
       if (H("clipped_mates") || (!c.res && c.dClip)) a.push(B(c.dClip ? `${number(s.dClip)} of ${number(s.hParts)} human matches are clipped on both ends (embedded short hits, not full human mates)` : "Most human-side matches of unresolved pairs are clipped on both ends"));
       if (H("short_mates")) a.push(B(`${v.counted != null ? `Only ${number(v.counted)} of ${number(v.hybrid)}` : "Too few"} hybrid pairs meet the ≥30 bp mate floor`));
@@ -321,7 +341,7 @@ const EVIDENCE_FACTORS = [
     codes: ["donor_absent", "lab_vector", "lab_tool_risk", "negative_control", "short_n_donor", "other_species", "shared_donor_end", "organism_background", "flora_chimera_risk"],
     eval(t, _, c) {
       const a = [], f = [], k = c.contig?.kind, { has: H } = c;
-      if (H("donor_absent")) {
+      if (!c.lrOnly && H("donor_absent")) {
         const dt = (t.flags ?? []).find(fl => fl.code === "donor_absent")?.text ?? "";
         const ex = /\(for example [^)]+\)/.exec(dt);
         a.push(B(ex ? `Sample lacks enough donor reads ${ex[0]}` : (dt ? dt.split(/\.\s/)[0] : "Sample lacks enough donor reads")));
@@ -382,6 +402,11 @@ const EVIDENCE_FACTORS = [
       return evOut(f, a, note);
     },
   },
+  { id: "longread", label: "Long-read confirmation", codes: [], eval(_, v, c) {
+    if (!c.dual) return null;
+    const m = c.lr, pr = m.lr_sample && !v.samples.includes(m.lr_sample) ? ` · paired ${m.lr_sample}` : "";
+    return evOut([`${m.platform ? m.platform.toUpperCase() : "LR"}: ${plural(m.n_span ?? 0, "spanning read")}${m.min_flank != null ? ` (≥${number(m.min_flank)} bp)` : ""}${pr} · ${lr5mC(m)}`], m.ok === false && !m.cgi_masked ? ["5mC discordant"] : []);
+  } },
 ];
 const FACTOR_CODES = new Set(EVIDENCE_FACTORS.flatMap(f => f.codes));
 
@@ -391,11 +416,12 @@ function evidenceBalance(transfer) {
   const res = v.checks.resolved, rEnds = res ? resolvedEndsOf(v.joins, v.point) : { left: null, right: null, count: 0 };
   const twoEnds = rEnds.count === 2, gap = twoEnds ? Math.abs(rEnds.right.recipient - rEnds.left.recipient) : null;
   const seen = detail.pairs, dClip = Boolean(!res && seen && seen.hParts >= 3 && seen.dClip >= 0.5 * seen.hParts);
-  const ctx = { has: code => codes.has(code), state: key => stateMap.get(key) ?? "na", res, twoEnds, rEnds, gap, seen, dClip, contig: CONTIG.get(v.donor), studies: studyCountOf(transfer) };
+  const lrOnly = isLrOnly(transfer, v), dual = isDual(transfer, v), lr = lrOnly || dual ? lrMeta(transfer, v) : null;
+  const ctx = { has: code => codes.has(code), state: key => stateMap.get(key) ?? "na", res, twoEnds, rEnds, gap, seen, dClip, lrOnly, dual, lr, contig: CONTIG.get(v.donor), studies: studyCountOf(transfer) };
   const rows = [];
   for (const fac of EVIDENCE_FACTORS) {
     const out = fac.eval(transfer, v, ctx);
-    if (out) rows.push({ id: fac.id, label: fac.label, ...out });
+    if (out) rows.push({ id: fac.id, label: out.label ?? fac.label, ...out });
   }
   const extras = v.flags.filter(flag => flag.code !== "held" && !FACTOR_CODES.has(flag.code));
   if (extras.length) rows.push({ id: "other", label: "Other cautions", ...evOut([], extras.map(f => f.text)) });
