@@ -50,6 +50,8 @@ const stageInfo = st => STAGE_DEF[st] ?? [st || "", st || "", null, "var(--edge)
 const stagePri = st => stageInfo(st)[4];
 const stageColor = st => stageInfo(st)[3];
 const stagePill = (st, pct, hasPct) => { const [w, p] = stageInfo(st); return st === "reading" || hasPct ? `${p} ${Math.round(pct)}%` : w; };
+const isWaitingStage = e => Boolean(e && (e.stage === "waiting" || e.stage === "queued" || (typeof isQueuedDownload === "function" && isQueuedDownload(e)) || (!finite(e.pct) && /^waiting\b/i.test(String(e.note ?? "").trim()))));
+const liveStageLine = (st, pct, hasPct, note) => `${upper(stageInfo(st)[0])}${hasPct ? ` ${Math.round(pct)}%` : ""}${note ? ` (${note})` : ""}`;
 const KIND_ROWS = {
   foreign_euk_te: ["Foreign eukaryotic TEs", "foreign eukaryotic TE", "Non-mammalian eukaryotic transposons (Dfam 4.0 curated)"],
   bacterial_mge: ["Bacterial MGEs", "bacterial MGE", "Bacterial insertion sequences, transposons & ICEs"],

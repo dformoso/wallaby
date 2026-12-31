@@ -860,9 +860,8 @@ class Run:
         if not archive_dir or archive.already_archived(archive_dir, name):
             return []
         try:
-            self.stage(name, "human_align")
+            self.stage(name, "waiting", note="waiting for human-align slot")
             await recipient.ready
-            self.stage(name, "human_align", note="waiting for slot")
             async with self.archive_sem:
                 mm2_index = await archive.ensure_mm2_index(recipient.prefix, self.budget, self._mm2_lock)
                 src_bytes = self.sra.get(sample.accession) or int(sample.bytes or 0)
@@ -1169,7 +1168,9 @@ class Run:
                 ena_lr_fallback = False
                 while True:
                     try:
+                        self.stage(name, "waiting", note="waiting for long-read slot")
                         async with self.archive_sem, self.budget.reserve("longread", name, least=lr_least, most=lr_most, memory_gb=lr_mem) as threads:
+                            self.stage(name, "longread", note=f"checking {sample.modality} index")
                             async with self._mm2_lock:
                                 await asyncio.to_thread(longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
                             self.stage(name, "longread", note=f"minimap2 ({sample.modality})")

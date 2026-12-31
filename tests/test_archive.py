@@ -725,11 +725,15 @@ def test_compact_mem_stays_active_at_43gb_with_disk_feed(tmp_path: Path, monkeyp
     monkeypatch.setattr(archive, "run_chain", fake_run_chain)
     monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
 
+    stages = []
     asyncio.run(archive.archive_sample(
         "S43", fetch.Streamed(sra_f), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
         tmp_path / "arch_43", work_root, scan_d, None,
         Fake43Budget(), SimpleNamespace(threads=32), trim=True, floor_gb=0.0, auto_trim=(0, 0),
+        on_stage=lambda st, p, n: stages.append((st, p, n)),
     ))
+    assert ("human_align", 0.0, "reading SRA index") in stages
+    assert ("human_align", 0.5, "decoding first of 1 slices") in stages
     mm2_cmd = seen["commands"][1]
     assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 28
     assert mm2_cmd[mm2_cmd.index("-K") + 1] == "150M"

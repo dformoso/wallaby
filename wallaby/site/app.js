@@ -279,7 +279,7 @@ function paintStatus(status) {
   let total = 0, done = 0, failed = 0, different = false, pctMoved = false;
   const workingEntries = [], failedEntries = [], effCounts = new Map(), nextStages = new Map();
   for (const pair of entries) {
-    const [name, each] = pair, st = each.stage, qd = isQueuedDownload(each), eff = qd ? "waiting" : st;
+    const [name, each] = pair, st = each.stage, qd = isWaitingStage(each), eff = qd ? "waiting" : st;
     const prev = liveStages.get(name), pct = pctOf(each);
     if (prev?.stage !== st) different = true;
     if (prev?.pct !== pct) pctMoved = true;
@@ -357,7 +357,7 @@ function paintStatus(status) {
     const label = stagePill(each.stage, pct, hasPct);
     const ind = !hasPct && each.stage !== "reading";
     const fillPct = hasPct ? pct : (each.stage === "reading" ? 0 : 100);
-    const stLine = `${upper(stageWord(each.stage))}${hasPct ? ` ${Math.round(pct)}%` : ""}${each.note ? ` (${each.note})` : ""}`;
+    const stLine = liveStageLine(each.stage, pct, hasPct, each.note);
     items.push({ key: `w:${name}`, stage: each.stage, col: stageColor(each.stage), ind, fillPct, href: sampleHref(name), label, tip: liveJobTipLines(name, stLine).join("\n") });
   }
   bar.hidden = items.length === 0;

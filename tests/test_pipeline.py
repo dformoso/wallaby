@@ -236,7 +236,7 @@ def test_u9_progress_pct_and_maybe_archive_on_progress(tmp_path, monkeypatch):
         return await r.maybe_archive(sample, (tmp_path / "1.fq", tmp_path / "2.fq"), recip, tmp_path / "scr", None, 1.0)
 
     prof = asyncio.run(_run())
-    assert ("S_ARCH", "human_align", {"note": "waiting for slot"}) in stages_seen
+    assert ("S_ARCH", "waiting", {"note": "waiting for human-align slot"}) in stages_seen
     assert ("S_ARCH", "human_align", {"note": "32 of 50 slices aligned to hg38", "pct": 64.0}) in stages_seen
     assert ("S_ARCH", "saving", {"note": "writing CRAM & depth to archive", "pct": 90.0}) in stages_seen
     assert ("S_ARCH", "human-align", 64.0) in job_pcts

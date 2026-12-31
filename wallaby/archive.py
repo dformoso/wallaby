@@ -1492,9 +1492,11 @@ async def archive_sample(
             mm2_k = "150M" if compact_mem else "250M"
             sort_mem = "256M"
             if isinstance(raw_source, fetch.Streamed):
+                emit(0.0, "reading SRA index", stage="human_align")
                 feed_dir = (tmp / "feed") if compact_mem else stream.slices_folder(work_dir)
                 feed_dir.mkdir(parents=True, exist_ok=True)
                 archive_feed = await stream.Feed.open(raw_source.sra, feed_dir)
+                emit(0.5, f"decoding first of {len(archive_feed.ranges)} slices", stage="human_align")
                 max_dec = 6
                 first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
                 if trim:
@@ -1526,6 +1528,7 @@ async def archive_sample(
                     "--json", "/dev/null", "--html", "/dev/null", *extra, *trim_front_args, *kept_trim,
                 ]
             else:
+                emit(0.0, "starting alignment", stage="human_align")
                 r1, r2 = raw_source
                 if trim:
                     if auto_trim is not None:

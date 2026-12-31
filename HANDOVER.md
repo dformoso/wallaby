@@ -40,7 +40,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with live-now `#/run` KPI tiles + Wallaby-only RAM ceiling: **`without_data = 716,559 / 720,000 B`**, **`+3,441 B` free**).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with unified `isWaitingStage`/`liveStageLine` tooltips: **`without_data = 717,116 / 720,000 B`**, **`+2,884 B` free**).
 - **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
   - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
   - **Axis 2 — 6 MECE Final Verdicts (UI renamed from `Outcome` → `Verdict`; `Control` chip → `Decoy / Vector`; `Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Decoy / Vector` (internal enum `"control"`), `Artifact` (multi-select `Verdict` chips + animated `.choice-sub` `Reason` row + 3-line plain-English hover popups for all 6 Verdicts, 4 Grades, and 26 Reasons; literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
@@ -79,8 +79,8 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **`.wslconfig` active (`50GB` WSL2):** `MemTotal = 52,623,499,264` (**`49.01 GiB`**, `memory=50GB` + `autoMemoryReclaim=gradual` verified live); `keep-going.ps1` `host_cap=46`, `pool_gb=2`, `memory_gb=42`, `container limit 44g`; Wallaby-only telemetry verified (`cpu 0.1–0.4%` vs `host_cpu 9–15%`, `memory_gb 3.51 GB` matching `docker stats 3.34 GiB` vs `host_memory_gb 27.09 GB`, `gpu 0%` / `VRAM 0 GB` idle, `oom_kill=0`).
 
 ### Live web URLs
-- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS` + live-now `#/run` tiles; **`without_data = 716,559 / 720,000 B`**, `+3,441 B` free)
-- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (`without_data = 716,559 / 720,000 B`, V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS` + live-now `#/run` tiles, shows `Offline-enriched snapshot` + `Open live report →`)
+- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS`/`liveStageLine` + live-now `#/run` tiles; **`without_data = 717,116 / 720,000 B`**, `+2,884 B` free)
+- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (`without_data = 717,116 / 720,000 B`, V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS`/`liveStageLine` + live-now `#/run` tiles, shows `Offline-enriched snapshot` + `Open live report →`)
 - `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`)
 
 > [!NOTE]
