@@ -108,12 +108,114 @@ def scan_reads(reads, index, k=25, max_reads=50_000):
     return {"checked": checked, "k": k, "species": report}
 
 
+_CRAM3_EOF = bytes.fromhex(
+    "0f000000ffffffff0fe0454f4600000000010005bdd94f0001000606010001000100ee63014b"
+)
+
+
+def _find_crai(cram_path):
+    from pathlib import Path
+    p = Path(cram_path)
+    for cand in (Path(f"{p}.crai"), p.with_suffix(".crai")):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _parse_crai(crai_path):
+    """Parses a gzipped `.crai` index into `(all_offsets, star_offsets, rid_counts)`."""
+    import gzip
+    from collections import Counter
+
+    all_off = set()
+    star_off = set()
+    rid_counts = Counter()
+    with gzip.open(str(crai_path), "rt", encoding="ascii", errors="replace") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            parts = line.split("\t")
+            if len(parts) < 4:
+                continue
+            rid = int(parts[0])
+            off = int(parts[3])
+            all_off.add(off)
+            if rid == -1:
+                star_off.add(off)
+            elif rid >= 0:
+                rid_counts[rid] += 1
+    return sorted(all_off), sorted(star_off), rid_counts
+
+
+def _pick_strided(offsets, k):
+    if len(offsets) <= k:
+        return list(offsets)
+    if k <= 1:
+        return [offsets[0]]
+    return [offsets[round(i * (len(offsets) - 1) / (k - 1))] for i in range(k)]
+
+
+def _iter_cram_star_containers(cram_path, reference_fasta, all_offsets, star_offsets, target_reads):
+    """Reads genuinely unmapped reads from evenly strided `refId=-1` CRAM v3 containers.
+
+    Avoids the htslib `.crai` `fetch("*")` quirk where `fetch("*")` returns only the final
+    `-1` slice instead of all unmapped-unmapped containers.
+    """
+    import os
+    import tempfile
+    import pysam
+
+    if not all_offsets or not star_offsets or target_reads <= 0:
+        return
+    cram_size = os.path.getsize(cram_path)
+    hdr_end = all_offsets[0]
+    with open(cram_path, "rb") as fh:
+        hdr = fh.read(hdr_end)
+        if len(hdr) < 6 or hdr[:4] != b"CRAM" or hdr[4] != 3:
+            return
+        fh.seek(max(0, cram_size - len(_CRAM3_EOF)))
+        has_eof = fh.read(len(_CRAM3_EOF)) == _CRAM3_EOF
+    body_end = cram_size - len(_CRAM3_EOF) if has_eof else cram_size
+    off_idx = {off: i for i, off in enumerate(all_offsets)}
+
+    remaining = list(star_offsets)
+    yielded = 0
+    k_batch = max(1, (target_reads + 7999) // 8000 + 2)
+    while remaining and yielded < target_reads:
+        selected = _pick_strided(remaining, min(len(remaining), k_batch))
+        sel_set = set(selected)
+        remaining = [o for o in remaining if o not in sel_set]
+        with tempfile.TemporaryDirectory() as td:
+            mini = os.path.join(td, "star.cram")
+            with open(cram_path, "rb") as src, open(mini, "wb") as dst:
+                dst.write(hdr)
+                for off in selected:
+                    idx = off_idx[off]
+                    end = all_offsets[idx + 1] if idx + 1 < len(all_offsets) else body_end
+                    if end > off:
+                        src.seek(off)
+                        dst.write(src.read(end - off))
+                dst.write(_CRAM3_EOF)
+            with pysam.AlignmentFile(mini, "rc", reference_filename=str(reference_fasta)) as mb:
+                for rec in mb:
+                    if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
+                        continue
+                    seq = rec.query_sequence
+                    if not seq:
+                        continue
+                    yield seq
+                    yielded += 1
+                    if yielded >= target_reads:
+                        return
+
+
 def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=50_000):
     """Streams genuinely unmapped reads (`rec.is_unmapped`) from a `.wra.cram` or BAM into `scan_reads()`.
 
-    When indexed (`.crai`/`.bai`), scans unmapped-unmapped (`*`) pairs first so `chr1` half-mapped
-    anchors cannot starve the `*` tail, then distributes the remaining budget across populated
-    chromosomes before draining any leftover `*` reads.
+    When indexed (`.crai`/`.bai`), samples evenly strided unmapped-unmapped (`*`) reads first
+    (bypassing htslib's single-slice `.crai` `fetch("*")` quirk), then distributes the remaining
+    budget across populated chromosomes (reading `.crai` `refId`s when `get_index_statistics()`
+    reports zeros), before draining any leftover `*` reads.
     """
     import pysam
 
@@ -122,6 +224,15 @@ def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=5
         raise ValueError(f"reference_fasta is required to read CRAM archive {cram_path}")
     open_mode = "rc" if is_cram else "rb"
     open_kwargs = {"reference_filename": str(reference_fasta)} if is_cram else {}
+
+    crai_all, crai_star, crai_rids = [], [], {}
+    if is_cram:
+        crai_path = _find_crai(cram_path)
+        if crai_path is not None:
+            try:
+                crai_all, crai_star, crai_rids = _parse_crai(crai_path)
+            except Exception:
+                crai_all, crai_star, crai_rids = [], [], {}
 
     def iter_reads():
         with pysam.AlignmentFile(str(cram_path), open_mode, **open_kwargs) as bam:
@@ -132,35 +243,66 @@ def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=5
                 indexed = False
             if indexed:
                 yielded = 0
-                star_cap = max(1, max_reads // 2)
+                star_cap = max(1, (max_reads * 4) // 5)
+                star_leftover = []
+                used_crai_star = False
+                if is_cram and crai_star and crai_all:
+                    try:
+                        for seq in _iter_cram_star_containers(
+                            cram_path, reference_fasta, crai_all, crai_star, max_reads
+                        ):
+                            used_crai_star = True
+                            if yielded < star_cap:
+                                yield seq
+                                yielded += 1
+                            elif len(star_leftover) < (max_reads - star_cap):
+                                star_leftover.append(seq)
+                            else:
+                                break
+                    except Exception:
+                        used_crai_star = False
+                        star_leftover.clear()
                 star_more = False
-                try:
-                    for rec in bam.fetch("*"):
-                        if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
-                            continue
-                        seq = rec.query_sequence
-                        if not seq:
-                            continue
-                        if yielded >= star_cap:
-                            star_more = True
-                            break
-                        yield seq
-                        yielded += 1
-                except ValueError:
-                    indexed = False
+                if not used_crai_star:
+                    try:
+                        for rec in bam.fetch("*"):
+                            if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
+                                continue
+                            seq = rec.query_sequence
+                            if not seq:
+                                continue
+                            if yielded >= star_cap:
+                                star_more = True
+                                break
+                            yield seq
+                            yielded += 1
+                    except ValueError:
+                        indexed = False
                 if indexed:
                     rem = max_reads - yielded
                     if rem > 0:
+                        refs = []
                         try:
                             stats = bam.get_index_statistics()
                             refs = [s.contig for s in stats if (s.mapped + s.unmapped) > 0]
                         except Exception:
-                            refs = list(bam.references)
+                            refs = []
+                        if not refs:
+                            if crai_rids:
+                                top_rids = [
+                                    rid for rid, _ in crai_rids.most_common(32)
+                                    if 0 <= rid < len(bam.references)
+                                ]
+                                top_rids.sort(key=lambda r: crai_rids[r])
+                                refs = [bam.references[rid] for rid in top_rids]
+                            else:
+                                refs = list(bam.references)
                         if refs:
-                            per_chr = max(1, (rem + len(refs) - 1) // len(refs))
-                            for chrom in refs:
+                            for idx_c, chrom in enumerate(refs):
                                 if yielded >= max_reads:
                                     break
+                                left_chrs = len(refs) - idx_c
+                                per_chr = max(1, (max_reads - yielded + left_chrs - 1) // left_chrs)
                                 taken = 0
                                 try:
                                     for rec in bam.fetch(chrom):
@@ -176,24 +318,31 @@ def scan_cram_unmapped(cram_path, index, reference_fasta=None, k=25, max_reads=5
                                             break
                                 except ValueError:
                                     continue
-                    if star_more and yielded < max_reads:
-                        skipped = 0
-                        try:
-                            for rec in bam.fetch("*"):
-                                if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
-                                    continue
-                                seq = rec.query_sequence
-                                if not seq:
-                                    continue
-                                if skipped < star_cap:
-                                    skipped += 1
-                                    continue
-                                yield seq
-                                yielded += 1
+                    if yielded < max_reads:
+                        if star_leftover:
+                            for seq in star_leftover:
                                 if yielded >= max_reads:
                                     break
-                        except ValueError:
-                            pass
+                                yield seq
+                                yielded += 1
+                        elif star_more:
+                            skipped = 0
+                            try:
+                                for rec in bam.fetch("*"):
+                                    if rec.is_secondary or rec.is_supplementary or not rec.is_unmapped:
+                                        continue
+                                    seq = rec.query_sequence
+                                    if not seq:
+                                        continue
+                                    if skipped < star_cap:
+                                        skipped += 1
+                                        continue
+                                    yield seq
+                                    yielded += 1
+                                    if yielded >= max_reads:
+                                        break
+                            except ValueError:
+                                pass
                     return
 
             for rec in bam.fetch(until_eof=True):

@@ -2,6 +2,7 @@
 import pytest
 
 from wallaby.sentinel import (
+    _parse_crai,
     annotate_contamination,
     build_index,
     is_expected_flora,
@@ -151,5 +152,89 @@ def test_l9_4_scan_cram_unmapped_skips_mapped_anchors_and_reads_star_first(tmp_p
     assert rep["checked"] == 20
     assert rep["species"]["oral_flora"]["reads"] == 10
     assert rep["species"]["oral_flora"]["risk"] == "high"
+
+
+def test_l9_4_indexed_cram_crai_multi_container_star_and_chrom_sampling(tmp_path):
+    """Real indexed CRAM v3 (.cram + .crai) must bypass htslib's single-slice fetch('*') quirk
+    and zero-count get_index_statistics() to sample both early '*' containers and chr1/chr2 mates."""
+    import shutil
+    import subprocess
+    pysam = pytest.importorskip("pysam")
+    if not shutil.which("samtools"):
+        pytest.skip("samtools required for multi-container CRAM test")
+
+    marker_star = "ACGTACGTAGCTAGCTAGCTAACGTTGCAAGTCCATGCTAGCTAGGCTAA"
+    marker_chr2 = "GCTAGCATGCTACGATCGTTAGCGTAAGCTTGGCCAATTCCGGATATCGA"
+    human = "A" * 50
+    ref = tmp_path / "ref.fa"
+    ref.write_text(">chr1\n" + "A" * 600 + "\n>chr2\n" + "C" * 600 + "\n", encoding="utf-8")
+    pysam.faidx(str(ref))
+
+    bam_p = tmp_path / "multi.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 600}, {"SN": "chr2", "LN": 600}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        for i in range(40):
+            m = pysam.AlignedSegment(out.header)
+            m.query_name = f"c1_{i}"
+            m.reference_id = 0
+            m.reference_start = 10 + i
+            m.flag = 0x1 | 0x8
+            m.mapping_quality = 60
+            m.cigar = [(0, 50)]
+            m.query_sequence = human
+            m.query_qualities = pysam.qualitystring_to_array("I" * 50)
+            out.write(m)
+            u = pysam.AlignedSegment(out.header)
+            u.query_name = f"c1_{i}"
+            u.reference_id = 0
+            u.reference_start = 10 + i
+            u.flag = 0x1 | 0x4
+            u.query_sequence = human
+            u.query_qualities = pysam.qualitystring_to_array("I" * 50)
+            out.write(u)
+        for i in range(25):
+            u2 = pysam.AlignedSegment(out.header)
+            u2.query_name = f"c2_{i}"
+            u2.reference_id = 1
+            u2.reference_start = 10 + i
+            u2.flag = 0x1 | 0x4
+            u2.query_sequence = marker_chr2
+            u2.query_qualities = pysam.qualitystring_to_array("I" * 50)
+            out.write(u2)
+        # 4 distinct '*' containers (25 reads/container = 100): container 0 has marker_star, containers 1..3 have plain DNA
+        for i in range(100):
+            s = pysam.AlignedSegment(out.header)
+            s.query_name = f"star_{i:03d}"
+            s.reference_id = -1
+            s.reference_start = -1
+            s.flag = 0x1 | 0x4 | 0x8
+            s.query_sequence = marker_star if i < 25 else human
+            s.query_qualities = pysam.qualitystring_to_array("I" * 50)
+            out.write(s)
+
+    cram_p = tmp_path / "multi.wra.cram"
+    subprocess.run(
+        [
+            "samtools", "view", "-C", "-T", str(ref),
+            "--output-fmt-option", "version=3.1",
+            "--output-fmt-option", "seqs_per_slice=25",
+            "--output-fmt-option", "slices_per_container=1",
+            "-o", str(cram_p), str(bam_p),
+        ],
+        check=True,
+    )
+    subprocess.run(["samtools", "index", str(cram_p)], check=True)
+
+    # Confirm multi-container CRAM actually triggers htslib's single-slice fetch('*') & zero-stat quirks
+    all_off, star_off, rid_counts = _parse_crai(tmp_path / "multi.wra.cram.crai")
+    assert len(star_off) >= 3
+    assert set(rid_counts.keys()) == {0, 1}
+
+    idx = build_index({"oral_flora": [marker_star], "vector": [marker_chr2]}, k=21)
+    rep = scan_cram_unmapped(cram_p, idx, reference_fasta=ref, k=21, max_reads=80)
+    assert rep["checked"] == 80
+    assert rep["species"]["oral_flora"]["reads"] >= 10
+    assert rep["species"]["vector"]["reads"] >= 8
+
 
 

@@ -6127,6 +6127,9 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(l1.joinDot("a", "", null, "b"), "a · b");
     assert.ok(cssSrc.includes("--b1: 1px solid var(--line);") && cssSrc.includes("--b2: 1px solid var(--line-2);"), "L9-1: CSS --b1/--b2 vars");
     assert.equal((cssSrc.match(/font-variant-numeric/g) ?? []).length, 1, "L9-1: all tabular-nums rules coalesced into 1");
+    assert.match(cssSrc, /\.row,\s*\.ways,\s*\.seqtools \.line\s*\{\s*display:\s*flex;/, "L9-1: .row/.ways/.seqtools .line keeps display:flex (not main)");
+    assert.doesNotMatch(cssSrc, /\.row,\s*\.ways,\s*main\b/, "L9-1: .row/.ways never merged into main");
+    assert.match(cssSrc, /\.pagehead,\s*\.stepper,\s*\.overview-foot\s*\{\s*display:\s*flex;[^}]*justify-content:\s*space-between;/, "L9-1: .pagehead/.stepper/.overview-foot keeps justify-content:space-between");
 
     // L9-5: top banner drops hardcoded " WGS"; cohortPaceBlock switches to WGS+LR when LR present
     assert.ok(!appSrc.includes("WGS done") && !appSrc.includes('? " WGS" : ""'), "L9-5: app.js drops hardcoded WGS label");
