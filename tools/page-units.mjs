@@ -3791,7 +3791,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const earlyTxt = early.textContent;
     assert.ok(early.findAll(n => n.attrs.class === "ag-rsvg").length === 1, "renders 4-node Logic Roadmap SVG");
     assert.ok(earlyTxt.includes("Do foreign DNA insertions rise with age — and speed up ageing?") && earlyTxt.includes("1. Can we trust a zero?") && earlyTxt.includes("2. Question A: Do foreign insertions rise with age?") && earlyTxt.includes("3. Question B: Could they speed up ageing (vs harmless passengers)?") && earlyTxt.includes("4. Full Audit & Transparency"), "all 4 numbered visual-first sections present (legacy v1 fallback)");
-    assert.ok(earlyTxt.includes("Clonal colonies") && earlyTxt.includes("1 WGA excl.") && earlyTxt.includes("Scoped to LR/clonal (pending)") && earlyTxt.includes("0.10/cell · Cell-autonomous driver"), "modality credit, WGA excl., MEI LR scope, and Q-B thresholds shown");
+    assert.ok(earlyTxt.includes("Clonal colonies") && earlyTxt.includes("1 WGA excl.") && earlyTxt.includes("Scoped to long reads (pending)") && earlyTxt.includes("0.10/cell · Cell-autonomous driver"), "modality credit, WGA excl., MEI LR scope, and Q-B thresholds shown");
     assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("#/insertions")).length >= 1, "links to #/insertions");
     assert.ok(early.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("part=m-ageing")).length >= 1, "links to #/help?part=m-ageing");
     assert.doesNotMatch(earlyTxt, /\b(?:3-regime survivorship|Garwood UB)\b/, "early Ageing tab avoids raw stats jargon");
@@ -4899,7 +4899,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(hero.textContent.includes("Question A") && hero.textContent.includes("Question B") && hero.textContent.includes("Age-70 ceiling (15%)") && hero.textContent.includes("Age 60+ ceiling") && hero.textContent.includes("0.10/cell · Cell-autonomous driver") && hero.textContent.includes("0.01/cell · Paracrine/SASP co-factor") && hero.textContent.includes("instant cell lysis"));
 
     // Section 1: 3 traffic-light gauges + 5-stage clickable funnel SVG + 4 modality cards
-    assert.ok(txt.includes("Scoped to LR/clonal (pending)") && txt.includes("0 raw Tier 1–2 alarms") && txt.includes("Tier 1 · Complete + Tier 2 · Strong"));
+    assert.ok(txt.includes("Scoped to long reads (pending)") && txt.includes("0 raw Tier 1–2 alarms") && txt.includes("Tier 1 · Complete + Tier 2 · Strong"));
     const funnelEl = byId.get("ageing-funnel");
     assert.equal(funnelEl.findAll(n => n.tag === "a").length, 5, "5 clickable funnel bars");
     assert.ok(funnelEl.textContent.includes("7,755") && funnelEl.textContent.includes("47") && funnelEl.textContent.includes("0 (k)"));
@@ -4917,7 +4917,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(ruler.textContent.includes("~2,000 SNVs") && ruler.textContent.includes("~200 Indels") && ruler.textContent.includes("~1.5 SVs") && ruler.textContent.includes("~0.20 Human L1") && ruler.textContent.includes("0.10 · Cell-autonomous driver") && ruler.textContent.includes("0.01 · Paracrine/SASP"));
     assert.ok(txt.includes("OR < 1 · Toxic / cell-killing") && txt.includes("OR ≈ 1 · Harmless passenger") && txt.includes("CH drivers · Quarantined") && txt.includes("GENCODE v50 + gnomAD v4.1") && txt.includes("3,140 constrained genes"));
     const bulkEl = byId.get("ageing-bulk");
-    assert.ok(bulkEl.textContent.includes("44 aged bulk") && bulkEl.textContent.includes("3 de novo Tier 1–2 clonal hits") && bulkEl.textContent.includes("depth track") && bulkEl.textContent.includes("EGFR"));
+    assert.ok(bulkEl.textContent.includes("44 aged bulk") && bulkEl.textContent.includes("3 de novo Tier 1–2 clonal hits") && bulkEl.textContent.includes("<8× ref depth") && bulkEl.textContent.includes("EGFR"));
     for (const m of ["B1", "B2", "B3", "B4", "B5", "B6"]) assert.ok(txt.includes(m), `Q-B scorecard includes ${m}`);
     assert.ok(txt.includes("ENA FASTQ-only cohort lacks DNAm/clinical clocks") && !txt.includes("Infeasible: ENA"));
 
@@ -5445,7 +5445,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -6221,6 +6221,90 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(help9.includes("minimap2 -ax sr") && help9.includes("P1a/b · Complete (TE scar/NHEJ/2+LR)") && help9.includes("5mC methylation & saved CRAM archives") && !help9.includes("(Profile B)"), "L9-15 Methods synced");
     assert.ok(l1.GLOSSARY.assembled[1].includes("classified by MMseqs2.") && l1.GLOSSARY.wra[0] === "Saved CRAM archive", "L9-15 Glossary synced");
     l1.setLiveStages(new Map());
+
+    // Loop 10 regressions (L10-4, L10-5, L10-7, L10-8, L10-9, L10-10)
+    // L10-4: qcStrip/geneStrip/depthStrips use role="group"; qcStrip <a> links have aria-label & spaced top-strip outlier labels
+    const qSamples = [
+      { name: "S_LOW1", stage: "done", sequenced: 1e6, donor_pairs: 100, viral_fraction: 1e-4 },
+      { name: "S_LOW2", stage: "done", sequenced: 1.1e6, donor_pairs: 110, viral_fraction: 1e-4 },
+      ...Array.from({ length: 12 }, (_, i) => ({ name: `S_OK_${i}`, stage: "done", sequenced: 100e6 + i * 1e6, donor_pairs: 1000, viral_fraction: 1e-5 })),
+    ];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), id: 1, virus: "HAdV5", genes: "MYC", where: "exon", samples: ["S_OK_0"], n_samples: 1, gene_models: [{ name: "MYC", start: 100, end: 500, strand: "+", exons: [[100, 200], [300, 500]] }] }]),
+      donor: { name: "screen_v5", length: 35000, genes: [], contigs: [{ name: "HAdV5", label: "HAdV-5", kind: "virus", length: 35000, genes: [], info: {} }] },
+      samples: qSamples.map((s, idx) => ({ ...s, donor_depth: { bin: 100, contigs: [{ name: "HAdV5", length: 35000, reads: 10 + idx, strong: 10 + idx, mean: [idx + 1, 2] }] } })),
+    });
+    const qcHost = new StrictN("div"); qcHost.clientWidth = 400;
+    l1.qcStrip(qcHost, l1.SAMPLES);
+    const qcSvg = qcHost.findAll(n => n.tag === "svg")[0];
+    assert.equal(qcSvg.attrs.role, "group", "L10-4 qcStrip uses role=group");
+    const qcLinks = qcSvg.findAll(n => n.tag === "a");
+    assert.equal(qcLinks.length, qSamples.length * 2, "L10-4 qcStrip renders all sample links");
+    assert.ok(qcLinks.every(a => (a.attrs["aria-label"] ?? "").includes(":")), "L10-4 every qcStrip <a> has descriptive aria-label");
+    const oddLbls = qcSvg.findAll(n => n.tag === "text" && (n.attrs.class ?? "").includes("halo"));
+    assert.ok(oddLbls.length >= 1 && oddLbls.every(t => Number(t.attrs.y) === 34 || Number(t.attrs.y) === 140), `L10-4 outlier labels in top strip: ${oddLbls.map(t => t.attrs.y)}`);
+    for (const py of [34, 140]) {
+      const xs = oddLbls.filter(t => Number(t.attrs.y) === py).map(t => Number(t.attrs.x)).sort((a, b) => a - b);
+      for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 76, `L10-4 outlier spacing >=76px: ${xs}`);
+    }
+    const gHost = new StrictN("div"); gHost.clientWidth = 700;
+    l1.geneStrip(gHost, l1.TRANSFERS[0]);
+    assert.equal(gHost.findAll(n => n.tag === "svg")[0].attrs.role, "group", "L10-4 geneStrip uses role=group");
+    const dHost = new StrictN("div"); dHost.clientWidth = 700;
+    l1.depthStrips(dHost, l1.CONTIGS[0], [{ sample: "S_OK_0" }], "S_OK_0");
+    assert.equal(dHost.findAll(n => n.tag === "svg")[0].attrs.role, "group", "L10-4 depthStrips uses role=group");
+
+    // L10-5: depthOfDonor typed-array sum equals exact per-bin sum across all samples
+    const summed = l1.depthOfDonor("HAdV5", "sum");
+    assert.equal(summed.bin, 100);
+    same([...summed.mean], [qSamples.reduce((a, _, i) => a + i + 1, 0), qSamples.length * 2], "L10-5 depthOfDonor sum exact");
+
+    // L10-7: 90-check.js slices BOTH donors.slice(0, 20) and samples.slice(0, 20)
+    const chkSrc = readFileSync(join(root, "wallaby/site/js/90-check.js"), "utf8");
+    assert.ok(chkSrc.includes("donors.slice(0, 20)") && chkSrc.includes("samples.slice(0, 20)"), "L10-7 90-check.js slices both donors and samples to 20");
+
+    // L10-8: mobile .choice scroll-padding-left + tightened .choice > .label fade
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.choice \{[^}]*scroll-padding-left:\s*84px;/, "L10-8 mobile .choice scroll-padding-left");
+    assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.choice > \.label \{[^}]*calc\(100% - 6px\)/, "L10-8 mobile .choice > .label fade");
+
+    // L10-9: viewMatrix prioritizes done/call-bearing samples before .slice(0, 80)
+    const mSamples = [
+      ...Array.from({ length: 85 }, (_, i) => ({ name: `Q_${i}`, stage: "queued" })),
+      { name: "DONE_LATE", stage: "done", sequenced: 1e6, donor_depth: { bin: 100, contigs: [{ name: "HAdV5", length: 35000, reads: 5, strong: 5, mean: [1] }] } },
+    ];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      donor: { name: "screen_v5", length: 35000, genes: [], contigs: [{ name: "HAdV5", label: "HAdV-5", kind: "virus", length: 35000, genes: [], info: {} }] },
+      samples: mSamples,
+      screen: { donors: [{ name: "HAdV5", label: "HAdV-5", kind: "virus" }], cells: [{ donor: "HAdV5", sample: "DONE_LATE", reads: 5, per_million: 5 }] },
+    });
+    const vm10 = l1.viewMatrix({ query: new URLSearchParams() }).node;
+    const thNames = vm10.findAll(n => n.tag === "th" && (n.attrs.class ?? "").includes("turned")).map(n => n.textContent);
+    assert.equal(thNames[0], "DONE_LATE", `L10-9 viewMatrix prioritizes done sample before queued: first=${thNames[0]}`);
+    assert.equal(thNames.length, 80, "L10-9 viewMatrix caps at 80 columns");
+
+    // L10-10: updated Methods, Ageing, and Insertion copy (under V4 schema)
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { tier_schema: 6, v4_schema: true },
+      donor: { name: "screen_v5", length: 35000, genes: [], contigs: [{ name: "HAdV5", label: "HAdV-5", kind: "virus", length: 35000, genes: [], info: {} }] },
+      samples: [{ name: "S1", stage: "done", sequenced: 1e6 }],
+      ageing: {
+        schema_version: 2,
+        verdict: { status: "gathering_power", qa_status: "gathering_power", qb_status: "gathering_power", qa_headline: "G", qb_headline: "G" },
+        calibration: { passed: true, viral_pos_ctrl_ok: true, mei_scope: "longread_pending", neg_ctrl_raw_k: 0 },
+        kpis: { n_eff_70: 5, n_eff_70_target: 600, foreign_k: 0, ub95_70_lethal_adj: 0.7 },
+        funnel: [1, 0, 0, 0, 0],
+        bulk_lane: { n_samples_aged: 10, n_studies: 1, foreign_k_tier12: 0, vaf_available: false, hits: [] },
+        power_curve: { points: [{ n_eff_70: 5, ub95_70_lethal_adj: 0.7 }], target: { n_eff_70: 600, ub95_70_lethal_adj: 0.005 } },
+      },
+    });
+    const h10 = l1.viewHelp({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(h10.includes("5 bp–10 kb") && h10.includes("clean NHEJ") && h10.includes("HiFi & ONT minimap2 (-Y -y --secondary=no -M 0.8)") && h10.includes("~6.6 eff. cells or exact span; incl. senescent, TE/NHEJ/viral 50 bp–25 kb") && h10.includes("Non-scar/non-LR; ≥55% of ≥3 host molecules"), "L10-10 Methods copy synced");
+    const ag10 = l1.viewAgeing({ query: new URLSearchParams() }).node.textContent;
+    assert.ok(ag10.includes("TE/NHEJ/viral 50 bp–25 kb") && ag10.includes("Archive 1-kb VAF active (≥8× ref guard)."), "L10-10 Ageing copy synced");
+    const s42 = readFileSync(join(root, "wallaby/site/js/42-insertion.js"), "utf8");
+    assert.ok(s42.includes("reads are saved for P1–2, Pass, clonal Ambiguous, held, and top loci") && s42.includes("reads stored for P1–2, Pass, clonal Ambiguous, held & top loci"), "L10-10 Insertion read-retention copy synced");
   });
 }
 

@@ -160,8 +160,8 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
   if (!r.pairs.length) {
     registerDraw(() => {
       const sk = drawSketch(host, r);
-      if (!sk) { host.replaceChildren(pNote("Individual read alignments were not stored for this call (reads are saved for Pass, Clonal Ambiguous, and top-ranked loci).")); foot.replaceChildren(); return; }
-      foot.replaceChildren(pNote(`Summary sketch only (reads stored for Pass/top loci; ${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} cohort loci)`), readsLegend(r, "sketch", sk));
+      if (!sk) { host.replaceChildren(pNote("Individual read alignments were not stored for this call (reads are saved for P1–2, Pass, clonal Ambiguous, held, and top loci).")); foot.replaceChildren(); return; }
+      foot.replaceChildren(pNote(`Summary sketch only (reads stored for P1–2, Pass, clonal Ambiguous, held & top loci; ${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} cohort loci)`), readsLegend(r, "sketch", sk));
     }, box);
     return box;
   }

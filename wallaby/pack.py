@@ -431,7 +431,8 @@ class Packer:
         samples = list(results.get("samples") or [])
         derives = (any(isinstance(each, dict) and "insertions" in each for each in samples)
                    and all(isinstance(each, dict) and ("insertions" not in each or each["insertions"] == listed_in.get(each.get("name"), [])) for each in samples))
-        packed["samples"] = [shrunk(lean({key: value for key, value in each.items() if not (derives and key == "insertions")})) for each in samples]
+        donor_index = _donor_index(results)
+        packed["samples"] = [shrunk(lean({key: value for key, value in each.items() if not (derives and key == "insertions")}), donor_index) for each in samples]
         had = [at for at, each in enumerate(samples) if "insertions" in each] if derives else []
 
         # the places, with their joins in one table and the reads of those that have them kept apart
@@ -514,22 +515,125 @@ class Packer:
         return tabulate(rows, kinds, self.texts)
 
 
-def shrunk(sample):
-    """A sample without what its other fields say again: the depth of all donors one after the other is the depth of each."""
+def _donor_index(results):
+    out = {}
+    for i, c in enumerate((results.get("donor") or {}).get("contigs") or ()):
+        if isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"] not in out:
+            clen = c.get("length")
+            out[c["name"]] = (i, clen if isinstance(clen, int) and not isinstance(clen, bool) else None)
+    return out
+
+
+def _is_bare_empty_contig(entry):
+    return (
+        isinstance(entry, dict)
+        and set(entry) == {"name", "length", "reads", "strong", "mean"}
+        and entry["mean"] == []
+        and isinstance(entry["name"], str)
+        and isinstance(entry["length"], int) and not isinstance(entry["length"], bool)
+        and isinstance(entry["reads"], int) and not isinstance(entry["reads"], bool)
+        and isinstance(entry["strong"], int) and not isinstance(entry["strong"], bool)
+    )
+
+
+def shrunk(sample, donor_index=None):
+    """A sample without what its other fields say again: the depth of all donors one after the other is the depth of each,
+    and empty-mean donor_depth.contigs entries are stored losslessly in columnar form."""
     depth = sample.get("donor_depth")
-    if isinstance(depth, dict) and isinstance(depth.get("mean"), list) and isinstance(depth.get("contigs"), list):
+    if not isinstance(depth, dict) or not isinstance(depth.get("contigs"), list):
+        return sample
+    out, new_depth = sample, depth
+    if isinstance(depth.get("mean"), list):
         joined = [value for each in depth["contigs"] if isinstance(each, dict) for value in each.get("mean") or []]
         if joined == depth["mean"]:
-            return {**sample, "donor_depth": {key: value for key, value in depth.items() if key != "mean"}, "mean_of_contigs": True}
-    return sample
+            new_depth = {key: value for key, value in new_depth.items() if key != "mean"}
+            out = {**out, "donor_depth": new_depth, "mean_of_contigs": True}
+    if "empty" not in new_depth:
+        contigs = new_depth["contigs"]
+        if any(_is_bare_empty_contig(each) for each in contigs):
+            di = donor_index or {}
+            kept, kp, names, reads, strong, lengths = [], [], [], [], [], []
+            prev = 0
+            for pos, each in enumerate(contigs):
+                if _is_bare_empty_contig(each):
+                    idx = len(names)
+                    nm = each["name"]
+                    hit = di.get(nm)
+                    if hit is not None:
+                        cidx, clen = hit
+                        names.append(cidx - prev)
+                        prev = cidx
+                        if each["length"] != clen:
+                            lengths.extend((idx, each["length"]))
+                    else:
+                        names.append(nm)
+                        lengths.extend((idx, each["length"]))
+                    reads.append(each["reads"])
+                    if each["strong"] != 0:
+                        strong.extend((idx, each["strong"]))
+                else:
+                    kp.append(pos)
+                    kept.append(each)
+            empty = {"n": names, "r": reads}
+            if strong:
+                empty["s"] = strong
+            if lengths:
+                empty["l"] = lengths
+            if kp:
+                empty["p"] = kp
+            new_depth = {**new_depth, "contigs": kept, "empty": empty}
+            out = {**out, "donor_depth": new_depth}
+    return out
 
 
-def grown(sample):
-    if not sample.get("mean_of_contigs"):
+def grown(sample, donor_contigs=None):
+    depth = sample.get("donor_depth")
+    if not isinstance(depth, dict):
         return sample
-    depth = sample["donor_depth"]
-    return {**{key: value for key, value in sample.items() if key != "mean_of_contigs"},
-            "donor_depth": {**depth, "mean": [value for each in depth["contigs"] for value in each.get("mean") or []]}}
+    has_empty = isinstance(depth.get("empty"), dict)
+    has_mean_flag = bool(sample.get("mean_of_contigs"))
+    if not has_empty and not has_mean_flag:
+        return sample
+    new_depth = depth
+    if has_empty:
+        em_box = depth["empty"]
+        dc = donor_contigs or ()
+        prev = 0
+        em = []
+        for ref, rd in zip(em_box["n"], em_box["r"]):
+            if isinstance(ref, int) and not isinstance(ref, bool):
+                prev += ref
+                c = dc[prev]
+                em.append({"name": c["name"], "length": c.get("length", 0), "reads": rd, "strong": 0, "mean": []})
+            else:
+                em.append({"name": ref, "length": 0, "reads": rd, "strong": 0, "mean": []})
+        sv = em_box.get("s") or ()
+        for i in range(0, len(sv), 2):
+            em[sv[i]]["strong"] = sv[i + 1]
+        lv = em_box.get("l") or ()
+        for i in range(0, len(lv), 2):
+            em[lv[i]]["length"] = lv[i + 1]
+        kept = depth.get("contigs") or []
+        kp = em_box.get("p") or ()
+        if kept:
+            full = []
+            ki = ei = 0
+            n_kp = len(kp)
+            for pos in range(len(em) + len(kept)):
+                if ki < n_kp and kp[ki] == pos:
+                    full.append(kept[ki])
+                    ki += 1
+                else:
+                    full.append(em[ei])
+                    ei += 1
+        else:
+            full = em
+        new_depth = {key: value for key, value in new_depth.items() if key != "empty"}
+        new_depth["contigs"] = full
+    if has_mean_flag:
+        new_depth = {**new_depth, "mean": [value for each in new_depth["contigs"] for value in each.get("mean") or []]}
+        return {**{key: value for key, value in sample.items() if key != "mean_of_contigs"}, "donor_depth": new_depth}
+    return {**sample, "donor_depth": new_depth}
 
 
 class _Packed(dict):
@@ -598,7 +702,8 @@ def unpack(packed):
     if box.get("v") != FORMAT:
         raise ValueError(f"these results are packed in form {box.get('v')}, and this code reads form {FORMAT}")
     results = {key: value for key, value in packed.items() if key != "pack"}
-    results["samples"] = [grown(each) for each in packed.get("samples") or []]
+    donor_contigs = (packed.get("donor") or {}).get("contigs") or ()
+    results["samples"] = [grown(each, donor_contigs) for each in packed.get("samples") or []]
     # the places
     table = box["loci"]
     loci = untabulate(table, words)

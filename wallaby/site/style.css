@@ -897,10 +897,10 @@ tr.queued-row{color:var(--ink-2)}
   .top .wrap { padding-top: var(--s-1); }
   .search input { height: 42px; }
   .search .lens { top: 13px; }
-  .choice { flex-wrap: nowrap; gap: 6px; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad) 28px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, #000 90%, transparent); }
+  .choice { flex-wrap: nowrap; gap: 6px; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad) 28px; overflow-x: auto; scroll-padding-left: 84px; scrollbar-width: none; mask-image: linear-gradient(to right, #000 90%, transparent); }
   .choice::-webkit-scrollbar { display: none; }
   .choice > * { flex: none; }
-  .choice > .label { position: sticky; left: calc(-1 * var(--pad)); z-index: 1; width: auto; margin-left: calc(-1 * var(--pad)); padding: 0 var(--s-2) 0 var(--pad); background: linear-gradient(to right, var(--bg) 82%, transparent); line-height: 40px; }
+  .choice > .label { position: sticky; left: calc(-1 * var(--pad)); z-index: 1; width: auto; margin-left: calc(-1 * var(--pad)); padding: 0 var(--s-3) 0 var(--pad); background: linear-gradient(to right, var(--bg) calc(100% - 6px), transparent); line-height: 40px; }
   .menus > .menu { flex: 1 1 140px; }
   .menu select { max-width: none; width: 100%; }
   .verdict { grid-template-columns: 1fr; }

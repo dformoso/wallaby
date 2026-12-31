@@ -478,4 +478,41 @@ def test_l9_10_and_l9_11_cached_external_meta_and_lr_call_progress_and_phase_gat
     assert ena_called == []
 
 
+def test_l10_6_donor_depth_omits_top_level_mean_for_multi_contig_only(tmp_path):
+    import pysam
+    from wallaby.pipeline import donor_depth
+
+    def _make_bam(path, refs):
+        hdr = {"HD": {"VN": "1.6"}, "SQ": [{"SN": nm, "LN": ln} for nm, ln in refs]}
+        with pysam.AlignmentFile(str(path), "wb", header=hdr) as out:
+            for idx, (nm, ln) in enumerate(refs):
+                a = pysam.AlignedSegment()
+                a.query_name = f"r_{idx}"
+                a.query_sequence = "A" * 50
+                a.flag = 0
+                a.reference_id = idx
+                a.reference_start = 10
+                a.mapping_quality = 60
+                a.cigar = ((0, 50),)
+                a.query_qualities = pysam.qualitystring_to_array("I" * 50)
+                a.set_tag("AS", 50)
+                out.write(a)
+
+    # 1. Single-donor BAM: top-level "mean" MUST be kept for !MULTI readers
+    single_bam = tmp_path / "single.bam"
+    _make_bam(single_bam, [("HPV16", 200)])
+    d1 = donor_depth(single_bam, circular={})
+    assert len(d1["contigs"]) == 1
+    assert "mean" in d1 and d1["mean"] == d1["contigs"][0]["mean"]
+
+    # 2. Multi-contig BAM: top-level "mean" MUST be omitted (saves ~5 MB at 94 samples / ~45 MB at 837)
+    multi_bam = tmp_path / "multi.bam"
+    _make_bam(multi_bam, [("D1", 200), ("D2", 200)])
+    d2 = donor_depth(multi_bam, circular={})
+    assert len(d2["contigs"]) == 2
+    assert "mean" not in d2
+    assert all(c["mean"] for c in d2["contigs"])
+
+
+
 

@@ -1288,6 +1288,10 @@ def _contig_kind(by_contig, name):
         return contig, "vector"
     if name.startswith("SENTINEL_"):
         return contig, "control"
+    if name.startswith("VIRAL|"):
+        return contig, "virus"
+    if name.startswith("DFAM_EUK|"):
+        return contig, "foreign_euk_te"
     return contig, ""
 
 

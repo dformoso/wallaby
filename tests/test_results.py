@@ -948,5 +948,49 @@ def test_l6_3_rerank_attaches_longread_after_cohort_plan_and_finished_ignores_lr
     assert doc_sr_queued["meta"]["finished"] is False
 
 
+def test_l10_2_longread_key_preserved_and_rerank_dedups_longread_loci():
+    from wallaby import results as results_mod
+
+    lr_locus = {
+        "id": 2, "key": "S_HIFI:lr2", "sample": "S_HIFI", "source": "longread",
+        "chr": "chr2", "start": 1000, "stop": 1001, "reads": 2, "fragments": 2,
+        "split": 2, "discordant": 0, "score": 10.0, "confidence": "high",
+        "donor": [10, 510], "virus": "fe1", "viruses": {"fe1": 2},
+        "types": {"split": 2}, "kinds": {"split": 2},
+        "breakpoints": [{"recipient": 1000, "donor": 10, "donor_chrom": "fe1", "flank": "L", "orientation": "+", "reads": 2, "split": 2, "clipped": 0, "fragments": 2}],
+        "detail": [],
+    }
+    done_payload = {
+        "name": "S_HIFI", "sequenced": 10000, "donor_pairs": 2, "loci": [dict(lr_locus)],
+        "totals": {"crossing": 0, "split": 2, "alone": 0}, "quality": {"sequenced": 10000},
+    }
+    found = results_mod.Findings(
+        dataset="lgt_ageing", donor_name="screen_v5", donor_length=5000, donor_genes=[], circular=False,
+        recipient_name="hg38", chromosomes=[("chr2", 100000)],
+        contigs=[{"name": "fe1", "label": "FE1", "kind": "foreign_euk_te", "length": 5000}],
+        samples=["S_HIFI"], results={"S_HIFI": done_payload},
+        status={"S_HIFI": {"stage": "done"}}, failures={}, calling=results_mod.Calling(),
+    )
+    doc = results_mod.assemble(found)
+    # 1. assemble() preserves locus["key"] ("S_HIFI:lr2") instead of overwriting to "S_HIFI:2"
+    assert [l["key"] for l in doc["loci"]] == ["S_HIFI:lr2"]
+    assert doc["transfers"][0]["reads"] == 2 and doc["transfers"][0]["split"] == 2
+
+    # 2. rerank() with same sidecar locus does NOT double-count (key match)
+    out1 = results_mod.rerank(doc, extra_loci=[dict(lr_locus)])
+    assert len(out1["loci"]) == 1 and out1["transfers"][0]["reads"] == 2 and out1["transfers"][0]["split"] == 2
+
+    # 3. Legacy results.json with overwritten key ("S_HIFI:2") still defensively dedups source=="longread" by (sample, chr, start, stop)
+    legacy_doc = {
+        **out1,
+        "loci": [{**out1["loci"][0], "key": "S_HIFI:2"}],
+        "transfers": [{**out1["transfers"][0], "loci": ["S_HIFI:2"]}],
+    }
+    out2 = results_mod.rerank(legacy_doc, extra_loci=[dict(lr_locus)])
+    assert len(out2["loci"]) == 1
+    assert out2["transfers"][0]["reads"] == 2 and out2["transfers"][0]["split"] == 2 and out2["transfers"][0]["score"] == 10.0
+
+
+
 
 

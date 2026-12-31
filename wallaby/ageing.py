@@ -101,6 +101,37 @@ _PD_DONOR_RE = re.compile(r"\bPD\s+donor\s*-?\s*(\d+)\b", re.IGNORECASE)
 _CTRL_DONOR_RE = re.compile(r"\b(CTRL-\d+)\b", re.IGNORECASE)
 
 
+_ADDON_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
+
+
+def _lookup_contig(by_contig, name):
+    """Looks up a donor contig by exact or addon-prefixed name, with prefix fallbacks when unfound."""
+    if not name:
+        return {}
+    hit = by_contig.get(name)
+    raw = name
+    if hit is None:
+        for pfx in _ADDON_PREFIXES:
+            if name.startswith(pfx):
+                raw = name[len(pfx):]
+                hit = by_contig.get(raw)
+                break
+    if hit is not None and (hit.get("kind") or (hit.get("info") or {}).get("sub_kind")):
+        return hit
+    fb_kind = ""
+    if raw.startswith("gnl|uv|") or name.startswith("SENTINEL_vector|"):
+        fb_kind = "vector"
+    elif name.startswith("SENTINEL_"):
+        fb_kind = "control"
+    elif name.startswith("VIRAL|"):
+        fb_kind = "virus"
+    elif name.startswith("DFAM_EUK|"):
+        fb_kind = "foreign_euk_te"
+    if fb_kind:
+        return {**(hit or {"name": name}), "kind": fb_kind}
+    return hit or {}
+
+
 def canonical_kind(kind, info=None):
     k = str(kind or "donor").strip()
     if k in CANONICAL_KINDS:
@@ -853,7 +884,7 @@ def _compute_slice_kpis(
     for idx_tr, tr in enumerate(transfers):
         tr_uid = tr.get("id") if tr.get("id") is not None else f"_idx_{idx_tr}"
         cname = tr.get("virus") or ""
-        c = by_contig.get(cname) or {}
+        c = _lookup_contig(by_contig, cname)
         ck = canonical_kind(c.get("kind"), c.get("info"))
         tr_samples = tr.get("samples") or []
 
@@ -1241,7 +1272,7 @@ def _build_bulk_lane(samples, transfers, by_contig, all_sample_by_name):
 
     hits = []
     for tr in transfers:
-        c = by_contig.get(tr.get("virus") or "") or {}
+        c = _lookup_contig(by_contig, tr.get("virus") or "")
         if not _is_tier12_nonviral_bio(tr, c):
             continue
         if _is_cross_donor_shared(tr, all_sample_by_name):
@@ -1295,7 +1326,7 @@ def _compute_locus_selection(transfers, by_contig, all_sample_by_name, n_eff_map
     y_ess = y_tot = o_ess = o_tot = 0
 
     for tr in transfers:
-        c = by_contig.get(tr.get("virus") or "") or {}
+        c = _lookup_contig(by_contig, tr.get("virus") or "")
         ck = canonical_kind(c.get("kind"), c.get("info"))
         if ck == "human_te_control":
             if (not _is_pass_p12(tr) or tr.get("mechanism_class") in ("chimera_artifact", "human_paralog")
@@ -1507,7 +1538,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
     viral_hits = sum(
         1 for tr in transfers
         if (tr.get("tier") or 5) <= 2
-        and canonical_kind((by_contig.get(tr.get("virus") or "") or {}).get("kind"), (by_contig.get(tr.get("virus") or "") or {}).get("info")) == "virus"
+        and canonical_kind((c := _lookup_contig(by_contig, tr.get("virus") or "")).get("kind"), c.get("info")) == "virus"
         and any(sn in viral_ctrl_samples for sn in (tr.get("samples") or []))
     )
     viral_ok = bool(viral_hits >= 1) if viral_ctrl_samples else False
@@ -1578,7 +1609,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
                     below_cohort_fwer += 1
                 continue
             f_tier12 += 1
-            c = by_contig.get(tr.get("virus") or "") or {}
+            c = _lookup_contig(by_contig, tr.get("virus") or "")
             if _is_tier12_nonviral_bio(tr, c):
                 f_nonviral += 1
                 if any(sn in sc_aged_names for sn in (tr.get("samples") or [])):
@@ -1643,7 +1674,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
     row_idx = {r: i for i, r in enumerate(MECH_ROWS)}
     col_idx = {c: i for i, c in enumerate(CANONICAL_KINDS)}
     for tr in transfers:
-        c = by_contig.get(tr.get("virus") or "") or {}
+        c = _lookup_contig(by_contig, tr.get("virus") or "")
         mc = tr.get("mechanism_class") or "unresolved"
         if is_numt_paralog(tr, c):
             mc = "human_paralog"

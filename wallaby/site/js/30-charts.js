@@ -335,7 +335,7 @@ function qcStrip(host, samples) {
   host.replaceChildren();
   const width = widthOf(host), left = 2, right = 2, count = samples.length, panelHeight = 80, gap = 26;
   const height = 2 * panelHeight + gap + 28;
-  const svg = chartSvg(width, height, { role: "img",
+  const svg = chartSvg(width, height, { role: "group",
     "aria-label": `Read pairs sequenced and donor read share for ${plural(count, "sample")}. See Table view for numbers.` });
   const column = (width - left - right) / Math.max(1, count), barWidth = clamp(column * 0.68, 3, 22);
   const reads = samples.map(sample => sample.sequenced), shares = samples.map(sample => sample.viral_fraction);
@@ -353,15 +353,22 @@ function qcStrip(host, samples) {
     const titleEl = s("text.strong", { x: left, y: panel.y - 8 }, panel.title);
     if (panel.tip) tipOn(titleEl, panel.tip);
     svg.append(titleEl, sAxis(left, panel.y + panelHeight, width - right, panel.y + panelHeight));
+    let lastLbl = -1e9;
     samples.forEach((sample, at) => {
-      const value = panel.values[at], x = left + at * column + (column - barWidth) / 2;
-      const link = s("a", { href: qualityHref(sample.name) });
+      const value = panel.values[at], x = left + at * column + (column - barWidth) / 2, isOdd = panel.odd.has(at);
+      const link = s("a", { href: qualityHref(sample.name), "aria-label": `${sample.name}, ${panel.title}: ${finite(value) ? panel.format(value) : "not recorded"}${isOdd ? ", outlier" : ""}` });
       const tall = finite(value) ? Math.max(2, panel.scale(value) * (panelHeight - 20)) : 0;
-      if (tall) link.append(sRect(x, panel.y + panelHeight - tall, barWidth, tall, { rx: Math.min(3, barWidth / 3), fill: panel.odd.has(at) ? "var(--warn)" : "var(--ink-3)" }));
+      if (tall) link.append(sRect(x, panel.y + panelHeight - tall, barWidth, tall, { rx: Math.min(3, barWidth / 3), fill: isOdd ? "var(--warn)" : "var(--ink-3)" }));
       link.append(sRect(left + at * column, panel.y, column, panelHeight, { fill: "transparent" }));
-      tipOn(link, () => [sample.name, sampleDonorFacts(sample), `${plural(sample.sequenced ?? 0, "pair")} sequenced`, `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, "pair")})`, panel.odd.has(at) ? "unlike most samples" : ""].filter(Boolean));
+      tipOn(link, () => [sample.name, sampleDonorFacts(sample), `${plural(sample.sequenced ?? 0, "pair")} sequenced`, `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, "pair")})`, isOdd ? "unlike most samples" : ""].filter(Boolean));
       svg.append(link);
-      if (panel.odd.has(at) && tall) svg.append(s("text.strong.halo", { x: clamp(x + barWidth / 2, 40, width - 40), y: panel.y + panelHeight - tall - 6, "text-anchor": "middle" }, sample.name.length > 14 ? `${sample.name.slice(0, 13)}…` : sample.name));
+      if (isOdd && tall) {
+        const lx = clamp(x + barWidth / 2, 40, width - 40);
+        if (lx - lastLbl >= 76) {
+          lastLbl = lx;
+          svg.append(s("text.strong.halo", { x: lx, y: panel.y + 10, "text-anchor": "middle" }, sample.name.length > 14 ? `${sample.name.slice(0, 13)}…` : sample.name));
+        }
+      }
     });
   }
   host.append(svg);

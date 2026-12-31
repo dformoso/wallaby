@@ -259,9 +259,9 @@ async def fetch_file(url, md5, size, folder, connections):
     """One file from ENA, in pieces, checked against its checksum; fetched again once if the checksum fails."""
     path = Path(folder) / url.rsplit("/", 1)[1]
     for attempt in range(2):
-        if not path.exists() or Path(f"{path}.aria2").exists() or path.stat().st_size != size:
+        if not path.exists() or Path(f"{path}.aria2").exists() or (size > 0 and path.stat().st_size != size) or path.stat().st_size == 0:
             await run(aria_command(url, folder, connections), folder)
-        if await asyncio.to_thread(md5_of, path) == md5:
+        if not md5 or await asyncio.to_thread(md5_of, path) == md5:
             return path
         path.unlink()
     raise RuntimeError(f"{path.name} still fails its checksum after a second download")

@@ -568,6 +568,8 @@ def donor_depth(bam, circular, size=DEPTH_BIN, keep=25):
             means = [round(float(each), 2) for each in padded.reshape(bins, size).mean(axis=1)]
         contigs.append({"name": name, "length": lengths[name], "reads": reads[name], "strong": strong[name], "mean": means})
         joined += means
+    if len(contigs) > 1:
+        return {"bin": size, "contigs": contigs}
     return {"bin": size, "mean": joined, "contigs": contigs}
 
 

@@ -423,3 +423,34 @@ def test_fetch_run_downloads_ena_mates_sequentially(tmp_path, monkeypatch):
     conns.clear()
     asyncio.run(fetch.fetch_run("SRR9", tmp_path, connections=2, files=files))
     assert conns == [2, 2]
+
+
+def test_l10_11_fetch_file_allows_blank_md5_and_zero_size(tmp_path, monkeypatch):
+    seen = []
+
+    async def fake_run(cmd, folder):
+        seen.append(cmd)
+        (Path(folder) / "test.bam").write_bytes(b"BAMDATA12345")
+
+    monkeypatch.setattr(fetch, "run", fake_run)
+    # 1. Existing valid file with blank md5 and matching size must NOT be unlinked or re-downloaded
+    p = tmp_path / "test.bam"
+    p.write_bytes(b"BAMDATA12345")
+    got = asyncio.run(fetch.fetch_file("https://ftp.sra.ebi.ac.uk/test.bam", "", 12, tmp_path, 4))
+    assert got == p and p.exists() and seen == []
+
+    # 2. Blank md5 AND size == 0 keeps non-empty file without unlinking
+    got2 = asyncio.run(fetch.fetch_file("https://ftp.sra.ebi.ac.uk/test.bam", "", 0, tmp_path, 4))
+    assert got2 == p and p.exists() and seen == []
+
+    # 3. Missing file with blank md5 and size == 0 downloads once and succeeds
+    p.unlink()
+    got3 = asyncio.run(fetch.fetch_file("https://ftp.sra.ebi.ac.uk/test.bam", "", 0, tmp_path, 4))
+    assert got3 == p and p.exists() and len(seen) == 1
+
+    # 4. Non-empty wrong md5 still triggers re-download and raises after 2 failures
+    seen.clear()
+    with pytest.raises(RuntimeError, match="checksum"):
+        asyncio.run(fetch.fetch_file("https://ftp.sra.ebi.ac.uk/test.bam", "deadbeef", 12, tmp_path, 4))
+    assert not p.exists()
+

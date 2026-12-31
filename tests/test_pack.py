@@ -274,3 +274,54 @@ def test_l8_17_same_as_locus_key_presence_and_weakref_cache_releases_memory():
     gc.collect()
     assert pack._last[1] is None
 
+
+def test_l10_3_and_l10_6_lossless_columnar_empty_donor_depth_and_check_pack(tmp_path):
+    contigs = [
+        {"name": f"D{i}", "label": f"Donor {i}", "kind": "foreign_euk_te", "length": 1000 + i}
+        for i in range(60)
+    ]
+    # Interleaved empty-mean and non-empty-mean contigs, including:
+    # - strong == 0 (most common) and strong != 0
+    # - length mismatch vs doc.donor.contigs
+    # - contig pruned from doc.donor.contigs (string fallback)
+    # - both legacy (with top-level mean) and L10-6 multi-contig (without top-level mean)
+    s1_contigs = [
+        {"name": "D0", "length": 1000, "reads": 2, "strong": 0, "mean": []},
+        {"name": "D2", "length": 1002, "reads": 40, "strong": 38, "mean": [1.5, 2.25]},
+        {"name": "D5", "length": 1005, "reads": 4, "strong": 3, "mean": []},
+        {"name": "D10", "length": 9999, "reads": 1, "strong": 0, "mean": []},  # length differs from donor.contigs
+        {"name": "PRUNED_X", "length": 777, "reads": 3, "strong": 2, "mean": []},  # absent from donor.contigs
+        {"name": "D59", "length": 1059, "reads": 50, "strong": 50, "mean": [0.5]},
+    ]
+    s2_contigs = [
+        {"name": "D1", "length": 1001, "reads": 5, "strong": 0, "mean": []},
+        {"name": "D3", "length": 1003, "reads": 12, "strong": 12, "mean": [3.0]},
+    ]
+    doc = {
+        "version": 3,
+        "meta": {},
+        "donor": {"name": "screen_v5", "length": 60000, "contigs": contigs, "genes": []},
+        "samples": [
+            {"name": "S_LEGACY", "donor_depth": {"bin": 100, "mean": [1.5, 2.25, 0.5], "contigs": s1_contigs}},
+            {"name": "S_L10_6", "donor_depth": {"bin": 100, "contigs": s2_contigs}},
+            {"name": "S_SINGLE", "donor_depth": {"bin": 100, "mean": [4.0], "contigs": [{"name": "D0", "length": 1000, "reads": 8, "strong": 8, "mean": [4.0]}]}},
+        ],
+        "loci": [{"key": "S_LEGACY:1", "sample": "S_LEGACY", "id": 1, "chr": "chr1", "start": 100, "stop": 200, "breakpoints": []}],
+        "transfers": [{"id": 1, "chr": "chr1", "start": 100, "stop": 200, "samples": ["S_LEGACY"], "loci": ["S_LEGACY:1"], "breakpoint": None}],
+    }
+    packed = pack.pack(doc)
+    p_s1 = packed["samples"][0]["donor_depth"]
+    p_s2 = packed["samples"][1]["donor_depth"]
+    assert "empty" in p_s1 and len(p_s1["contigs"]) == 2 and p_s1["empty"]["p"] == [1, 5]
+    assert "PRUNED_X" in p_s1["empty"]["n"] and "mean" not in p_s1
+    assert "empty" in p_s2 and "mean" not in p_s2 and "mean_of_contigs" not in packed["samples"][1]
+    assert pack.unpack(json.loads(json.dumps(packed))) == doc
+
+    # Verify JS 05-pack.js inflate() matches 100% losslessly via check-pack.mjs
+    if shutil.which("node"):
+        path = tmp_path / "l10_3.json"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        done = subprocess.run(["node", str(ROOT / "tools" / "check-pack.mjs"), str(path)], capture_output=True, text=True, env={**os.environ, "PYTHON": sys.executable}, cwd=ROOT)
+        assert done.returncode == 0, done.stdout + done.stderr
+
+

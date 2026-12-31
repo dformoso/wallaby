@@ -928,4 +928,48 @@ def test_l7_2_longread_neg_ctrl_single_counted_vaf_unbiased():
     assert ag["calibration"]["neg_ctrl_raw_k"] == 1
 
 
+def test_l10_1_addon_prefix_lookup_and_fallbacks():
+    from wallaby.rank import _contig_kind
+
+    samples = [
+        {"name": "CTL", "stage": "done", "sample_group": "control_cell_line", "sequenced": 1000},
+        {
+            "name": "H1", "stage": "done", "study": "PRJ_LR", "biosample": "BL1",
+            "modality": "hifi", "donor_age_years": 65.0, "sample_group": "primary_blood",
+            "longread_summary": {"n_eff_lr": 6.6, "germline_mei_recall": 0.90, "neg_ctrl_k": 0},
+        },
+    ]
+    contigs = [
+        {"name": "NC_001526.4", "label": "HPV16", "kind": "virus"},
+        {"name": "SYN_DECOY_1", "label": "Decoy1", "kind": "negative_control", "info": {"sub_kind": "synthetic_decoy"}},
+    ]
+    # V5|HPV16 (in contigs), VIRAL|NC_003977.2 (RefSeq-only virus), V5|SYN_DECOY_1 (neg ctrl),
+    # SENTINEL_vector|pUC19 (vector), SENTINEL_archaea|A1 (control), DFAM_EUK|DF001 (foreign_euk_te)
+    transfers = [
+        {"id": 1, "tier": 1, "virus": "V5|NC_001526.4", "samples": ["CTL", "H1"]},
+        {"id": 2, "tier": 1, "virus": "VIRAL|NC_003977.2", "samples": ["H1"]},
+        {"id": 3, "tier": 5, "raw_tier": 1, "virus": "V5|SYN_DECOY_1", "samples": ["H1"]},
+        {"id": 4, "tier": 5, "raw_tier": 1, "virus": "SENTINEL_vector|pUC19", "samples": ["H1"]},
+        {"id": 5, "tier": 5, "raw_tier": 1, "virus": "SENTINEL_archaea|A1", "samples": ["H1"]},
+        {"id": 6, "tier": 1, "virus": "DFAM_EUK|DF001", "samples": ["H1"]},
+    ]
+    ag = compute_ageing(_base_doc(samples, transfers, contigs=contigs))
+    # Viral baselines recognized via V5| prefix; only DFAM_EUK|DF001 counts as foreign_k (viruses & vectors excluded)
+    assert ag["calibration"]["viral_pos_ctrl_ok"] is True
+    assert ag["kpis"]["foreign_k"] == 1
+    # Both V5|SYN_DECOY_1 and SENTINEL_archaea|A1 count as non-vector neg-ctrl alarms; SENTINEL_vector|pUC19 excluded
+    assert ag["kpis"]["neg_ctrl_k"] == 2
+    assert ag["calibration"]["neg_ctrl_raw_k"] == 2
+
+    # Verify rank._contig_kind prefix fallbacks match ageing._lookup_contig
+    by_c = {c["name"]: c for c in contigs}
+    assert _contig_kind(by_c, "V5|NC_001526.4")[1] == "virus"
+    assert _contig_kind(by_c, "VIRAL|NC_003977.2")[1] == "virus"
+    assert _contig_kind(by_c, "DFAM_EUK|DF001")[1] == "foreign_euk_te"
+    assert _contig_kind(by_c, "SENTINEL_vector|pUC19")[1] == "vector"
+    assert _contig_kind(by_c, "V5|gnl|uv|NGB001")[1] == "vector"
+    assert _contig_kind(by_c, "SENTINEL_archaea|A1")[1] == "control"
+
+
+
 

@@ -95,11 +95,32 @@ function inflate(doc) {
   if (box.v !== PACK_FORMAT) throw new Error(`these results are packed in form ${box.v}, which this page does not read (it reads form ${PACK_FORMAT}): the page and wallaby/pack.py are of different versions`);
   const words = box.texts, tierLabels = tierLabelsOf(doc), out = { ...doc };
   delete out.pack;
+  const dc = doc.donor?.contigs ?? [];
   out.samples = (doc.samples ?? []).map(sample => {
-    if (!sample.mean_of_contigs) return sample;
+    const dd = sample.donor_depth, eb = dd?.empty;
+    if (!sample.mean_of_contigs && !eb) return sample;
+    let depth = dd;
+    if (eb) {
+      let p = 0;
+      const em = eb.n.map((v, i) => {
+        const c = typeof v === "number" ? dc[p += v] : null;
+        return { name: c ? c.name : v, length: c?.length ?? 0, reads: eb.r[i], strong: 0, mean: [] };
+      });
+      for (let i = 0; i < (eb.s?.length ?? 0); i += 2) em[eb.s[i]].strong = eb.s[i + 1];
+      for (let i = 0; i < (eb.l?.length ?? 0); i += 2) em[eb.l[i]].length = eb.l[i + 1];
+      const kept = dd.contigs ?? [], kp = eb.p ?? [];
+      let full = em;
+      if (kept.length) {
+        full = new Array(em.length + kept.length);
+        for (let i = 0, ki = 0, ei = 0; i < full.length; i++) full[i] = ki < kp.length && kp[ki] === i ? kept[ki++] : em[ei++];
+      }
+      depth = { ...dd, contigs: full };
+      delete depth.empty;
+    }
+    if (!sample.mean_of_contigs) return { ...sample, donor_depth: depth };
     const rest = { ...sample };
     delete rest.mean_of_contigs;
-    return { ...rest, donor_depth: { ...sample.donor_depth, mean: (sample.donor_depth.contigs ?? []).flatMap(contig => contig.mean ?? []) } };
+    return { ...rest, donor_depth: { ...depth, mean: (depth.contigs ?? []).flatMap(contig => contig.mean ?? []) } };
   });
 
   // ----- The places -----

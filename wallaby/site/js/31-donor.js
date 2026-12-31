@@ -233,7 +233,7 @@ function geneStrip(host, transfer, zoomed = false) {
   high = Math.ceil(high + pad);
   const x = base => left + (base - low) / (high - low) * plot, inside = base => clamp(base, low, high);
   const lanes = Math.max(1, models.length), top0 = 40, laneHeight = 38, baseline = top0 + lanes * laneHeight + 6, height = baseline + 44;
-  const svg = chartSvg(width, height, { role: "img",
+  const svg = chartSvg(width, height, { role: "group",
     "aria-label": models.length ? `Genes at ${transfer.v.locusText}: ${models.map(each => each.name).join(", ")}.` : `No gene drawn at ${transfer.v.locusText}.` });
   if (!transfer.v.point) {
     svg.append(sRect(x(transfer.start), top0 - 12, Math.max(4, x(transfer.stop) - x(transfer.start)), baseline - top0 + 12, { fill: "var(--donor)", "fill-opacity": 0.1, stroke: "var(--donor)", "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));

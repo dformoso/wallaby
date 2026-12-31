@@ -15,7 +15,7 @@ const MECH = {
 const SC_MODS = [
   ["all", "All single-cell", "Clonal + HiFi single-cell assays (ONT adds 0 until duplex)."],
   ["clonal", "Clonal", "Colonies (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.)."],
-  ["hifi", "HiFi", "PacBio HiFi (~6.6 eff. cells; ~10.2× span × 0.65 geometry; incl. senescent, canonical TSD+ends ≤5 kb)."],
+  ["hifi", "HiFi", "PacBio HiFi (~6.6 eff. cells; ~10.2× span × 0.65 geometry; incl. senescent, TE/NHEJ/viral 50 bp–25 kb)."],
   ["ont", "ONT", "Nanopore (0 single-mol credit until duplex; clonal ≥2-read hits only)."],
 ];
 const ROLE_L = { trend_eligible: ["Trend-eligible", "ok"], ceiling_only: ["Ceiling-only", "info"], sensitivity_only: ["Sensitivity arm", "warn"], ont_uncalibrated: ["ONT uncal.", "warn"], bulk_clonal_lane: ["Bulk clonal lane", "m"], unaged_single_cell: ["Unaged", "m"], unaged_bulk: ["Unaged bulk", "m"] };
@@ -97,7 +97,7 @@ function ageRoadmap(v, cal, k, fn) {
 }
 
 function ageSec1(ag, cal, k, fn) {
-  const neg = cal.neg_ctrl_raw_k ?? 0, vo = cal.viral_pos_ctrl_ok, lrP = cal.mei_scope === "longread_pending", mr = cal.germline_mei_recall, hm = mr != null, mp = cal.germline_mei_pass, scP = "Scoped to LR/clonal (pending)";
+  const neg = cal.neg_ctrl_raw_k ?? 0, vo = cal.viral_pos_ctrl_ok, lrP = cal.mei_scope === "longread_pending", mr = cal.germline_mei_recall, hm = mr != null, mp = cal.germline_mei_pass, scP = "Scoped to long reads (pending)";
   const vt = aVT(), cards = [
     aCard("Positive viral controls", vo ? "Passed ✓" : "Pending", vo ? "ok" : "warn", tally({ tier: "1,2", kind: "virus" }, n => `${aN(n)} ${vt} viral`, { none: `0 ${vt} viral` }), "Viral baselines (HIV-1, HPV18, KSHV, HAdV-5, HBV)."),
     aCard("Inherited human TE recall", hm ? (mp ? "Passed ✓" : "Below 85%") : lrP ? scP : "Pending", hm ? (mp ? "ok" : "bad") : lrP ? "info" : "warn", hm ? `${aF(mr * 100, 1)}% (≥85%)` : lrP ? scP : "Pending (≥85%)", lrP ? "Activates with HiFi/ONT; Wave 0 unaffected." : "Mobile-element recall."),
@@ -121,7 +121,7 @@ function ageSec1(ag, cal, k, fn) {
     ho.append(svg);
   });
   const byM = new Map((ag.power_curve?.by_modality ?? []).map(m => [m.mod, m]));
-  const mods = [["clonal", "Clonal colonies", "~0.85 cells", "ok", "Dividing · all mechanisms incl. NHEJ (WGA excl.)."], ["hifi", "PacBio HiFi", "~6.6 eff. cells", "info", "~10.2× span × 0.65 geometry · incl. senescent, canonical TSD+ends ≤5 kb."], ["ont", "ONT long reads", "0 single-mol", "warn", "0 until duplex; clonal ≥2-read hits only."], ["bulk", "Bulk WGS", "0 single-cell", "m", "≥15% VAF clones (variant allele fraction); Section 3 Clonal-Sweep lane."]].map(([mk, lb, cr, tn, sc]) => {
+  const mods = [["clonal", "Clonal colonies", "~0.85 cells", "ok", "Dividing · all mechanisms incl. NHEJ (WGA excl.)."], ["hifi", "PacBio HiFi", "~6.6 eff. cells", "info", "~10.2× span × 0.65 geometry · incl. senescent, TE/NHEJ/viral 50 bp–25 kb."], ["ont", "ONT long reads", "0 single-mol", "warn", "0 until duplex; clonal ≥2-read hits only."], ["bulk", "Bulk WGS", "0 single-cell", "m", "≥15% VAF clones (variant allele fraction); Section 3 Clonal-Sweep lane."]].map(([mk, lb, cr, tn, sc]) => {
     let d = 0, t = 0, wga = 0;
     for (const x of SAMPLES) { const m = SAMPLE_MOD.get(x.name) || "bulk", isW = mk === "clonal" && (m === "wga" || x.wga); if (isW || m === mk) { t++; if (isW) wga++; if (stageOf(x) === "done") d++; } }
     const ne = byM.get(mk)?.n_eff_70 ?? (mk === "clonal" ? k.n_eff_70_clonal : mk === "hifi" ? k.n_eff_70_hifi : 0) ?? 0;
@@ -182,7 +182,7 @@ function agePower(ag, k, st, cav) {
   const pc = ag.power_curve ?? {}, pts = pc.points ?? [], pl = st.plethal, ub70 = aUb(k, pl, "ub95_70"), ub60 = aUb(k, pl, "ub95_60plus"), sc = pl === "50" ? 1.7 : 1;
   const split = aD("age-checks-3",
     aK("Clonal · Dividing (all mechanisms)", k.ub95_70_clonal_adj != null ? `≤ ${aR0(k.ub95_70_clonal_adj * sc)}/cell` : "Pending", `${aF(k.n_eff_70_clonal ?? 0, 1)} effective age-70 cells · incl. NHEJ`, "Dividing colonies bound TEs & NHEJ."),
-    aK("HiFi · Incl. senescent (canonical ≤5 kb)", k.ub95_70_direct_lr_adj != null ? `≤ ${aR0(k.ub95_70_direct_lr_adj * sc)}/cell` : "Waiting for HiFi", `${aF(k.n_eff_70_hifi ?? 0, 1)} effective age-70 cells · ONT: 0 until duplex`, "Captures non-dividing/senescent cells (TSD+ends ≤5 kb)."),
+    aK("HiFi · Incl. senescent (50 bp–25 kb)", k.ub95_70_direct_lr_adj != null ? `≤ ${aR0(k.ub95_70_direct_lr_adj * sc)}/cell` : "Waiting for HiFi", `${aF(k.n_eff_70_hifi ?? 0, 1)} effective age-70 cells · ONT: 0 until duplex`, "Captures non-dividing/senescent cells (TE/NHEJ/viral 50 bp–25 kb)."),
     aK("Elderly-only · Age 60+ (no linearity)", ub60 != null ? `≤ ${aR0(ub60)}/cell` : "Waiting for Age 60+", `${aF(k.n_eff_60plus ?? 0, 1)} elderly cells (≥60 yr)`, "Zero linearity assumption (donors ≥60 yr only)."));
   const lethal = aD("ag-bar",
     aCh("Cell-loss adjustment", "Cell-loss adjustment", [["15", "Assume 15% cell loss (×1.18)", "Baseline sensitivity (×1.18)."], ["50", "Assume 50% cell loss (×2.0)", "Strict stress test (×2.0)."]], pl, v => aHr({ ...st, plethal: v })),
@@ -249,8 +249,8 @@ function ageLocusCard(ag) {
 function ageBulkCard(bk) {
   const hits = bk.hits ?? [];
   return aBox("ageing-bulk", "Bulk WGS Clonal-Sweep Lane (Method B3 · exploratory)", `${aN(bk.n_samples_aged ?? 0)} aged bulk · ${plural(bk.n_studies ?? 0, "study", "studies")}`, "m",
-    [`${plural(bk.foreign_k_tier12 ?? 0, `de novo ${aVT()} clonal hit`)} (≥15% VAF; separate from single-cell ceilings). `, bk.vaf_available ? "Local VAF shown." : "VAF activates once local depth track is wired."],
-    hits.length ? tableFrom({ head: ["Donor", V4_SCHEMA ? "Grade" : "Tier", "Locus", "Gene", "Sample (age)", tipQ("VAF", "Variant allele fraction — share of local host reads carrying the insertion.")], rows: hits.slice(0, 8).map(x => [x.id != null ? aA(address(`insertion/${x.id}`), donorShortLabel(x.virus || x.label, 22)) : donorShortLabel(x.virus || x.label, 22), V4_SCHEMA && x.ev_grade ? x.ev_grade : `Tier ${x.tier}`, x.chr && x.pos != null ? place(x.chr, x.pos) : x.chr || "–", x.genes || x.where || "–", `${(x.samples ?? []).join(", ")}${x.ages?.length ? ` (${x.ages.map(a => `${aF(a, 0)}y`).join(", ")})` : ""}`, x.vaf != null ? percent(x.vaf) : "Pending (depth track)"]) }) : aPm("0 aged bulk clonal hits so far."));
+    [`${plural(bk.foreign_k_tier12 ?? 0, `de novo ${aVT()} clonal hit`)} (≥15% VAF; separate from single-cell ceilings). `, bk.vaf_available ? "Local VAF shown." : hits.length ? "Local VAF omitted (<8× ref depth)." : "Archive 1-kb VAF active (≥8× ref guard)."],
+    hits.length ? tableFrom({ head: ["Donor", V4_SCHEMA ? "Grade" : "Tier", "Locus", "Gene", "Sample (age)", tipQ("VAF", "Variant allele fraction — share of local host reads carrying the insertion.")], rows: hits.slice(0, 8).map(x => [x.id != null ? aA(address(`insertion/${x.id}`), donorShortLabel(x.virus || x.label, 22)) : donorShortLabel(x.virus || x.label, 22), x.ev_grade ?? (V4_SCHEMA ? `P${x.tier}` : `Tier ${x.tier}`), x.chr && x.pos != null ? place(x.chr, x.pos) : x.chr || "–", x.genes || x.where || "–", `${(x.samples ?? []).join(", ")}${x.ages?.length ? ` (${x.ages.map(a => `${aF(a, 0)}y`).join(", ")})` : ""}`, x.vaf != null ? percent(x.vaf) : "<8× ref (n/a)"]) }) : aPm("0 aged bulk clonal hits so far."));
 }
 
 function ageSensCard(ag) {

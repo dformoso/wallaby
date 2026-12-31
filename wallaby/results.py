@@ -1034,7 +1034,7 @@ def assemble(found):
     for name in names:
         done = results_map.get(name)
         for locus in done["loci"] if done else []:
-            loc = {**locus, "sample": name, "key": f"{name}:{locus['id']}"}
+            loc = {**locus, "sample": name, "key": locus.get("key") or f"{name}:{locus['id']}"}
             loci.append(_canonicalize_locus(loc, aliases, offsets) if use_aliases else loc)
     adapter_names = _adapter_contig_names(contigs, donor_library)
     adapter_filtered = None
@@ -1295,12 +1295,26 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     loci = document.get("loci") or []
     if extra_loci:
         seen_keys = {each.get("key") for each in loci}
+        seen_lr = {
+            (each.get("sample"), each.get("chr"), each.get("start"), each.get("stop"))
+            for each in loci
+            if each.get("source") == "longread"
+        }
         new_loci = []
         for loc in extra_loci:
             if loc.get("key") in seen_keys:
                 continue
+            lr_sig = (
+                (loc.get("sample"), loc.get("chr"), loc.get("start"), loc.get("stop"))
+                if loc.get("source") == "longread"
+                else None
+            )
+            if lr_sig is not None and lr_sig in seen_lr:
+                continue
             loci.append(loc)
             seen_keys.add(loc.get("key"))
+            if lr_sig is not None:
+                seen_lr.add(lr_sig)
             new_loci.append(loc)
         if new_loci:
             from .loci import best_join, dedup_sample_counts, pool_breakpoints

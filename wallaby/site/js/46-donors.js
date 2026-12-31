@@ -124,7 +124,7 @@ function viewMatrix(route) {
   const rows = selectDonors(ask).map(contig => ({ contig, ...donorReads(contig.name), found: donorCounts.get(contig.name) ?? 0 })).filter(row => row.samples || row.found).sort((a, b) => b.found - a.found || (rank.get(a.contig.name) ?? 1e6) - (rank.get(b.contig.name) ?? 1e6) || b.perMillion - a.perMillion);
   const root = h("div.stack");
   root.append(subtabs("Donors views", [["Donors & Library", address("donors", scopeOf(ask)), false], ["All Donors × Samples", address("donors/samples", scopeOf(ask)), true]]),
-    pageHead("Donors × samples", `Shade = donor DNA in sample (reads / M) · badge = ${levelled(scopeOf(ask))}${SAMPLES.length > 80 ? " · first 80 samples" : ""}`, levelMenu(tidy(scopeOf(ask)), other => at(scopeOf(other)))));
+    pageHead("Donors × samples", `Shade = donor DNA in sample (reads / M) · badge = ${levelled(scopeOf(ask))}${SAMPLES.length > 80 ? " · 80 samples (processed first)" : ""}`, levelMenu(tidy(scopeOf(ask)), other => at(scopeOf(other)))));
   root.append(h("div.filters", donorKindBar(ask, at, kind => (kind ? kindCounts.get(kind) ?? 0 : kindTotal), kind => (kind ? KIND_TIPS[kind] : null)),
     h("div.menus.line", donorSearch(ask, at))));
   const square = (contig, sample) => {
@@ -138,7 +138,7 @@ function viewMatrix(route) {
       found ? `${number(found)} ${insertionWord(found)}` : "no insertion",
     ]);
   };
-  const limit = matrixAll ? rows.length : 60, cols = SAMPLES.slice(0, 80);
+  const limit = matrixAll ? rows.length : 60, seenS = s => stageOf(s) === "done" || bySample.has(s.name), cols = [...SAMPLES.filter(seenS), ...SAMPLES.filter(s => !seenS(s))].slice(0, 80);
   root.append(rows.length ? h("div.tablewrap", h("table", { class: `squares${cols.length > 24 ? " many" : ""}`, "aria-label": "Each donor in each sample" },
     h("thead", h("tr", h("th", { scope: "col" }, "Donor"), cols.map(sample => h("th.turned", { scope: "col" }, tipOn(h("a", { href: sampleHref(sample.name) }, sample.name), () => sampleHoverLines(sample)))), h("th.r", { scope: "col" }, "Samples"), h("th.r", { scope: "col" }, "Insertions"))),
     h("tbody", rows.slice(0, limit).map(row => h("tr", h("th", { scope: "row" }, h("span.hm-r", tipOn(h("a.main", { href: donorHref(row.contig.name) }, donorShortLabel(row.contig.name, 26)), () => donorHoverLines(row.contig.name)), !row.found && !byDonor.has(row.contig.name) ? [" ", unjoinedTag(row.contig)] : null)),
@@ -160,7 +160,9 @@ function depthOfDonor(name, which) {
   if (which !== "sum") { const sample = BY_SAMPLE.get(which), mean = of(sample); return mean.length ? { bin: sample.donor_depth.bin, mean } : null; }
   const used = SAMPLES.filter(sample => of(sample).length);
   if (!used.length) return null;
-  return { bin: used[0].donor_depth.bin, mean: Array.from({ length: top(used.map(sample => of(sample).length)) }, (_, at) => sum(used, sample => of(sample)[at] ?? 0)) };
+  const arrs = used.map(of), acc = new Float64Array(top(arrs.map(a => a.length)));
+  for (const a of arrs) for (let i = 0; i < a.length; i++) acc[i] += a[i] ?? 0;
+  return { bin: used[0].donor_depth.bin, mean: Array.from(acc) };
 }
 // Every join that was read through, of the rows that a filter keeps, on one donor
 function joinsAlong(name, filter) {
@@ -251,7 +253,7 @@ function depthStrips(host, contig, rows, chosen) {
   host.replaceChildren();
   if (!contig.length) return;
   const width = widthOf(host), left = width < 560 ? 84 : 128, right = 12, plot = width - left - right, line = 34, length = contig.length, height = rows.length * line + 24, x = base => left + (base - 0.5) / length * plot;
-  const svg = chartSvg(width, height, { role: "img", "aria-label": `The depth of the reads along ${contig.label} in each of ${plural(rows.length, "sample")}.` });
+  const svg = chartSvg(width, height, { role: "group", "aria-label": `The depth of the reads along ${contig.label} in each of ${plural(rows.length, "sample")}.` });
   rows.forEach((row, at) => {
     const { mean, bin } = depthOfDonor(contig.name, row.sample), peak = top(mean) || 1, y0 = at * line + 4, tall = line - 10, link = s("a", { href: sampleHref(row.sample) }), points = mean.map((value, i) => `${x(i * bin + bin / 2)} ${y0 + tall - clamp(value / peak, 0, 1) * (tall - 2)}`);
     if (row.sample === chosen) link.append(sRect(0, y0 - 3, width, line - 4, { rx: 4, fill: "var(--tint-2)" }));

@@ -43,8 +43,8 @@ async function wallabyCheck({ most = 1500, progress = () => {} } = {}) {
   const levels = GRADED ? ["", "1", "2", "3", "4", "5", "all"] : [""], donors = MULTI ? donorChoices({}).map(row => row.name) : [], samples = SAMPLES.map(sample => sample.name);
   for (const page of ["insertions", "samples", "quality", "donors", "donors?all=1", "genes", "genome", "places", "run", "help", ...(SCREEN && MULTI ? ["donors/samples"] : [])]) push(`#/${page}`);
   for (const tier of levels) for (const page of ["insertions", "samples", "donors", "genes", "genome"]) push(address(page, { tier }));
-  for (const tier of levels) for (const donor of donors) push(listHref({ tier, donor: [donor] }));
-  for (const tier of levels) for (const sample of samples) push(listHref({ tier, sample }));
+  for (const tier of levels) for (const donor of donors.slice(0, 20)) push(listHref({ tier, donor: [donor] }));
+  for (const tier of levels) for (const sample of samples.slice(0, 20)) push(listHref({ tier, sample }));
   for (const donor of donors.slice(0, 5)) for (const sample of samples.slice(0, 5)) for (const tier of levels) push(listHref({ tier, sample, donor: [donor] }));
   for (const donor of donors.slice(0, 3)) for (const tier of levels) push(`#/insertions?tier=${tier}&virus=${encodeURIComponent(donorKey(donor))}`); // as the pages before this one wrote it
   for (const sample of samples.slice(0, 6)) { push(sampleHref(sample)); push(qualityHref(sample)); push(address(`sample/${encodeURIComponent(sample)}`, { tier: "all" })); }

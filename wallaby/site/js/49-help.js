@@ -145,7 +145,7 @@ function mPipe(m, host) {
       mLI("K-mer gate: ", "auto_seed k∈[15,31] (≤0.5% FP), Bloom + exact table (CPU/CUDA)."),
       mLI("fastp: ", "200k-read probe; trims adapters, poly-G, Q3, Q20 window, min 10 bp."),
       mLI("Align: ", "bwa mem (donor/host), minimap2 -ax sr (keeps unusual reads + 1-kb depth in CRAM), minimap2 (LR); hg38 no-EBV, GENCODE v50."),
-      mLI("Filter & reads: ", `5–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "Pass, clonal Ambiguous & held" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
+      mLI("Filter & reads: ", `5 bp–10 kb, GC 10–90%, Q≥20, DUST≤7; keeps ${V4_SCHEMA ? "P1–2, Pass, clonal Ambiguous & held" : "Tier 1–2/held"} + 300 others (≤600/locus).`),
       mLI("Add-ons: ", "saved CRAMs run ref-free assembly, background screen & re-ranking."))));
 }
 
@@ -217,12 +217,12 @@ function mFlanks() {
   const rows = [
     ["What it means", "L (Human → Donor) and R (Donor → Human) joins (≥35 bp, ≥30 clear) ≤500 bp apart on one donor contig.", "One proven join within that 500 bp window."],
     ["Strength of evidence", "Stronger proof — fixes span, host gap, and TSD scar.", "Real when strong; thin single-end joins are easier to mimic."],
-    [`Bar to reach ${t2}`, `≥${number(cs)} frags (≥2 split/end) + ≥1 pair (+TSD & ends for ${t1}).`, ["≥", bold(number(hf)), " frags (≥2 split) ", bold("and"), ` ≥2 pairs (else ${t3}).`]],
+    [`Bar to reach ${t2}`, `≥${number(cs)} frags (≥2 split/end) + ≥1 pair (+TSD/ends or clean NHEJ for ${t1}).`, ["≥", bold(number(hf)), " frags (≥2 split) ", bold("and"), ` ≥2 pairs (else ${t3}).`]],
     [`${V4_SCHEMA ? "Grade" : "Tier"} impact & strand bias`, "Host-gap (≤25 bp) and strand_bias (n≥6) apply.", ["Host-gap n/a; ", os(), " is info-only; strand_bias skipped."]],
     ["TE / retrovirus scars", "Can confirm both outer ends + TSD.", "One outer end only; TSD needs both."],
     ["Common causes", "Clean integration (HAdV-5, HIV-1, cut-and-paste TE).", "Deletion >500 bp (HeLa HPV18/KSHV), repeat, or low cov."],
   ];
-  return mSec("m-flanks", "4. Single-sided vs. dual-sided insertions", `Both ends give stronger proof; strong single-sided joins reach ${t2} (${t1} needs TSD + ends or ≥2 long reads).`, svg,
+  return mSec("m-flanks", "4. Single-sided vs. dual-sided insertions", `Both ends give stronger proof; strong single-sided joins reach ${t2} (${t1} needs TSD+ends, clean NHEJ, or ≥2 long reads).`, svg,
     mTbl(["Aspect", "Dual-sided (both ends)", "Single-sided (one end)"], rows),
     h("div.m-card", h("h3", "Why single-sided doesn't hurt the checklist score"),
       h("ul.ev-bullets.small",
@@ -326,7 +326,7 @@ function mLongRead() {
   const rows = [
     ["Saved archives keep", "Both primary mates if either is unmapped, split, discordant, end-clipped ≥8 bp (≥5 bp MAPQ=0), indel ≥3 bp, or NM>3.5%."],
     ["Saved archives drop", "Post-trim Q-scores, original read names, extra secondary records, and clean ref-spanning pairs."],
-    ["Long-read tag rule", "ONT soft-clip alignment keeps 5mC methylation and duplex tags (Q20+ simplex & duplex); archives target-locus slices only."],
+    ["Long-read alignment", "HiFi & ONT minimap2 (-Y -y --secondary=no -M 0.8) keeps 5mC/duplex tags, calls 50 bp–25 kb CIGAR-I/SA inserts (+MMseqs2), archives ROI BAMs."],
   ];
   return mSec("m-longread", "5mC methylation & saved CRAM archives", "Uninterrupted host→insert→host reads with strict mammalian 5mC CpG scoring (bacterial 6mA/4mC dropped) and selective archive retention.", svg,
     mTbl(["Topic", "What Wallaby stores, checks & enforces"], rows));
@@ -347,7 +347,7 @@ function mAgeing() {
   ], "", "ma-ag");
   const rows = [
     [V4_SCHEMA ? "Strict lock & V4 verdicts" : "Strict lock & MECE tiers", `Only ${V4_SCHEMA ? "Pass · P1–P2" : "Tier 1 · Complete and Tier 2 · Strong"} non-viral biological calls in aged primary cells with effective cell exposure (n_eff > 0) count (excl. positive/negative controls, lab tools, NUMTs & joins shared across ≥2 donors or studies). ${V4_SCHEMA ? "All verdicts" : "Tiers 1–5"} stay in Ageing Sec 4.`],
-    ["Assay scope & ONT", "Clonal (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.); PacBio HiFi (~10.2 × span; incl. senescent, canonical TSD+ends ≤5 kb); ONT = 0 single-mol credit until duplex; Bulk → Ageing Sec 3."],
+    ["Assay scope & ONT", "Clonal (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.); PacBio HiFi (~6.6 eff. cells or exact span; incl. senescent, TE/NHEJ/viral 50 bp–25 kb); ONT = 0 single-mol credit until duplex; Bulk → Ageing Sec 3."],
     ["Q-A (Age trend & ceiling)", "Within-study exact stratified Poisson trend score on background-adjusted foreign calls (k_f − k_neg) with donor permutation (handles k=0), paired with dual Age-70 & Age 60+ upper bounds (no linearity assumed)."],
     ["Q-B (Impact & selection)", "Sufficiency ruler vs 0.10 cell-autonomous & 0.01 paracrine/SASP bars (×1.18/×2.0 cell-loss sensitivity) + purifying selection (k≥30) on GENCODE v50 + gnomAD v4.1 (3,140 LOEUF ≤ 0.35 / pLI ≥ 0.90 genes; 26 clonal-hematopoiesis drivers quarantined)."],
     ["Honest boundaries", "Clustered by biological donor (not replicate BioSamples). No ATAC/mappability model claimed. DNA sequencing cannot exclude ~100% instant cell lysis."],
@@ -382,7 +382,7 @@ function mTraps(m) {
     ["1. Short overhang", 0, ["short_overhang"], "Reach <35 bp (<30 unique bp past shared bases); blocks unless ≥5 counted pairs."],
     ["2. Few pairs count", 1, ["short_mates"], "Human mate <30 bp or >50 bp outside locus, or donor mate <30 bp."],
     ["3. Donor absent", 2, ["donor_absent"], V4_SCHEMA ? "Per sample: ≥6 frags outnumber strong (≥30 bp) donor reads by >2×." : "Per sample: ≥3 frags outnumber strong (≥30 bp) donor reads by >2×."],
-    ["4. Double-clipped mates", 3, ["clipped_mates"], V4_SCHEMA ? "Unresolved; ≥55% of ≥3 unique host parts clipped ≥5 bp both ends." : "Unresolved; ≥50% of ≥3 unique host parts clipped ≥5 bp both ends."],
+    ["4. Double-clipped mates", 3, ["clipped_mates"], V4_SCHEMA ? "Non-scar/non-LR; ≥55% of ≥3 host molecules clipped ≥5 bp both ends (p<0.01)." : "Unresolved; ≥50% of ≥3 unique host parts clipped ≥5 bp both ends."],
     ["5. Masked patch & N-heavy donor", 4, ["masked_patch", "short_n_donor"], V4_SCHEMA ? "Donor|host|donor sandwich (≤1 hybrid pair), or <500 bp donor with ≥25% N / <150 non-N bp." : "Donor|host|donor sandwich (0 discordant), or <500 bp donor with ≥25% N / <150 non-N bp."],
     ["6. Vector-priority split-vote", 5, ["lab_vector"], "≥40% vector votes & >non-vector top, vector split≥2, or plasmid internal break."],
     ["7. Repeat / chrM / unplaced", 6, ["low_uniqueness", "mitochondrial", "unplaced_contig"], "<50% unique, chrM/MT, or unplaced/alt/decoy scaffolds."],
