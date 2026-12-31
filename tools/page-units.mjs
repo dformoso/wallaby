@@ -429,7 +429,7 @@ check("the table of the CSV has the columns of the checks that the results have:
 });
 
 // ---------- the live page's poll: results.page.json first, results.json when it is not there or cannot be read ----------
-const app = readFileSync(join(root, "wallaby/site/app.js"), "utf8"), polled = app.slice(app.indexOf("const onVis ="), app.indexOf("\nfunction pctOf"));
+const app = readFileSync(join(root, "wallaby/site/app.js"), "utf8"), polled = app.slice(app.indexOf("const onVis ="), app.indexOf("\nfunction paintStatus"));
 function pollScenario(files, { hidden = false } = {}) {
   const calls = [], used = [], timers = [], visListeners = [];
   const server = { ...files }; // the files that the pretend server has: name: {body, html: true when it answers with a web page}
@@ -492,7 +492,7 @@ await checkLater("poll: neither is there: no update, and the poll goes on, less 
 });
 
 check("paintStatus renders stacked cohort bar, active-only job bars in-place, and failed pills cleanly", () => {
-  const paintSrc = app.slice(app.indexOf("function pctOf("), app.indexOf("\n// New results:"));
+  const paintSrc = app.slice(app.indexOf("function paintStatus("), app.indexOf("\n// New results:"));
   const modelSrc = readFileSync(join(root, "wallaby/site/js/10-model.js"), "utf8");
   const stageDefSrc = modelSrc.slice(modelSrc.indexOf("const STAGE_DEF = {"), modelSrc.indexOf("\nconst KIND_ROWS = {"));
   class El {
@@ -514,7 +514,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
   const h = (tag, props, ...kids) => { const [t, ...cls] = tag.split("."), isP = props && typeof props === "object" && !Array.isArray(props) && !(props instanceof El), p = isP ? props : (props != null && kids.unshift(props), {}); const e = new El(t, cls.length ? { class: cls.join(" "), ...p } : p, kids); if (p.id) els[p.id] = e; return e; };
   const ctx = {
     h, $: id => els[id] ?? null, say: (e, tx) => { e.textContent = tx; }, tipOn: e => e,
-    META: { cohort_target: 667 },
+    META: { cohort_target: 667 }, SAMPLES: [], FAILURES: {},
     SKEW: 120, lastTime: null, moving: false, changed: 1000, stalled: false, liveControl: null,
     liveStages: new Map(), liveHistory: [], liveTelemetry: [], liveStarted: null, route: { name: "insertions" },
     lastRunPaint: 0, performance: { now: () => 1500 }, Date, Math, Object, Array, Map, Set, Number, String,
@@ -3707,7 +3707,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       dom.redrawAll();
       const ganttTexts = rc.findAll(n => n.tag === "text").map(n => n.textContent);
       assert.ok(!ganttTexts.includes("SRR13823320") && !ganttTexts.includes("SRR13805670"), "SRR IDs stay hover-only on Gantt bars");
-      assert.ok(ganttTexts.some(t => /^\d+%$/.test(t)), "wide Gantt bars display percentage");
+      assert.ok(ganttTexts.includes("Jobs (2 active)") && ganttTexts.includes("↓ 0%") && ganttTexts.includes("human + CRAM"), `U12 wide live Gantt bars display title & stage pills: ${ganttTexts.join(", ")}`);
     } finally {
       domContext.document.createElement = origCE;
       dom.setLiveStages(new Map());
@@ -5445,7 +5445,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, datasetProgressBlock, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5878,11 +5878,11 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.setLiveStages(stMap);
     const pb6 = l1.datasetProgressBlock();
     const progLinks = pb6.findAll(n => n.tag === "a" && (n.attrs.class ?? "").includes("ds-prog-row"));
-    assert.equal(progLinks.length, 24, "L6-5: renders 24 focusable clickable <a> progress bars");
-    assert.equal(progLinks[0].attrs.href, "#/sample/ACT_CALL", "L6-5: active evidence sorts first ahead of 26 done rows");
-    assert.ok(!progLinks[0].textContent.includes("83%") && progLinks[0].textContent.includes("calling"), `L6-5: no fabricated 83%, shows stage word (${progLinks[0].textContent})`);
-    assert.equal(progLinks[1].attrs.href, "#/sample/ACT_SCAN", "L6-5: active scanning sorts second");
-    assert.equal(progLinks[2].attrs.href, "#/sample/ACT_FAIL", "L6-5: failed sorts ahead of done");
+    assert.equal(progLinks.length, 3, "U12/L6-5: shows ONLY failed + active rows (zero green done rows)");
+    assert.equal(progLinks[0].attrs.href, "#/sample/ACT_FAIL", "U12: failed sorts first matching top strip");
+    assert.equal(progLinks[1].attrs.href, "#/sample/ACT_CALL", "U12/L6-5: active evidence sorts first among active");
+    assert.ok(!progLinks[1].textContent.includes("83%") && progLinks[1].textContent.includes("calling"), `L6-5: no fabricated 83%, shows stage word (${progLinks[1].textContent})`);
+    assert.equal(progLinks[2].attrs.href, "#/sample/ACT_SCAN", "U12/L6-5: active scanning sorts second among active");
 
     // Unified queue: isLrSample still classifies modalities & cohortPaceBlock tracks unified cohort progress
     assert.equal(l1.isLrSample(manySamples[0]), false);
@@ -6205,7 +6205,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.setLiveControl({ bandwidth_mode: "full_24_7" });
     l1.redrawAll();
     const gTexts = rc9.findAll(n => n.tag === "text").map(n => n.textContent);
-    assert.ok(gTexts.includes("37%") && !gTexts.includes("100%"), `L9-13 liveStages 37% & no 100% collision: ${gTexts.join(", ")}`);
+    assert.ok(gTexts.includes("LR 37%") && !gTexts.includes("100%"), `L9-13/U12 liveStages LR 37% & no 100% collision: ${gTexts.join(", ")}`);
     assert.ok(gTexts.some(t => t.includes("Wallaby RAM")) && gTexts.some(t => t.includes("Gate GPU")) && gTexts.some(t => t.includes("Gate VRAM")), `L9-14 panel titles: ${gTexts.join(", ")}`);
     assert.ok(!gTexts.some(t => t.includes("50 Mbps")), `L9-14 full_24_7 hides 50 Mbps line: ${gTexts.join(", ")}`);
     l1.setLiveControl(null);
@@ -6305,6 +6305,67 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(ag10.includes("TE/NHEJ/viral 50 bp–25 kb") && ag10.includes("Archive 1-kb VAF active (≥8× ref guard)."), "L10-10 Ageing copy synced");
     const s42 = readFileSync(join(root, "wallaby/site/js/42-insertion.js"), "utf8");
     assert.ok(s42.includes("reads are saved for P1–2, Pass, clonal Ambiguous, held, and top loci") && s42.includes("reads stored for P1–2, Pass, clonal Ambiguous, held & top loci"), "L10-10 Insertion read-retention copy synced");
+
+    // U12: single-source-of-truth liveActivityItems(), cross-surface parity, stale-live clear & <5s download sliver filter
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { tier_schema: 6, finished: false },
+      donor: { name: "screen_v5", length: 35000, genes: [], contigs: [{ name: "HAdV5", label: "HAdV-5", kind: "virus", length: 35000, genes: [], info: {} }] },
+      samples: [
+        { name: "DONE_A", stage: "done" },
+        { name: "FAIL_B", stage: "failed", message: "boom" },
+        { name: "ACT_HA", stage: "human_align" },
+        { name: "ACT_DL2", stage: "reading" },
+        { name: "ACT_DL1", stage: "reading" },
+        { name: "WAIT_Q", stage: "waiting", note: "waiting for long-read slot" },
+      ],
+      run: {
+        threads: 32, memory_gb: 42, scan_threads: 5, usage: { seconds: 1000 },
+        telemetry: [{ t: 0, cpu: 10, memory_gb: 4 }, { t: 1000, cpu: 50, memory_gb: 18 }],
+        jobs: [
+          { job: "download", sample: "DONE_A", start: 0, end: 1.7, threads: 0 }, // <5s already-on-disk sliver -> filtered!
+          { job: "scan", sample: "DONE_A", start: 2, end: 400, threads: 8, live: true }, // stale live:true -> cleared!
+          { job: "human-align", sample: "ACT_HA", start: 200, end: 900, threads: 16 },
+          { job: "download", sample: "ACT_DL1", start: 100, end: 950, threads: 0 },
+        ],
+      },
+    });
+    l1.setLiveStages(new Map([
+      ["DONE_A", { stage: "done" }],
+      ["FAIL_B", { stage: "failed", message: "boom" }],
+      ["ACT_HA", { stage: "human_align", pct: 69, note: "aligning", since: 200 }],
+      ["ACT_DL2", { stage: "reading", pct: 12, note: "12/100 GB", since: 300 }],
+      ["ACT_DL1", { stage: "reading", pct: 55, note: "55/100 GB", since: 100 }],
+      ["WAIT_Q", { stage: "waiting", note: "waiting for long-read slot" }],
+    ]));
+    const act12 = l1.liveActivityItems();
+    same(act12.active.map(x => x.name), ["ACT_HA", "ACT_DL1", "ACT_DL2"], "U12 active sort: stagePri then -pct then name");
+    same(act12.failed.map(x => x.name), ["FAIL_B"], "U12 failed list");
+    same(act12.active.map(x => x.label), ["hg38 69%", "↓ 55%", "↓ 12%"], "U12 canonical labels");
+    const pb12 = l1.datasetProgressBlock();
+    const pb12Links = pb12.findAll(n => n.tag === "a");
+    same(pb12Links.map(a => a.attrs.href), ["#/sample/FAIL_B", "#/sample/ACT_HA", "#/sample/ACT_DL1", "#/sample/ACT_DL2"], "U12 datasetProgressBlock matches failed + active exactly (0 done)");
+    const ej12 = l1.effectiveRunJobs([{ t: 0 }, { t: 1000 }]);
+    assert.ok(!ej12.some(j => j.sample === "DONE_A" && j.job === "download"), "U12 filters finished <5s download sliver");
+    const doneScan = ej12.find(j => j.sample === "DONE_A" && j.job === "scan");
+    assert.ok(doneScan && !doneScan.live, "U12 clears stale live:true on RUN.jobs when liveStages is non-empty");
+    const liveEj = ej12.filter(j => j.live);
+    same(liveEj.map(j => j.sample), ["ACT_HA", "ACT_DL1", "ACT_DL2"], "U12 effectiveRunJobs matches active order");
+    const rc12 = l1.runCharts([{ t: 0, cpu: 10, memory_gb: 4 }, { t: 1000, cpu: 50, memory_gb: 18 }], ej12, {});
+    for (const n of rc12.findAll(() => true)) n.isConnected = true;
+    l1.redrawAll();
+    const ganttSvg12 = rc12.findAll(n => n.tag === "svg" && n.attrs["aria-label"] === "Jobs timeline")[0];
+    const g12Texts = ganttSvg12.findAll(n => n.tag === "text").map(n => n.textContent);
+    assert.ok(g12Texts.includes("Jobs (3 active · 1 earlier)"), `U12 Gantt active+earlier title: ${g12Texts.join(", ")}`);
+    assert.ok(g12Texts.includes("hg38 69%") && g12Texts.includes("↓ 55%") && g12Texts.includes("↓ 12%"), `U12 Gantt live labels: ${g12Texts.join(", ")}`);
+    const g12Rects = ganttSvg12.findAll(n => n.tag === "rect");
+    // Last row (y = 26 + 3*22 = 92) is dimmed earlier DONE_A scan (fill-opacity 0.45, stroke var(--bg), stroke-dasharray none)
+    const earlierBar = g12Rects.find(r => Number(r.attrs.y) === 92);
+    assert.ok(earlierBar && earlierBar.attrs["fill-opacity"] === "0.45" && earlierBar.attrs.stroke === "var(--bg)" && earlierBar.attrs["stroke-dasharray"] === "none", `U12 dimmed earlier bar: ${JSON.stringify(earlierBar?.attrs)}`);
+    // Empty active + failed hides datasetProgressBlock cleanly
+    l1.setLiveStages(new Map([["DONE_A", { stage: "done" }], ["WAIT_Q", { stage: "queued" }]]));
+    assert.equal(l1.datasetProgressBlock(), null, "U12 datasetProgressBlock hidden when no active/failed");
+    l1.setLiveStages(new Map());
   });
 }
 

@@ -117,20 +117,25 @@ function effectiveRunUsage(r) {
 }
 
 function effectiveRunJobs(readings) {
-  const off = finite(readings?._jobOffset) ? readings._jobOffset : 0;
-  const base = (RUN.jobs ?? []).map(j => ({ ...j, start: (j.start ?? 0) + off, end: (j.end ?? 0) + off }));
-  if (!liveStages.size || !readings.length) return base;
-  const nowT = readings.at(-1).t;
-  for (const [sn, info] of liveStages) {
-    if (isWaitingStage(info)) continue;
-    const k = STAGE_TO_JOB[info.stage];
-    if (!k) continue;
-    const m = base.findLast(j => j.sample === sn && jobKind(j) === k);
-    if (m) { m.end = Math.max(m.end ?? 0, nowT); m.live = true; m.stage = info.stage; m.note = info.note || ""; if (finite(info.pct)) m.pct = clamp(info.pct, 0, 100); continue; }
-    const start = clamp(off + (finite(info.since) ? info.since : 0), 0, nowT);
-    base.push({ job: k, sample: sn, start, end: Math.max(nowT, start + 1), threads: k === "download" ? 0 : (RUN.scan_threads || 1), live: true, stage: info.stage, note: info.note || "", ...(finite(info.pct) ? { pct: clamp(info.pct, 0, 100) } : {}) });
+  const off = finite(readings?._jobOffset) ? readings._jobOffset : 0, hasLive = liveStages.size > 0;
+  const base = (RUN.jobs ?? []).map(j => {
+    const c = { ...j, start: (j.start ?? 0) + off, end: (j.end ?? 0) + off };
+    if (hasLive) delete c.live;
+    return c;
+  });
+  if (hasLive && readings.length) {
+    const nowT = readings.at(-1).t;
+    liveActivityItems().active.forEach((it, order) => {
+      const k = STAGE_TO_JOB[it.stage];
+      if (!k) return;
+      const patch = { live: true, liveOrder: order, stage: it.stage, note: it.note, pct: it.pct, label: it.label, stageLine: it.stageLine, tipLines: it.tipLines };
+      const m = base.findLast(j => j.sample === it.name && jobKind(j) === k);
+      if (m) { Object.assign(m, patch); m.end = Math.max(m.end ?? 0, nowT); return; }
+      const start = clamp(off + (finite(it.since) ? it.since : 0), 0, nowT);
+      base.push({ job: k, sample: it.name, start, end: Math.max(nowT, start + 1), threads: k === "download" ? 0 : (RUN.scan_threads || 1), ...patch });
+    });
   }
-  return base;
+  return base.filter(j => !(!j.live && jobKind(j) === "download" && (j.end - j.start) < 5));
 }
 
 let runLive = null;
@@ -157,22 +162,14 @@ function jobsBlock(jobs) {
   ], ks, { initial: { key: "total", descending: true }, limit: 20, label: "Jobs by kind", id: "jobs-table" })), ks.map(k => `${k.kind}:${k.count}:${duration(k.total)}:${duration(k.most)}`).join("|")];
 }
 function datasetProgressBlock() {
-  const entries = liveStages.size
-    ? [...liveStages.entries()].map(([name, info]) => ({ name, stage: info.stage, note: info.note || "", pct: info.stage === "done" ? 100 : info.stage === "failed" ? 0 : finite(info.pct) ? clamp(info.pct, 0, 100) : null }))
-    : SAMPLES.filter(s => stageOf(s) !== "queued" && stageOf(s) !== "waiting").map(s => ({ name: s.name, stage: stageOf(s), note: noteOf(s), pct: stageOf(s) === "done" ? 100 : stageOf(s) === "failed" ? 0 : null }));
-  const shown = entries.filter(e => !isWaitingStage(e))
-    .sort((a, b) => stagePri(a.stage) - stagePri(b.stage)).slice(0, 24);
+  const { active, failed } = liveActivityItems();
+  const shown = [...failed, ...active].slice(0, 24);
   if (!shown.length) return null;
-  const items = shown.map(e => {
-    const hasPct = e.pct != null, p = hasPct ? e.pct : (e.stage === "done" ? 100 : 0);
-    const isInd = !hasPct && !["done", "queued", "waiting", "failed"].includes(e.stage) && !isWaitingStage(e);
-    const col = stageColor(e.stage);
-    const lbl = e.stage === "done" ? "done" : e.stage === "failed" ? "! failed" : stagePill(e.stage, p, hasPct);
-    const track = h(isInd ? "div.ds-prog-track.ind" : "div.ds-prog-track", { role: "progressbar", ...(hasPct ? { "aria-valuenow": String(Math.round(p)), "aria-valuemin": "0", "aria-valuemax": "100" } : {}), "aria-label": `${e.name}: ${hasPct ? `${Math.round(p)}% ` : ""}${stageWord(e.stage)}` },
-      h("i", { style: { width: `${(isInd ? 100 : clamp(p, 0, 100)).toFixed(1)}%`, background: col } }),
-      h("span.ds-prog-pct", lbl));
-    const stLine = liveStageLine(e.stage, p, hasPct, e.note);
-    return tipOn(h("a.ds-prog-row", { href: sampleHref(e.name) }, track), liveJobTipLines(e.name, stLine));
+  const items = shown.map(it => {
+    const track = h(it.ind ? "div.ds-prog-track.ind" : "div.ds-prog-track", { role: "progressbar", ...(it.hasPct ? { "aria-valuenow": String(Math.round(it.pct)), "aria-valuemin": "0", "aria-valuemax": "100" } : {}), "aria-label": `${it.name}: ${it.hasPct ? `${Math.round(it.pct)}% ` : ""}${stageWord(it.stage)}` },
+      h("i", { style: { width: `${clamp(it.fillPct, 0, 100).toFixed(1)}%`, background: it.col } }),
+      h("span.ds-prog-pct", it.label));
+    return tipOn(h("a.ds-prog-row", { href: it.href }, track), it.tipLines);
   });
   return block("Active sample progress", { id: "dataset-progress", hint: "Hover or click any bar for sample ID, modality & stage" }, h("div.ds-prog-grid", items));
 }
@@ -425,48 +422,60 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     }
   };
 
-  // jobs packed into as few rows as they need: a sample's steps share a row, and a row is reused once it is free
+  // jobs packed into rows: live rows come first in exact liveActivityItems().active order, followed by dimmed earlier rows
   const drawGantt = () => {
     gantt.replaceChildren();
+    const actOrder = new Map(liveActivityItems().active.map((it, i) => [it.name, i]));
     const owners = new Map();
     for (const job of jobs) {
-      const own = owners.get(job.sample || job.job) ?? { start: job.start, end: job.end, jobs: [] };
+      const key = job.sample || job.job;
+      const own = owners.get(key) ?? { key, start: job.start, end: job.end, jobs: [], live: false, ord: 1e9 };
       own.start = Math.min(own.start, job.start);
       own.end = Math.max(own.end, job.end);
       own.jobs.push(job);
-      owners.set(job.sample || job.job, own);
+      if (job.live) { own.live = true; own.ord = Math.min(own.ord, actOrder.get(key) ?? job.liveOrder ?? 1e6); }
+      owners.set(key, own);
     }
-    const rows = [];
-    for (const own of [...owners.values()].sort((a, b) => a.start - b.start)) {
-      let row = rows.find(each => each.end <= own.start);
-      if (!row) rows.push(row = { end: 0, jobs: [] });
+    const liveRows = [...owners.values()].filter(o => o.live).sort((a, b) => a.ord - b.ord || a.start - b.start).map(o => ({ end: o.end, jobs: o.jobs, live: true }));
+    const earlierRows = [];
+    for (const own of [...owners.values()].filter(o => !o.live).sort((a, b) => a.start - b.start)) {
+      let row = earlierRows.find(each => each.end <= own.start);
+      if (!row) earlierRows.push(row = { end: 0, jobs: [], live: false });
       row.jobs.push(...own.jobs);
       row.end = own.end;
     }
+    const liveCount = liveRows.length, earlierCount = earlierRows.length, rows = [...liveRows, ...earlierRows];
     gantt.setAttribute("height", 28 + rows.length * 22);
     grid(gantt, 0, 28 + rows.length * 22);
-    gantt.append(s("text.strong", { x: GUTTER, y: 18 }, `Jobs (${plural(rows.length, "row")})`));
+    const title = liveCount > 0 ? `Jobs (${number(liveCount)} active${earlierCount > 0 ? ` · ${number(earlierCount)} earlier` : ""})` : `Jobs (${plural(rows.length, "row")})`;
+    gantt.append(s("text.strong", { x: GUTTER, y: 18 }, title));
     rows.forEach((row, index) => {
-      const rowHasLive = row.jobs.some(j => j.live);
+      const rowHasLive = row.live;
       for (const job of row.jobs) {
-        const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), wait = job.threads === 0;
-        const bar = sRect(from, 26 + index * 22, to - from, 17, { rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1], "fill-opacity": wait ? 0.55 : 1, stroke: wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": wait ? "3 2" : "none", "stroke-width": 1 });
+        const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), bw = to - from, wait = job.threads === 0, dim = liveCount > 0 && !job.live;
+        const bar = sRect(from, 26 + index * 22, bw, 17, {
+          rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1],
+          "fill-opacity": dim ? (wait ? 0.22 : 0.45) : (job.live ? (wait ? 0.72 : 1) : (wait ? 0.55 : 1)),
+          stroke: !dim && wait ? "var(--ink-3)" : "var(--bg)",
+          "stroke-dasharray": !dim && wait ? "3 2" : "none", "stroke-width": 1,
+        });
         const ls = job.live && job.sample ? liveStages.get(job.sample) : null;
         const pctVal = finite(ls?.pct) ? clamp(ls.pct, 0, 100) : (job.live ? (finite(job.pct) ? clamp(job.pct, 0, 100) : null) : 100);
         const pctTxt = pctVal != null ? `${Math.round(pctVal)}%` : "";
+        const liveLbl = job.live ? (ls && !isWaitingStage(ls) ? stagePill(ls.stage, pctVal ?? 0, pctVal != null) : (job.label || stagePill(job.stage || jobKind(job), pctVal ?? 0, pctVal != null))) : "";
         tipOn(bar, () => {
           const st = frame.startEpoch, spanTxt = `${st != null ? `${wallClock(st + job.start)}–${wallClock(st + job.end)}` : `${clock(job.start)}–${clock(job.end)}`}, ${wait ? "network" : plural(job.threads, "thread")}`;
           if (job.live && job.sample) {
-            const info = ls ?? { stage: job.stage, pct: pctVal, note: job.note };
-            const lp = finite(info.pct) ? clamp(info.pct, 0, 100) : pctVal;
-            return [...liveJobTipLines(job.sample, liveStageLine(info.stage || jobKind(job), lp, lp != null, info.note)), spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
+            const lines = job.tipLines ?? liveJobTipLines(job.sample, liveStageLine(ls?.stage || job.stage || jobKind(job), pctVal ?? 0, pctVal != null, ls?.note ?? job.note));
+            return [...lines, spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
           }
           return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}${pctTxt ? ` · ${pctTxt}` : ""}`, JOBS[jobKind(job)]?.[2] || "", spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
         });
         gantt.append(bar);
-        if (pctTxt && to - from >= 30 && (!rowHasLive || job.live)) {
+        const barTxt = job.live ? (liveLbl && bw >= 56 ? liveLbl : (pctTxt && bw >= 28 ? pctTxt : "")) : (!rowHasLive && pctTxt && bw >= 30 ? pctTxt : "");
+        if (barTxt) {
           const jk = jobKind(job), txtFill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|save-cram|human-align|longread|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
-          gantt.append(s("text.strong.num", { x: from + (to - from) / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill } }, pctTxt));
+          gantt.append(s("text.strong.num", { x: from + bw / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill } }, barTxt));
         }
       }
     });

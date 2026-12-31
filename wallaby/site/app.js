@@ -267,19 +267,12 @@ function poll(first, every, use, { ask = false, instead = "" } = {}) {
   setTimeout(tick, first.endsWith("status.json") ? 0 : every);
 }
 
-function pctOf(each) {
-  if (each?.stage === "waiting" || each?.stage === "queued") return null;
-  if (finite(each?.pct)) return clamp(each.pct, 0, 100);
-  const m = /(?<!\.)\b(\d+)\s*(?:of|\/)\s*(\d+)\b(?!\.)/.exec(each?.note ?? "");
-  return m && Number(m[2]) > 0 ? clamp(100 * Number(m[1]) / Number(m[2]), 0, 100) : null;
-}
-
 function paintStatus(status) {
   const entries = Object.entries(status.samples ?? {});
-  let total = 0, done = 0, failed = 0, different = false, pctMoved = false;
-  const workingEntries = [], failedEntries = [], effCounts = new Map(), nextStages = new Map();
-  for (const pair of entries) {
-    const [name, each] = pair, st = each.stage, qd = isWaitingStage(each), eff = qd ? "waiting" : st;
+  let total = 0, done = 0, different = false, pctMoved = false;
+  const effCounts = new Map(), nextStages = new Map();
+  for (const [name, each] of entries) {
+    const st = each.stage, qd = isWaitingStage(each), eff = qd ? "waiting" : st;
     const prev = liveStages.get(name), pct = pctOf(each);
     if (prev?.stage !== st) different = true;
     if (prev?.pct !== pct) pctMoved = true;
@@ -287,9 +280,10 @@ function paintStatus(status) {
     total++;
     effCounts.set(eff, (effCounts.get(eff) ?? 0) + 1);
     if (st === "done") done++;
-    else if (st === "failed") { failed++; failedEntries.push(pair); }
-    else if (st !== "queued" && st !== "waiting" && !qd) workingEntries.push(pair);
   }
+  liveStages = nextStages;
+  const { active, failed: failedItems } = liveActivityItems();
+  const activeCount = active.length, failed = failedItems.length;
   if (status.time !== lastTime) { moving = lastTime != null; [lastTime, changed] = [status.time, performance.now()]; }
   const silent = silence(status), was = stalled;
   stalled = silent > SKEW;
@@ -298,7 +292,6 @@ function paintStatus(status) {
   const target = status.cohort_target || META.cohort_target || 0;
   const batchText = `${number(done)} of ${plural(total, "sample")} done`;
   say($("live-count"), target > total ? `${number(done)} of ${number(target)} done (${batchText} in batch).` : `${batchText}.`);
-  const activeCount = workingEntries.length;
   const queuedCount = Math.max(0, total - done - failed - activeCount);
   const denom = Math.max(target, total);
   const bar = $("live-bar");
@@ -339,27 +332,12 @@ function paintStatus(status) {
   }
   const items = [];
   if (failed > 0 && failed <= 3) {
-    for (const [name, each] of failedEntries) {
-      items.push({ key: `f:${name}`, stage: "failed", col: stageColor("failed"), ind: false, fillPct: 100, href: sampleHref(name), label: stagePill("failed", 0, false), tip: liveJobTipLines(name, `Failed${each.message ? ` — ${each.message}` : ""}`).join("\n") });
-    }
+    for (const it of failedItems) items.push({ key: `f:${it.name}`, ...it, tip: it.tipLines.join("\n") });
   } else if (failed > 3) {
-    const names = failedEntries.map(([name]) => name);
+    const names = failedItems.map(it => it.name);
     items.push({ key: "f:many", stage: "failed", col: stageColor("failed"), ind: false, fillPct: 100, href: "#/samples", label: `! ${number(failed)} failed`, tip: `Failed (${number(failed)}): ${names.slice(0, 8).join(", ")}${failed > 8 ? ` …+${failed - 8}` : ""}` });
   }
-  const sortedWork = [...workingEntries].sort(([an, ae], [bn, be]) => {
-    const pa = stagePri(ae.stage), pb = stagePri(be.stage);
-    if (pa !== pb) return pa - pb;
-    const qa = pctOf(ae) ?? -1, qb = pctOf(be) ?? -1;
-    return (qb - qa) || an.localeCompare(bn);
-  });
-  for (const [name, each] of sortedWork) {
-    const p = pctOf(each), hasPct = p != null, pct = hasPct ? p : 0;
-    const label = stagePill(each.stage, pct, hasPct);
-    const ind = !hasPct && each.stage !== "reading";
-    const fillPct = hasPct ? pct : (each.stage === "reading" ? 0 : 100);
-    const stLine = liveStageLine(each.stage, pct, hasPct, each.note);
-    items.push({ key: `w:${name}`, stage: each.stage, col: stageColor(each.stage), ind, fillPct, href: sampleHref(name), label, tip: liveJobTipLines(name, stLine).join("\n") });
-  }
+  for (const it of active) items.push({ key: `w:${it.name}`, ...it, tip: it.tipLines.join("\n") });
   bar.hidden = items.length === 0;
   const sig = items.map(it => it.key).join("|");
   if ((bar.dataset?.sig ?? "") !== sig) {
@@ -383,7 +361,6 @@ function paintStatus(status) {
   const readings = status.telemetry ?? [], quiet = performance.now() - changed > 8000, open = total - done - failed;
   const activeSummary = [failed ? `${number(failed)} failed` : "", activeCount ? `${number(activeCount)} active` : "", queuedCount ? `${number(queuedCount)} queued` : ""].filter(Boolean).join(" · ") || (done + failed === total && total ? "Finishing up." : "Starting.");
   say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : activeSummary);
-  liveStages = nextStages;
   const hi = Array.isArray(status.history) ? status.history : [];
   if (hi.length) liveHistory = hi;
   if (readings.length) {

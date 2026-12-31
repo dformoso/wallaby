@@ -52,6 +52,32 @@ const stageColor = st => stageInfo(st)[3];
 const stagePill = (st, pct, hasPct) => { const [w, p] = stageInfo(st); return st === "reading" || hasPct ? `${p} ${Math.round(pct)}%` : w; };
 const isWaitingStage = e => Boolean(e && (e.stage === "waiting" || e.stage === "queued" || (typeof isQueuedDownload === "function" && isQueuedDownload(e)) || (!finite(e.pct) && /^waiting\b/i.test(String(e.note ?? "").trim()))));
 const liveStageLine = (st, pct, hasPct, note) => `${st === "human_align" ? "hg38 align" : upper(stageInfo(st)[0])}${hasPct ? ` ${Math.round(pct)}%` : ""}${note ? ` (${String(note).replace(/^waiting (?:for )?/i, "")})` : ""}`;
+function pctOf(each) {
+  if (each?.stage === "waiting" || each?.stage === "queued") return null;
+  if (finite(each?.pct)) return clamp(each.pct, 0, 100);
+  const m = /(?<!\.)\b(\d+)\s*(?:of|\/)\s*(\d+)\b(?!\.)/.exec(each?.note ?? "");
+  return m && Number(m[2]) > 0 ? clamp(100 * Number(m[1]) / Number(m[2]), 0, 100) : null;
+}
+function liveActivityItems() {
+  const active = [], failed = [];
+  const src = typeof liveStages !== "undefined" && liveStages.size
+    ? [...liveStages.entries()].map(([name, info]) => ({ name, stage: info.stage, note: info.note || "", message: info.message || "", since: info.since, pct: pctOf(info) }))
+    : SAMPLES.map(s => ({ name: s.name, stage: s.stage ?? "done", note: s.note || "", message: s.message || FAILURES[s.name] || "", since: s.since, pct: pctOf(s) }));
+  for (const e of src) {
+    const st = e.stage;
+    if (st === "failed") {
+      const stageLine = `Failed${e.message ? ` — ${e.message}` : ""}`;
+      failed.push({ name: e.name, stage: "failed", note: e.note, col: stageColor("failed"), pct: 0, hasPct: false, fillPct: 100, ind: false, label: stagePill("failed", 0, false), stageLine, tipLines: liveJobTipLines(e.name, stageLine), href: sampleHref(e.name) });
+    } else if (st !== "done" && st !== "queued" && st !== "waiting" && !isWaitingStage(e)) {
+      const hasPct = e.pct != null, p = hasPct ? e.pct : 0;
+      const stageLine = liveStageLine(st, p, hasPct, e.note);
+      active.push({ name: e.name, stage: st, note: e.note, since: e.since, col: stageColor(st), pct: hasPct ? e.pct : null, hasPct, fillPct: hasPct ? p : (st === "reading" ? 0 : 100), ind: !hasPct && st !== "reading", label: stagePill(st, p, hasPct), stageLine, tipLines: liveJobTipLines(e.name, stageLine), href: sampleHref(e.name) });
+    }
+  }
+  active.sort((a, b) => (stagePri(a.stage) - stagePri(b.stage)) || ((b.pct ?? -1) - (a.pct ?? -1)) || a.name.localeCompare(b.name));
+  failed.sort((a, b) => a.name.localeCompare(b.name));
+  return { active, failed };
+}
 const KIND_ROWS = {
   foreign_euk_te: ["Foreign eukaryotic TEs", "foreign eukaryotic TE", "Non-mammalian eukaryotic transposons (Dfam 4.0 curated)"],
   bacterial_mge: ["Bacterial MGEs", "bacterial MGE", "Bacterial insertion sequences, transposons & ICEs"],

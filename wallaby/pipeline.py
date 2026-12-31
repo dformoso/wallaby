@@ -1129,7 +1129,7 @@ class Run:
         if not base_bytes and sample.fastq:
             base_bytes = sum(Path(p).stat().st_size for p in sample.fastq if Path(p).exists())
         raw_gb = (base_bytes / 1e9) if base_bytes else float(UNKNOWN_GB)
-        size = min(max(20.0, float(settings.disk_gb) * 0.6), raw_gb * 1.5)
+        size = min(max(20.0, float(settings.disk_gb) * 0.6), raw_gb)
         self.stage(name, "waiting", note="waiting for disk")
         tmp_dir = scratch / "longread"
         folder = self.reads_folder(sample, scratch)
@@ -1140,42 +1140,45 @@ class Run:
                 self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
                 if sample.accession:
                     self._migrate_legacy_longread_partial(sample.accession, folder)
-                    expected_b = base_bytes or int(raw_gb * 1e9)
+                    if fetch.sra_complete(sample.accession, folder, expected=base_bytes):
+                        raw_path = folder / f"{sample.accession}.sra"
+                    else:
+                        expected_b = base_bytes or int(raw_gb * 1e9)
 
-                    async def lr_dl_ticker():
-                        while True:
-                            await asyncio.sleep(2.0)
-                            done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                            denom = ctrl_tot if ctrl_tot > 0 else expected_b
-                            if denom > 0:
-                                pct = round(min(99.9, 100.0 * done_b / denom), 1)
-                                self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
-                                self._set_job_pct(name, "download", pct)
-
-                    raw_path = None
-                    for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
-                        try:
-                            async with self.downloads, self.budget.track("download", name, gb=round(size, 2)):
+                        async def lr_dl_ticker():
+                            while True:
+                                await asyncio.sleep(2.0)
                                 done_b, ctrl_tot = fetch.downloaded_bytes(folder)
                                 denom = ctrl_tot if ctrl_tot > 0 else expected_b
-                                init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
-                                self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
-                                self._set_job_pct(name, "download", init_pct)
-                                ticker = asyncio.create_task(lr_dl_ticker())
-                                try:
-                                    raw_path = await fetch.fetch_longread(sample.accession, folder, connections=8)
-                                finally:
-                                    ticker.cancel()
-                                break
-                        except Exception as error:
-                            if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
-                                raise
-                            wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
-                            print(f"  {name}: transient long-read download error ({failure_text(error)[:160]}); "
-                                  f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
-                                  file=sys.stderr, flush=True)
-                            self.stage(name, "waiting", note=f"retrying download ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
-                            await asyncio.sleep(wait_s)
+                                if denom > 0:
+                                    pct = round(min(99.9, 100.0 * done_b / denom), 1)
+                                    self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
+                                    self._set_job_pct(name, "download", pct)
+
+                        raw_path = None
+                        for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
+                            try:
+                                async with self.downloads, self.budget.track("download", name, gb=round(size, 2)):
+                                    done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                                    denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                                    init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
+                                    self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
+                                    self._set_job_pct(name, "download", init_pct)
+                                    ticker = asyncio.create_task(lr_dl_ticker())
+                                    try:
+                                        raw_path = await fetch.fetch_longread(sample.accession, folder, connections=8)
+                                    finally:
+                                        ticker.cancel()
+                                    break
+                            except Exception as error:
+                                if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
+                                    raise
+                                wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
+                                print(f"  {name}: transient long-read download error ({failure_text(error)[:160]}); "
+                                      f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
+                                      file=sys.stderr, flush=True)
+                                self.stage(name, "waiting", note=f"retrying download ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
+                                await asyncio.sleep(wait_s)
                 else:
                     raw_path = Path(sample.fastq[0])
 
@@ -1478,6 +1481,7 @@ class Run:
         dataset, settings = self.dataset, self.settings
         self.check_inputs()
         archive.prune_stale_archive_tmp(settings.work)
+        prune_stale_scratch_tmp(settings.work, dataset.name)
         cache = settings.work / "indexes"
         donor = Index(dataset.donor, cache, settings.aligner, dataset.donor_circular)  # circular: True, False, or the names
         recipient = Index(dataset.recipient, cache, self.recipient_aligner())
@@ -1505,6 +1509,30 @@ class Run:
         except Exception as error:  # each sample has already failed with the same message
             self.failures.setdefault("recipient index", failure_text(error))
         return time.monotonic() - self.begun
+
+
+def prune_stale_scratch_tmp(work, dataset=None):
+    """Removes dead `<work>/samples/<dataset>/*/longread/` and `<work>/longread_tmp/*` dirs at startup.
+    Never touches `result/` caches or `/work/reads/`."""
+    work = Path(work)
+    removed = 0
+    samples_root = (work / "samples" / dataset) if dataset else (work / "samples")
+    if samples_root.exists():
+        pattern = "*/longread" if dataset else "*/*/longread"
+        for lr_dir in sorted(samples_root.glob(pattern)):
+            if lr_dir.is_dir():
+                shutil.rmtree(lr_dir, ignore_errors=True)
+                removed += 1
+    lr_tmp = work / "longread_tmp"
+    if lr_tmp.exists():
+        for child in sorted(lr_tmp.iterdir()):
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+                removed += 1
+            else:
+                child.unlink(missing_ok=True)
+                removed += 1
+    return removed
 
 
 def make_pool(threads, in_flight=0):

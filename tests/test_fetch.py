@@ -110,9 +110,9 @@ def test_a_run_is_fetched_as_an_sra_file_converted_and_compressed(tmp_path, monk
     mates = asyncio.run(fetch.fetch_run_sra("SRR1", tmp_path / "reads", threads=4))
     assert [each.name for each in mates] == ["SRR1_1.fastq.gz", "SRR1_2.fastq.gz"] and all(each.exists() for each in mates)
     assert [command[0] for command in seen] == ["aria2c", "vdb-validate", "fasterq-dump", "pigz", "pigz"]
-    assert [url for url in seen[0] if url.startswith("https://")] == [url.format("SRR1") for url in fetch.SRA]  # four names of one bucket: 24 pieces
-    assert seen[0][seen[0].index("-x") + 1] == "6"
-    assert seen[0][seen[0].index("-s") + 1] == "24"
+    assert [url for url in seen[0] if url.startswith("https://")] == [url.format("SRR1") for url in fetch.SRA]  # four names of one bucket: 32 pieces
+    assert seen[0][seen[0].index("-x") + 1] == "8"
+    assert seen[0][seen[0].index("-s") + 1] == "32"
     assert "--disable-ipv6=true" in seen[0]
     assert "--disable-ipv6=true" in fetch.aria_command("https://x/a.fq.gz", tmp_path)
     assert "--bufsize" not in seen[2] and "--curcache" not in seen[2]  # larger buffers made fasterq-dump 25 times slower
@@ -453,4 +453,51 @@ def test_l10_11_fetch_file_allows_blank_md5_and_zero_size(tmp_path, monkeypatch)
     with pytest.raises(RuntimeError, match="checksum"):
         asyncio.run(fetch.fetch_file("https://ftp.sra.ebi.ac.uk/test.bam", "deadbeef", 12, tmp_path, 4))
     assert not p.exists()
+
+
+def test_h1_sra_complete_and_fetch_longread_ena_connections(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    # 1. sra_complete: checks existence, no .aria2, exact size, and non-sparse st_blocks (unlinking sparse fakes)
+    folder = tmp_path / "dl"
+    folder.mkdir()
+    sra = folder / "SRR_H1.sra"
+    assert fetch.sra_complete("SRR_H1", folder, expected=10) is False
+    sra.write_bytes(b"0123456789")
+    assert fetch.sra_complete("SRR_H1", folder, expected=0) is False
+    assert fetch.sra_complete("SRR_H1", folder, expected=9) is False
+    assert fetch.sra_complete("SRR_H1", folder, expected=10) is True
+    ctrl = folder / "SRR_H1.sra.aria2"
+    ctrl.write_bytes(b"c")
+    assert fetch.sra_complete("SRR_H1", folder, expected=10) is False
+    ctrl.unlink()
+
+    # Sparse placeholder (st_size matches expected, but st_blocks * 512 < expected * 0.99) -> unlinked & False
+    orig_stat = Path.stat
+    def fake_sparse_stat(self, *a, **kw):
+        if self == sra:
+            return SimpleNamespace(st_size=10_000_000, st_blocks=16)
+        return orig_stat(self, *a, **kw)
+    monkeypatch.setattr(Path, "stat", fake_sparse_stat)
+    assert fetch.sra_complete("SRR_H1", folder, expected=10_000_000) is False
+    assert not sra.exists()
+    monkeypatch.undo()
+
+    # 2. fetch_longread ENA fallback passes max(1, connections) without min(4, ...) clamp
+    got_conns = []
+    async def no_sra(_acc):
+        return 0
+    async def fake_ena(_acc):
+        return [("https://ftp.sra.ebi.ac.uk/SRR_LR.bam", "", 100)]
+    async def spy_fetch_file(url, md5, size, dest, conns):
+        got_conns.append(conns)
+        p = Path(dest) / "SRR_LR.bam"
+        p.write_bytes(b"bam")
+        return p
+    monkeypatch.setattr(fetch, "sra_bytes", no_sra)
+    monkeypatch.setattr(fetch, "file_report_any", fake_ena)
+    monkeypatch.setattr(fetch, "fetch_file", spy_fetch_file)
+    asyncio.run(fetch.fetch_longread("SRR_LR", tmp_path / "lr", connections=8))
+    assert got_conns == [8]
+
 

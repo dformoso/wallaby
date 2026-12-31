@@ -477,3 +477,86 @@ def test_l9_2_process_longread_sidecar_mei_truth_and_cancel_preserves_reads(tmp_
     ms = merge_addon_sidecars.merge_sidecars(settings.out.parent, tmp_path / "empty_lr")
     assert ms["longread_calls"] == 1 and ms["longread_transfer_keys"] == 1
 
+
+def test_h1_longread_1x_disk_skips_complete_sra_download_and_prunes_scratch_tmp(tmp_path, monkeypatch):
+    from contextlib import asynccontextmanager
+    from wallaby import longread
+
+    # 1. prune_stale_scratch_tmp deletes dead */longread/ & longread_tmp/* without touching result/ or reads/
+    work = tmp_path / "work"
+    dead_lr = work / "samples" / "ds1" / "S1" / "longread"
+    dead_lr.mkdir(parents=True)
+    (dead_lr / "aligned.bam").write_bytes(b"stale")
+    keep_res = work / "samples" / "ds1" / "S1" / "result"
+    keep_res.mkdir(parents=True)
+    (keep_res / "done.json").write_text("{}", encoding="utf-8")
+    dead_tmp = work / "longread_tmp" / "SRR_OLD"
+    dead_tmp.mkdir(parents=True)
+    (dead_tmp / "part.bam").write_bytes(b"stale")
+    keep_reads = work / "reads" / "ds1" / "S1"
+    keep_reads.mkdir(parents=True)
+    (keep_reads / "S1.sra").write_bytes(b"keep")
+
+    removed = pipeline.prune_stale_scratch_tmp(work, "ds1")
+    assert removed == 2
+    assert not dead_lr.exists() and not dead_tmp.exists()
+    assert (keep_res / "done.json").exists() and (keep_reads / "S1.sra").exists()
+
+    # 2. process_longread reserves 1.0x raw_gb (not 1.5x) and skips download tracker when .sra is already complete
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">D1\nACGT\n", encoding="utf-8")
+    recip = tmp_path / "recip.fa"
+    recip.write_text(">chr1\n" + "C" * 5000 + "\n", encoding="utf-8")
+    raw_bytes = 50_000_000_000  # 50 GB -> 1.0x = 50.0 GB (not 75.0 GB!)
+    sample = Sample("SRR_READY", accession="SRR_READY", bytes=raw_bytes, modality="hifi")
+    ds = Dataset("ds1", donor, recip, (sample,))
+    settings = pipeline.Settings(
+        threads=4, memory_gb=8, disk_gb=200, work=work, out=tmp_path / "out", reads=work / "reads", keep=True,
+    )
+    budget = Budget(4, 8)
+    run = pipeline.Run(ds, settings, budget)
+
+    held_sizes = []
+    orig_hold = run.space.hold
+    @asynccontextmanager
+    async def spy_hold(index, sz):
+        held_sizes.append(sz)
+        async with orig_hold(index, sz):
+            yield
+    monkeypatch.setattr(run.space, "hold", spy_hold)
+
+    scratch = work / "samples" / "ds1" / "SRR_READY"
+    reads_dir = run.reads_folder(sample, scratch)
+    reads_dir.mkdir(parents=True, exist_ok=True)
+    ready_sra = reads_dir / "SRR_READY.sra"
+    ready_sra.write_bytes(b"complete_sra_payload")
+
+    async def fake_sra_bytes(_acc):
+        return raw_bytes
+    monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
+    monkeypatch.setattr(fetch, "sra_complete", lambda acc, folder, expected=None: (Path(folder) / f"{acc}.sra").exists() and expected == raw_bytes)
+
+    dl_called = []
+    async def forbid_dl(*a, **kw):
+        dl_called.append(a)
+        raise AssertionError("fetch_longread must not be called when .sra is already complete")
+    monkeypatch.setattr(fetch, "fetch_longread", forbid_dl)
+    monkeypatch.setattr(longread, "ensure_minimap2_index", lambda *a, **kw: str(recip))
+    monkeypatch.setattr(longread, "align_long_reads", lambda inp, ref, out_bam, **kw: Path(out_bam).write_bytes(b"bam"))
+    monkeypatch.setattr(longread, "call_insertions_from_bam", lambda *a, **kw: {
+        "calls": [], "regions": [], "standalone_loci": [],
+        "summary": {"platform": "hifi", "n_q20_reads": 10, "total_q20_bp": 100000, "n_eff_lr": 0.1},
+    })
+
+    async def _go():
+        recip_obj = SimpleNamespace(prefix=recip, folder=tmp_path / "ridx", ready=asyncio.get_running_loop().create_future())
+        recip_obj.ready.set_result(None)
+        return await run.process_longread(0, sample, recip_obj, scratch)
+
+    res = asyncio.run(_go())
+    assert held_sizes == [50.0], f"expected 1.0x disk reservation (50.0 GB), got {held_sizes}"
+    assert dl_called == []
+    assert not any(j.get("job") == "download" for j in budget.jobs), f"unexpected download job tracked: {budget.jobs}"
+    assert res["longread_summary"]["n_q20_reads"] == 10
+
+

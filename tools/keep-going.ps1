@@ -134,25 +134,40 @@ ds = data["dataset"]
 done = set(data.get("done") or ())
 active = set(data.get("active") or ())
 root = Path("/work/reads")
-if not root.exists():
-    sys.exit(0)
 def dir_bytes(p):
-    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.is_dir() else (p.stat().st_size if p.is_file() else 0)
 freed = 0
 removed = []
-for sub in sorted(root.iterdir()):
-    if not sub.is_dir():
-        continue
-    if sub.name != ds:
-        freed += dir_bytes(sub)
-        shutil.rmtree(sub, ignore_errors=True)
-        removed.append(sub.name)
-    else:
-        for sdir in sorted(sub.iterdir()):
-            if sdir.is_dir() and (sdir.name in done or (active and sdir.name not in active)):
-                freed += dir_bytes(sdir)
-                shutil.rmtree(sdir, ignore_errors=True)
-                removed.append(f"{ds}/{sdir.name}")
+if root.exists():
+    for sub in sorted(root.iterdir()):
+        if not sub.is_dir():
+            continue
+        if sub.name != ds:
+            freed += dir_bytes(sub)
+            shutil.rmtree(sub, ignore_errors=True)
+            removed.append(sub.name)
+        else:
+            for sdir in sorted(sub.iterdir()):
+                if sdir.is_dir() and (sdir.name in done or (active and sdir.name not in active)):
+                    freed += dir_bytes(sdir)
+                    shutil.rmtree(sdir, ignore_errors=True)
+                    removed.append(f"{ds}/{sdir.name}")
+ds_samples = Path("/work/samples") / ds
+if ds_samples.exists():
+    for lr_dir in sorted(ds_samples.glob("*/longread")):
+        if lr_dir.is_dir():
+            freed += dir_bytes(lr_dir)
+            shutil.rmtree(lr_dir, ignore_errors=True)
+            removed.append(f"samples/{ds}/{lr_dir.parent.name}/longread")
+lr_tmp = Path("/work/longread_tmp")
+if lr_tmp.exists():
+    for child in sorted(lr_tmp.iterdir()):
+        freed += dir_bytes(child)
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
+        removed.append(f"longread_tmp/{child.name}")
 if removed:
     print(f"removed {len(removed)} dir(s), freed {freed / 1e9:.1f} GB: " + ", ".join(removed[:6]) + (" ..." if len(removed) > 6 else ""))
 '@

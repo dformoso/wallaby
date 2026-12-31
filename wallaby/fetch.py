@@ -320,7 +320,7 @@ async def fetch_longread(accession, folder, connections=8):
     files = await file_report_any(accession)
     if files:
         url, md5, size = files[0]
-        return await fetch_file(url, md5, size, folder, min(4, max(1, connections)))
+        return await fetch_file(url, md5, size, folder, max(1, connections))
     await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
     for cand in (folder / accession / f"{accession}.sra", folder / f"{accession}.sra"):
         if cand.exists():
@@ -458,24 +458,36 @@ def stream_usable():
     return all(shutil.which(each) for each in STREAM_TOOLS)
 
 
+def sra_complete(accession, folder, expected=None):
+    """True when `<folder>/<accession>.sra` exists, has no `.aria2`, matches `expected` bytes, and is non-sparse.
+    Unlinks sparse placeholder files whose allocated blocks cover < 99% of `expected`."""
+    sra = Path(folder) / f"{accession}.sra"
+    if not expected or expected <= 0 or not sra.exists() or Path(f"{sra}.aria2").exists():
+        return False
+    try:
+        st = sra.stat()
+    except OSError:
+        return False
+    if st.st_size != expected:
+        return False
+    blocks = getattr(st, "st_blocks", None)
+    non_sparse = (blocks is None) or (blocks * 512 >= expected * 0.99)
+    if not non_sparse:
+        sra.unlink(missing_ok=True)
+        return False
+    return True
+
+
 async def download_sra(accession, folder, validate=True):
-    """The SRA file of a run in NCBI's open copy, fetched in 48 pieces into `folder`, and its path. A file that is there whole is not fetched
+    """The SRA file of a run in NCBI's open copy, fetched in 32 pieces into `folder`, and its path. A file that is there whole is not fetched
     again, which is how a download that was cut off, or made ahead of the run, is carried on. `validate` also reads all of it once with
     vdb-validate, which takes about 100 seconds a gigabyte: a scan that converts it (wallaby.stream) checks every block as it reads it instead."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     sra = folder / f"{accession}.sra"
     expected = await sra_bytes(accession)
-    whole = False
-    if sra.exists() and not Path(f"{sra}.aria2").exists() and expected:
-        st = sra.stat()
-        blocks = getattr(st, "st_blocks", None)
-        non_sparse = (blocks is None) or (blocks * 512 >= expected * 0.99)
-        whole = (st.st_size == expected) and non_sparse
-        if st.st_size == expected and not non_sparse:
-            sra.unlink(missing_ok=True)
-    if not whole:
-        await run(["aria2c", "-x", "6", "-s", "24", "-k", "8M", "--disable-ipv6=true", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
+    if not sra_complete(accession, folder, expected=expected):
+        await run(["aria2c", "-x", "8", "-s", "32", "-k", "8M", "--disable-ipv6=true", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",
                    "--summary-interval=0", *_download_limit_args(), "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
     if validate:
