@@ -1250,7 +1250,11 @@ class Run:
                             )
                             if settings.archive_dir and out.get("regions"):
                                 roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
-                                await asyncio.to_thread(_run_guarded, longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
+                                try:
+                                    await asyncio.to_thread(_run_guarded, longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
+                                except Exception as roi_err:
+                                    print(f"  {name}: warning: ROI BAM archive failed ({failure_text(roi_err)[:200]}); keeping longread results",
+                                          file=sys.stderr, flush=True)
                         break
                     except BaseException as error:
                         if not isinstance(error, Exception):

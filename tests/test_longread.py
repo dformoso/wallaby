@@ -730,5 +730,73 @@ def test_l9_2_missing_mmseqs_raises_and_cli_mei_truth_bed(tmp_path, monkeypatch)
     assert payload["summary"]["germline_mei_recall"] == 1.0
 
 
+def test_cross_chrom_sa_uses_sa_chrom_and_slice_roi_bam_clamps_atomically(tmp_path, monkeypatch):
+    pysam = pytest.importorskip("pysam")
+    from wallaby import longread
+
+    bam_p = tmp_path / "xchrom.bam"
+    header = {
+        "HD": {"VN": "1.6", "SO": "coordinate"},
+        "SQ": [{"SN": "chr12", "LN": 10_000}, {"SN": "chr8", "LN": 50_000}],
+    }
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        r = pysam.AlignedSegment(out.header)
+        r.query_name = "xchrom_read"
+        r.reference_id = 0  # primary on chr12 (len 10,000)
+        r.reference_start = 1_000
+        r.flag = 0
+        r.mapping_quality = 60
+        r.cigar = [(0, 600), (4, 5_400)]
+        r.query_sequence = "A" * 6_000
+        r.query_qualities = pysam.qualitystring_to_array("?" * 6_000)
+        # Matching SA pair lies on chr8 at pos 25,000 (> len(chr12) = 10,000!)
+        r.set_tag("SA", "chr8,24001,+,600S1000M4400S,60,0;chr8,25001,+,4600S1000M400S,60,0;")
+        out.write(r)
+        # Add a real chr8 read at the target site for ROI slicing check
+        r2 = pysam.AlignedSegment(out.header)
+        r2.query_name = "chr8_anchor"
+        r2.reference_id = 1
+        r2.reference_start = 24_900
+        r2.flag = 0
+        r2.mapping_quality = 60
+        r2.cigar = [(0, 200)]
+        r2.query_sequence = "C" * 200
+        r2.query_qualities = pysam.qualitystring_to_array("?" * 200)
+        out.write(r2)
+    pysam.index(str(bam_p))
+
+    res = longread.call_insertions_from_bam(bam_p, sample="SX", min_insert_bp=50, min_flank_bp=500, min_mapq=30)
+    assert len(res["calls"]) == 1
+    assert res["calls"][0]["chr"] == "chr8" and res["calls"][0]["pos"] == 25_001
+    assert res["regions"] == [["chr8", 24_501, 25_501]]
+
+    # slice_roi_bam skips invalid start > chrom_len without raising, merges overlaps, writes atomically
+    roi = tmp_path / "roi" / "SX.roi.bam"
+    longread.slice_roi_bam(
+        bam_p, roi,
+        [("chr12", 142_123_474, 142_124_474), ("chr8", 24_950, 25_050), ("chr8", 25_000, 25_200)],
+        pad=500,
+    )
+    assert roi.exists() and (tmp_path / "roi" / "SX.roi.bam.bai").exists()
+    assert not list((tmp_path / "roi").glob("*.tmp.bam"))
+    with pysam.AlignmentFile(str(roi), "rb") as chk:
+        assert [r.query_name for r in chk.fetch(until_eof=True)] == ["chr8_anchor"]
+
+    # When mmseqs_db exists, regions are restricted strictly to non-human standalone_loci
+    fake_db = tmp_path / "nt_v2"
+    fake_db.with_suffix(".dbtype").write_bytes(b"ok")
+    monkeypatch.setattr(shutil, "which", lambda name: "/opt/env/bin/mmseqs" if name == "mmseqs" else None)
+
+    def fake_mmseqs(cmd, **kw):
+        from pathlib import Path as _P
+        tsv = _P(cmd[4])
+        tsv.write_text("lr_0\tHUMAN_SELF|AluY\t98.0\t200\t1e-50\t300\t1\t200\t3000\t1\t200\n", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(longread.subprocess, "run", fake_mmseqs)
+    res_mm = longread.call_insertions_from_bam(bam_p, sample="SX", mmseqs_db=str(fake_db))
+    assert len(res_mm["calls"]) == 1 and res_mm["standalone_loci"] == [] and res_mm["regions"] == []
+
+
 
 

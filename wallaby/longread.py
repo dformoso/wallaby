@@ -603,7 +603,7 @@ def _find_sa_insertions(rec, min_insert_bp, min_flank_bp=500, min_mapq=30):
             if -25 <= host_delta <= 30:
                 # Map insert span to aligned `rec.query_sequence` (genomic +) coordinates
                 aln_q0, aln_q1 = (q_len - ins_q1, q_len - ins_q0) if rec.is_reverse else (ins_q0, ins_q1)
-                events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_split", min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6])))
+                events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_split", min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6]), a[2]))
                 break
     return events
 
@@ -838,6 +838,7 @@ def call_insertions_from_bam(
     span_flank_bp = max(500, int(min_flank_bp))
     sec_max_err = 0.12 if str(platform or "").strip().lower() == "hifi" else 0.15
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
+        ref_lengths = dict(zip(bam.references, bam.lengths))
         for rec in bam.fetch(until_eof=True):
             scanned += 1
             if on_progress is not None and bam_size > 0 and (scanned & 2047) == 0:
@@ -892,17 +893,22 @@ def call_insertions_from_bam(
             cpg_bins = encode_cpg_bins(cpg_hits, rlen, n_bins=32) if cpg_hits else ""
             strand = "-" if rec.is_reverse else "+"
             ins_spans = [(q0, q1) for _, q0, q1, *_ in events]
-            for ref_1, ins_q0, ins_q1, ins_len, host_delta, mode, min_fl, min_mq in events:
-                dedup_k = (rec.query_name, rec.reference_name)
+            for ev in events:
+                ref_1, ins_q0, ins_q1, ins_len, host_delta, mode, min_fl, min_mq, *rest = ev
+                ev_chrom = rest[0] if rest else rec.reference_name
+                chrom_len = ref_lengths.get(ev_chrom)
+                if chrom_len is None or ref_1 < 1 or ref_1 > chrom_len:
+                    continue
+                dedup_k = (rec.query_name, ev_chrom)
                 if any(abs(ref_1 - prev_p) <= cluster_gap for prev_p in seen_read_pos[dedup_k]):
                     continue
                 seen_read_pos[dedup_k].append(ref_1)
                 host_probs = [p for pos, p in cpg_hits if not any(a <= pos < b for a, b in ins_spans)]
                 ins_probs = [p for pos, p in cpg_hits if ins_q0 <= pos < ins_q1]
-                cgi_masked = _overlaps_cgi(rec.reference_name, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])
-                raw_events[rec.reference_name].append({
+                cgi_masked = _overlaps_cgi(ev_chrom, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])
+                raw_events[ev_chrom].append({
                     "name": rec.query_name,
-                    "chr": rec.reference_name,
+                    "chr": ev_chrom,
                     "pos": ref_1,
                     "read_len": rlen,
                     "strand": strand,
@@ -1014,6 +1020,7 @@ def call_insertions_from_bam(
                 on_progress(90.0, "classifying inserts (MMseqs2)")
         except Exception:
             pass
+    mmseqs_active = bool(mmseqs_db and (Path(mmseqs_db).exists() or Path(f"{mmseqs_db}.dbtype").exists()))
     cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
     for idx, entry in enumerate(calls, 1):
         ins_seq = entry.pop("_ins_seq", "")
@@ -1082,6 +1089,9 @@ def call_insertions_from_bam(
                 "long_reads": entry["long_reads"],
             })
 
+    if mmseqs_active:
+        regions = [[loc["chr"], max(1, int(loc["start"]) - 500), int(loc["stop"]) + 500] for loc in standalone_loci]
+
     span_factor = round(total_span_bp / total_q20_bp, 4) if total_q20_bp > 0 else 0.0
     mean_q20_read_len = round(total_q20_bp / n_q20_reads, 1) if n_q20_reads > 0 else 0.0
     # HiFi single-molecule diploid cell-genomes scaled by insert-spanning geometry factor;
@@ -1116,22 +1126,43 @@ def slice_roi_bam(in_bam, out_bam, regions, pad=5000):
 
     out_path = Path(out_bam)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_unsorted = out_path.with_suffix(".unsorted.tmp.bam")
+    sorted_tmp = out_path.with_suffix(".sorted.tmp.bam")
     seen = set()
-    with pysam.AlignmentFile(str(in_bam), "rb") as src:
-        with pysam.AlignmentFile(str(out_path), "wb", template=src) as dst:
+    try:
+        with pysam.AlignmentFile(str(in_bam), "rb") as src:
+            # Clamp & merge overlapping intervals per chromosome; skip invalid/empty windows
+            by_chrom = defaultdict(list)
             for chrom, start, end in regions:
                 if chrom not in src.references:
                     continue
+                chrom_len = src.get_reference_length(chrom)
                 s0 = max(0, int(start) - pad)
-                e0 = min(src.get_reference_length(chrom), int(end) + pad)
-                for rec in src.fetch(chrom, s0, e0):
-                    rk = (rec.query_name, rec.reference_start, rec.flag)
-                    if rk in seen:
-                        continue
-                    seen.add(rk)
-                    dst.write(rec)
-    sorted_tmp = out_path.with_suffix(".sorted.bam")
-    pysam.sort("-o", str(sorted_tmp), str(out_path))
-    sorted_tmp.replace(out_path)
-    pysam.index(str(out_path))
+                e0 = min(chrom_len, int(end) + pad)
+                if s0 >= e0:
+                    continue
+                by_chrom[chrom].append((s0, e0))
+            with pysam.AlignmentFile(str(tmp_unsorted), "wb", template=src) as dst:
+                for chrom, ivs in by_chrom.items():
+                    ivs.sort()
+                    merged = [ivs[0]]
+                    for s0, e0 in ivs[1:]:
+                        ps, pe = merged[-1]
+                        if s0 <= pe:
+                            merged[-1] = (ps, max(pe, e0))
+                        else:
+                            merged.append((s0, e0))
+                    for s0, e0 in merged:
+                        for rec in src.fetch(chrom, s0, e0):
+                            rk = (rec.query_name, rec.reference_start, rec.flag)
+                            if rk in seen:
+                                continue
+                            seen.add(rk)
+                            dst.write(rec)
+        pysam.sort("-o", str(sorted_tmp), str(tmp_unsorted))
+        sorted_tmp.replace(out_path)
+        pysam.index(str(out_path))
+    finally:
+        tmp_unsorted.unlink(missing_ok=True)
+        sorted_tmp.unlink(missing_ok=True)
     return out_path
