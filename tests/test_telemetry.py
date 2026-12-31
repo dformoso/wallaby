@@ -167,3 +167,68 @@ def test_wallaby_cgroup_and_gpu_stat_actuals(tmp_path, monkeypatch):
     gstat.write_text(json.dumps({"pid": 999999999, "ts": time.time(), "vram_gb": 8.0, "busy_s": 5.0}), encoding="utf-8")
     r2 = t.sample(1.0, 3.0)
     assert r2["gpu"] == 0.0 and r2["gpu_memory_gb"] == 0.0
+
+
+def test_disk_used_gb_sampling_dedup_cache_and_summary(tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    from wallaby import telemetry as tel_mod
+
+    work = tmp_path / "work"
+    reads = work / "reads"
+    out = tmp_path / "out"
+    reads.mkdir(parents=True)
+    out.mkdir()
+    big = reads / "a.bin"
+    big.write_bytes(b"x" * 100_000_000)  # 0.1 GB
+    hl = out / "a_link.bin"
+    try:
+        os.link(big, hl)
+        hardlink_ok = True
+    except OSError:
+        hardlink_ok = False
+    extra = out / "b.bin"
+    extra.write_bytes(b"y" * 100_000_000)  # 0.1 GB
+
+    # Deduplicates nested reads under work AND hardlinks between work/reads and out
+    gb = tel_mod._measure_disk_used_gb([work, reads, out], include_shm_wallaby=False)
+    expected = 0.2 if hardlink_ok else 0.3
+    assert gb == expected
+
+    # Cached within disk_interval, refreshed once interval passes
+    clock = {"t": 100.0}
+    monkeypatch.setattr(tel_mod.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(tel_mod.psutil, "cpu_percent", lambda percpu=True: [10.0])
+    monkeypatch.setattr(tel_mod.psutil, "virtual_memory", lambda: SimpleNamespace(total=8_000_000_000, available=4_000_000_000))
+    monkeypatch.setattr(tel_mod.psutil, "disk_io_counters", lambda: SimpleNamespace(read_bytes=0, write_bytes=0))
+    monkeypatch.setattr(tel_mod.psutil, "net_io_counters", lambda pernic=True: {})
+
+    tel_none = tel_mod.Telemetry(cgroup_root=None, disk_paths=None)
+    tel_none.gpu = None
+    tel_none._io = SimpleNamespace(read_bytes=0, write_bytes=0)
+    assert "disk_used_gb" not in tel_none.sample(1.0, 0.0)
+
+    tel = tel_mod.Telemetry(cgroup_root=None, disk_paths=[work, reads, out], disk_interval=15.0, include_shm_wallaby=False)
+    tel.gpu = None
+    tel._io = SimpleNamespace(read_bytes=0, write_bytes=0)
+    r0 = tel.sample(1.0, 0.0)
+    assert r0["disk_used_gb"] == expected
+
+    # Grow file before interval expires -> cached value stays
+    (out / "c.bin").write_bytes(b"z" * 200_000_000)
+    clock["t"] = 110.0
+    r1 = tel.sample(1.0, 10.0)
+    assert r1["disk_used_gb"] == expected
+
+    # Advance past disk_interval -> refreshed
+    clock["t"] = 116.0
+    r2 = tel.sample(1.0, 16.0)
+    assert r2["disk_used_gb"] == round(expected + 0.2, 1)
+
+    tel.samples = [r0, r1, r2]
+    s = tel.summary()
+    assert s["disk_used_now_gb"] == round(expected + 0.2, 1)
+    assert s["disk_used_peak_gb"] == round(expected + 0.2, 1)
+    assert s["disk_used_mean_gb"] == round((expected + expected + expected + 0.2) / 3, 1)
+    thinned = tel.series(points=1)
+    assert thinned[0]["disk_used_gb"] == s["disk_used_mean_gb"]

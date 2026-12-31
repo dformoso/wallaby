@@ -99,8 +99,82 @@ def _read_wallaby_gpu_stat(path):
         return None
 
 
+def _is_same_or_child(child, parent):
+    try:
+        return os.path.commonpath([parent, child]) == parent
+    except ValueError:
+        return False
+
+
+def _measure_disk_used_gb(paths, include_shm_wallaby=False):
+    """Allocated disk space in decimal GB across `paths` (and optional `/dev/shm/wallaby*`), deduplicating overlaps & hardlinks."""
+    raw = []
+    for each in paths or ():
+        if not each:
+            continue
+        norm = os.path.abspath(os.fspath(each))
+        if norm not in raw:
+            raw.append(norm)
+    if include_shm_wallaby:
+        shm = Path("/dev/shm")
+        if shm.is_dir():
+            try:
+                for entry in shm.iterdir():
+                    if entry.name.startswith("wallaby"):
+                        norm = os.path.abspath(os.fspath(entry))
+                        if norm not in raw:
+                            raw.append(norm)
+            except OSError:
+                pass
+    roots = []
+    for cand in sorted(raw, key=len):
+        if not any(_is_same_or_child(cand, existing) for existing in roots):
+            roots.append(cand)
+    total_bytes = 0
+    seen_inodes = set()
+
+    def _add_stat(st):
+        nonlocal total_bytes
+        if st.st_nlink > 1:
+            key = (st.st_dev, st.st_ino)
+            if key in seen_inodes:
+                return
+            seen_inodes.add(key)
+        blocks = getattr(st, "st_blocks", 0)
+        total_bytes += (blocks * 512) if blocks > 0 else st.st_size
+
+    stack = []
+    for root in roots:
+        try:
+            st = os.lstat(root)
+        except OSError:
+            continue
+        if os.path.isdir(root) and not os.path.islink(root):
+            stack.append(root)
+        elif not os.path.islink(root):
+            _add_stat(st)
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            _add_stat(entry.stat(follow_symlinks=False))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return round(total_bytes / 1e9, 1)
+
+
 class Telemetry:
-    def __init__(self, interval=1.0, *, cgroup_root="/sys/fs/cgroup", gpu_stat_path=None):
+    def __init__(self, interval=1.0, *, cgroup_root="/sys/fs/cgroup", gpu_stat_path=None,
+                 disk_paths=None, disk_interval=15.0, include_shm_wallaby=True):
         self.interval = interval
         self.samples = []
         self.gpu = self._open_gpu()
@@ -112,6 +186,10 @@ class Telemetry:
         self.begun = self.begun_epoch = None
         self.cgroup_root = Path(cgroup_root) if cgroup_root else None
         self.gpu_stat_path = Path(gpu_stat_path or os.environ.get("WALLABY_GPU_STAT", "/tmp/wallaby_gpu.json"))
+        self.disk_paths = tuple(Path(p) for p in disk_paths) if disk_paths else None
+        self.disk_interval = float(disk_interval)
+        self.include_shm_wallaby = bool(include_shm_wallaby)
+        self._disk_cache = None
         self._cg_cpu_usec = None
         self._cg_io = None
         self._gpu_busy = None
@@ -211,6 +289,14 @@ class Telemetry:
             "write_mb_s": write_mb_s,
             "down_mbps": down_mbps,
         }
+        disk_paths = getattr(self, "disk_paths", None)
+        if disk_paths:
+            now_mono = time.monotonic()
+            cache = getattr(self, "_disk_cache", None)
+            if cache is None or (now_mono - cache[0]) >= getattr(self, "disk_interval", 15.0):
+                gb = _measure_disk_used_gb(disk_paths, include_shm_wallaby=getattr(self, "include_shm_wallaby", True))
+                self._disk_cache = (now_mono, gb)
+            reading["disk_used_gb"] = self._disk_cache[1]
         gpu_stat = getattr(self, "gpu_stat_path", None)
         gstat = _read_wallaby_gpu_stat(gpu_stat) if gpu_stat is not None else None
         if gstat is not None:
@@ -300,6 +386,11 @@ class Telemetry:
             result["down_mbps_mean"] = round(sum(downs) / len(downs), 1)
             result["down_mbps_peak"] = round(max(downs), 1)
             result["down_mbps_now"] = round(downs[-1], 1)
+        disks = [each["disk_used_gb"] for each in window if "disk_used_gb" in each]
+        if disks:
+            result["disk_used_mean_gb"] = round(sum(disks) / len(disks), 1)
+            result["disk_used_peak_gb"] = round(max(disks), 1)
+            result["disk_used_now_gb"] = round(disks[-1], 1)
 
         def win_mean(key):
             values = [each[key] for each in window if key in each]

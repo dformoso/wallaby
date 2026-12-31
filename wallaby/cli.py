@@ -34,7 +34,7 @@ HISTORY_FILE = "telemetry_24h.jsonl"
 HISTORY_WINDOW_S = 86400.0
 HISTORY_BUCKET_S = 15.0
 HISTORY_EXPORT_POINTS = 480
-_HIST_SCALARS = ("cpu", "memory_gb", "read_mb_s", "write_mb_s", "down_mbps",
+_HIST_SCALARS = ("cpu", "memory_gb", "read_mb_s", "write_mb_s", "down_mbps", "disk_used_gb",
                  "host_cpu", "host_memory_gb", "gpu", "gpu_memory_gb", "gpu_watts")
 
 
@@ -221,7 +221,7 @@ class TelemetryHistory:
                 elif prev_rec and "cpu" in prev_rec:
                     rec["cpu"] = prev_rec["cpu"]
                 if prev_rec:
-                    for carry in ("memory_gb", "down_mbps", "read_mb_s", "write_mb_s"):
+                    for carry in ("memory_gb", "down_mbps", "read_mb_s", "write_mb_s", "disk_used_gb"):
                         if carry in prev_rec:
                             rec[carry] = prev_rec[carry]
                     if isinstance(prev_rec.get("cores"), list) and prev_rec["cores"]:
@@ -352,10 +352,19 @@ def tool_versions():
     }
 
 
-def machine(telemetry):
+def machine(telemetry, work=None):
     import psutil
-    return {"cpus": os.cpu_count(), "memory_gb": round(psutil.virtual_memory().total / 1e9, 1),
+    info = {"cpus": os.cpu_count(), "memory_gb": round(psutil.virtual_memory().total / 1e9, 1),
             "gpu": telemetry.gpu_name(), "system": platform.platform()}
+    if work is not None:
+        try:
+            target = Path(work)
+            while not target.exists() and target != target.parent:
+                target = target.parent
+            info["disk_gb"] = round(shutil.disk_usage(target).total / 1e9, 1)
+        except OSError:
+            pass
+    return info
 
 
 def default_memory():
@@ -447,7 +456,8 @@ def _existing_done_count(out_dir, dataset_name):
 
 async def execute(dataset, settings, port=0, quiet=False):
     settings.out.mkdir(parents=True, exist_ok=True)
-    telemetry = Telemetry()
+    disk_paths = [settings.work, *([settings.reads] if settings.reads else []), settings.out]
+    telemetry = Telemetry(disk_paths=disk_paths)
     telemetry.start()
     history = TelemetryHistory(settings.out, dataset_name=dataset.name)
     await asyncio.to_thread(history.load, telemetry.begun_epoch)
@@ -457,7 +467,7 @@ async def execute(dataset, settings, port=0, quiet=False):
                if dataset.recipient_repeats and dataset.recipient_repeats.exists() else None)
     run = Run(dataset, settings, budget, None, genes, repeats=repeats)
     run.pool = make_pool(run.settings.threads, run.settings.samples_in_flight)
-    versions, where = await asyncio.to_thread(tool_versions), machine(telemetry)
+    versions, where = await asyncio.to_thread(tool_versions), machine(telemetry, work=settings.work)
     server = serve(settings.out, port) if port else None
     say = (lambda *words, **more: None) if quiet else print
 

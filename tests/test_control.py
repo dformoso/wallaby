@@ -357,11 +357,11 @@ def test_telemetry_history_24h_persistence_and_host_backfill(tmp_path):
     fake_tel = SimpleNamespace(
         begun_epoch=now - 100.0,
         samples=[
-            {"t": 1.0, "cpu": 50.0, "cores": [50, 50], "memory_gb": 16.0, "down_mbps": 200.0},
-            {"t": 16.0, "cpu": 52.0, "cores": [52, 52], "memory_gb": 16.2, "down_mbps": 205.0},
+            {"t": 1.0, "cpu": 50.0, "cores": [50, 50], "memory_gb": 16.0, "down_mbps": 200.0, "disk_used_gb": 512.4},
+            {"t": 16.0, "cpu": 52.0, "cores": [52, 52], "memory_gb": 16.2, "down_mbps": 205.0, "disk_used_gb": 515.8},
             # 55-second container stall here (16.0 -> 71.0)
-            {"t": 71.0, "cpu": 80.0, "cores": [80, 80], "memory_gb": 18.0, "down_mbps": 190.0},
-            {"t": 86.0, "cpu": 82.0, "cores": [82, 82], "memory_gb": 18.1, "down_mbps": 195.0},
+            {"t": 71.0, "cpu": 80.0, "cores": [80, 80], "memory_gb": 18.0, "down_mbps": 190.0, "disk_used_gb": 520.2},
+            {"t": 86.0, "cpu": 82.0, "cores": [82, 82], "memory_gb": 18.1, "down_mbps": 195.0, "disk_used_gb": 521.0},
         ],
         host=[
             (now - 100.0 + sec, {"host_cpu": 65.0, "gpu": 18.0, "gpu_memory_gb": 7.5})
@@ -377,7 +377,7 @@ def test_telemetry_history_24h_persistence_and_host_backfill(tmp_path):
     assert added >= 4  # original buckets + host-backfilled buckets across the 55s stall
     stall_filled = [r for r in h1.records if (now - 84.0) < r["ep"] < (now - 29.0)]
     assert len(stall_filled) >= 2
-    assert all(r.get("gpu") == 18.0 and r.get("cpu") == 65.0 for r in stall_filled)
+    assert all(r.get("gpu") == 18.0 and r.get("cpu") == 65.0 and r.get("disk_used_gb") == 515.8 for r in stall_filled)
 
     # 3. Reload in a brand-new TelemetryHistory (simulating next batch container restart) -> full span survives!
     h2 = cli.TelemetryHistory(out_dir, dataset_name="lgt_ageing")
@@ -385,6 +385,7 @@ def test_telemetry_history_24h_persistence_and_host_backfill(tmp_path):
     exported = h2.export()
     assert exported[0]["ep"] == pytest.approx(prior_start, abs=1.0)
     assert exported[-1]["ep"] >= now - 20.0
+    assert exported[-1]["disk_used_gb"] == 521.0
     # Entries older than 24h are pruned
     h3 = cli.TelemetryHistory(out_dir, dataset_name="lgt_ageing")
     h3.load(now_epoch=prior_start + 86400.0 + 100.0)

@@ -3365,6 +3365,66 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(livePairs[4][2].includes("write 4 MB/s") && livePairs[4][2].includes("peak 300 / 200"));
     assert.ok(!liveDom.textContent.includes(">90% CPU"));
   });
+  check("Wallaby disk tile, chart, folded table, runtime_disk overlay, and structured hover pop-up", () => {
+    const prevCE = domContext.document.createElement, prevGet = domContext.document.getElementById, prevW = domContext.innerWidth, prevH = domContext.innerHeight;
+    const tipEl = new FakeNode("div"); tipEl.offsetWidth = 220; tipEl.offsetHeight = 140; tipEl.hidden = true;
+    domContext.document.getElementById = id => (id === "tip" ? tipEl : prevGet(id));
+    domContext.innerWidth = 1280; domContext.innerHeight = 900;
+    domContext.document.createElement = tag => {
+      const n = prevCE(tag);
+      if (tag === "canvas") n.getContext = () => ({ setTransform() {}, scale() {}, clearRect() {}, fillRect() {}, fillText() {} });
+      return n;
+    };
+    try {
+      const t0 = 1798700000;
+      dom.adopt({
+        ...documentOf(NEW_LEGEND, []),
+        meta: { ...documentOf(NEW_LEGEND, []).meta, finished: false, machine: { memory_gb: 52.6, disk_gb: 1081.1 } },
+        samples: [{ name: "S1", stage: "scanning" }],
+        run: { threads: 32, memory_gb: 42, memory_limit_gb: 47.2, started: t0, jobs: [], telemetry: [{ t: 0, cpu: 50, memory_gb: 15, cores: [50] }, { t: 100, cpu: 80, memory_gb: 20, cores: [80] }], usage: {} },
+      });
+      // runtime_disk overlay when status.json lacks disk_used_gb
+      dom.setLiveAddons({ runtime_disk: { used_gb: 604.3, total_gb: 1081.1, ts: t0 + 100, series: [[t0, 598.1], [t0 + 100, 604.3]] } });
+      const rd = dom.effectiveRunReadings();
+      assert.equal(rd[0].disk_used_gb, 598.1, "overlayDisk maps nearest series point");
+      assert.equal(rd[1].disk_used_gb, 604.3, "overlayDisk maps latest series point");
+      const ru = dom.effectiveRunUsage(rd);
+      assert.equal(ru.disk_used_now_gb, 604.3);
+      assert.equal(ru.disk_used_peak_gb, 604.3);
+      const dt = dom.usageTiles(rd, ru);
+      const dPairs = dt.children.map(d => [d.children[0].textContent, d.children[1].children[0]?.textContent ?? "", d.children[1].children[1]?.textContent ?? ""]);
+      const dRow = dPairs.find(p => p[0] === "Wallaby disk");
+      assert.ok(dRow && dRow[1] === "604.3 GB" && dRow[2].includes("of 1,081 GB") && dRow[2].includes("avg ") && dRow[2].includes("peak 604.3 GB"), `diskTile: ${JSON.stringify(dRow)}`);
+      // Chart panel, folded table column, no visible .readout, structured #tip hover & Gantt bar preservation
+      const rc = dom.runCharts(rd, [{ job: "scan", sample: "S1", start: 0, end: 100, threads: 8 }], ru);
+      rc.update(rd, [{ job: "scan", sample: "S1", start: 0, end: 100, threads: 8 }], ru);
+      assert.equal(rc.findAll(n => (n.attrs.class ?? "").includes("readout")).length, 0, "visible .readout removed");
+      assert.ok(rc.findAll(n => (n.attrs.class ?? "") === "sr" && n.tag === "output").length === 1, "sr-only output retained");
+      assert.ok(rc.textContent.includes("Wallaby disk (GB)"), "Wallaby disk (GB) chart panel drawn");
+      const tblFold = rc.findAll(n => n.tag === "details" && n.attrs.id === "Machine usage table")[0];
+      tblFold.open = true; for (const fn of tblFold.listeners.toggle ?? []) fn();
+      assert.ok(tblFold.textContent.includes("Disk peak") && tblFold.textContent.includes("604.3 GB"), `folded table Disk peak: ${tblFold.textContent}`);
+      const stack = rc.findAll(n => (n.attrs.class ?? "") === "rungraph")[0];
+      stack.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900 });
+      const gantt = stack.findAll(n => n.tag === "svg" && n.attrs["aria-label"] === "Jobs timeline")[0];
+      const barRect = gantt.findAll(n => n.tag === "rect")[0];
+      gantt.contains = el => gantt.findAll(n => n === el).length > 0;
+      for (const fn of stack.listeners.pointermove ?? []) fn({ target: stack, clientX: 800, clientY: 50 });
+      assert.equal(tipEl.hidden, false, "hover shows #tip");
+      const kvs = tipEl.findAll(n => (n.attrs.class ?? "").split(/\s+/).includes("kv"));
+      assert.ok(kvs.some(k => k.textContent.includes("Wallaby disk") && k.findAll(b => b.tag === "b")[0]?.textContent === "604.3 GB"), `structured .kv bold disk row: ${tipEl.textContent}`);
+      assert.ok(kvs.some(k => k.textContent.includes("CPU") && k.findAll(b => b.tag === "b")[0]?.textContent === "80%"), `structured .kv bold CPU row: ${tipEl.textContent}`);
+      tipEl.replaceChildren(new FakeNode("#text", "GANTT_BAR_TIP"));
+      for (const fn of stack.listeners.pointermove ?? []) fn({ target: barRect, clientX: 200, clientY: 40 });
+      assert.equal(tipEl.textContent, "GANTT_BAR_TIP", "hovering Gantt rect does not overwrite bar tooltip");
+      for (const fn of stack.listeners.pointerleave ?? []) fn();
+      assert.equal(tipEl.hidden, true, "pointerleave hides #tip");
+    } finally {
+      dom.setLiveAddons(null);
+      domContext.document.createElement = prevCE; domContext.document.getElementById = prevGet;
+      domContext.innerWidth = prevW; domContext.innerHeight = prevH;
+    }
+  });
   check("Round 6 regressions: V1 wrap gene clamp, V2 light-mode badge contrast, V3 print heatmap-wrap, V4 assemblyCard null agreement, V5 addons done, C2 effectiveRunUsage", () => {
     // [V1] sequenceBlock clamps o.gene region to contig length on circular wrap gene
     const prevLater = domContext.later, origSeqCE = domContext.document.createElement;

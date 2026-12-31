@@ -57,6 +57,22 @@ function seriesStep(readings) {
   return v;
 }
 
+function overlayDisk(o) {
+  const rd = addonsOf()?.runtime_disk;
+  if (!rd || !o.length || o.some(r => finite(r?.disk_used_gb))) return o;
+  const se = finite(o._startEpoch) ? o._startEpoch : runStartEpoch(o), tag = a => { if (o._startEpoch != null) a._startEpoch = o._startEpoch; if (o._jobOffset != null) a._jobOffset = o._jobOffset; return a; };
+  const ps = Array.isArray(rd.series) && se != null ? rd.series.filter(p => Array.isArray(p) && finite(p[0]) && finite(p[1])).sort((a, b) => a[0] - b[0]) : [];
+  if (ps.length) {
+    let j = 0, ch = 0;
+    const m = o.map(r => { const e = se + r.t; while (j + 1 < ps.length && Math.abs(ps[j + 1][0] - e) <= Math.abs(ps[j][0] - e)) j++; return Math.abs(ps[j][0] - e) <= 300 ? (ch = 1, { ...r, disk_used_gb: ps[j][1] }) : r; });
+    if (ch) return tag(m);
+  }
+  if (finite(rd.used_gb) && (liveStages.size > 0 || META.finished === false) && (!finite(rd.ts) || se == null || Math.abs(rd.ts - se - o.at(-1).t) <= 300)) {
+    const m = o.slice(); m[m.length - 1] = { ...m.at(-1), disk_used_gb: rd.used_gb }; return tag(m);
+  }
+  return o;
+}
+
 function effectiveRunReadings() {
   const h = liveHistory.length ? liveHistory : (RUN.history ?? []), base = RUN.telemetry ?? [];
   if (h.length) {
@@ -69,18 +85,18 @@ function effectiveRunReadings() {
       pts.sort((a, b) => a.ep - b.ep);
       const ws = Math.max(pts[0].ep, pts.at(-1).ep - RUN_WINDOW_S), out = pts.filter(r => r.ep >= ws).map(r => ({ ...r, t: Math.max(0, +(r.ep - ws).toFixed(1)) }));
       out._startEpoch = ws; out._jobOffset = st != null ? Math.max(0, +(st - ws).toFixed(1)) : 0;
-      return out;
+      return overlayDisk(out);
     }
   }
   const lb = base.at(-1)?.t ?? -1, ex = liveTelemetry.filter(r => finite(r?.t) && r.t > lb + 0.5);
-  return ex.length ? [...base, ...ex] : base;
+  return overlayDisk(ex.length ? [...base, ...ex] : base);
 }
 
 const maxFin = a => { let m = -Infinity, ok = 0; for (const x of a) if (finite(x) && x > m) { m = x; ok = 1; } return ok ? m : null; };
 function effectiveRunUsage(r) {
   const u = RUN.usage ?? {};
   if (!r.length) return u;
-  const lastT = r.at(-1).t, t0 = r[0].t, dn = r.map(x => x.down_mbps).filter(finite).at(-1);
+  const lastT = r.at(-1).t, t0 = r[0].t, lastOf = f => r.map(x => x[f]).filter(finite).at(-1), dn = lastOf("down_mbps"), dk = lastOf("disk_used_gb");
   const avgW = (rows, ws, fn, b, bw = 0) => {
     let v0 = finite(b) ? b : null, same = 1, s = v0 != null ? v0 * bw : 0, tw = v0 != null ? bw : 0;
     for (let i = 0; i < rows.length; i++) { const v = fn(rows[i]); if (finite(v)) { if (v0 == null) v0 = v; else if (v !== v0) same = 0; s += v * ws[i]; tw += ws[i]; } }
@@ -96,16 +112,17 @@ function effectiveRunUsage(r) {
       o.cpu_mean = avgW(ex, ew, x => x.cpu, u.cpu_mean, bw);
       o.cpu_over_90_share = avgW(ex, ew, over90, u.cpu_over_90_share, bw);
       const cs = r.map(x => x.cpu).filter(finite); if (cs.length) { const cp = p95(cs); o.cpu_p95 = u.cpu_p95 != null ? Math.max(u.cpu_p95, cp) : cp; }
-      for (const [k, f] of [["memory_peak_gb", "memory_gb"], ["read_mb_peak", "read_mb_s"], ["write_mb_peak", "write_mb_s"], ["gpu_peak", "gpu"], ["gpu_memory_peak_gb", "gpu_memory_gb"]]) { const m = maxFin([u[k], ...ex.map(x => x[f])]); if (m != null) o[k] = m; }
+      for (const [k, f] of [["memory_peak_gb", "memory_gb"], ["read_mb_peak", "read_mb_s"], ["write_mb_peak", "write_mb_s"], ["gpu_peak", "gpu"], ["gpu_memory_peak_gb", "gpu_memory_gb"], ["disk_used_peak_gb", "disk_used_gb"]]) { const m = maxFin([u[k], ...ex.map(x => x[f])]); if (m != null) o[k] = m; }
       const g = avgW(ex, ew, x => x.gpu, u.gpu_mean, bw); if (g != null) o.gpu_mean = g;
       if (u.memory_mean_gb != null) o.memory_mean_gb = avgW(ex, ew, x => x.memory_gb, u.memory_mean_gb, bw);
     }
-    if (o.memory_mean_gb == null) { const mm = avgW(r, dts(r), x => x.memory_gb); if (mm != null) o.memory_mean_gb = mm; }
-    if (u.down_mbps_mean != null) {
-      if (ex.length) o.down_mbps_mean = avgW(ex, ew, x => x.down_mbps, u.down_mbps_mean, bw);
-      const dp = maxFin([u.down_mbps_peak, ...ex.map(x => x.down_mbps)]); if (dp != null) o.down_mbps_peak = dp;
-    } else if (dn != null) { const rw = dts(r); o.down_mbps_mean = avgW(r, rw, x => x.down_mbps); o.down_mbps_peak = pk(r, "down_mbps"); }
-    if (dn != null) o.down_mbps_now = dn;
+    const rw = dts(r);
+    if (o.memory_mean_gb == null) { const mm = avgW(r, rw, x => x.memory_gb); if (mm != null) o.memory_mean_gb = mm; }
+    for (const [f, mk, pkK, nk, cur] of [["down_mbps", "down_mbps_mean", "down_mbps_peak", "down_mbps_now", dn], ["disk_used_gb", "disk_used_mean_gb", "disk_used_peak_gb", "disk_used_now_gb", dk]]) {
+      if (u[mk] != null) { if (ex.length) o[mk] = avgW(ex, ew, x => x[f], u[mk], bw); const m = maxFin([u[pkK], ...ex.map(x => x[f])]); if (m != null) o[pkK] = m; }
+      else if (cur != null) { o[mk] = avgW(r, rw, x => x[f]); o[pkK] = pk(r, f); }
+      if (cur != null) o[nk] = cur;
+    }
     return o;
   }
   const rw = dts(r), cs = r.map(x => x.cpu).filter(finite), gm = avgW(r, rw, x => x.gpu), gp = pk(r, "gpu"), gmp = pk(r, "gpu_memory_gb");
@@ -113,6 +130,7 @@ function effectiveRunUsage(r) {
     cpu_p95: p95(cs),
     memory_mean_gb: avgW(r, rw, x => x.memory_gb), memory_peak_gb: pk(r, "memory_gb"), read_mb_peak: pk(r, "read_mb_s"), write_mb_peak: pk(r, "write_mb_s"),
     ...(gm != null ? { gpu_mean: gm, gpu_peak: gp } : {}), ...(gmp != null ? { gpu_memory_peak_gb: gmp } : {}),
+    ...(dk != null ? { disk_used_now_gb: dk, disk_used_mean_gb: avgW(r, rw, x => x.disk_used_gb), disk_used_peak_gb: pk(r, "disk_used_gb") } : {}),
     ...(dn != null ? { down_mbps_now: dn, down_mbps_mean: avgW(r, rw, x => x.down_mbps), down_mbps_peak: pk(r, "down_mbps") } : {}) };
 }
 
@@ -218,6 +236,7 @@ function updateRunAddons() {
   const blk = addonsBlock(addonsOf());
   runLive.addonsHost.hidden = !blk;
   runLive.addonsHost.replaceChildren(...(blk ? [blk] : []));
+  updateRunLive();
   return true;
 }
 function viewRun() {
@@ -280,10 +299,16 @@ function usageTiles(readings, used = RUN.usage ?? {}) {
   const ioTile = isLive && (readNow != null || writeNow != null)
     ? ["Disk read", `${number(Math.round(readNow ?? 0))} MB/s`, joinDot(writeNow != null ? `write ${number(Math.round(writeNow))} MB/s` : "", (used.read_mb_peak != null || used.write_mb_peak != null) ? `peak ${number(Math.round(used.read_mb_peak ?? 0))} / ${number(Math.round(used.write_mb_peak ?? 0))}` : "")]
     : ["Disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s peak`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""];
+  const rd = addonsOf()?.runtime_disk, dNow = used.disk_used_now_gb ?? lastFin("disk_used_gb") ?? (isLive && finite(rd?.used_gb) ? rd.used_gb : null);
+  const dCap = META.machine?.disk_gb ?? (isLive && finite(rd?.total_gb) ? rd.total_gb : null);
+  const diskTile = (dNow != null || used.disk_used_peak_gb != null)
+    ? [tipQ("Wallaby disk", "Disk used by Wallaby processes & containers (reads, scratch, indexes, /dev/shm, outputs)."), isLive && dNow != null ? `${fixed(dNow)} GB` : used.disk_used_peak_gb != null && `${fixed(used.disk_used_peak_gb)} GB peak`, joinDot(dCap ? `of ${number(Math.round(dCap))} GB` : "", used.disk_used_mean_gb != null ? `avg ${fixed(used.disk_used_mean_gb)} GB` : "", isLive && dNow != null && used.disk_used_peak_gb != null ? `peak ${fixed(used.disk_used_peak_gb)} GB` : "")]
+    : null;
   const tiles = [
     ["CPU", isLive && cpuNow != null ? `${fixed(cpuNow)}%` : used.cpu_mean != null && `${fixed(used.cpu_mean)}% avg`, cpuSub],
     dlTile,
     ["Wallaby RAM", isLive && memNow != null ? `${fixed(memNow)} GB` : used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB peak`, ramSub],
+    diskTile,
     gpuTile,
     ioTile,
     ["Duration", used.seconds != null && clock(used.seconds), ""],
@@ -364,14 +389,14 @@ function stepTimes() {
 // ---------- The charts of the run, on one scale of time ----------
 
 function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
-  const holder = block("Machine usage", { id: "machine" });
-  const readout = h("output.readout", { "aria-live": "polite" }, "Hover or use ←/→ to inspect.");
+  const holder = block("Machine usage", { id: "machine", hint: "Hover or use ←/→ to inspect" });
+  const srReadout = h("output.sr", { "aria-live": "polite" });
   const stack = h("div.rungraph", { tabindex: "0", role: "group", "aria-label": "Run charts over time (use arrow keys to inspect)" });
   const lines = s("svg", { role: "img", "aria-label": "Machine usage over the run" }), gantt = s("svg", { role: "img", "aria-label": "Jobs timeline" });
   const legend = h("ul.legend", { style: { paddingLeft: `${GUTTER}px` } }), heat = h("canvas", { role: "img" }), axis = s("svg", { role: "img", "aria-label": "Run time" }), cursor = h("div.cursor", { hidden: "" });
   stack.append(lines, gantt, legend, heat, axis, cursor);
-  holder.append(readout, stack);
-  let frame = null, cursorAt = 0;
+  holder.append(srReadout, stack);
+  let frame = null, cursorAt = 0, lastPtr = null;
 
   const grid = (svg, from, to) => { for (const moment of frame.axis.ticks) svg.append(s("line.grid", { x1: frame.x(moment), x2: frame.x(moment), y1: from, y2: to })); };
   const draw = () => {
@@ -380,205 +405,182 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     drawLines(); drawGantt(); drawHeat(); drawAxis();
   };
 
-  // processor, memory and graphics card, one small chart each so that none needs a scale of its own
   const drawLines = () => {
     lines.replaceChildren();
-    const { width, x, step } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null), hasDown = readings.some(reading => finite(reading.down_mbps));
-    const memory = Math.max(1, RUN.memory_limit_gb ?? RUN.memory_gb ?? META.machine?.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
-    const downMax = hasDown ? Math.max(60, Math.ceil(top(readings.map(reading => reading.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
+    const { width, x, step } = frame, threads = readings[0].cores?.length || RUN.threads, gpu = readings.some(r => r.gpu != null), hasDn = readings.some(r => finite(r.down_mbps)), hasDk = readings.some(r => finite(r.disk_used_gb));
+    const mem = Math.max(1, RUN.memory_limit_gb ?? RUN.memory_gb ?? META.machine?.memory_gb ?? 0, top(readings.map(r => r.memory_gb ?? 0)));
+    const dnMax = hasDn ? Math.max(60, Math.ceil(top(readings.map(r => r.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
+    const dkMax = hasDk ? Math.max(10, Math.ceil(top(readings.map(r => r.disk_used_gb ?? 0)) * 1.15 / 10) * 10) : 100;
     const panels = [
-      { title: threads ? `CPU (${threads} threads)` : "CPU", unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },
-      ...(hasDown ? [{ title: "Download", unit: "Mbps", value: reading => reading.down_mbps, max: downMax, height: 82, line: liveControl?.bandwidth_mode === "full_24_7" ? null : 50, lineLabel: width < 520 ? "50 Mbps cap" : "50 Mbps shared day cap (7am–10pm)" }] : []),
-      { title: "Wallaby RAM", unit: "GB", value: reading => reading.memory_gb, max: memory, height: 82 },
-      ...(graphics ? [{ title: "Gate GPU", unit: "%", value: reading => reading.gpu, max: 100, height: 82 },
-        { title: "Gate VRAM", unit: "GB", value: reading => reading.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(reading => reading.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),
+      { title: threads ? `CPU (${threads} threads)` : "CPU", unit: "%", value: r => r.cpu, max: 100, height: 112, line: 90 },
+      ...(hasDn ? [{ title: "Download", unit: "Mbps", value: r => r.down_mbps, max: dnMax, height: 82, line: liveControl?.bandwidth_mode === "full_24_7" ? null : 50, lineLabel: width < 520 ? "50 Mbps cap" : "50 Mbps shared day cap (7am–10pm)" }] : []),
+      { title: "Wallaby RAM", unit: "GB", value: r => r.memory_gb, max: mem, height: 82 },
+      ...(hasDk ? [{ title: "Wallaby disk", unit: "GB", value: r => r.disk_used_gb, max: dkMax, height: 82 }] : []),
+      ...(gpu ? [{ title: "Gate GPU", unit: "%", value: r => r.gpu, max: 100, height: 82 },
+        { title: "Gate VRAM", unit: "GB", value: r => r.gpu_memory_gb, max: Math.max(1, Math.ceil(top(readings.map(r => r.gpu_memory_gb ?? 0)) * 1.25)), height: 74 }] : []),
     ];
-    const total = panels.reduce((all, panel) => all + panel.height + 8, 0);
-    lines.setAttribute("height", total);
-    grid(lines, 0, total);
+    const total = panels.reduce((a, p) => a + p.height + 8, 0);
+    lines.setAttribute("height", total); grid(lines, 0, total);
     let at = 0;
-    for (const panel of panels) {
-      const base = at + panel.height - 4, ceiling = at + 26, y = value => base - clamp(value / panel.max, 0, 1) * (base - ceiling);
-      lines.append(s("text.strong", { x: GUTTER, y: at + 16 }, `${panel.title} (${panel.unit})`));
-      for (const tick of [0, panel.max / 2, panel.max]) {
-        lines.append(sLine(GUTTER, y(tick), width - EDGE, y(tick), { stroke: tick ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": tick ? "2 4" : "none" }), sNum(GUTTER - 8, y(tick) + 4, number(Number(fixed(tick))), { "text-anchor": "end" }));
-      }
-      const valid = readings.filter(reading => panel.value(reading) != null);
+    for (const p of panels) {
+      const base = at + p.height - 4, ceil = at + 26, y = v => base - clamp(v / p.max, 0, 1) * (base - ceil);
+      lines.append(s("text.strong", { x: GUTTER, y: at + 16 }, `${p.title} (${p.unit})`));
+      for (const t of [0, p.max / 2, p.max]) lines.append(sLine(GUTTER, y(t), width - EDGE, y(t), { stroke: t ? "var(--line-2)" : "var(--edge)", "stroke-dasharray": t ? "2 4" : "none" }), sNum(GUTTER - 8, y(t) + 4, number(Number(fixed(t))), { "text-anchor": "end" }));
+      const valid = readings.filter(r => p.value(r) != null);
       if (valid.length) {
-        const segs = [], gapCut = Math.max(180, step * 4);
-        for (const reading of valid) {
-          const prev = segs.at(-1)?.at(-1);
-          if (!prev || reading.t - prev.t > gapCut) segs.push([reading]);
-          else segs.at(-1).push(reading);
-        }
+        const segs = [], cut = Math.max(180, step * 4);
+        for (const r of valid) { const prev = segs.at(-1)?.at(-1); if (!prev || r.t - prev.t > cut) segs.push([r]); else segs.at(-1).push(r); }
         for (const seg of segs) {
-          const pts = seg.map(reading => `${x(reading.t)} ${y(panel.value(reading))}`);
-          const line = pts.join("L");
+          const line = seg.map(r => `${x(r.t)} ${y(p.value(r))}`).join("L");
           lines.append(s("path", { d: `M${x(seg[0].t)} ${base}L${line}L${x(seg.at(-1).t)} ${base}Z`, fill: "var(--ink)", "fill-opacity": 0.1 }), s("path", { d: `M${line}`, fill: "none", stroke: "var(--ink)", "stroke-width": 1.75, "stroke-linejoin": "round" }));
         }
       }
-      if (panel.line) lines.append(sLine(GUTTER, y(panel.line), width - EDGE, y(panel.line), { stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text.halo", { x: width - EDGE, y: y(panel.line) - 5, "text-anchor": "end" }, panel.lineLabel ?? `${panel.line}${panel.unit}`));
-      at += panel.height + 8;
+      if (p.line) lines.append(sLine(GUTTER, y(p.line), width - EDGE, y(p.line), { stroke: "var(--ink-2)", "stroke-dasharray": "6 4" }), s("text.halo", { x: width - EDGE, y: y(p.line) - 5, "text-anchor": "end" }, p.lineLabel ?? `${p.line}${p.unit}`));
+      at += p.height + 8;
     }
   };
 
-  // jobs packed into rows: live rows come first in exact liveActivityItems().active order, followed by dimmed earlier rows
   const drawGantt = () => {
     gantt.replaceChildren();
-    const actOrder = new Map(liveActivityItems().active.map((it, i) => [it.name, i]));
-    const owners = new Map();
-    for (const job of jobs) {
-      const key = job.sample || job.job;
-      const own = owners.get(key) ?? { key, start: job.start, end: job.end, jobs: [], live: false, ord: 1e9 };
-      own.start = Math.min(own.start, job.start);
-      own.end = Math.max(own.end, job.end);
-      own.jobs.push(job);
-      if (job.live) { own.live = true; own.ord = Math.min(own.ord, actOrder.get(key) ?? job.liveOrder ?? 1e6); }
-      owners.set(key, own);
+    const actOrd = new Map(liveActivityItems().active.map((it, i) => [it.name, i])), owners = new Map();
+    for (const j of jobs) {
+      const k = j.sample || j.job, o = owners.get(k) ?? { k, start: j.start, end: j.end, jobs: [], live: false, ord: 1e9 };
+      o.start = Math.min(o.start, j.start); o.end = Math.max(o.end, j.end); o.jobs.push(j);
+      if (j.live) { o.live = true; o.ord = Math.min(o.ord, actOrd.get(k) ?? j.liveOrder ?? 1e6); }
+      owners.set(k, o);
     }
-    const liveRows = [...owners.values()].filter(o => o.live).sort((a, b) => a.ord - b.ord || a.start - b.start).map(o => ({ end: o.end, jobs: o.jobs, live: true }));
-    const earlierRows = [];
-    for (const own of [...owners.values()].filter(o => !o.live).sort((a, b) => a.start - b.start)) {
-      let row = earlierRows.find(each => each.end <= own.start);
-      if (!row) earlierRows.push(row = { end: 0, jobs: [], live: false });
-      row.jobs.push(...own.jobs);
-      row.end = own.end;
+    const liveR = [...owners.values()].filter(o => o.live).sort((a, b) => a.ord - b.ord || a.start - b.start).map(o => ({ end: o.end, jobs: o.jobs, live: true })), oldR = [];
+    for (const o of [...owners.values()].filter(o => !o.live).sort((a, b) => a.start - b.start)) {
+      let row = oldR.find(e => e.end <= o.start);
+      if (!row) oldR.push(row = { end: 0, jobs: [], live: false });
+      row.jobs.push(...o.jobs); row.end = o.end;
     }
-    const liveCount = liveRows.length, earlierCount = earlierRows.length, rows = [...liveRows, ...earlierRows];
-    gantt.setAttribute("height", 28 + rows.length * 22);
-    grid(gantt, 0, 28 + rows.length * 22);
-    const title = liveCount > 0 ? `Jobs (${number(liveCount)} active${earlierCount > 0 ? ` · ${number(earlierCount)} earlier` : ""})` : `Jobs (${plural(rows.length, "row")})`;
-    gantt.append(s("text.strong", { x: GUTTER, y: 18 }, title));
-    rows.forEach((row, index) => {
-      const rowHasLive = row.live;
-      for (const job of row.jobs) {
-        const from = frame.x(job.start), to = Math.max(from + 2, frame.x(job.end)), bw = to - from, wait = job.threads === 0, dim = liveCount > 0 && !job.live;
-        const bar = sRect(from, 26 + index * 22, bw, 17, {
-          rx: 2, fill: (JOBS[jobKind(job)] ?? [0, "var(--quiet)"])[1],
-          "fill-opacity": dim ? (wait ? 0.22 : 0.45) : (job.live ? (wait ? 0.72 : 1) : (wait ? 0.55 : 1)),
-          stroke: !dim && wait ? "var(--ink-3)" : "var(--bg)",
-          "stroke-dasharray": !dim && wait ? "3 2" : "none", "stroke-width": 1,
+    const lN = liveR.length, eN = oldR.length, rows = [...liveR, ...oldR];
+    gantt.setAttribute("height", 28 + rows.length * 22); grid(gantt, 0, 28 + rows.length * 22);
+    gantt.append(s("text.strong", { x: GUTTER, y: 18 }, lN > 0 ? `Jobs (${number(lN)} active${eN > 0 ? ` · ${number(eN)} earlier` : ""})` : `Jobs (${plural(rows.length, "row")})`));
+    rows.forEach((row, idx) => {
+      for (const j of row.jobs) {
+        const from = frame.x(j.start), to = Math.max(from + 2, frame.x(j.end)), bw = to - from, wait = j.threads === 0, dim = lN > 0 && !j.live, jk = jobKind(j);
+        const bar = sRect(from, 26 + idx * 22, bw, 17, {
+          rx: 2, fill: (JOBS[jk] ?? [0, "var(--quiet)"])[1],
+          "fill-opacity": dim ? (wait ? 0.22 : 0.45) : (j.live ? (wait ? 0.72 : 1) : (wait ? 0.55 : 1)),
+          stroke: !dim && wait ? "var(--ink-3)" : "var(--bg)", "stroke-dasharray": !dim && wait ? "3 2" : "none", "stroke-width": 1,
         });
-        const ls = job.live && job.sample ? liveStages.get(job.sample) : null;
-        const pctVal = finite(ls?.pct) ? clamp(ls.pct, 0, 100) : (job.live ? (finite(job.pct) ? clamp(job.pct, 0, 100) : null) : 100);
-        const pctTxt = pctVal != null ? `${Math.round(pctVal)}%` : "";
-        const liveLbl = job.live ? (ls && !isWaitingStage(ls) ? stagePill(ls.stage, pctVal ?? 0, pctVal != null) : (job.label || stagePill(job.stage || jobKind(job), pctVal ?? 0, pctVal != null))) : "";
+        const ls = j.live && j.sample ? liveStages.get(j.sample) : null, pv = finite(ls?.pct) ? clamp(ls.pct, 0, 100) : (j.live ? (finite(j.pct) ? clamp(j.pct, 0, 100) : null) : 100), pt = pv != null ? `${Math.round(pv)}%` : "";
+        const lbl = j.live ? (ls && !isWaitingStage(ls) ? stagePill(ls.stage, pv ?? 0, pv != null) : (j.label || stagePill(j.stage || jk, pv ?? 0, pv != null))) : "";
         tipOn(bar, () => {
-          const st = frame.startEpoch, spanTxt = `${st != null ? `${wallClock(st + job.start)}–${wallClock(st + job.end)}` : `${clock(job.start)}–${clock(job.end)}`}, ${wait ? "network" : plural(job.threads, "thread")}`;
-          if (job.live && job.sample) {
-            const lines = job.tipLines ?? liveJobTipLines(job.sample, liveStageLine(ls?.stage || job.stage || jobKind(job), pctVal ?? 0, pctVal != null, ls?.note ?? job.note));
-            return [...lines, spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
-          }
-          return [`${jobLabel(job)}${job.sample ? ` · ${job.sample}` : ""}${pctTxt ? ` · ${pctTxt}` : ""}`, JOBS[jobKind(job)]?.[2] || "", spanTxt, job.gb ? size(job.gb) : ""].filter(Boolean);
+          const st = frame.startEpoch, sp = `${st != null ? `${wallClock(st + j.start)}–${wallClock(st + j.end)}` : `${clock(j.start)}–${clock(j.end)}`}, ${wait ? "network" : plural(j.threads, "thread")}`;
+          if (j.live && j.sample) return [...(j.tipLines ?? liveJobTipLines(j.sample, liveStageLine(ls?.stage || j.stage || jk, pv ?? 0, pv != null, ls?.note ?? j.note))), sp, j.gb ? size(j.gb) : ""].filter(Boolean);
+          return [`${jobLabel(j)}${j.sample ? ` · ${j.sample}` : ""}${pt ? ` · ${pt}` : ""}`, JOBS[jk]?.[2] || "", sp, j.gb ? size(j.gb) : ""].filter(Boolean);
         });
         gantt.append(bar);
-        const barTxt = job.live ? (liveLbl && bw >= 56 ? liveLbl : (pctTxt && bw >= 28 ? pctTxt : "")) : (!rowHasLive && pctTxt && bw >= 30 ? pctTxt : "");
-        if (barTxt) {
-          const jk = jobKind(job), txtFill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|save-cram|human-align|longread|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
-          gantt.append(s("text.strong.num", { x: from + bw / 2, y: 38 + index * 22, "text-anchor": "middle", style: { fill: txtFill } }, barTxt));
+        const bt = j.live ? (lbl && bw >= 56 ? lbl : (pt && bw >= 28 ? pt : "")) : (!row.live && pt && bw >= 30 ? pt : "");
+        if (bt) {
+          const fill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|save-cram|human-align|longread|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
+          gantt.append(s("text.strong.num", { x: from + bw / 2, y: 38 + idx * 22, "text-anchor": "middle", style: { fill } }, bt));
         }
       }
     });
-    legend.replaceChildren(...unique(jobs.map(jobKind)).map(kind => { const item = h("span", h("i", { style: { background: JOBS[kind]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[kind]?.[0] ?? kind); return h("li", JOBS[kind]?.[2] ? tipOn(item, JOBS[kind][2]) : item); }));
+    legend.replaceChildren(...unique(jobs.map(jobKind)).map(k => { const it = h("span", h("i", { style: { background: JOBS[k]?.[1] ?? "var(--quiet)", height: "12px" } }), JOBS[k]?.[0] ?? k); return h("li", JOBS[k]?.[2] ? tipOn(it, JOBS[k][2]) : it); }));
   };
 
-  // each processor thread over time, on a canvas because there can be thousands of cells
   const drawHeat = () => {
-    const threads = top(readings.map(reading => reading.cores?.length ?? 0));
-    heat.hidden = !threads;
-    if (!threads) return;
-    const { width, x } = frame, cell = clamp(Math.floor(192 / threads), 3, 10), top0 = 26, height = top0 + threads * cell + 6, scale = devicePixelRatio || 1;
-    const W = Math.round(width * scale), H = Math.round(height * scale);
+    const thN = top(readings.map(r => r.cores?.length ?? 0));
+    heat.hidden = !thN; if (!thN) return;
+    const { width, x, step } = frame, cell = clamp(Math.floor(192 / thN), 3, 10), t0 = 26, ht = t0 + thN * cell + 6, sc = devicePixelRatio || 1;
+    const W = Math.round(width * sc), H = Math.round(ht * sc);
     if (heat.width !== W || heat.height !== H) { heat.width = W; heat.height = H; }
-    heat.style.height = `${height}px`;
-    const context = heat.getContext("2d");
-    if (context.setTransform) context.setTransform(scale, 0, 0, scale, 0, 0); else context.scale(scale, scale);
-    context.clearRect?.(0, 0, width, height);
-    const ink = css("--ink"), quiet = css("--ink-2");
-    context.font = "600 13px system-ui, sans-serif";
-    context.fillStyle = ink;
-    context.textAlign = "left";
-    context.fillText(width < 380 ? `CPU (${threads})` : `Per-thread CPU (${threads})`, GUTTER, 16);
-    context.font = "12px system-ui, sans-serif";
-    context.fillStyle = quiet;
-    context.textAlign = "right";
-    context.fillText("busy", width - EDGE, 16);
-    for (const [at, level] of [0.1, 0.3, 0.5, 0.75, 1].entries()) { context.globalAlpha = level; context.fillStyle = ink; context.fillRect(width - EDGE - 48 - (5 - at) * 14, 4, 12, 12); }
-    context.globalAlpha = 1;
-    context.fillStyle = quiet;
-    context.fillText("idle", width - EDGE - 48 - 5 * 14 - 6, 16);
-    for (let thread = 0; thread < threads; thread++) if (thread === 0 || (thread + 1) % 8 === 0 || thread === threads - 1) context.fillText(String(thread + 1), GUTTER - 8, top0 + thread * cell + cell / 2 + 4);
-    context.fillStyle = ink;
-    const { step } = frame, maxSpan = Math.max(180, step * 4);
-    readings.forEach((reading, index) => {
-      const dt = index + 1 < readings.length ? readings[index + 1].t - reading.t : step;
-      const nextT = index + 1 < readings.length ? (dt <= maxSpan ? readings[index + 1].t : reading.t + Math.min(step, dt)) : Math.min(frame.end, reading.t + step);
-      const from = x(reading.t), to = x(nextT);
-      reading.cores?.forEach((busy, thread) => {
-        if (!busy) return;
-        context.globalAlpha = Math.min(1, busy / 100);
-        context.fillRect(from, top0 + thread * cell, Math.max(1, to - from) + 0.5, cell - (cell > 5 ? 1 : 0));
-      });
+    heat.style.height = `${ht}px`;
+    const cx = heat.getContext("2d");
+    if (cx.setTransform) cx.setTransform(sc, 0, 0, sc, 0, 0); else cx.scale(sc, sc);
+    cx.clearRect?.(0, 0, width, ht);
+    const ink = css("--ink"), q = css("--ink-2");
+    cx.font = "600 13px system-ui, sans-serif"; cx.fillStyle = ink; cx.textAlign = "left";
+    cx.fillText(width < 380 ? `CPU (${thN})` : `Per-thread CPU (${thN})`, GUTTER, 16);
+    cx.font = "12px system-ui, sans-serif"; cx.fillStyle = q; cx.textAlign = "right"; cx.fillText("busy", width - EDGE, 16);
+    for (const [at, lv] of [0.1, 0.3, 0.5, 0.75, 1].entries()) { cx.globalAlpha = lv; cx.fillStyle = ink; cx.fillRect(width - EDGE - 48 - (5 - at) * 14, 4, 12, 12); }
+    cx.globalAlpha = 1; cx.fillStyle = q; cx.fillText("idle", width - EDGE - 48 - 5 * 14 - 6, 16);
+    for (let t = 0; t < thN; t++) if (!t || (t + 1) % 8 === 0 || t === thN - 1) cx.fillText(String(t + 1), GUTTER - 8, t0 + t * cell + cell / 2 + 4);
+    cx.fillStyle = ink;
+    const mx = Math.max(180, step * 4);
+    readings.forEach((r, i) => {
+      const dt = i + 1 < readings.length ? readings[i + 1].t - r.t : step;
+      const nt = i + 1 < readings.length ? (dt <= mx ? readings[i + 1].t : r.t + Math.min(step, dt)) : Math.min(frame.end, r.t + step);
+      const from = x(r.t), to = x(nt);
+      r.cores?.forEach((b, t) => { if (b) { cx.globalAlpha = Math.min(1, b / 100); cx.fillRect(from, t0 + t * cell, Math.max(1, to - from) + 0.5, cell - (cell > 5 ? 1 : 0)); } });
     });
-    context.globalAlpha = 1;
-    heat.setAttribute("aria-label", `Per-thread CPU busy share (${threads} threads, avg ${fixed(used.cpu_mean ?? 0)}%)`);
+    cx.globalAlpha = 1;
+    heat.setAttribute("aria-label", `Per-thread CPU busy share (${thN} threads, avg ${fixed(used.cpu_mean ?? 0)}%)`);
   };
   const drawAxis = () => {
-    axis.replaceChildren();
-    axis.setAttribute("height", 46);
-    const { startEpoch, end, width, x, axis: ax } = frame;
-    if (startEpoch == null) {
-      for (const moment of ax.ticks) {
-        axis.append(sAxis(x(moment), 0, x(moment), 6), sNum(Math.min(x(moment), width - 14), 22, clock(moment), { "text-anchor": moment ? "middle" : "start" }));
-      }
+    axis.replaceChildren(); axis.setAttribute("height", 46);
+    const { startEpoch: se, end, width, x, axis: ax } = frame;
+    if (se == null) {
+      for (const m of ax.ticks) axis.append(sAxis(x(m), 0, x(m), 6), sNum(Math.min(x(m), width - 14), 22, clock(m), { "text-anchor": m ? "middle" : "start" }));
       axis.append(sText(GUTTER, 40, `Elapsed time (${end >= 3600 ? "h:mm:ss" : "mm:ss"})`));
       return;
     }
-    const multiDay = wallDayKey(startEpoch) !== wallDayKey(startEpoch + end), withSec = (ax.step ?? 60) < 60;
-    let prevDay = null, prevR = -Infinity;
-    for (const moment of ax.ticks) {
-      const ep = startEpoch + moment, day = wallDayKey(ep), showDate = multiDay && (prevDay == null || day !== prevDay), px = x(moment);
-      const anchor = px <= GUTTER + 24 ? "start" : px >= width - 28 ? "end" : "middle";
-      const tx = anchor === "end" ? Math.min(px, width - 4) : px;
-      const spanOf = txt => { const w = txt.length * 6.5; return anchor === "start" ? [tx, tx + w] : anchor === "end" ? [tx - w, tx] : [tx - w / 2, tx + w / 2]; };
-      let txt = wallClock(ep, { withSec, withDate: showDate }), [lx, rx] = spanOf(txt);
-      if (showDate && lx < prevR + 6) { txt = wallClock(ep, { withSec, withDate: false }); [lx, rx] = spanOf(txt); }
-      if (lx < prevR + 6) continue;
-      prevDay = day;
-      prevR = rx;
+    const md = wallDayKey(se) !== wallDayKey(se + end), ws = (ax.step ?? 60) < 60;
+    let pd = null, pr = -Infinity;
+    for (const m of ax.ticks) {
+      const ep = se + m, d = wallDayKey(ep), sd = md && (pd == null || d !== pd), px = x(m);
+      const anchor = px <= GUTTER + 24 ? "start" : px >= width - 28 ? "end" : "middle", tx = anchor === "end" ? Math.min(px, width - 4) : px;
+      const sp = s => { const w = s.length * 6.5; return anchor === "start" ? [tx, tx + w] : anchor === "end" ? [tx - w, tx] : [tx - w / 2, tx + w / 2]; };
+      let txt = wallClock(ep, { withSec: ws, withDate: sd }), [lx, rx] = sp(txt);
+      if (sd && lx < pr + 6) { txt = wallClock(ep, { withSec: ws, withDate: false }); [lx, rx] = sp(txt); }
+      if (lx < pr + 6) continue;
+      pd = d; pr = rx;
       axis.append(sAxis(px, 0, px, 6), sNum(tx, 22, txt, { "text-anchor": anchor }));
     }
-    axis.append(sText(GUTTER, 40, `Time (${tzLabel(startEpoch + end)})`));
+    axis.append(sText(GUTTER, 40, `Time (${tzLabel(se + end)})`));
   };
 
-  // what the charts say at one moment, from a pointer or the arrow keys
-  const atMoment = moment => {
-    const reading = readings.reduce((best, each) => (Math.abs(each.t - moment) < Math.abs(best.t - moment) ? each : best));
-    cursor.hidden = false;
-    cursor.style.left = `${frame.x(moment)}px`;
-    const busy = jobs.filter(job => job.start <= moment && moment < job.end);
-    const st = frame.startEpoch, multiDay = st != null && wallDayKey(st) !== wallDayKey(st + frame.end);
-    const when = st != null ? `${wallClock(st + moment, { withSec: true, withDate: multiDay })} ${tzLabel(st + moment)} (${clock(moment)} elapsed)` : clock(moment);
-    const words = [`${when}: CPU ${fixed(reading.cpu)}%`, `RAM ${fixed(reading.memory_gb)} GB`];
-    if (finite(reading.down_mbps)) words.push(`Down ${fixed(reading.down_mbps, 1)} Mbps`);
-    if (reading.gpu != null) words.push(`GPU ${fixed(reading.gpu)}%`, `VRAM ${fixed(reading.gpu_memory_gb ?? 0)} GB`);
-    const named = busy.slice(0, 4).map(job => `${jobLabel(job)}${job.sample ? ` ${job.sample}` : ""} (${job.threads === 0 ? "network" : plural(job.threads, "thread")})`);
-    readout.textContent = `${words.join(", ")}. ${busy.length ? `Running: ${named.join(", ")}${busy.length > 4 ? ` and ${busy.length - 4} more` : ""}.` : "No job running."}`;
-    return moment;
+  const atMoment = (m, ptr = null) => {
+    const r = readings.reduce((a, b) => (Math.abs(b.t - m) < Math.abs(a.t - m) ? b : a));
+    cursor.hidden = false; cursor.style.left = `${frame.x(m)}px`;
+    const busy = jobs.filter(j => j.start <= m && m < j.end), st = frame.startEpoch, md = st != null && wallDayKey(st) !== wallDayKey(st + frame.end);
+    const title = st != null ? `${wallClock(st + m, { withSec: true, withDate: md })} ${tzLabel(st + m)}` : clock(m);
+    const ms = [
+      ["CPU", `${fixed(r.cpu)}%`],
+      ...(finite(r.down_mbps) ? [["Download", `${fixed(r.down_mbps, 1)} Mbps`]] : []),
+      ["Wallaby RAM", `${fixed(r.memory_gb)} GB`],
+      ...(finite(r.disk_used_gb) ? [["Wallaby disk", `${fixed(r.disk_used_gb)} GB`]] : []),
+      ...(r.gpu != null ? [["Gate GPU", `${fixed(r.gpu)}%`], ["Gate VRAM", `${fixed(r.gpu_memory_gb ?? 0)} GB`]] : []),
+    ];
+    const rows = [
+      h("b", title), ...(st != null ? [h("span.tip-sub", `${clock(m)} elapsed`)] : []),
+      ...ms.map(([k, v], i) => h(i ? "div.kv" : "div.kv.tip-sep", h("span", k), h("b", v))),
+      busy.length
+        ? h("div.tip-sep", h("span.tip-sub", "Running"), ...busy.slice(0, 4).map(j => h("span.tip-job", h("b", `${jobLabel(j)}${j.sample ? ` ${j.sample}` : ""}`), ` · ${j.threads === 0 ? "network" : plural(j.threads, "thread")}`)), busy.length > 4 ? h("span.tip-sub", `+${busy.length - 4} more`) : null)
+        : h("div.kv.tip-sep", h("span", "Jobs"), h("b", "No job running")),
+    ];
+    srReadout.textContent = `${title}: ${ms.map(([k, v]) => `${k} ${v}`).join(", ")}. ${busy.length ? busy.slice(0, 4).map(j => `${jobLabel(j)} ${j.sample || ""}`).join(", ") : "No job running."}`;
+    if (!ptr?.overBar && $("tip")) {
+      const box = ptr && finite(ptr.x) && finite(ptr.y) ? null : stack.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+      showTip(box ? box.left + frame.x(m) : ptr.x, box ? box.top + 28 : ptr.y, rows);
+    }
+    return m;
   };
-  stack.addEventListener("pointermove", event => { if (frame) { const box = stack.getBoundingClientRect(); cursorAt = atMoment(clamp((event.clientX - box.left - GUTTER) / (box.width - GUTTER - EDGE), 0, 1) * frame.end); } });
-  stack.addEventListener("pointerleave", () => { if (document.activeElement !== stack) cursor.hidden = true; });
-  stack.addEventListener("focus", () => { if (frame) atMoment(cursorAt); });
-  stack.addEventListener("blur", () => { cursor.hidden = true; });
+  const offTip = (hide = true) => { lastPtr = null; if (hide || document.activeElement !== stack) cursor.hidden = true; if ($("tip")) hideTip(); };
+  stack.addEventListener("pointermove", e => {
+    if (!frame) return;
+    const b = stack.getBoundingClientRect?.() ?? { left: 0, width: frame.width };
+    lastPtr = { x: e.clientX, y: e.clientY, overBar: Boolean(e.target && gantt.contains?.(e.target) && /^rect$/i.test(e.target.tagName ?? e.target.tag ?? "")) };
+    cursorAt = atMoment(clamp((e.clientX - b.left - GUTTER) / (b.width - GUTTER - EDGE), 0, 1) * frame.end, lastPtr);
+  });
+  stack.addEventListener("pointerleave", () => offTip(false));
+  stack.addEventListener("focus", () => { lastPtr = null; if (frame) atMoment(cursorAt); });
+  stack.addEventListener("blur", () => offTip());
   stack.addEventListener("keydown", event => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (event.key === "Home") cursorAt = 0; else if (event.key === "End") cursorAt = frame.end; else if (step) cursorAt = clamp(cursorAt + step * frame.end / 100, 0, frame.end); else return;
+    lastPtr = null;
     atMoment(cursorAt);
     event.preventDefault();
   });
 
   holder.append(foldedTables(() => readings, () => jobs));
-  holder.update = (r, j, u) => { readings = r; jobs = j; used = u; draw(); if (!cursor.hidden && frame) atMoment(clamp(cursorAt, 0, frame.end)); };
+  holder.update = (r, j, u) => { readings = r; jobs = j; used = u; draw(); if (!cursor.hidden && frame) atMoment(clamp(cursorAt, 0, frame.end), lastPtr); };
   registerDraw(draw, "run");
   return holder;
 }
@@ -588,15 +590,15 @@ function foldedTables(getR, getJ) {
   const box = h("div.folds"), fn = v => (typeof v === "function" ? v() : v);
   const foldT = (title, build) => fold(title, () => tableFrom(build()), { id: title });
   box.append(foldT("Machine usage table", () => {
-    const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps)), st = runStartEpoch(r);
+    const r = fn(getR), step = Math.ceil(r.length / Math.min(12, r.length)), gpu = r.some(x => x.gpu != null), dn = r.some(x => finite(x.down_mbps)), dk = r.some(x => finite(x.disk_used_gb)), st = runStartEpoch(r);
     const multiDay = st != null && r.length > 0 && wallDayKey(st) !== wallDayKey(st + r.at(-1).t), fmtT = t => (st != null ? wallClock(st + t, { withDate: multiDay }) : clock(t));
     const avg = (c, f) => { const v = c.map(x => x[f]).filter(finite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
     const pk = (c, f) => maxFin(c.map(x => x[f])), fmt = (v, u, d = 1) => (v == null ? "–" : `${fixed(v, d)}${u}`), rows = [];
     for (let i = 0; i < r.length; i += step) {
       const c = r.slice(i, i + step);
-      rows.push([fmtT(c[0].t), fmtT(c.at(-1).t), fmt(avg(c, "cpu"), "%"), fmt(pk(c, "cpu"), "%"), fmt(pk(c, "memory_gb"), " GB"), ...(dn ? [fmt(avg(c, "down_mbps"), " Mbps"), fmt(pk(c, "down_mbps"), " Mbps")] : []), ...(gpu ? [fmt(avg(c, "gpu"), "%"), fmt(pk(c, "gpu_memory_gb"), " GB")] : [])]);
+      rows.push([fmtT(c[0].t), fmtT(c.at(-1).t), fmt(avg(c, "cpu"), "%"), fmt(pk(c, "cpu"), "%"), fmt(pk(c, "memory_gb"), " GB"), ...(dk ? [fmt(pk(c, "disk_used_gb"), " GB")] : []), ...(dn ? [fmt(avg(c, "down_mbps"), " Mbps"), fmt(pk(c, "down_mbps"), " Mbps")] : []), ...(gpu ? [fmt(avg(c, "gpu"), "%"), fmt(pk(c, "gpu_memory_gb"), " GB")] : [])]);
     }
-    return { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(dn ? ["Down avg", "Down peak"] : []), ...(gpu ? ["GPU average", "VRAM peak"] : [])], rows };
+    return { head: ["From", "To", "CPU average", "CPU peak", "RAM peak", ...(dk ? ["Disk peak"] : []), ...(dn ? ["Down avg", "Down peak"] : []), ...(gpu ? ["GPU average", "VRAM peak"] : [])], rows };
   }));
   if (fn(getJ).length) box.append(foldT("Jobs table", () => {
     const all = fn(getJ), r = fn(getR), st = runStartEpoch(r), multiDay = st != null && all.length > 0 && wallDayKey(st) !== wallDayKey(st + top(all.map(j => j.end ?? 0))), fmtT = t => (st != null ? wallClock(st + t, { withDate: multiDay }) : clock(t));

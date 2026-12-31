@@ -96,6 +96,118 @@ def _count_glob(base: pathlib.Path, pattern: str) -> int:
     return sum(1 for p in base.glob(pattern) if p.is_file())
 
 
+_RUNTIME_DISK_HISTORY = ADDONS_DIR / "runtime_disk_24h.jsonl"
+_RUNTIME_DISK_WINDOW_S = 86400.0
+_RUNTIME_DISK_MAX_POINTS = 240
+_RUNTIME_DISK_PROBE_PY = (
+    "import json,os,shutil;"
+    "from pathlib import Path;"
+    "raw=['/work','/wallaby/outputs/lgt_ageing'];"
+    "shm=Path('/dev/shm');"
+    "raw+=[str(p) for p in shm.iterdir() if p.name.startswith('wallaby')] if shm.is_dir() else [];"
+    "roots=[];"
+    "[roots.append(c) for c in sorted({os.path.abspath(x) for x in raw},key=len) "
+    "if not any(os.path.commonpath([r,c])==r for r in roots)];"
+    "seen=set()\n"
+    "def sz(p):\n"
+    " tot=0;st=[p]\n"
+    " while st:\n"
+    "  cur=st.pop()\n"
+    "  try:\n"
+    "   if os.path.islink(cur): continue\n"
+    "   if os.path.isdir(cur):\n"
+    "    with os.scandir(cur) as it:\n"
+    "     for e in it:\n"
+    "      try:\n"
+    "       if e.is_symlink(): continue\n"
+    "       if e.is_dir(follow_symlinks=False): st.append(e.path)\n"
+    "       elif e.is_file(follow_symlinks=False):\n"
+    "        s=e.stat(follow_symlinks=False)\n"
+    "        if s.st_nlink>1:\n"
+    "         k=(s.st_dev,s.st_ino)\n"
+    "         if k in seen: continue\n"
+    "         seen.add(k)\n"
+    "        b=getattr(s,'st_blocks',0); tot+=(b*512) if b>0 else s.st_size\n"
+    "      except OSError: pass\n"
+    "   elif os.path.isfile(cur):\n"
+    "    s=os.lstat(cur)\n"
+    "    if s.st_nlink>1:\n"
+    "     k=(s.st_dev,s.st_ino)\n"
+    "     if k in seen: return 0\n"
+    "     seen.add(k)\n"
+    "    b=getattr(s,'st_blocks',0); tot+=(b*512) if b>0 else s.st_size\n"
+    "  except OSError: pass\n"
+    " return tot\n"
+    "wb=sum(sz(r) for r in roots if r=='/work' or r.startswith('/work/'));"
+    "sb=sum(sz(r) for r in roots if r.startswith('/dev/shm/'));"
+    "ob=sum(sz(r) for r in roots if r.startswith('/wallaby/'));"
+    "tot=wb+sb+ob;"
+    "du=shutil.disk_usage('/work');"
+    "print(json.dumps({'used_gb':round(tot/1e9,1),'total_gb':round(du.total/1e9,1),"
+    "'work_gb':round(wb/1e9,1),'shm_gb':round(sb/1e9,1),'outputs_gb':round(ob/1e9,1)}))"
+)
+
+
+def _thin_disk_series(pts: list[list[float]], max_points: int = _RUNTIME_DISK_MAX_POINTS) -> list[list[float]]:
+    if len(pts) <= max_points:
+        return pts
+    step = (len(pts) - 1) / (max_points - 1)
+    idxs = sorted({round(i * step) for i in range(max_points)})
+    return [pts[i] for i in idxs]
+
+
+def _measure_runtime_disk() -> dict | None:
+    try:
+        ps = subprocess.run(
+            ["docker", "ps", "--filter", "name=wallaby-engine-run", "--filter", "status=running", "--format", "{{.ID}}"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if ps.returncode != 0:
+            return None
+        cid = next((ln.strip() for ln in ps.stdout.splitlines() if ln.strip()), "")
+        if not cid:
+            return None
+        ex = subprocess.run(
+            ["docker", "exec", cid, "python3", "-c", _RUNTIME_DISK_PROBE_PY],
+            capture_output=True, text=True, timeout=8,
+        )
+        if ex.returncode != 0 or not ex.stdout.strip():
+            return None
+        info = json.loads(ex.stdout.strip().splitlines()[-1])
+        used_gb = float(info["used_gb"])
+        total_gb = float(info["total_gb"])
+        now_ep = round(time.time(), 1)
+        cutoff = now_ep - _RUNTIME_DISK_WINDOW_S
+        pts: list[list[float]] = []
+        if _RUNTIME_DISK_HISTORY.exists():
+            for ln in _RUNTIME_DISK_HISTORY.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if not ln.strip():
+                    continue
+                try:
+                    rec = json.loads(ln)
+                    ep = float(rec["ep"])
+                    gb = float(rec["gb"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if cutoff <= ep <= now_ep + 10.0:
+                    pts.append([round(ep, 1), round(gb, 1)])
+        pts.sort(key=lambda pair: pair[0])
+        if not pts or (now_ep - pts[-1][0]) >= 10.0:
+            pts.append([now_ep, round(used_gb, 1)])
+            _RUNTIME_DISK_HISTORY.parent.mkdir(parents=True, exist_ok=True)
+            tmp = _RUNTIME_DISK_HISTORY.with_name(f"{_RUNTIME_DISK_HISTORY.name}.{os.getpid()}.tmp")
+            tmp.write_text("\n".join(json.dumps({"ep": ep, "gb": gb}, separators=(",", ":")) for ep, gb in pts) + "\n", encoding="utf-8")
+            os.replace(tmp, _RUNTIME_DISK_HISTORY)
+        return {
+            "used_gb": round(used_gb, 1),
+            "total_gb": round(total_gb, 1),
+            "ts": now_ep,
+            "series": _thin_disk_series(pts),
+        }
+    except Exception:
+        return None
+
+
 def build_status() -> dict:
     target, hifi, ont, unified, lr_accs = _parse_manifest()
     lr_done_names = set()
@@ -133,12 +245,13 @@ def build_status() -> dict:
     except Exception:
         pass
 
+    runtime_disk = _measure_runtime_disk()
     enriched_ready = ENRICHED_HTML.exists()
     enriched_updated = None
     if enriched_ready:
         enriched_updated = dt.datetime.fromtimestamp(ENRICHED_HTML.stat().st_mtime).astimezone().isoformat(timespec="seconds")
 
-    return {
+    result = {
         "time": int(time.time()),
         "longread": {
             "target": target,
@@ -167,6 +280,9 @@ def build_status() -> dict:
             "updated": enriched_updated,
         },
     }
+    if runtime_disk is not None:
+        result["runtime_disk"] = runtime_disk
+    return result
 
 
 def write_atomic(path: pathlib.Path, data: dict) -> None:
