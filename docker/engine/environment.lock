@@ -132,6 +132,7 @@ https://conda.anaconda.org/conda-forge/linux-64/llvmlite-0.50.0-py314ha205197_2.
 https://conda.anaconda.org/conda-forge/linux-64/meteorjson-3.13.0-py314h6c1ebe3_2.conda#638bd80ccacdc5811e81a42b2edb5473
 https://conda.anaconda.org/bioconda/linux-64/minimap2-2.31-h118bc1c_0.conda#9134876c84df5b48841bfe743cfd7b67
 https://conda.anaconda.org/bioconda/linux-64/mmseqs2-20.ae60e-he833c27_0.conda#68f973dc47e40419bf4c6afb21a63bc1
+https://conda.anaconda.org/bioconda/linux-64/ncbi-vdb-3.2.1-h9948957_0.tar.bz2#c80d2359e66e4dd94bceedd55b752dff
 https://conda.anaconda.org/conda-forge/linux-64/numpy-2.5.5-py314hd3a7d6b_1.conda#8d4c3bb30c09636466f28c6bb7213fa5
 https://conda.anaconda.org/conda-forge/linux-64/numba-0.68.1-py314hf3b331d_1.conda#fddd080d7676cf8d16ea3a770091b0c5
 https://conda.anaconda.org/conda-forge/noarch/nvidia-ml-py-13.620.70-pyhd8ed1ab_0.conda#f6f330efc5eeaecbd04b67df39309691
@@ -181,5 +182,5 @@ https://conda.anaconda.org/conda-forge/linux-64/python-duckdb-2.0.1-py314h078286
 https://conda.anaconda.org/conda-forge/linux-64/rapidgzip-0.16.2-py314hc75f4c6_1.conda#4857321f42e3dca90ed8808976992072
 https://conda.anaconda.org/bioconda/linux-64/samtools-1.24-h9dcdb79_1.conda#9cbf5a1cbce4f7d997a4e3e2a27343f1
 https://conda.anaconda.org/bioconda/linux-64/seqkit-2.14.0-hb192632_0.conda#e9381a1fb56f6b7397d4a2213113206d
-https://conda.anaconda.org/bioconda/linux-64/sra-tools-3.4.1-2_linux_64.conda#28ef629da2223b1564cfbfd84db5d2bd
+https://conda.anaconda.org/bioconda/linux-64/sra-tools-3.2.1-h4304569_1.tar.bz2#e25d29bf7be97231d3d01fedeb7e01c0
 https://conda.anaconda.org/bioconda/linux-64/strobealign-0.20.0-hab7d0fd_0.conda#0ebea090368289647c2e23b4e6980125

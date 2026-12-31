@@ -14,6 +14,7 @@ dependencies:
   - isa-l=2.32.1
   - minimap2=2.31
   - mmseqs2
+  - ncbi-vdb=3.2.1
   - numba=0.68.1
   - numpy=2.5.5
   - nvidia-ml-py=13.620.70
@@ -28,6 +29,6 @@ dependencies:
   - rapidgzip=0.16.2
   - samtools=1.24
   - seqkit=2.14.0
-  - sra-tools=3.4.1
+  - sra-tools=3.2.1
   - strobealign=0.20.0
   - zstd=1.6.0
