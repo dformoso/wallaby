@@ -11,12 +11,58 @@ import asyncio
 import time
 from collections import deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 EPSILON = 1e-6  # of a gigabyte, so that adding and taking away the same amounts never leaves a request one rounding error short
 
 
+def _parse_cgroup_kv(path):
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            out[parts[0]] = int(parts[1])
+    return out
+
+
+def read_cgroup_memory(root="/sys/fs/cgroup"):
+    """Read live cgroup v2 non-reclaimable memory (anon + shmem), limit, and pressure events, or None if uncapped."""
+    base = Path(root)
+    try:
+        raw_max = (base / "memory.max").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not raw_max.isdigit():
+        return None
+    limit_gb = int(raw_max) / 1e9
+    used_gb = None
+    try:
+        stat = _parse_cgroup_kv(base / "memory.stat")
+        if "anon" in stat:
+            used_gb = (stat["anon"] + stat.get("shmem", 0)) / 1e9
+    except OSError:
+        pass
+    if used_gb is None:
+        try:
+            raw_cur = (base / "memory.current").read_text(encoding="utf-8").strip()
+            if not raw_cur.isdigit():
+                return None
+            used_gb = int(raw_cur) / 1e9
+        except OSError:
+            return None
+    max_ev = high_ev = 0
+    try:
+        ev = _parse_cgroup_kv(base / "memory.events")
+        max_ev = ev.get("max", 0)
+        high_ev = ev.get("high", 0)
+    except OSError:
+        pass
+    return {"limit_gb": limit_gb, "used_gb": used_gb, "max_events": max_ev, "high_events": high_ev}
+
+
 class Budget:
-    def __init__(self, threads, memory_gb, clock=time.monotonic):
+    def __init__(self, threads, memory_gb, clock=time.monotonic, *, memory_probe=read_cgroup_memory,
+                 headroom_gb=4.5, pressure_cooldown_s=30.0, pressure_poll_s=2.0):
         self.threads = threads
         self.memory_gb = memory_gb
         self.free_threads = threads
@@ -27,23 +73,84 @@ class Budget:
         self.clock = clock
         self.begun = clock()
         self.jobs = []  # one dict per finished or running job, for the timeline
+        self.memory_probe = memory_probe
+        self.headroom_gb = float(headroom_gb)
+        self.pressure_cooldown_s = float(pressure_cooldown_s)
+        self.pressure_poll_s = float(pressure_poll_s)
+        self._observed_gb = {}
+        self._last_pressure = None
+        self._pressure_until = 0.0
+        self._solo_track = None
 
-    def _can_start(self, entry):
-        _, label, least, memory_gb = entry
-        if self.free_threads < least or self.free_memory + EPSILON < memory_gb:
+    def effective_memory_gb(self, label, requested_gb):
+        return min(self.memory_gb, max(float(requested_gb), self._observed_gb.get(label, 0.0)))
+
+    def _live_memory(self):
+        if self.memory_probe is None:
+            return None
+        try:
+            live = self.memory_probe()
+        except (OSError, ValueError):
+            return None
+        if live is None:
+            return None
+        pressure = (int(live.get("max_events", 0)), int(live.get("high_events", 0)))
+        if self._last_pressure is not None and (pressure[0] > self._last_pressure[0] or pressure[1] > self._last_pressure[1]):
+            self._pressure_until = self.clock() + self.pressure_cooldown_s
+        self._last_pressure = pressure
+        if self._solo_track is not None and len(self.active) == 1 and self.active[0][0] is self._solo_track[0]:
+            self._solo_track[3] = max(self._solo_track[3], float(live["used_gb"]))
+        return live
+
+    def _can_start(self, entry, live=None):
+        _, label, least, _most, eff_mem = entry
+        if self.free_threads < least or self.free_memory + EPSILON < eff_mem:
             return False
         head = self.queue[0]
         if head is entry:
-            return True
-        if label == "archive":
+            ok = True
+        elif label == "archive":
+            ok = False
+        else:
+            arch_thr = sum(t for _, lbl, t, _ in self.active if lbl == "archive")
+            arch_mem = sum(m for _, lbl, _, m in self.active if lbl == "archive")
+            if not arch_thr and not arch_mem:
+                ok = False
+            else:
+                _, _, h_least, _h_most, h_mem = head
+                # Backfill only when the head job cannot possibly fit until the active archive finishes.
+                ok = (self.memory_gb - arch_mem + EPSILON < h_mem) or (self.threads - arch_thr < h_least)
+        if not ok:
             return False
-        arch_thr = sum(t for _, lbl, t, _ in self.active if lbl == "archive")
-        arch_mem = sum(m for _, lbl, _, m in self.active if lbl == "archive")
-        if not arch_thr and not arch_mem:
-            return False
-        _, _, h_least, h_mem = head
-        # Backfill only when the head job cannot possibly fit until the active archive finishes.
-        return (self.memory_gb - arch_mem + EPSILON < h_mem) or (self.threads - arch_thr < h_least)
+        if self.active and live is not None:
+            if self.clock() < self._pressure_until:
+                return False
+            ceiling_gb = max(0.0, float(live["limit_gb"]) - self.headroom_gb)
+            if float(live["used_gb"]) + eff_mem > ceiling_gb + EPSILON:
+                return False
+        return True
+
+    def _grant_threads(self, entry, live=None):
+        _, label, least, most, eff_mem = entry
+        avail = self.free_threads
+        if most > self.threads // 2 and self.queue:
+            rem_mem = max(0.0, self.free_memory - eff_mem)
+            live_rem = (
+                float(live["limit_gb"]) - self.headroom_gb - float(live["used_gb"]) - eff_mem
+                if live is not None else None
+            )
+            need = 0
+            for _, o_label, o_least, o_most, o_mem in self.queue:
+                if o_label == label:
+                    continue
+                if o_mem > rem_mem + EPSILON or o_least > avail - least:
+                    continue
+                if live_rem is not None and o_mem > live_rem + EPSILON:
+                    continue
+                need += o_most
+            need = min(need, max(0, avail - least))
+            return min(most, max(least, avail - need))
+        return min(most, avail)
 
     @asynccontextmanager
     async def reserve(self, label, sample="", least=1, most=None, memory_gb=0.0, **extra):
@@ -60,21 +167,37 @@ class Budget:
             raise ValueError(f"{label} needs {least} threads and {memory_gb} GB, more than the {self.threads} threads "
                              f"and {self.memory_gb} GB this run may use")
         ticket = object()
-        entry = (ticket, label, least, memory_gb)
+        eff_mem = self.effective_memory_gb(label, memory_gb)
+        entry = (ticket, label, least, most, eff_mem)
         async with self.condition:
             self.queue.append(entry)
             try:
-                await self.condition.wait_for(lambda: self._can_start(entry))
+                while True:
+                    live = self._live_memory()
+                    if self._can_start(entry, live):
+                        break
+                    if live is not None and self.active:
+                        try:
+                            await asyncio.wait_for(self.condition.wait(), timeout=self.pressure_poll_s)
+                        except asyncio.TimeoutError:
+                            pass
+                    else:
+                        await self.condition.wait()
             except BaseException:  # given up while waiting: the jobs behind it must not wait for it
                 self.queue.remove(entry)
                 self.condition.notify_all()
                 raise
             self.queue.remove(entry)
-            granted = min(most, self.free_threads)
-            act = (ticket, label, granted, memory_gb)
+            granted = self._grant_threads(entry, live)
+            act = (ticket, label, granted, eff_mem)
             self.active.append(act)
             self.free_threads -= granted
-            self.free_memory = max(0.0, self.free_memory - memory_gb)
+            self.free_memory = max(0.0, self.free_memory - eff_mem)
+            if live is not None:
+                if len(self.active) == 1:
+                    self._solo_track = [ticket, label, float(live["used_gb"]), float(live["used_gb"])]
+                else:
+                    self._solo_track = None
             self.condition.notify_all()  # the job behind it may fit in what is left
         job = {"job": label, "sample": sample, "threads": granted, "start": self.clock() - self.begun, "end": None, **extra}
         self.jobs.append(job)
@@ -83,9 +206,17 @@ class Budget:
         finally:
             job["end"] = self.clock() - self.begun
             async with self.condition:
+                live_end = self._live_memory()
+                if self._solo_track is not None and self._solo_track[0] is ticket:
+                    if live_end is not None:
+                        self._solo_track[3] = max(self._solo_track[3], float(live_end["used_gb"]))
+                    delta = max(0.0, self._solo_track[3] - self._solo_track[2])
+                    if delta > 0.5:
+                        self._observed_gb[label] = max(self._observed_gb.get(label, 0.0) * 0.85, delta)
+                    self._solo_track = None
                 self.active.remove(act)
                 self.free_threads += granted
-                self.free_memory = min(self.memory_gb, self.free_memory + memory_gb)
+                self.free_memory = min(self.memory_gb, self.free_memory + eff_mem)
                 self.condition.notify_all()
 
     @asynccontextmanager

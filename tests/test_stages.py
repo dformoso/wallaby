@@ -267,3 +267,142 @@ def test_budget_does_not_backfill_past_head_when_head_can_fit_alongside_archive(
 
     events = asyncio.run(scenario())
     assert events == ["scan1-start", "scan1-end", "recipient", "scan2"]
+
+
+def test_read_cgroup_memory_parses_anon_shmem_fallback_and_uncapped(tmp_path):
+    from wallaby.scheduler import read_cgroup_memory
+
+    # Uncapped ("max") returns None
+    (tmp_path / "memory.max").write_text("max\n", encoding="utf-8")
+    assert read_cgroup_memory(tmp_path) is None
+
+    # Normal cgroup v2 with anon + shmem + events
+    (tmp_path / "memory.max").write_text("35000000000\n", encoding="utf-8")
+    (tmp_path / "memory.stat").write_text("anon 12000000000\nfile 8000000000\nshmem 3000000000\n", encoding="utf-8")
+    (tmp_path / "memory.events").write_text("low 0\nhigh 2\nmax 5\noom 0\n", encoding="utf-8")
+    got = read_cgroup_memory(tmp_path)
+    assert got == {"limit_gb": 35.0, "used_gb": 15.0, "max_events": 5, "high_events": 2}
+
+    # Missing anon falls back to memory.current
+    (tmp_path / "memory.stat").write_text("file 8000000000\n", encoding="utf-8")
+    (tmp_path / "memory.current").write_text("19000000000\n", encoding="utf-8")
+    assert read_cgroup_memory(tmp_path)["used_gb"] == 19.0
+
+
+def test_budget_live_cgroup_headroom_and_no_deadlock_on_first_job():
+    from wallaby.scheduler import Budget
+
+    state = {"limit_gb": 35.0, "used_gb": 29.0, "max_events": 0, "high_events": 0}
+    events = []
+
+    async def scenario():
+        budget = Budget(32, 33, memory_probe=lambda: dict(state), headroom_gb=4.5, pressure_poll_s=0.02)
+
+        async def first():
+            # Even though live used_gb + 10 > 30.5, the 1st job must start (no deadlock).
+            async with budget.reserve("archive", least=4, most=20, memory_gb=10):
+                events.append("first-start")
+                await asyncio.sleep(0.05)
+                state["used_gb"] = 18.0  # frees enough headroom for second()
+                await asyncio.sleep(0.05)
+                events.append("first-end")
+
+        async def second():
+            async with budget.reserve("scan", least=4, most=10, memory_gb=8):
+                events.append("second-start")
+                await asyncio.sleep(0.01)
+
+        await asyncio.gather(asyncio.create_task(first()), asyncio.create_task(second()))
+
+    asyncio.run(scenario())
+    assert events == ["first-start", "second-start", "first-end"]
+
+
+def test_budget_pressure_cooldown_backs_off_second_admission():
+    from wallaby.scheduler import Budget
+
+    now = [100.0]
+    state = {"limit_gb": 35.0, "used_gb": 10.0, "max_events": 0, "high_events": 0}
+    started = []
+
+    async def scenario():
+        budget = Budget(
+            32, 33, clock=lambda: now[0], memory_probe=lambda: dict(state),
+            headroom_gb=4.5, pressure_cooldown_s=10.0, pressure_poll_s=0.02,
+        )
+
+        async def job1():
+            async with budget.reserve("archive", least=4, most=16, memory_gb=10):
+                started.append(("job1", now[0]))
+                state["max_events"] = 1  # triggers pressure cooldown until t=110
+                await asyncio.sleep(0.08)
+
+        async def job2():
+            await asyncio.sleep(0.01)
+            async with budget.reserve("scan", least=4, most=10, memory_gb=8):
+                started.append(("job2", now[0]))
+
+        async def ticker():
+            await asyncio.sleep(0.04)
+            assert len(started) == 1, "second job must wait during pressure cooldown"
+            now[0] = 111.0  # advance past cooldown
+
+        await asyncio.gather(job1(), job2(), ticker())
+
+    asyncio.run(scenario())
+    assert started == [("job1", 100.0), ("job2", 111.0)]
+
+
+def test_budget_self_calibrates_observed_peak_from_solo_runs():
+    from wallaby.scheduler import Budget
+
+    state = {"limit_gb": 35.0, "used_gb": 5.0, "max_events": 0, "high_events": 0}
+
+    async def scenario():
+        budget = Budget(32, 33, memory_probe=lambda: dict(state), headroom_gb=4.5, pressure_poll_s=0.02)
+        async with budget.reserve("archive", least=4, most=16, memory_gb=10):
+            state["used_gb"] = 19.0  # delta = 14 GB > requested 10 GB
+        assert abs(budget._observed_gb["archive"] - 14.0) < 1e-6
+        assert abs(budget.effective_memory_gb("archive", 10.0) - 14.0) < 1e-6
+
+    asyncio.run(scenario())
+
+
+def test_budget_queue_aware_thread_sharing():
+    from wallaby.scheduler import Budget
+
+    async def scenario():
+        budget = Budget(32, 33, memory_probe=None)
+        # Alone: archive takes its full most=28 threads
+        async with budget.reserve("archive", least=16, most=28, memory_gb=16) as solo_t:
+            assert solo_t == 28
+
+        # With a compatible scan already queued: archive yields 10 threads -> 22 + 10
+        granted = {}
+        gate_q = asyncio.Event()
+
+        async def holder():
+            async with budget.reserve("tmp", least=1, most=32, memory_gb=1):
+                await gate_q.wait()
+
+        h_task = asyncio.create_task(holder())
+        await asyncio.sleep(0.01)
+
+        async def arch():
+            async with budget.reserve("archive", least=16, most=28, memory_gb=16) as g:
+                granted["archive"] = g
+                await asyncio.sleep(0.05)
+
+        async def scn():
+            await asyncio.sleep(0.005)
+            async with budget.reserve("scan", least=4, most=10, memory_gb=9) as g:
+                granted["scan"] = g
+
+        a_task = asyncio.create_task(arch())
+        s_task = asyncio.create_task(scn())
+        await asyncio.sleep(0.02)
+        gate_q.set()
+        await asyncio.gather(h_task, a_task, s_task)
+        return granted
+
+    assert asyncio.run(scenario()) == {"archive": 22, "scan": 10}

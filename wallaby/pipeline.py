@@ -655,7 +655,7 @@ class Run:
         self.space = Space(self.settings.disk_gb, self.settings.samples_in_flight)
         self.downloads = asyncio.Semaphore(self.settings.downloads)
         if self.gate and self.donor_bases > 40_000_000:
-            if self.budget.memory_gb > 40:
+            if self.budget.memory_gb > 24:
                 self.heavy_sem = None
                 self.gate_sem = asyncio.Semaphore(1)
                 self.archive_sem = asyncio.Semaphore(1)
@@ -1149,7 +1149,7 @@ class Run:
                 tmp_dir.mkdir(parents=True, exist_ok=True)
                 tmp_bam = tmp_dir / "aligned.bam"
                 lr_least = min(4, max(1, settings.threads))
-                lr_most = max(lr_least, min(14, max(4, settings.threads // 2)))
+                lr_most = max(lr_least, settings.threads - 4 if settings.threads >= 12 else settings.threads)
                 lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
                 t0 = time.monotonic()
                 ena_lr_fallback = False

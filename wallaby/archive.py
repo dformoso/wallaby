@@ -1463,12 +1463,13 @@ async def archive_sample(
                 pass
 
     try:
-        low_mem = budget.memory_gb <= 36
+        compact_mem = budget.memory_gb <= 36
+        very_low_mem = budget.memory_gb <= 24
         arch_least = min(max(6, settings.threads // 2), settings.threads)
         arch_most = (
-            max(arch_least, min(20, settings.threads - 6))
-            if (not low_mem and settings.threads >= 16)
-            else max(arch_least, min(20, settings.threads))
+            max(arch_least, min(20, settings.threads))
+            if very_low_mem
+            else max(arch_least, settings.threads - 4 if settings.threads >= 12 else settings.threads)
         )
         arch_mem = budget.memory_gb if budget.memory_gb <= 20 else min(16, budget.memory_gb)
         async with budget.reserve(
@@ -1476,11 +1477,11 @@ async def archive_sample(
         ) as granted:
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2
-            mm2_t = min(14, max(4, granted - 4)) if low_mem else max(4, granted - 4)
-            mm2_k = "150M" if low_mem else "250M"
+            mm2_t = min(14, max(4, granted - 4)) if very_low_mem else max(4, granted - 4)
+            mm2_k = "150M" if compact_mem else "250M"
             sort_mem = "256M"
             if isinstance(raw_source, fetch.Streamed):
-                feed_dir = (tmp / "feed") if low_mem else stream.slices_folder(work_dir)
+                feed_dir = (tmp / "feed") if compact_mem else stream.slices_folder(work_dir)
                 feed_dir.mkdir(parents=True, exist_ok=True)
                 archive_feed = await stream.Feed.open(raw_source.sra, feed_dir)
                 max_dec = 6

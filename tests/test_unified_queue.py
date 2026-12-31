@@ -232,15 +232,17 @@ def test_heavy_sem_shared_at_33gb_and_sra_crash_detection(tmp_path, monkeypatch)
     run = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=33, work=tmp_path, out=tmp_path, gate="on"), Budget(32, 33))
     assert run.heavy_sem is None or run.gate_sem is run.archive_sem
 
-    # Force >40Mb donor check directly
+    # Force >40Mb donor check directly: <=24 GB shares heavy_sem; >24 GB splits for adaptive cgroup-aware overlap
     monkeypatch.setattr(pipeline, "fasta_lengths", lambda _p: {"d": 120_000_000})
-    run33 = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=33, work=tmp_path, out=tmp_path, gate="on"), Budget(32, 33))
-    assert run33.heavy_sem is not None
-    assert run33.gate_sem is run33.heavy_sem
-    assert run33.archive_sem is run33.heavy_sem
+    run24 = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=24, work=tmp_path, out=tmp_path, gate="on"), Budget(32, 24))
+    assert run24.heavy_sem is not None
+    assert run24.gate_sem is run24.heavy_sem
+    assert run24.archive_sem is run24.heavy_sem
 
-    run48 = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=48, work=tmp_path, out=tmp_path, gate="on"), Budget(32, 48))
-    assert run48.gate_sem is not run48.archive_sem
+    for mem in (33, 48):
+        run_hi = pipeline.Run(ds, pipeline.Settings(threads=32, memory_gb=mem, work=tmp_path, out=tmp_path, gate="on"), Budget(32, mem))
+        assert run_hi.heavy_sem is None
+        assert run_hi.gate_sem is not run_hi.archive_sem
 
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump.3.4.1 fatal: SIGNAL - Segmentation fault"))
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3"))

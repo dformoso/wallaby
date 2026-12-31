@@ -271,7 +271,7 @@ def test_transient_scan_error_keeps_reads_and_retries(data, tmp_path, monkeypatc
     attempts = {}
     reads_on_retry = {}
 
-    async def flaky_scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None):
+    async def flaky_scan(name, mates, donor, budget, settings, folder, key, gate=False, feed=None, donor_bases=0, gate_sem=None, mm2_index=None, on_start=None):
         attempts[name] = attempts.get(name, 0) + 1
         if name == "SRR1" and attempts[name] == 1:
             raise RuntimeError("scan failed with exit code -9")
@@ -284,7 +284,7 @@ def test_transient_scan_error_keeps_reads_and_retries(data, tmp_path, monkeypatc
         if name == "SRR3":
             raise RuntimeError("invalid fastq format")
         return await orig_scan(name, mates, donor, budget, settings, folder, key, gate=gate, feed=feed,
-                               donor_bases=donor_bases, gate_sem=gate_sem)
+                               donor_bases=donor_bases, gate_sem=gate_sem, mm2_index=mm2_index, on_start=on_start)
 
     monkeypatch.setattr(pipeline, "scan", flaky_scan)
     run = run_of(replace(datasets.from_simulation(data), samples=tuple(samples)), settings_for(tmp_path, disk_gb=1.5))
@@ -513,8 +513,13 @@ def test_where_the_archive_is_slow_an_sra_file_is_streamed_through_the_scan_and_
 
 def test_a_slice_that_cannot_be_decoded_fails_that_sample_alone_and_leaves_nothing(data, tmp_path, monkeypatch):
     samples, _, _ = streaming_archive(monkeypatch, data, tmp_path, fail=("SRR2", 25000))
+
+    async def _no_ena(_acc):
+        return []
+
+    monkeypatch.setattr(fetch, "file_report", _no_ena)
     reads = tmp_path / "reads"
-    settings = settings_for(tmp_path / "work", reads=reads)
+    settings = replace(settings_for(tmp_path / "work", reads=reads), source="sra")
     run = run_of(replace(datasets.from_simulation(data), samples=tuple(samples)), settings)
     assert set(run.results) == {"SRR1", "SRR3"} and set(run.failures) == {"SRR2"}
     assert "could not be streamed" in run.failures["SRR2"] and "fastq-dump failed" in run.failures["SRR2"]
