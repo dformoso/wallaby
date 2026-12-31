@@ -4,7 +4,15 @@ Keeps the donor Bloom sieve and hash table resident in GPU VRAM and executes lin
 quick sieve checks, and exact k-mer lookups in parallel on the card while the CPU unpacks
 the next chunk. Falls back cleanly (`gpu_usable() == False`) when CuPy or CUDA is unavailable.
 """
+import atexit
+import json
+import os
+import time
+from pathlib import Path
+
 import numpy as np
+
+GPU_STAT_PATH = Path(os.environ.get("WALLABY_GPU_STAT", "/tmp/wallaby_gpu.json"))
 
 KERNELS = r"""
 typedef unsigned long long u64; typedef unsigned char u8;
@@ -98,6 +106,35 @@ class GpuGate:
         self.d_table = _upload_chunked(cupy, table)
         self.place = 64 - int(np.log2(len(sieve)))
         self.shift = 64 - int(np.log2(len(table)))
+        self._pid = os.getpid()
+        self._gpu_busy_s = 0.0
+        self._stat_ts = 0.0
+        self._stat_path = Path(os.environ.get("WALLABY_GPU_STAT", str(GPU_STAT_PATH)))
+        self._write_gpu_stat(force=True)
+        atexit.register(self._clear_gpu_stat)
+
+    def _write_gpu_stat(self, force=False):
+        now = time.monotonic()
+        if not force and (now - self._stat_ts) < 0.5:
+            return
+        self._stat_ts = now
+        try:
+            vram_gb = round(self.cp.get_default_memory_pool().total_bytes() / 1e9, 2)
+            payload = {"pid": self._pid, "ts": time.time(), "vram_gb": vram_gb, "busy_s": round(self._gpu_busy_s, 4)}
+            tmp = Path(f"{self._stat_path}.{self._pid}.tmp")
+            tmp.write_text(json.dumps(payload), encoding="utf-8")
+            os.replace(tmp, self._stat_path)
+        except OSError:
+            pass
+
+    def _clear_gpu_stat(self):
+        try:
+            if self._stat_path.exists():
+                data = json.loads(self._stat_path.read_text(encoding="utf-8"))
+                if int(data.get("pid", -1)) == self._pid:
+                    self._stat_path.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError):
+            pass
 
     def match_chunk(self, buf, expected_reads=None):
         """Given a raw FASTQ bytes/uint8 buffer of complete records, returns a uint8 hit array (1 per read)."""
@@ -106,6 +143,7 @@ class GpuGate:
         size = arr.size
         if size == 0:
             return np.empty(0, dtype=np.uint8)
+        t0 = time.monotonic()
         d_text = cp.asarray(arr)
         pieces = -(-size // 4096)
         grid_p = (-(-pieces // 128),), (128,)
@@ -117,10 +155,15 @@ class GpuGate:
         if expected_reads is not None and (total_lines != 4 * expected_reads):
             raise ValueError(f"GPU line count mismatch: {total_lines} lines for {expected_reads} FASTQ records")
         if reads == 0:
+            self._gpu_busy_s += max(0.0, time.monotonic() - t0)
+            self._write_gpu_stat()
             return np.empty(0, dtype=np.uint8)
         d_lines = cp.empty(total_lines, dtype=cp.uint32)
         self.k_list(*grid_p, (d_text, cp.int64(size), ends, counts, d_lines))
         d_hits = cp.empty(reads, dtype=cp.uint8)
         grid_r = (-(-reads // 256),), (256,)
         self.k_gate(*grid_r, (d_text, d_lines, cp.int32(reads), cp.int32(self.k), self.d_sieve, cp.int32(self.place), self.d_table, cp.int32(self.shift), d_hits))
-        return cp.asnumpy(d_hits)
+        out = cp.asnumpy(d_hits)
+        self._gpu_busy_s += max(0.0, time.monotonic() - t0)
+        self._write_gpu_stat()
+        return out

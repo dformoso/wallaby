@@ -1,6 +1,6 @@
 # HANDOVER: Wallaby
 
-> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS, `50GB` WSL2 + 2-slot `archive_sem` live, adaptive cgroup-aware `Budget` scheduler, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps cap)** at `2026-12-31 ~13:33 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
+> **Snapshot:** **ACTIVE Clonal+HiFi/ONT-only focus (`837` WGS, `50GB` WSL2 + 2-slot `archive_sem` + Wallaby-only cgroup/GPU telemetry & live-now `#/run` tiles live, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps cap)** at `2026-12-31 ~13:47 (UTC+11)` · **Branch:** `rewrite-2026-12` (`master` is at `28729d9`, **NOT pushed**)
 >
 > **Maintenance rule:** Every agent working in this repository **must keep `HANDOVER.md` up to date** whenever starting or stopping daemons, changing schedules or resource limits, rebuilding live services, or receiving new standing instructions from the owner. Update the timestamp above, the process/PID tables in §1, and the cohort/disk counts in §2.
 
@@ -40,7 +40,7 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 - **Bioinformatics / engine / `pytest`:** Run inside Docker (`dformoso/wallaby-engine:2026.12` or `:2026.12-gpu`) with `-v C:/Users/gaming/programming/wallaby:/wallaby -w /wallaby -e PYTHONPATH=/wallaby`.
 
 ### Website & UI standing rules
-- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with unified `STAGE_DEF`/`JOBS` stage split: **`without_data = 714,741 / 720,000 B`**, **`+5,259 B` free**).
+- Single self-contained HTML bundle (`wallaby/report.py` + `wallaby/site/`). Hard code budget: **`PAGE_CODE_LIMIT = 720,000 B`** (enforced by `tests/test_report.py`; rebuilt with live-now `#/run` KPI tiles + Wallaby-only RAM ceiling: **`without_data = 716,559 / 720,000 B`**, **`+3,441 B` free**).
 - **V4 Automated 2-Axis Classification (`meta.tier_schema = 6`, zero manual review, `rank.py` + `10-model.js`/`11-filter.js`/`20-ui.js`/`40-insertions.js`/`42-insertion.js`):**
   - **Axis 1 — Physical Evidence Grade (label- & noise-blind):** `P1` (`P1a` canonical TE/NHEJ or ≥2 LR; `P1b` single-molecule/other complete), `P2` (strong: both ends, ≥5f+≥2p, or 1-mol LR), `P3` (moderate: ≥3f/≥2s, 2s+1p, ≥5p, or verified asm), `P4` (low: sparse / `<35 bp` / `<5p`).
   - **Axis 2 — 6 MECE Final Verdicts (UI renamed from `Outcome` → `Verdict`; `Control` chip → `Decoy / Vector`; `Pass · P4 == 0` always):** `Pass`, `Sub-threshold`, `Ambiguous`, `Compartment`, `Decoy / Vector` (internal enum `"control"`), `Artifact` (multi-select `Verdict` chips + animated `.choice-sub` `Reason` row + 3-line plain-English hover popups for all 6 Verdicts, 4 Grades, and 26 Reasons; literal `UNIQUE = 2` molecule dedup, smooth conditional binomial `donor_absent`, log-space overflow-safe `binom_sf()`, persisted `donor_spans`/`max_dmatch`/`clipped_stats_all`, pooled `log10_e_cohort` + `coh_sig`, batch-scoped `index_hop_veto`, and `origin_tag` 7-class tooltip/CSV metadata).
@@ -66,21 +66,21 @@ Wallaby finds lateral gene transfer (human viruses, phages, bacterial/non-human 
 
 ## 1. Live Processes, Containers & URLs
 
-**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, 2-slot `archive_sem` + adaptive cgroup-aware `Budget` scheduler live, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps day / uncapped night)** (`2026-12-31 ~13:33 UTC+11`).
+**ACTIVE (50GB WSL2, Clonal+HiFi/ONT-first queue, 2-slot `archive_sem` + adaptive cgroup-aware `Budget` scheduler + Wallaby-only cgroup/GPU telemetry live, `-InFlight 12 -DiskGB 750`, dynamic 50 Mbps day / uncapped night)** (`2026-12-31 ~13:47 UTC+11`).
 - **Docker containers (`2` running):**
-  - `284fa5311c80` — `wallaby-engine-run-e5c92bde33ca` (`lgt_ageing` Clonal+HiFi/ONT batch; `threads=32`, **`memory_gb=42`**, **container limit `44g`** [`47,244,640,256` B], **`in_flight=12`**, **`disk_gb=750`**, **`93 done`** incl. recovered `SRR31902433` + `SRR31902368`; `SRR31902407` in new **`human_align`** stage; `SRR31902420` via automatic ENA fallback; adaptive cgroup-aware `Budget` + `archive_sem=2` + `compact_mem<=48` + same-label `16+16` / solo `28` threads + `human_align`→`saving` stage split live; `6` downloads active: `1` ENA clonal + `2` ONT [`SRR24181842` at `97.1%`] + `3` HiFi)
+  - `8f10c61ec036` — `wallaby-engine-run-e855f6f47244` (`lgt_ageing` Clonal+HiFi/ONT batch; `threads=32`, **`memory_gb=42`**, **container limit `44g`** [`47,244,640,256` B], **`in_flight=12`**, **`disk_gb=750`**, **`93 done`** incl. recovered `SRR31902433` + `SRR31902368`; `SRR31902407` in **`human_align`**; `SRR31902420` via automatic ENA fallback; adaptive cgroup-aware `Budget` + `archive_sem=2` + `compact_mem<=48` + same-label `16+16` / solo `28` threads + `human_align`→`saving` stage split + **Wallaby-only cgroup v2 CPU/RAM/IO & `GpuGate` GPU%/VRAM telemetry** live; `6` downloads active: `1` ENA clonal + `2` ONT [`SRR24181842` at `97.7%`] + `3` HiFi)
   - `bdbf9b0d8ca3` — `wallaby-static` (`127.0.0.1:8770->8770/tcp`, `HTTP 200`)
 - **Host daemons (`3` active + `wallaby_control.py` + Docker Desktop keep-alive):**
   - `wallaby_control.py` (`127.0.0.1:8771`): PID **`31720`** (uv launcher `17048`; `ok: true`, exact 3-daemon `DAEMON_SPECS`, dynamic cap, `-InFlight 12 -DiskGB 750`)
-  - `keep-going.ps1`: PID **`19608`** (`-InFlight 12 -DiskGB 750`, `hostReserve=15`, sole queue runner: `lgt_005..029.toml`)
+  - `keep-going.ps1`: PID **`2696`** (`-InFlight 12 -DiskGB 750`, `hostReserve=15`, sole queue runner: `lgt_005..029.toml`)
   - `watch_archive.ps1`: PID **`16812`** (Loop 7 `8g` light caps active)
   - `bandwidth-schedule.ps1`: PID **`22652`** (dynamic cap across active downloads, `15s` poll)
 - **State flags:** `outputs\.paused`, `outputs\.stopped` & `outputs\queue\HALTED.txt` cleared; **`outputs\.bandwidth_mode = scheduled`** (currently **`outputs/.download_limit_kbps = 1017`** across `6` active downloads = `~49.99 Mbps`, `07:00–22:00`; uncapped `22:00–07:00`).
-- **`.wslconfig` active (`50GB` WSL2):** `MemTotal = 52,623,499,264` (**`49.01 GiB`**, `memory=50GB` + `autoMemoryReclaim=gradual` verified live); `keep-going.ps1` `host_cap=46`, `pool_gb=2`, `memory_gb=42`, `container limit 44g`; live solo `human_align` (`minimap2 -t 28 -K 150M`) at **`3,146%` CPU**, **`18.1 / 44 GiB`** (`oom_kill=0`), **`13.5 / 63.69 GB`** Windows RAM free (with `12.05 GB` reclaimable page cache inside WSL2).
+- **`.wslconfig` active (`50GB` WSL2):** `MemTotal = 52,623,499,264` (**`49.01 GiB`**, `memory=50GB` + `autoMemoryReclaim=gradual` verified live); `keep-going.ps1` `host_cap=46`, `pool_gb=2`, `memory_gb=42`, `container limit 44g`; Wallaby-only telemetry verified (`cpu 0.1–0.4%` vs `host_cpu 9–15%`, `memory_gb 3.51 GB` matching `docker stats 3.34 GiB` vs `host_memory_gb 27.09 GB`, `gpu 0%` / `VRAM 0 GB` idle, `oom_kill=0`).
 
 ### Live web URLs
-- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS`; **`without_data = 714,741 / 720,000 B`**, `+5,259 B` free)
-- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (`without_data = 714,741 / 720,000 B`, V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS`, shows `Offline-enriched snapshot` + `Open live report →`)
+- `http://127.0.0.1:8770/lgt_ageing/out/index.html` — `lgt_ageing` short-read report (V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS` + live-now `#/run` tiles; **`without_data = 716,559 / 720,000 B`**, `+3,441 B` free)
+- `http://127.0.0.1:8770/lgt_ageing/out_enriched/index.html` — Enriched report (`without_data = 716,559 / 720,000 B`, V4 `tier_schema=6` + Loops 1–8 + `U1`–`U11` + unified `STAGE_DEF`/`JOBS` + live-now `#/run` tiles, shows `Offline-enriched snapshot` + `Open live report →`)
 - `http://127.0.0.1:8771/api/control/status` — Localhost-only run/bandwidth control server (`tools/wallaby_control.py`)
 
 > [!NOTE]

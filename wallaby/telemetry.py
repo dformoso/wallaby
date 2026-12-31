@@ -6,6 +6,8 @@ CPU and memory of Windows itself, come from tools\\host-sampler.ps1, which walla
 Windows' figures are the ones that say how busy the PC was, whatever else it was doing.
 """
 import bisect
+import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -21,8 +23,84 @@ HOST_FIELDS = {"cpu": "host_cpu", "memory_gb": "host_memory_gb", "gpu": "gpu", "
                "gpu_watts": "gpu_watts"}
 
 
+def _read_cgroup_cpu_usec(root):
+    try:
+        for line in (Path(root) / "cpu.stat").read_text(encoding="utf-8").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0] == "usage_usec" and parts[1].isdigit():
+                return int(parts[1])
+    except OSError:
+        pass
+    return None
+
+
+def _read_cgroup_memory_gb(root):
+    base = Path(root)
+    try:
+        stat = {}
+        for line in (base / "memory.stat").read_text(encoding="utf-8").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].isdigit():
+                stat[parts[0]] = int(parts[1])
+        if "anon" in stat:
+            return (stat["anon"] + stat.get("shmem", 0)) / 1e9
+    except OSError:
+        pass
+    try:
+        raw = (base / "memory.current").read_text(encoding="utf-8").strip()
+        if raw.isdigit():
+            return int(raw) / 1e9
+    except OSError:
+        pass
+    return None
+
+
+def _read_cgroup_io_bytes(root):
+    rb = wb = 0
+    found = False
+    try:
+        for line in (Path(root) / "io.stat").read_text(encoding="utf-8").splitlines():
+            for tok in line.split()[1:]:
+                if tok.startswith("rbytes=") and tok[7:].isdigit():
+                    rb += int(tok[7:])
+                    found = True
+                elif tok.startswith("wbytes=") and tok[7:].isdigit():
+                    wb += int(tok[7:])
+                    found = True
+    except OSError:
+        return None
+    return (rb, wb) if found else None
+
+
+def _pid_alive(pid):
+    if pid <= 0:
+        return False
+    if Path("/proc").is_dir():
+        return Path(f"/proc/{pid}").exists()
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _read_wallaby_gpu_stat(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        pid = int(data["pid"])
+        if not _pid_alive(pid):
+            return None
+        return pid, float(data.get("busy_s", 0.0)), float(data.get("vram_gb", 0.0))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 class Telemetry:
-    def __init__(self, interval=1.0):
+    def __init__(self, interval=1.0, *, cgroup_root="/sys/fs/cgroup", gpu_stat_path=None):
         self.interval = interval
         self.samples = []
         self.gpu = self._open_gpu()
@@ -32,6 +110,11 @@ class Telemetry:
         self._stop = threading.Event()
         self._thread = None
         self.begun = self.begun_epoch = None
+        self.cgroup_root = Path(cgroup_root) if cgroup_root else None
+        self.gpu_stat_path = Path(gpu_stat_path or os.environ.get("WALLABY_GPU_STAT", "/tmp/wallaby_gpu.json"))
+        self._cg_cpu_usec = None
+        self._cg_io = None
+        self._gpu_busy = None
 
     @staticmethod
     def _open_gpu():
@@ -64,6 +147,9 @@ class Telemetry:
         psutil.cpu_percent(percpu=True)  # the first call has nothing to compare with
         self._io = psutil.disk_io_counters()
         self._net_rx = self._net_rx_bytes()
+        if self.cgroup_root is not None:
+            self._cg_cpu_usec = _read_cgroup_cpu_usec(self.cgroup_root)
+            self._cg_io = _read_cgroup_io_bytes(self.cgroup_root)
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
@@ -80,30 +166,64 @@ class Telemetry:
             previous = now
 
     def sample(self, seconds, at):
-        """One reading from inside the container: each core's load, memory, disk and the card's memory."""
+        """One reading of Wallaby's own cgroup CPU/RAM/IO, download rate, and GpuGate GPU%/VRAM (falling back to psutil)."""
         cores = psutil.cpu_percent(percpu=True)
-        memory = psutil.virtual_memory()
-        io = psutil.disk_io_counters()
+        cg_root = getattr(self, "cgroup_root", None)
+        dt = max(1e-3, seconds)
+        cpu_pct = round(sum(cores) / len(cores), 1)
+        if cg_root is not None:
+            cur_usec = _read_cgroup_cpu_usec(cg_root)
+            if cur_usec is not None:
+                prev_usec = getattr(self, "_cg_cpu_usec", None)
+                if prev_usec is not None:
+                    cpu_pct = round(min(100.0, max(0.0, (cur_usec - prev_usec) / (dt * 1e6 * max(1, len(cores))) * 100.0)), 1)
+                self._cg_cpu_usec = cur_usec
+        cg_mem = _read_cgroup_memory_gb(cg_root) if cg_root is not None else None
+        if cg_mem is not None:
+            mem_gb = round(cg_mem, 2)
+        else:
+            memory = psutil.virtual_memory()
+            mem_gb = round((memory.total - memory.available) / 1e9, 2)
+        cur_io = _read_cgroup_io_bytes(cg_root) if cg_root is not None else None
+        if cur_io is not None:
+            prev_io = getattr(self, "_cg_io", None)
+            if prev_io is not None:
+                read_mb_s = round(max(0, cur_io[0] - prev_io[0]) / 1e6 / dt, 1)
+                write_mb_s = round(max(0, cur_io[1] - prev_io[1]) / 1e6 / dt, 1)
+            else:
+                read_mb_s = write_mb_s = 0.0
+            self._cg_io = cur_io
+        else:
+            io = psutil.disk_io_counters()
+            read_mb_s = round((io.read_bytes - self._io.read_bytes) / 1e6 / dt, 1)
+            write_mb_s = round((io.write_bytes - self._io.write_bytes) / 1e6 / dt, 1)
+            self._io = io
         rx = self._net_rx_bytes()
         prev_rx = getattr(self, "_net_rx", None)
-        down_mbps = round(max(0, rx - prev_rx) * 8 / 1e6 / max(1e-3, seconds), 2) if prev_rx is not None else 0.0
+        down_mbps = round(max(0, rx - prev_rx) * 8 / 1e6 / dt, 2) if prev_rx is not None else 0.0
         self._net_rx = rx
         reading = {
             "t": round(at, 1),
-            "cpu": round(sum(cores) / len(cores), 1),
+            "cpu": cpu_pct,
             "cores": [round(each) for each in cores],
-            "memory_gb": round((memory.total - memory.available) / 1e9, 2),
-            "read_mb_s": round((io.read_bytes - self._io.read_bytes) / 1e6 / seconds, 1),
-            "write_mb_s": round((io.write_bytes - self._io.write_bytes) / 1e6 / seconds, 1),
+            "memory_gb": mem_gb,
+            "read_mb_s": read_mb_s,
+            "write_mb_s": write_mb_s,
             "down_mbps": down_mbps,
         }
-        self._io = io
-        if self.gpu:
-            try:
-                reading["gpu_memory_gb"] = round(pynvml.nvmlDeviceGetMemoryInfo(self.gpu).used / 1e9, 2)
-                reading["gpu_watts"] = round(pynvml.nvmlDeviceGetPowerUsage(self.gpu) / 1000)
-            except pynvml.NVMLError:
-                pass  # some readings are not offered under WSL2
+        gpu_stat = getattr(self, "gpu_stat_path", None)
+        gstat = _read_wallaby_gpu_stat(gpu_stat) if gpu_stat is not None else None
+        if gstat is not None:
+            pid, busy_s, vram_gb = gstat
+            prev = getattr(self, "_gpu_busy", None)
+            delta_busy = max(0.0, busy_s - prev[1]) if (prev and prev[0] == pid) else 0.0
+            self._gpu_busy = (pid, busy_s)
+            reading["gpu"] = round(min(100.0, delta_busy / dt * 100.0), 1)
+            reading["gpu_memory_gb"] = round(vram_gb, 2)
+        elif self.gpu:
+            self._gpu_busy = None
+            reading["gpu"] = 0.0
+            reading["gpu_memory_gb"] = 0.0
         return reading
 
     def attach_host(self, path):
@@ -154,7 +274,7 @@ class Telemetry:
             place = bisect.bisect_left(epochs, at)
             near = min((self.host[index] for index in (place - 1, place) if 0 <= index < len(epochs)),
                        key=lambda found: abs(found[0] - at))
-            merged.append({**each, **(near[1] if abs(near[0] - at) <= 2 else {})})
+            merged.append({**(near[1] if abs(near[0] - at) <= 2 else {}), **each})
         return merged
 
     def summary(self, start=0.0, end=None):
@@ -170,6 +290,7 @@ class Telemetry:
             "cpu_mean": round(sum(cpu) / len(cpu), 1),
             "cpu_p95": round(cpu[lo] + (cpu[hi] - cpu[lo]) * (p - lo), 1),
             "cpu_over_90_share": round(sum(each > 90 for each in cpu) / len(cpu), 2),
+            "memory_mean_gb": round(sum(each["memory_gb"] for each in window) / len(window), 2),
             "memory_peak_gb": max(each["memory_gb"] for each in window),
             "read_mb_peak": max(each["read_mb_s"] for each in window),
             "write_mb_peak": max(each["write_mb_s"] for each in window),
@@ -179,6 +300,17 @@ class Telemetry:
             result["down_mbps_mean"] = round(sum(downs) / len(downs), 1)
             result["down_mbps_peak"] = round(max(downs), 1)
             result["down_mbps_now"] = round(downs[-1], 1)
+
+        def win_mean(key):
+            values = [each[key] for each in window if key in each]
+            return round(sum(values) / len(values), 1) if values else None
+
+        def win_peak(key):
+            values = [each[key] for each in window if key in each]
+            return max(values) if values else None
+
+        gpu_found = {"gpu_mean": win_mean("gpu"), "gpu_peak": win_peak("gpu"), "gpu_memory_peak_gb": win_peak("gpu_memory_gb")}
+        result.update({key: value for key, value in gpu_found.items() if value is not None})
         host = [each for each in window if any(key in each for key in ("host_cpu", "gpu"))]
 
         def mean_of(key):
@@ -195,12 +327,9 @@ class Telemetry:
                 "host_cpu_mean": mean_of("host_cpu"),
                 "host_cpu_over_90_share": round(sum(each > 90 for each in load) / len(load), 2) if load else None,
                 "host_memory_peak_gb": peak_of("host_memory_gb"),
-                "gpu_mean": mean_of("gpu"), "gpu_peak": peak_of("gpu"),
-                "gpu_memory_peak_gb": peak_of("gpu_memory_gb"), "gpu_watts_mean": mean_of("gpu_watts"),
+                "gpu_watts_mean": mean_of("gpu_watts"),
             }
             result.update({key: value for key, value in found.items() if value is not None})
-        elif any("gpu_memory_gb" in each for each in window):
-            result["gpu_memory_peak_gb"] = max(each["gpu_memory_gb"] for each in window if "gpu_memory_gb" in each)
         return result
 
     def series(self, points=600):

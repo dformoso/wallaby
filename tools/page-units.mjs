@@ -3339,6 +3339,31 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     // [V7] usageTiles omits null gpu_peak / gpu_memory_peak_gb
     const gpuTxt = dom.usageTiles([{ t: 0, gpu: 42 }], { gpu_mean: 42, gpu_peak: null, gpu_memory_peak_gb: null }).textContent;
     assert.ok(gpuTxt.includes("42%") && !gpuTxt.includes("VRAM") && !gpuTxt.includes("–"), `gpuTile null handling: ${gpuTxt}`);
+    // Live usageTiles shows latest "now" Wallaby figures with avg/peak/p95/>90% in small print and RUN.memory_limit_gb denominator
+    dom.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { ...documentOf(NEW_LEGEND, []).meta, finished: false, machine: { memory_gb: 52.6 } },
+      samples: [{ name: "S1", stage: "reading" }],
+      run: { threads: 32, memory_gb: 42, memory_limit_gb: 47.2, jobs: [], telemetry: [], usage: {} },
+    });
+    const liveR = [
+      { t: 0, cpu: 40, memory_gb: 15, down_mbps: 100, gpu: 10, gpu_memory_gb: 6.0, read_mb_s: 300, write_mb_s: 200, cores: Array(32).fill(40) },
+      { t: 10, cpu: 96, memory_gb: 18.2, down_mbps: 48.2, gpu: 0, gpu_memory_gb: 0, read_mb_s: 12, write_mb_s: 4, cores: Array(32).fill(96) },
+    ];
+    const liveU = dom.effectiveRunUsage(liveR);
+    const liveDom = dom.usageTiles(liveR, liveU);
+    const livePairs = liveDom.children.map(d => [d.children[0].textContent, d.children[1].children[0]?.textContent ?? "", d.children[1].children[1]?.textContent ?? ""]);
+    assert.deepEqual(livePairs.map(p => p[0]), ["CPU", "Download", "RAM", "GPU", "Disk read", "Duration"]);
+    assert.equal(livePairs[0][1], "96%");
+    assert.ok(livePairs[0][2].includes("avg ") && livePairs[0][2].includes("p95 ") && livePairs[0][2].includes(">90% "));
+    assert.equal(livePairs[1][1], "48.2 Mbps");
+    assert.equal(livePairs[2][1], "18.2 GB");
+    assert.ok(livePairs[2][2].includes("of 47.2 GB") && !livePairs[2][2].includes("52.6") && livePairs[2][2].includes("avg ") && livePairs[2][2].includes("peak "));
+    assert.equal(livePairs[3][1], "0%");
+    assert.ok(livePairs[3][2].includes("VRAM 0 GB") && livePairs[3][2].includes("avg ") && livePairs[3][2].includes("peak "));
+    assert.equal(livePairs[4][1], "12 MB/s");
+    assert.ok(livePairs[4][2].includes("write 4 MB/s") && livePairs[4][2].includes("peak 300 / 200"));
+    assert.ok(!liveDom.textContent.includes(">90% CPU"));
   });
   check("Round 6 regressions: V1 wrap gene clamp, V2 light-mode badge contrast, V3 print heatmap-wrap, V4 assemblyCard null agreement, V5 addons done, C2 effectiveRunUsage", () => {
     // [V1] sequenceBlock clamps o.gene region to contig length on circular wrap gene

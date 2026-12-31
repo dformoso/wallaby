@@ -98,7 +98,9 @@ function effectiveRunUsage(r) {
       const cs = r.map(x => x.cpu).filter(finite); if (cs.length) { const cp = p95(cs); o.cpu_p95 = u.cpu_p95 != null ? Math.max(u.cpu_p95, cp) : cp; }
       for (const [k, f] of [["memory_peak_gb", "memory_gb"], ["read_mb_peak", "read_mb_s"], ["write_mb_peak", "write_mb_s"], ["gpu_peak", "gpu"], ["gpu_memory_peak_gb", "gpu_memory_gb"]]) { const m = maxFin([u[k], ...ex.map(x => x[f])]); if (m != null) o[k] = m; }
       const g = avgW(ex, ew, x => x.gpu, u.gpu_mean, bw); if (g != null) o.gpu_mean = g;
+      if (u.memory_mean_gb != null) o.memory_mean_gb = avgW(ex, ew, x => x.memory_gb, u.memory_mean_gb, bw);
     }
+    if (o.memory_mean_gb == null) { const mm = avgW(r, dts(r), x => x.memory_gb); if (mm != null) o.memory_mean_gb = mm; }
     if (u.down_mbps_mean != null) {
       if (ex.length) o.down_mbps_mean = avgW(ex, ew, x => x.down_mbps, u.down_mbps_mean, bw);
       const dp = maxFin([u.down_mbps_peak, ...ex.map(x => x.down_mbps)]); if (dp != null) o.down_mbps_peak = dp;
@@ -109,7 +111,7 @@ function effectiveRunUsage(r) {
   const rw = dts(r), cs = r.map(x => x.cpu).filter(finite), gm = avgW(r, rw, x => x.gpu), gp = pk(r, "gpu"), gmp = pk(r, "gpu_memory_gb");
   return { ...u, seconds: Math.max(0, lastT - t0), cpu_mean: avgW(r, rw, x => x.cpu), cpu_over_90_share: avgW(r, rw, over90),
     cpu_p95: p95(cs),
-    memory_peak_gb: pk(r, "memory_gb"), read_mb_peak: pk(r, "read_mb_s"), write_mb_peak: pk(r, "write_mb_s"),
+    memory_mean_gb: avgW(r, rw, x => x.memory_gb), memory_peak_gb: pk(r, "memory_gb"), read_mb_peak: pk(r, "read_mb_s"), write_mb_peak: pk(r, "write_mb_s"),
     ...(gm != null ? { gpu_mean: gm, gpu_peak: gp } : {}), ...(gmp != null ? { gpu_memory_peak_gb: gmp } : {}),
     ...(dn != null ? { down_mbps_now: dn, down_mbps_mean: avgW(r, rw, x => x.down_mbps), down_mbps_peak: pk(r, "down_mbps") } : {}) };
 }
@@ -259,21 +261,33 @@ function viewRun() {
 }
 
 function usageTiles(readings, used = RUN.usage ?? {}) {
-  const threads = readings[0].cores?.length || RUN.threads, memory = META.machine?.memory_gb ?? RUN.memory_gb;
+  const lastFin = f => { for (let i = readings.length - 1; i >= 0; i--) if (finite(readings[i]?.[f])) return readings[i][f]; return null; };
+  const threads = readings[0].cores?.length || RUN.threads, memory = RUN.memory_limit_gb ?? RUN.memory_gb ?? META.machine?.memory_gb;
   const activeDl = liveStages.size ? [...liveStages.values()].filter(v => v.stage === "reading").length : SAMPLES.filter(s => stageOf(s) === "reading").length;
   const isLive = liveStages.size > 0 || META.finished === false;
-  const dlTile = used.down_mbps_now != null
+  const cpuNow = lastFin("cpu"), memNow = lastFin("memory_gb"), gpuNow = lastFin("gpu"), vramNow = lastFin("gpu_memory_gb");
+  const readNow = lastFin("read_mb_s"), writeNow = lastFin("write_mb_s"), downNow = used.down_mbps_now ?? lastFin("down_mbps");
+  const cpuSub = [threads ? `${threads} threads` : "", isLive && cpuNow != null && used.cpu_mean != null ? `avg ${fixed(used.cpu_mean)}%` : "", used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : "", used.cpu_over_90_share != null ? `>90% ${percent(used.cpu_over_90_share)}` : ""].filter(Boolean).join(" · ");
+  const ramSub = [memory ? `of ${fixed(memory)} GB` : "", used.memory_mean_gb != null ? `avg ${fixed(used.memory_mean_gb)} GB` : "", isLive && memNow != null && used.memory_peak_gb != null ? `peak ${fixed(used.memory_peak_gb)} GB` : ""].filter(Boolean).join(" · ");
+  const dlTile = downNow != null
     ? (isLive
-      ? ["Download", used.down_mbps_now >= 0.1 ? `${fixed(used.down_mbps_now, 1)} Mbps` : activeDl ? "Slow (<0.1 Mbps)" : "Idle (0 Mbps)", `avg ${fixed(used.down_mbps_mean ?? 0, 1)} · peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps${activeDl ? ` · ${activeDl} active` : ""}`]
+      ? ["Download", downNow >= 0.1 ? `${fixed(downNow, 1)} Mbps` : activeDl ? "Slow (<0.1 Mbps)" : "Idle (0 Mbps)", `avg ${fixed(used.down_mbps_mean ?? 0, 1)} · peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps${activeDl ? ` · ${activeDl} active` : ""}`]
       : ["Download", `${fixed(used.down_mbps_mean ?? 0, 1)} Mbps avg`, `peak ${fixed(used.down_mbps_peak ?? 0, 1)} Mbps`])
     : ["Download", activeDl ? `${activeDl} downloading` : "Idle", activeDl ? "speed starts on next batch" : "no download data"];
+  const gpuTile = (gpuNow != null || used.gpu_mean != null)
+    ? (isLive && gpuNow != null
+      ? ["GPU", `${fixed(gpuNow)}%`, [used.gpu_mean != null ? `avg ${fixed(used.gpu_mean)}%` : "", used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", vramNow != null ? `VRAM ${fixed(vramNow)} GB${used.gpu_memory_peak_gb != null ? ` (peak ${fixed(used.gpu_memory_peak_gb)})` : ""}` : used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ")]
+      : ["GPU", used.gpu_mean != null && `${fixed(used.gpu_mean)}% avg`, [used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ")])
+    : null;
+  const ioTile = isLive && (readNow != null || writeNow != null)
+    ? ["Disk read", `${number(Math.round(readNow ?? 0))} MB/s`, [writeNow != null ? `write ${number(Math.round(writeNow))} MB/s` : "", (used.read_mb_peak != null || used.write_mb_peak != null) ? `peak ${number(Math.round(used.read_mb_peak ?? 0))} / ${number(Math.round(used.write_mb_peak ?? 0))}` : ""].filter(Boolean).join(" · ")]
+    : ["Disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s peak`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""];
   const tiles = [
-    ["Avg CPU", used.cpu_mean != null && `${fixed(used.cpu_mean)}%`, threads ? `of ${threads} threads` : ""],
+    ["CPU", isLive && cpuNow != null ? `${fixed(cpuNow)}%` : used.cpu_mean != null && `${fixed(used.cpu_mean)}% avg`, cpuSub],
     dlTile,
-    [">90% CPU", used.cpu_over_90_share != null && percent(used.cpu_over_90_share), used.cpu_p95 != null ? `p95 ${fixed(used.cpu_p95)}%` : ""],
-    ["Peak RAM", used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB`, memory ? `of ${fixed(memory)} GB` : ""],
-    used.gpu_mean != null ? ["Avg GPU", `${fixed(used.gpu_mean)}%`, [used.gpu_peak != null ? `peak ${fixed(used.gpu_peak)}%` : "", used.gpu_memory_peak_gb != null ? `${fixed(used.gpu_memory_peak_gb)} GB VRAM` : ""].filter(Boolean).join(" · ")] : null,
-    ["Peak disk read", used.read_mb_peak != null && `${number(Math.round(used.read_mb_peak))} MB/s`, used.write_mb_peak != null ? `write ${number(Math.round(used.write_mb_peak))} MB/s` : ""],
+    ["RAM", isLive && memNow != null ? `${fixed(memNow)} GB` : used.memory_peak_gb != null && `${fixed(used.memory_peak_gb)} GB peak`, ramSub],
+    gpuTile,
+    ioTile,
     ["Duration", used.seconds != null && clock(used.seconds), ""],
   ].filter(Boolean);
   return facts(tiles.map(([label, value, note]) => ({ label, value: value || null, note })));
@@ -372,7 +386,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
   const drawLines = () => {
     lines.replaceChildren();
     const { width, x, step } = frame, threads = readings[0].cores?.length || RUN.threads, graphics = readings.some(reading => reading.gpu != null), hasDown = readings.some(reading => finite(reading.down_mbps));
-    const memory = Math.max(1, META.machine?.memory_gb ?? RUN.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
+    const memory = Math.max(1, RUN.memory_limit_gb ?? RUN.memory_gb ?? META.machine?.memory_gb ?? 0, top(readings.map(reading => reading.memory_gb ?? 0)));
     const downMax = hasDown ? Math.max(60, Math.ceil(top(readings.map(reading => reading.down_mbps ?? 0)) * 1.15 / 10) * 10) : 60;
     const panels = [
       { title: threads ? `CPU (${threads} threads)` : "CPU", unit: "%", value: reading => reading.cpu, max: 100, height: 112, line: 90 },

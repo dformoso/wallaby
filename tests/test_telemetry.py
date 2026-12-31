@@ -110,3 +110,60 @@ def test_summary_p95_interpolates_and_series_unions_partial_keys():
     assert s["gpu_mean"] == 50.0
     thinned = each.series(points=1)
     assert thinned[0]["gpu"] == 50.0
+
+
+def test_wallaby_cgroup_and_gpu_stat_actuals(tmp_path, monkeypatch):
+    import json
+    import os
+    from types import SimpleNamespace
+    from wallaby import telemetry as tel_mod
+
+    cg = tmp_path / "cg"
+    cg.mkdir()
+    (cg / "cpu.stat").write_text("usage_usec 10000000\nuser_usec 9000000\n", encoding="utf-8")
+    (cg / "memory.stat").write_text("anon 12000000000\nshmem 1500000000\nfile 9000000000\n", encoding="utf-8")
+    (cg / "io.stat").write_text("8:48 rbytes=50000000 wbytes=20000000 rios=10 wios=5\n", encoding="utf-8")
+    gstat = tmp_path / "wallaby_gpu.json"
+    gstat.write_text(json.dumps({"pid": os.getpid(), "ts": time.time(), "vram_gb": 6.45, "busy_s": 1.0}), encoding="utf-8")
+
+    # Host psutil figures intentionally differ from cgroup actuals!
+    monkeypatch.setattr(tel_mod.psutil, "cpu_percent", lambda percpu=True: [99.0, 99.0])
+    monkeypatch.setattr(tel_mod.psutil, "virtual_memory", lambda: SimpleNamespace(total=64_000_000_000, available=20_000_000_000))
+    monkeypatch.setattr(tel_mod.psutil, "disk_io_counters", lambda: SimpleNamespace(read_bytes=999_000_000, write_bytes=999_000_000))
+    monkeypatch.setattr(tel_mod.psutil, "net_io_counters", lambda pernic=True: {})
+
+    t = tel_mod.Telemetry.__new__(tel_mod.Telemetry)
+    t.host, t._host_offset, t._host_columns = [], 0, None
+    t.begun_epoch = time.time() - 10
+    t.samples = []
+    t.gpu = object()
+    t.cgroup_root = cg
+    t.gpu_stat_path = gstat
+    t._cg_cpu_usec = 8_000_000  # +2.0s CPU over 2.0s wall & 2 cores = 50.0%
+    t._cg_io = (30_000_000, 10_000_000)  # +20 MB r, +10 MB w over 2.0s = 10.0 / 5.0 MB/s
+    t._io = SimpleNamespace(read_bytes=0, write_bytes=0)
+    t._gpu_busy = (os.getpid(), 0.2)  # +0.8s GPU busy over 2.0s = 40.0%
+
+    r1 = t.sample(2.0, 2.0)
+    assert r1["cpu"] == 50.0
+    assert r1["memory_gb"] == 13.5  # anon + shmem only, excludes page cache and host psutil
+    assert r1["read_mb_s"] == 10.0 and r1["write_mb_s"] == 5.0
+    assert r1["gpu"] == 40.0 and r1["gpu_memory_gb"] == 6.45
+
+    # Windows host.csv must NOT overwrite Wallaby's own gpu / gpu_memory_gb
+    t.samples = [r1]
+    t.host = [(t.begun_epoch + 2.0, {"host_cpu": 88.0, "host_memory_gb": 51.0, "gpu": 7.0, "gpu_memory_gb": 4.3})]
+    m = t.merged()
+    assert m[0]["gpu"] == 40.0 and m[0]["gpu_memory_gb"] == 6.45
+    assert m[0]["host_cpu"] == 88.0 and m[0]["host_memory_gb"] == 51.0
+
+    # Summary includes memory_mean_gb and computes GPU stats even without host.csv
+    t.host = []
+    s = t.summary()
+    assert s["memory_mean_gb"] == 13.5
+    assert s["gpu_mean"] == 40.0 and s["gpu_peak"] == 40.0 and s["gpu_memory_peak_gb"] == 6.45
+
+    # Dead PID / missing stat file reports Wallaby GPU idle (0.0, 0.0)
+    gstat.write_text(json.dumps({"pid": 999999999, "ts": time.time(), "vram_gb": 8.0, "busy_s": 5.0}), encoding="utf-8")
+    r2 = t.sample(1.0, 3.0)
+    assert r2["gpu"] == 0.0 and r2["gpu_memory_gb"] == 0.0

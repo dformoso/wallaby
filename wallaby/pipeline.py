@@ -717,12 +717,16 @@ class Run:
                 merged.setdefault("tissue_context", each.tissue_context)
             if merged:
                 sample_meta[each.name] = merged
+        from .scheduler import read_cgroup_memory
+        cg = read_cgroup_memory()
+        mem_limit_gb = round(cg["limit_gb"], 1) if cg and cg.get("limit_gb") else settings.memory_gb
         return Findings(
             dataset=self.dataset.name, samples=[each.name for each in self.dataset.samples], results=dict(self.results),
             donor_name=self.donor_name, donor_length=self.donor_length, donor_genes=self.donor_genes,
             recipient_name=self.recipient_name, chromosomes=list(self.chromosomes), calling=settings.calling,
             status={name: dict(each) for name, each in self.status.items()}, failures=dict(self.failures), genes=self.genes,
-            settings={"threads": settings.threads, "memory_gb": settings.memory_gb, "aligner": settings.aligner,
+            settings={"threads": settings.threads, "memory_gb": settings.memory_gb, "memory_limit_gb": mem_limit_gb,
+                      "aligner": settings.aligner,
                       "scan_threads": settings.scan_threads, "samples_in_flight": settings.samples_in_flight,
                       "downloads": settings.downloads, "disk_gb": settings.disk_gb, "gate": self.gate},
             jobs=earlier["jobs"] if earlier else jobs, series=earlier["telemetry"] if earlier else telemetry.series(),
