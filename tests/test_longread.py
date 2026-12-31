@@ -123,7 +123,13 @@ def test_real_samtools_minimap2_mm_ml_orientation_roundtrip(tmp_path):
             out.write(r)
 
     aln_bam = tmp_path / "aligned.bam"
-    align_long_reads(ubam, ref_fa, aln_bam, platform="ont", threads=2)
+    align_events = []
+    align_long_reads(ubam, ref_fa, aln_bam, platform="ont", threads=2, on_progress=lambda p, n: align_events.append((p, n)))
+    align_pcts = [p for p, _ in align_events]
+    assert align_pcts and align_pcts[0] == 0.0 and align_pcts[-1] == 100.0
+    assert align_pcts == sorted(align_pcts)
+    assert any(n == "indexing BAM" for _, n in align_events)
+    assert any(n == "alignment complete" for _, n in align_events)
 
     # Confirm MM/ML/dx survived intact on BOTH forward and reverse alignments
     with pysam.AlignmentFile(str(aln_bam), "rb") as bam:
@@ -142,7 +148,12 @@ def test_real_samtools_minimap2_mm_ml_orientation_roundtrip(tmp_path):
         else:
             assert r.query_sequence[pos:pos + 2] == "CG"
 
-    out = call_insertions_from_bam(aln_bam, min_insert_bp=50, min_flank_bp=200, sample="ONT1")
+    call_events = []
+    out = call_insertions_from_bam(aln_bam, min_insert_bp=50, min_flank_bp=200, sample="ONT1", on_progress=lambda p, n: call_events.append((p, n)))
+    call_pcts = [p for p, _ in call_events]
+    assert call_pcts and call_pcts[-1] == 100.0 and call_pcts == sorted(call_pcts)
+    assert any("clustering" in n for _, n in call_events)
+    assert any(n == "calling complete" for _, n in call_events)
     assert len(out["calls"]) == 1
     call = out["calls"][0]
     assert call["meth"]["n_span"] == 2
@@ -499,6 +510,21 @@ def test_option3_sra_and_fastq_build_align_cmd_never_pass_dash_y(tmp_path):
         assert "-y" not in mm_sra and "-Y" in mm_sra, (plat, mm_sra)
         assert "-y" not in mm_fq and "-Y" in mm_fq, (plat, mm_fq)
         assert "-y" in mm_bam and "-Y" in mm_bam, (plat, mm_bam)
+
+
+def test_longread_progress_helpers(monkeypatch):
+    import subprocess
+    from wallaby import longread
+
+    assert longread._fmt_reads(42) == "42"
+    assert longread._fmt_reads(12500) == "12.5k"
+    assert longread._fmt_reads(15_480_779) == "15.48M"
+
+    monkeypatch.setattr(
+        subprocess, "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout='<Run spot_count="15480779" />', stderr=""),
+    )
+    assert longread._sra_spot_count("fake.sra") == 15_480_779
 
 
 

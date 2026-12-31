@@ -13,13 +13,83 @@ import json
 import os
 import re
 import subprocess
+import threading
+import time
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from pathlib import Path
 
 _TRANS = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 _MM_HEAD_RE = re.compile(r"^([ACGTUN])([+-])([a-zA-Z]+|\d+)([.?]?)$")
+_MM2_MAPPED_RE = re.compile(r"mapped\s+(\d+)\s+sequences")
+_SRA_SPOTS_RE = re.compile(r'spot_count="(\d+)"')
 SPAN_INSERT_SIZES = (1000, 2000, 3000, 4000, 5000)
+
+
+def _fmt_reads(n):
+    n = int(n or 0)
+    if n >= 1_000_000:
+        return f"{n / 1e6:.2f}M"
+    if n >= 1_000:
+        return f"{n / 1e3:.1f}k"
+    return str(n)
+
+
+def _sra_spot_count(path):
+    try:
+        r = subprocess.run(["sra-stat", "--xml", "--quick", str(path)], capture_output=True, text=True, timeout=15)
+        if r.returncode == 0:
+            m = _SRA_SPOTS_RE.search(r.stdout or "")
+            if m:
+                return int(m.group(1))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return 0
+
+
+def _proc_fd_pos(pid, target_real):
+    fd_dir = Path(f"/proc/{pid}/fd")
+    try:
+        for fd in fd_dir.iterdir():
+            try:
+                if os.path.realpath(os.readlink(fd)) == target_real:
+                    for line in Path(f"/proc/{pid}/fdinfo/{fd.name}").read_text(encoding="utf-8", errors="ignore").splitlines():
+                        if line.startswith("pos:"):
+                            return int(line.split()[1])
+            except (OSError, ValueError, IndexError):
+                pass
+    except OSError:
+        pass
+    return 0
+
+
+def _proc_read_bytes(pid):
+    try:
+        for line in Path(f"/proc/{pid}/io").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("read_bytes:"):
+                return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def _proc_tree_read_bytes(root_pid):
+    total = _proc_read_bytes(root_pid)
+    root_s = str(root_pid)
+    try:
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit() or entry.name == root_s:
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8", errors="ignore")
+                rparen = stat.rfind(")")
+                if rparen > 0 and stat[rparen + 2:].split()[1] == root_s:
+                    total += _proc_read_bytes(entry.name)
+            except (OSError, IndexError):
+                pass
+    except OSError:
+        pass
+    return total
 
 
 def read_span_factor(read_len, insert_sizes=SPAN_INSERT_SIZES, flank_bp=500):
@@ -184,30 +254,108 @@ def build_align_cmd(input_path, recipient_ref, platform="ont", threads=8):
     return None, mm_cmd
 
 
-def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads=8, sort_mem="256M"):
+def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads=8, sort_mem="256M", on_progress=None):
     """Aligns HiFi or ONT reads to `recipient_ref` while preserving `MM`/`ML`/`dx`, coordinate-sorted & indexed."""
     target_ref = ensure_minimap2_index(recipient_ref, platform=platform, threads=threads)
     fq_cmd, mm_cmd = build_align_cmd(input_path, target_ref, platform=platform, threads=threads)
     out_bam = str(out_bam)
+    out_p = Path(out_bam)
     sort_cmd = ["samtools", "sort", "-@", str(max(1, min(4, threads))), "-m", str(sort_mem), "-T", f"{out_bam}.tmp", "-o", out_bam, "-"]
-    if fq_cmd is not None:
-        p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE)
-        p2 = subprocess.Popen(mm_cmd, stdin=p1.stdout, stdout=subprocess.PIPE)
+    best_pct = 0.0
+
+    def emit(pct, note):
+        nonlocal best_pct
+        best_pct = max(best_pct, min(100.0, round(float(pct), 1)))
+        if on_progress is not None:
+            try:
+                on_progress(best_pct, note)
+            except Exception:
+                pass
+
+    emit(0.0, f"minimap2 ({platform})")
+    inp_p = Path(input_path)
+    inp_size = inp_p.stat().st_size if (on_progress is not None and inp_p.exists()) else 0
+    inp_real = os.path.realpath(inp_p) if on_progress is not None else ""
+    is_sra = str(input_path).lower().endswith(".sra")
+    total_spots = _sra_spot_count(inp_p) if (is_sra and on_progress is not None) else 0
+
+    mm_err = subprocess.PIPE if on_progress is not None else None
+    p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE) if fq_cmd is not None else None
+    p2 = subprocess.Popen(mm_cmd, stdin=p1.stdout if p1 is not None else None, stdout=subprocess.PIPE, stderr=mm_err, text=True if mm_err else False, errors="replace" if mm_err else None)
+    if p1 is not None:
         p1.stdout.close()
-        p3 = subprocess.Popen(sort_cmd, stdin=p2.stdout)
-        p2.stdout.close()
-        rc3, rc2, rc1 = p3.wait(), p2.wait(), p1.wait()
-        if rc1 or rc2 or rc3:
-            raise RuntimeError(f"Long-read alignment pipeline failed (codes {rc1}, {rc2}, {rc3})")
-    else:
-        p2 = subprocess.Popen(mm_cmd, stdout=subprocess.PIPE)
-        p3 = subprocess.Popen(sort_cmd, stdin=p2.stdout)
-        p2.stdout.close()
-        rc3, rc2 = p3.wait(), p2.wait()
-        if rc2 or rc3:
-            raise RuntimeError(f"Long-read alignment pipeline failed (codes {rc2}, {rc3})")
+    p3 = subprocess.Popen(sort_cmd, stdin=p2.stdout)
+    p2.stdout.close()
+
+    stop_ev = threading.Event()
+    aligned_reads = 0
+    err_tail = deque(maxlen=10)
+    threads_bg = []
+    if on_progress is not None:
+        def _drain_mm2_stderr():
+            nonlocal aligned_reads
+            try:
+                for line in p2.stderr:
+                    s = line.strip()
+                    if s:
+                        err_tail.append(s)
+                    m = _MM2_MAPPED_RE.search(line)
+                    if m:
+                        aligned_reads += int(m.group(1))
+            except (OSError, ValueError):
+                pass
+
+        def _watch():
+            tmp_total = None
+            while not stop_ev.wait(2.0):
+                if p2.poll() is None:
+                    if total_spots > 0 and aligned_reads > 0:
+                        frac = min(1.0, aligned_reads / total_spots)
+                        emit(85.0 * frac, f"{_fmt_reads(aligned_reads)} / {_fmt_reads(total_spots)} reads ({platform})")
+                    elif inp_size > 0:
+                        pos = _proc_fd_pos(p1.pid if p1 is not None else p2.pid, inp_real)
+                        if pos <= 0 and p1 is not None:
+                            pos = _proc_tree_read_bytes(p1.pid)
+                        if pos > 0:
+                            frac = min(1.0, pos / inp_size)
+                            reads_sfx = f" · {_fmt_reads(aligned_reads)} reads" if aligned_reads else ""
+                            emit(85.0 * frac, f"{pos / 1e9:.1f}/{inp_size / 1e9:.1f} GB{reads_sfx} ({platform})")
+                elif p3.poll() is None:
+                    if tmp_total is None:
+                        tmp_total = sum(f.stat().st_size for f in out_p.parent.glob(f"{out_p.name}.tmp*.bam") if f.is_file())
+                    out_sz = out_p.stat().st_size if out_p.exists() else 0
+                    if tmp_total > 0:
+                        frac = min(1.0, out_sz / tmp_total)
+                        emit(85.0 + 11.0 * frac, f"merging sorted BAM ({out_sz / 1e9:.1f}/{tmp_total / 1e9:.1f} GB)")
+                    else:
+                        emit(88.0, "merging sorted BAM")
+                else:
+                    break
+
+        for fn in (_drain_mm2_stderr, _watch):
+            th = threading.Thread(target=fn, daemon=True)
+            th.start()
+            threads_bg.append(th)
+
+    try:
+        rc3 = p3.wait()
+        rc2 = p2.wait()
+        rc1 = p1.wait() if p1 is not None else 0
+    finally:
+        stop_ev.set()
+        for th in threads_bg:
+            th.join(timeout=5.0)
+        if p2.stderr is not None:
+            p2.stderr.close()
+
+    if rc1 or rc2 or rc3:
+        tail_msg = f": {' | '.join(list(err_tail)[-3:])}" if err_tail else ""
+        codes = f"({rc1}, {rc2}, {rc3})" if p1 is not None else f"({rc2}, {rc3})"
+        raise RuntimeError(f"Long-read alignment pipeline failed (codes {codes}){tail_msg}")
+    emit(97.0, "indexing BAM")
     subprocess.run(["samtools", "index", out_bam], check=True)
-    return Path(out_bam)
+    emit(100.0, "alignment complete")
+    return out_p
 
 
 def extract_5mc_cpg_positions(seq, mm_tag, ml_tag, is_reverse=False, prob_threshold=0.5):
@@ -618,6 +766,7 @@ def call_insertions_from_bam(
     threads=4,
     platform="ont",
     mei_truth_bed=None,
+    on_progress=None,
 ):
     """Scans an aligned HiFi/ONT BAM for uninterrupted `host-insert-host` reads (CIGAR `I` + collinear `SA`) and 5mC CpG tags."""
     import pysam
@@ -627,9 +776,18 @@ def call_insertions_from_bam(
     total_q20_bp = 0
     total_span_bp = 0.0
     n_q20_reads = 0
+    scanned = 0
+    bam_size = Path(bam_path).stat().st_size if (on_progress is not None and Path(bam_path).exists()) else 0
     span_flank_bp = max(500, int(min_flank_bp))
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
         for rec in bam.fetch(until_eof=True):
+            scanned += 1
+            if on_progress is not None and bam_size > 0 and (scanned & 2047) == 0:
+                try:
+                    off = bam.tell() >> 16
+                    on_progress(round(min(85.0, 85.0 * off / bam_size), 1), f"scanning BAM ({_fmt_reads(n_q20_reads)} Q20 reads)")
+                except Exception:
+                    pass
             if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.mapping_quality < min_mapq:
                 continue
             seq = rec.query_sequence
@@ -764,6 +922,13 @@ def call_insertions_from_bam(
         if bam_depth is not None:
             bam_depth.close()
 
+    if on_progress is not None:
+        try:
+            on_progress(88.0, f"clustering {len(clusters)} loci")
+            if mmseqs_db:
+                on_progress(90.0, "classifying inserts (MMseqs2)")
+        except Exception:
+            pass
     cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
     for idx, entry in enumerate(calls, 1):
         ins_seq = entry.pop("_ins_seq", "")
@@ -852,6 +1017,11 @@ def call_insertions_from_bam(
         "germline_mei_hits": cls_summary["germline_mei_hits"],
         "neg_ctrl_k": cls_summary["neg_ctrl_k"],
     }
+    if on_progress is not None:
+        try:
+            on_progress(100.0, "calling complete")
+        except Exception:
+            pass
     return {"sample": sample, "calls": calls, "by_transfer": by_transfer, "regions": regions, "standalone_loci": standalone_loci, "summary": summary}
 
 

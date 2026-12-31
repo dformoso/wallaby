@@ -1168,22 +1168,38 @@ class Run:
                 ena_lr_fallback = False
                 while True:
                     try:
+                        loop = asyncio.get_running_loop()
+
+                        def _on_lr_align(pct, note):
+                            def _upd():
+                                self.stage(name, "longread", note=note, pct=pct)
+                                self._set_job_pct(name, "longread", pct)
+                            loop.call_soon_threadsafe(_upd)
+
+                        def _on_lr_call(pct, note):
+                            def _upd():
+                                self.stage(name, "evidence", note=note, pct=pct)
+                                self._set_job_pct(name, "evidence", pct)
+                            loop.call_soon_threadsafe(_upd)
+
                         self.stage(name, "waiting", note="waiting for long-read slot")
                         async with self.archive_sem, self.budget.reserve("longread", name, least=lr_least, most=lr_most, memory_gb=lr_mem) as threads:
                             self.stage(name, "longread", note=f"checking {sample.modality} index")
                             async with self._mm2_lock:
                                 await asyncio.to_thread(longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
-                            self.stage(name, "longread", note=f"minimap2 ({sample.modality})")
+                            self.stage(name, "longread", note=f"minimap2 ({sample.modality})", pct=0.0)
                             await asyncio.to_thread(
                                 longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
                                 platform=sample.modality, threads=threads, sort_mem="256M",
+                                on_progress=_on_lr_align,
                             )
-                            self.stage(name, "evidence", note="single-molecule + 5mC + MMseqs2")
+                            self.stage(name, "evidence", note="single-molecule + 5mC + MMseqs2", pct=0.0)
                             cpg_map = longread.load_cpg_islands(str(cpg_path)) if cpg_path.exists() else None
                             out = await asyncio.to_thread(
                                 longread.call_insertions_from_bam, tmp_bam,
                                 platform=sample.modality, cpg_islands=cpg_map,
                                 sample=name, mmseqs_db=mmseqs_path, threads=threads,
+                                on_progress=_on_lr_call,
                             )
                             if settings.archive_dir and out.get("regions"):
                                 roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
