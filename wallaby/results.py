@@ -925,21 +925,39 @@ def _merge_donor_depth(depth, aliases):
     return {**depth, "contigs": [merged[k] for k in order]}
 
 
+_ALIAS_STRIP_PREFIXES = ("V5|", "VIRAL|", "DFAM_EUK|", "V3|", "V4ADDON|")
+
+
+def _alias_resolve(name, aliases, offsets=None):
+    """Resolves `name` (or its kingdom-prefixed suffix) through `aliases`, returning `(canon, offset, matched)`."""
+    if not name or not aliases:
+        return name, 0, False
+    if name in aliases:
+        return aliases[name], (offsets or {}).get(name, 0), True
+    for pfx in _ALIAS_STRIP_PREFIXES:
+        if name.startswith(pfx):
+            raw = name[len(pfx):]
+            if raw in aliases:
+                return aliases[raw], (offsets or {}).get(raw, 0), True
+    return name, 0, False
+
+
 def _remap_votes(votes, aliases):
     if not isinstance(votes, dict) or not aliases:
         return votes
     out = Counter()
     for k, v in votes.items():
-        out[aliases.get(k, k)] += v
+        canon, _, _ = _alias_resolve(k, aliases)
+        out[canon] += v
     return dict(out.most_common())
 
 
 def _remap_bp(bp, aliases, offsets):
     dc = bp.get("donor_chrom")
-    if dc not in aliases:
+    canon, off, matched = _alias_resolve(dc, aliases, offsets)
+    if not matched:
         return bp
-    off = (offsets or {}).get(dc, 0)
-    out = {**bp, "donor_chrom": aliases[dc]}
+    out = {**bp, "donor_chrom": canon}
     if off and isinstance(out.get("donor"), int) and not isinstance(out.get("donor"), bool):
         out["donor"] = out["donor"] + off
     return out
@@ -949,9 +967,12 @@ def _single_alias_offset(orig_viruses, orig_virus, aliases, offsets):
     names = [k for k, v in (orig_viruses or {}).items() if v]
     if not names and orig_virus:
         names = [orig_virus]
-    if not names or not any(nm in aliases for nm in names):
+    if not names:
         return None
-    offs = {(offsets or {}).get(nm, 0) for nm in names}
+    resolved = [_alias_resolve(nm, aliases, offsets) for nm in names]
+    if not any(m for _, _, m in resolved):
+        return None
+    offs = {off for _, off, _ in resolved}
     if len(offs) == 1:
         val = next(iter(offs))
         return val if val != 0 else None
@@ -967,20 +988,19 @@ def _canonicalize_locus(locus, aliases, offsets=None):
     single_off = _single_alias_offset(orig_viruses, orig_virus, aliases, offsets)
     had_shifted_alias = bool(
         single_off
-        or any(nm in aliases and (offsets or {}).get(nm, 0) for nm in (orig_viruses or ()))
-        or (orig_virus in aliases and (offsets or {}).get(orig_virus, 0))
+        or any(_alias_resolve(nm, aliases, offsets)[1] for nm in (orig_viruses or ()))
+        or _alias_resolve(orig_virus, aliases, offsets)[1]
     )
     if orig_viruses:
         out["viruses"] = _remap_votes(orig_viruses, aliases)
     if orig_virus:
-        out["virus"] = aliases.get(orig_virus, orig_virus)
+        out["virus"] = _alias_resolve(orig_virus, aliases)[0]
     if isinstance(out.get("donor_spans"), dict):
         new_ds = {}
         for nm, sp in out["donor_spans"].items():
             if not (isinstance(sp, (list, tuple)) and len(sp) == 2):
                 continue
-            canon = aliases.get(nm, nm)
-            off = (offsets or {}).get(nm, 0) if nm in aliases else 0
+            canon, off, _ = _alias_resolve(nm, aliases, offsets)
             a, b = max(1, int(sp[0]) + off), max(1, int(sp[1]) + off)
             if canon in new_ds:
                 new_ds[canon] = [min(new_ds[canon][0], a), max(new_ds[canon][1], b)]
@@ -989,7 +1009,7 @@ def _canonicalize_locus(locus, aliases, offsets=None):
         out["donor_spans"] = new_ds
     if out.get("breakpoints"):
         out["breakpoints"] = [_remap_bp(bp, aliases, offsets) for bp in out["breakpoints"]]
-    if isinstance(out.get("breakpoint"), dict) and out["breakpoint"].get("donor_chrom") in aliases:
+    if isinstance(out.get("breakpoint"), dict) and _alias_resolve(out["breakpoint"].get("donor_chrom"), aliases)[2]:
         out["breakpoint"] = _remap_bp(out["breakpoint"], aliases, offsets)
     detail_spans = []
     if out.get("detail"):
@@ -999,9 +1019,12 @@ def _canonicalize_locus(locus, aliases, offsets=None):
                 changed = False
                 dparts = []
                 for part in row[3]:
-                    if isinstance(part, (list, tuple)) and len(part) >= 6 and part[5] in aliases:
-                        off = (offsets or {}).get(part[5], 0)
-                        np_part = [part[0] + off, part[1] + off, part[2], part[3], part[4], aliases[part[5]]]
+                    if isinstance(part, (list, tuple)) and len(part) >= 6:
+                        canon_p, off_p, matched_p = _alias_resolve(part[5], aliases, offsets)
+                    else:
+                        canon_p, off_p, matched_p = None, 0, False
+                    if matched_p:
+                        np_part = [part[0] + off_p, part[1] + off_p, part[2], part[3], part[4], canon_p]
                         dparts.append(np_part)
                         detail_spans.append((np_part[0], np_part[1]))
                         changed = True
@@ -1073,10 +1096,10 @@ def _canonicalize_document_donors(document, aliases, offsets=None):
         tr_single_off = _single_alias_offset(orig_tr_viruses, orig_tr_virus, aliases, offsets)
         tr_had_alias = bool(
             tr_single_off
-            or any(nm in aliases for nm in (orig_tr_viruses or ()))
-            or (orig_tr_virus in aliases)
-            or any(isinstance(j, dict) and j.get("donor_chrom") in aliases for j in (tr.get("joins") or ()))
-            or (isinstance(tr.get("breakpoint"), dict) and tr["breakpoint"].get("donor_chrom") in aliases)
+            or any(_alias_resolve(nm, aliases)[2] for nm in (orig_tr_viruses or ()))
+            or _alias_resolve(orig_tr_virus, aliases)[2]
+            or any(isinstance(j, dict) and _alias_resolve(j.get("donor_chrom"), aliases)[2] for j in (tr.get("joins") or ()))
+            or (isinstance(tr.get("breakpoint"), dict) and _alias_resolve(tr["breakpoint"].get("donor_chrom"), aliases)[2])
         )
         if orig_tr_viruses:
             merged_v = _remap_votes(orig_tr_viruses, aliases)
@@ -1084,13 +1107,15 @@ def _canonicalize_document_donors(document, aliases, offsets=None):
             winner = next(iter(merged_v), None)
             if winner:
                 old_v = orig_tr_virus
-                mapped_old = aliases.get(old_v, old_v) if old_v else None
+                mapped_old = _alias_resolve(old_v, aliases)[0] if old_v else None
                 tr["virus"] = winner if winner != mapped_old and merged_v.get(winner, 0) >= merged_v.get(mapped_old, 0) else (mapped_old or winner)
-        elif orig_tr_virus in aliases:
-            tr["virus"] = aliases[orig_tr_virus]
+        elif orig_tr_virus:
+            canon_tr, _, matched_tr = _alias_resolve(orig_tr_virus, aliases)
+            if matched_tr:
+                tr["virus"] = canon_tr
         if tr.get("joins"):
             tr["joins"] = [_remap_bp(j, aliases, offsets) for j in tr["joins"]]
-        if isinstance(tr.get("breakpoint"), dict) and tr["breakpoint"].get("donor_chrom") in aliases:
+        if isinstance(tr.get("breakpoint"), dict) and _alias_resolve(tr["breakpoint"].get("donor_chrom"), aliases)[2]:
             tr["breakpoint"] = _remap_bp(tr["breakpoint"], aliases, offsets)
         if tr_had_alias and isinstance(tr.get("donor"), list) and len(tr["donor"]) == 2:
             members = [by_locus[k] for k in (tr.get("loci") or ()) if k in by_locus and isinstance(by_locus[k].get("donor"), list) and len(by_locus[k]["donor"]) == 2]

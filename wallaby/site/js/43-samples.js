@@ -150,7 +150,7 @@ function viewSamples(route) {
     ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: s => donorNameList(donorIdsOf(s), 3), value: s => donorIdsOf(s).length }] : []),
     { key: "reach", label: rpmLabel(), numeric: true, tip: SCREEN?.cells ? ["Donor DNA in sample", "Strong (≥30 bp) reads/M."] : ["All donor pairs/M", "Incl. 20–29 bp matches."], render: s => rpmPair(s)[0], value: s => rpmPair(s)[1] },
     ...depthCol(),
-    { key: "pairs", label: "Total pairs", numeric: true, tip: "Total sequenced read pairs", render: s => (s.sequenced === undefined ? "–" : number(s.sequenced)), value: s => s.sequenced ?? -1 },
+    { key: "pairs", label: HAS_MODALITIES ? "Total reads / pairs" : "Total pairs", numeric: true, tip: HAS_MODALITIES ? "Q20 long reads or sequenced short-read pairs" : "Total sequenced read pairs", render: s => (s.sequenced === undefined ? "–" : number(s.sequenced)), value: s => s.sequenced ?? -1 },
     { key: "state", label: "State", render: s => { const st = stageOf(s); return [st === "done" ? h("small.dtag.ok", "Processed") : stageMark(st), noteOf(s) ? h("small", noteOf(s)) : null]; }, value: s => STAGES.indexOf(stageOf(s)) },
     { key: "quality", label: "", render: s => (s.sequenced === undefined ? "" : h("a.see", { href: qualityHref(s.name) }, "Quality")) },
   ], shownSamples, { id: "samples", list: "samples", initial: hasOrder ? { key: "order", descending: false } : undefined, limit: SAMPLES.length <= 1000 ? 1000 : 100, rowHref: s => sampleHref(s.name), rowClass: s => { const st = stageOf(s); return st === "done" ? "processed-row" : st === "failed" ? "failed" : isQ(s) ? "queued-row" : "active-row"; }, label: "All samples" }));
@@ -230,13 +230,22 @@ function stageNotice(sample) {
   return null;
 }
 
+const lrFactsBlock = s => { const m = s?.longread_summary; if (!m) return null; return block("Long-read summary", { id: "lr-summary" }, facts([
+  { label: "Platform", value: String(m.platform || s.modality || "").toUpperCase() },
+  m.mean_q20_read_len ? { label: "Mean Q20 read", value: `${number(Math.round(m.mean_q20_read_len))} bp` } : null,
+  { label: "Effective cells", value: fixed(m.n_eff_lr ?? 0, 2) },
+  { label: "5mC modbase", value: m.modbase_available ? "Available" : "No MM/ML" },
+  { label: "Germline MEIs", value: number(m.germline_mei_hits ?? 0) },
+  { label: "Somatic human TEs", value: number(m.human_te_somatic_k ?? 0) },
+])); };
 function viewSample(route) {
   const sample = BY_SAMPLE.get(route.args[0]);
   if (!sample) return notFound("There is no such sample", `No sample is called ${route.args[0] ?? ""} in these results.`, h("a", { href: address("samples") }, "All samples"), "samples");
   const name = sample.name, fixed_ = { sample: name }, filter = tidy({ ...filterFrom(route.query), ...fixed_ }), at = other => address(`sample/${encodeURIComponent(name)}`, { ...askOf(other), sample: "" }), root = h("div.stack");
   fillNode(root, [sampleSteps(sample, sampleHref, address("samples"), "All samples"),
-    h("div.title", viewTitle(hTip(name, () => sampleHoverLines(sample))), h("p.sub", sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, sampleModalityTag(sample, { showBulk: true }) ? [sampleModalityTag(sample, { showBulk: true }), " · "] : null, [sample.study ? hTip(`Study ${sample.study}`, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : null, sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : null, formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : null, sample.sequenced ? `${number(sample.sequenced)} pairs` : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "QC →")] : null), sampleDonorFacts(sample, { showMod: false }) ? h("p.sub.small", sampleDonorFacts(sample, { showMod: false })) : null, sample.description ? h("p.sub.small", sample.description) : null), stageNotice(sample)]);
+    h("div.title", viewTitle(hTip(name, () => sampleHoverLines(sample))), h("p.sub", sampleGroupTag(sample) ? [sampleGroupTag(sample), " · "] : null, sampleModalityTag(sample, { showBulk: true }) ? [sampleModalityTag(sample, { showBulk: true }), " · "] : null, [sample.study ? hTip(`Study ${sample.study}`, () => [sample.study, sample.study_title || shortStudyDesc(sample) || "BioProject accession"]) : null, sample.accession && sample.accession !== name ? `Accession ${sample.accession}` : null, formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : null, sample.sequenced ? `${number(sample.sequenced)} ${isLrSample(sample) ? "Q20 reads" : "pairs"}` : null].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])), sample.sequenced ? [" · ", h("a", { href: qualityHref(name) }, "QC →")] : null), sampleDonorFacts(sample, { showMod: false }) ? h("p.sub.small", sampleDonorFacts(sample, { showMod: false })) : null, sample.description ? h("p.sub.small", sample.description) : null), stageNotice(sample)]);
   if (sample.sequenced === undefined) return finish(name, root, "samples");
+  const lrBlk = lrFactsBlock(sample); if (lrBlk) root.append(lrBlk);
   root.append(h("section.stack-s", { "aria-label": "Its putative insertions" }, h("h2", "Putative insertions"), h("div.filters", gradeChips(filter, at), outcomeChips(filter, at), reasonChips(filter, at), donorChips(filter, at), tsdChips(filter, at)), listHead(filter, { at, fixed: fixed_ }), insertionsTable(filter, { at, fixed: fixed_, limit: 25 })));
   const own = sample.tiers ?? {}, mine = [1, 2, 3, 4, 5].filter(tier => own[tier]);
   if (SAMPLES.length > 1 && mine.length) root.append(pNote(tipQ("From this sample alone", V4_SCHEMA ? "Pooled verdicts combine reads across samples; this shows single-sample counts. Non-pass = Ambiguous, Compartment, Decoy / Vector, or Artifact." : "Listed levels pool reads across samples; this shows single-sample counts."), `: ${mine.map(tier => `${number(own[tier])} ${V4_SCHEMA ? T4_NAME[tier] : tierWord(tier)}`).join(", ")}.`));

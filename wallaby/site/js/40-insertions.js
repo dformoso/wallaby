@@ -171,7 +171,8 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
 }
 
 const rpmLabel = () => (SCREEN?.cells ? "Donor RPM" : "All-pair RPM");
-const rpmPair = s => (SCREEN?.cells ? (s.sequenced === undefined ? ["–", -1] : (r => [r?.reads ? perMillion(r.rpm, r.reads) : "0", r?.rpm ?? 0])(sampleStrongRpm(s))) : [s.viral_fraction == null ? "–" : perMillion(s.viral_fraction * 1e6), s.viral_fraction ?? -1]);
+const isUnscreenedLr = s => isLrSample(s) && s.donor_depth == null && !s.donor_pairs;
+const rpmPair = s => (isUnscreenedLr(s) ? ["n/a", -1] : SCREEN?.cells ? (s.sequenced === undefined ? ["–", -1] : (r => [r?.reads ? perMillion(r.rpm, r.reads) : "0", r?.rpm ?? 0])(sampleStrongRpm(s))) : [s.viral_fraction == null ? "–" : perMillion(s.viral_fraction * 1e6), s.viral_fraction ?? -1]);
 const barRow = (lbl, cls, pct, val, href, barCls = cls) => h(href ? "a" : "div", { class: "reg-row", role: "listitem", href },
   h("span.reg-lbl", h("i", { class: `sw ${cls}`, "aria-hidden": "true" }), lbl),
   h("span.tg-track", { "aria-hidden": "true" }, h("i", { class: barCls, style: { width: `${Math.max(3, pct).toFixed(1)}%` } })),

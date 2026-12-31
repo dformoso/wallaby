@@ -608,6 +608,146 @@ def _find_sa_insertions(rec, min_insert_bp, min_flank_bp=500, min_mapq=30):
     return events
 
 
+def _find_complex_sa_gaps(rec, min_insert_bp=50, min_flank_bp=200, min_mapq=20):
+    """Detects non-collinear or large SA-split gaps (translocations, inversions, host deletions >25 bp, inserts >25 kb)."""
+    if not rec.has_tag("SA"):
+        return []
+    q_len = len(rec.query_sequence or "")
+    if q_len < 2 * min_flank_bp + min_insert_bp:
+        return []
+    strand_p = "-" if rec.is_reverse else "+"
+    lead_p, trail_p, _, q_aln_p = _parse_sa_cigar_stats(rec.cigarstring)
+    pq0 = trail_p if rec.is_reverse else lead_p
+    segs = [(pq0, pq0 + q_aln_p, rec.reference_name, rec.reference_start, rec.reference_end or rec.reference_start, strand_p, rec.mapping_quality)]
+    for part in str(rec.get_tag("SA")).split(";"):
+        if not part:
+            continue
+        cols = part.split(",")
+        if len(cols) < 5:
+            continue
+        chrom, pos_s, st, cig, mq_s = cols[0], cols[1], cols[2], cols[3], cols[4]
+        try:
+            r0 = int(pos_s) - 1
+            mq = int(mq_s)
+        except ValueError:
+            continue
+        l_c, t_c, r_len, q_aln = _parse_sa_cigar_stats(cig)
+        q0 = t_c if st == "-" else l_c
+        segs.append((q0, q0 + q_aln, chrom, r0, r0 + r_len, st, mq))
+    if len(segs) < 2:
+        return []
+    segs.sort(key=lambda s: s[0])
+    events = []
+    for i in range(len(segs) - 1):
+        a = segs[i]
+        if (a[1] - a[0]) < min_flank_bp or a[6] < min_mapq:
+            continue
+        for j in range(i + 1, min(len(segs), i + 3)):
+            b = segs[j]
+            if (b[1] - b[0]) < min_flank_bp or b[6] < min_mapq:
+                continue
+            ins_q0, ins_q1 = a[1], b[0]
+            ins_len = ins_q1 - ins_q0
+            if not (min_insert_bp <= ins_len <= 100_000):
+                continue
+            if ins_q0 < 50 or (q_len - ins_q1) < 50:
+                continue
+            if a[2] == b[2] and a[5] == b[5]:
+                if a[5] == "+":
+                    host_delta = a[4] - b[3]
+                    ref_1 = a[4] + 1
+                    b_ref_1 = b[3] + 1
+                else:
+                    host_delta = b[4] - a[3]
+                    ref_1 = b[4] + 1
+                    b_ref_1 = a[3] + 1
+                # Already handled by collinear _find_sa_insertions
+                if ins_len <= 25_000 and -25 <= host_delta <= 30:
+                    continue
+                sv_type = "deletion" if host_delta < -25 else ("duplication" if host_delta > 30 else "large_insert")
+            else:
+                host_delta = 0
+                ref_1 = (a[4] + 1) if a[5] == "+" else (a[3] + 1)
+                b_ref_1 = (b[3] + 1) if b[5] == "+" else (b[4] + 1)
+                sv_type = "translocation" if a[2] != b[2] else "inversion"
+            aln_q0, aln_q1 = (q_len - ins_q1, q_len - ins_q0) if rec.is_reverse else (ins_q0, ins_q1)
+            events.append((
+                ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_complex",
+                min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6]), a[2], sv_type, b[2], b_ref_1,
+            ))
+            break
+    return events
+
+
+def _screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="ont", threads=4):
+    """Pre-screens soft-clip, non-collinear SA, and unmapped LR candidates against `donor_fa` using minimap2.
+
+    Merges non-overlapping query spans per `(qname, target)` so circularly split viral hits combine
+    across the origin; accepts candidates with >=80 merged match bases (each HSP >=60 bp, >=80% id).
+    """
+    from . import denovo
+
+    cand_p = Path(cand_fa)
+    donor_p = Path(donor_fa)
+    if not cand_p.exists() or cand_p.stat().st_size == 0 or not donor_p.exists():
+        return set(), {}
+    mm2_bin = shutil.which("minimap2")
+    if mm2_bin is None:
+        return set(), {}
+    is_hifi = str(platform or "").strip().lower() == "hifi"
+    cmd = (
+        [mm2_bin, "-x", "map-hifi", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
+        if is_hifi
+        else [mm2_bin, "-x", "map-ont", "-k", "13", "-w", "5", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
+    )
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    grouped = defaultdict(list)
+    try:
+        for line in proc.stdout:
+            cols = line.split("\t")
+            if len(cols) < 11:
+                continue
+            try:
+                qname, tname = cols[0], cols[5]
+                qstart, qend = int(cols[2]) + 1, int(cols[3])
+                nmatch, alnlen = int(cols[9]), int(cols[10])
+            except ValueError:
+                continue
+            if alnlen < 60 or (nmatch / alnlen) < 0.80:
+                continue
+            grouped[(qname, tname)].append((min(qstart, qend), max(qstart, qend), nmatch, alnlen))
+        _, err = proc.communicate(timeout=1800)
+    except Exception:
+        proc.kill()
+        proc.wait()
+        raise
+    if proc.returncode != 0:
+        err_tail = (err or "").strip()[-300:]
+        print(f"wallaby.longread: donor candidate pre-screen minimap2 rc={proc.returncode}: {err_tail}", file=sys.stderr, flush=True)
+        return set(), {}
+    accepted = set()
+    top_hit = {}
+    for (qname, tname), hsps in grouped.items():
+        intervals = denovo._merge_intervals([(a, b) for a, b, _, _ in hsps])
+        merged_aln = sum(hi - lo + 1 for lo, hi in intervals)
+        if merged_aln < 80:
+            continue
+        chosen = []
+        merged_match = 0
+        for lo, hi, nm, _ in sorted(hsps, key=lambda x: x[2], reverse=True):
+            hlen = max(1, hi - lo + 1)
+            ov = sum(max(0, min(hi, chi) - max(lo, clo) + 1) for clo, chi in chosen)
+            if ov <= 0.25 * hlen:
+                chosen.append((lo, hi))
+                merged_match += nm
+        if merged_match >= 80:
+            accepted.add(qname)
+            prev = top_hit.get(qname)
+            if prev is None or merged_match > prev[1]:
+                top_hit[qname] = (tname, merged_match, merged_aln)
+    return accepted, top_hit
+
+
 def _find_large_insertions(rec, min_insert_bp, min_flank_bp):
     """Finds uninterrupted single-read `host-insert-host` events encoded as large CIGAR `I` ops."""
     ops = rec.cigartuples or ()
@@ -665,6 +805,44 @@ _LR_NEG_CTRL_RE = re.compile(
     re.IGNORECASE,
 )
 _LR_NEG_CTRL_NAMES_CACHE = None
+_SCREEN_V5_CONTIG_NAMES_CACHE = None
+_LR_STRIP_PREFIXES = ("V5|", "VIRAL|", "DFAM_EUK|", "V3|", "V4ADDON|")
+
+
+def _screen_v5_contig_names():
+    """Lazily loads canonical contig names from `screen_v5/donors.json` when present."""
+    global _SCREEN_V5_CONTIG_NAMES_CACHE
+    if _SCREEN_V5_CONTIG_NAMES_CACHE is not None:
+        return _SCREEN_V5_CONTIG_NAMES_CACHE
+    names = set()
+    p = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donors.json"
+    if p.exists():
+        try:
+            entries = json.loads(p.read_text(encoding="utf-8"))
+            for e in entries:
+                if isinstance(e, dict) and e.get("name"):
+                    names.add(str(e["name"]))
+        except (OSError, ValueError, TypeError):
+            pass
+    _SCREEN_V5_CONTIG_NAMES_CACHE = frozenset(names)
+    return _SCREEN_V5_CONTIG_NAMES_CACHE
+
+
+def _normalize_lr_target(tgt):
+    """Strips MMseqs2 kingdom prefixes when the underlying ID exists in `screen_v5/donors.json`."""
+    if not tgt:
+        return tgt
+    s = str(tgt)
+    stripped = None
+    for pfx in _LR_STRIP_PREFIXES:
+        if s.startswith(pfx):
+            stripped = s[len(pfx):]
+            break
+    if stripped is None and s.startswith("SENTINEL_") and "|" in s:
+        stripped = s.split("|", 1)[1]
+    if stripped and stripped in _screen_v5_contig_names():
+        return stripped
+    return s
 
 
 def _screen_v5_neg_ctrl_names():
@@ -797,12 +975,16 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None):
             if not tgt.startswith("HUMAN_SELF|"):
                 ins_seq = c.get("_ins_seq") or ""
                 if ins_seq:
-                    qs, qe = hit.get("qstart"), hit.get("qend")
-                    if isinstance(qs, int) and isinstance(qe, int) and qs > 0 and qe > 0:
-                        lo, hi = min(qs, qe) - 1, max(qs, qe)
-                        aln_slice = ins_seq[max(0, lo):min(len(ins_seq), hi)] or ins_seq
+                    q_ints = hit.get("q_intervals")
+                    if q_ints:
+                        aln_slice = "".join(ins_seq[max(0, lo - 1):min(len(ins_seq), hi)] for lo, hi in q_ints) or ins_seq
                     else:
-                        aln_slice = ins_seq
+                        qs, qe = hit.get("qstart"), hit.get("qend")
+                        if isinstance(qs, int) and isinstance(qe, int) and qs > 0 and qe > 0:
+                            lo, hi = min(qs, qe) - 1, max(qs, qe)
+                            aln_slice = ins_seq[max(0, lo):min(len(ins_seq), hi)] or ins_seq
+                        else:
+                            aln_slice = ins_seq
                     if denovo._is_low_complexity(aln_slice):
                         continue
                     if len(ins_seq) <= 300 and denovo._is_low_complexity(ins_seq):
@@ -837,10 +1019,14 @@ def call_insertions_from_bam(
     threads=4,
     platform="ont",
     mei_truth_bed=None,
+    donor_fa=None,
     on_progress=None,
 ):
-    """Scans an aligned HiFi/ONT BAM for uninterrupted `host-insert-host` reads (CIGAR `I` + collinear `SA`) and 5mC CpG tags."""
+    """Scans an aligned HiFi/ONT BAM for `host-insert-host` reads (CIGAR `I` + collinear `SA`), optional
+    donor-screened soft-clips / complex SA gaps / unmapped reads, and 5mC CpG tags."""
     import pysam
+    import tempfile
+    from . import denovo
 
     raw_events = defaultdict(list)
     seen_read_pos = defaultdict(list)
@@ -851,101 +1037,258 @@ def call_insertions_from_bam(
     scanned = 0
     bam_size = Path(bam_path).stat().st_size if (on_progress is not None and Path(bam_path).exists()) else 0
     span_flank_bp = max(500, int(min_flank_bp))
+    is_ont = str(platform or "").strip().lower() == "ont"
     sec_max_err = 0.12 if str(platform or "").strip().lower() == "hifi" else 0.15
-    with pysam.AlignmentFile(str(bam_path), "rb") as bam:
-        ref_lengths = dict(zip(bam.references, bam.lengths))
-        for rec in bam.fetch(until_eof=True):
-            scanned += 1
-            if on_progress is not None and bam_size > 0 and (scanned & 2047) == 0:
+    cand_min_q = 12.0 if is_ont else float(min_q)
+    donor_screen_enabled = bool(donor_fa and Path(donor_fa).exists())
+    cand_tmp = tempfile.TemporaryDirectory(prefix="wallaby-lrsc-") if donor_screen_enabled else None
+    cands_fa = (Path(cand_tmp.name) / "cands.fa") if cand_tmp is not None else None
+    cands_meta_p = (Path(cand_tmp.name) / "cands.meta.jsonl") if cand_tmp is not None else None
+    n_cand_fa = 0
+    n_sc_sa_cand = 0
+    n_unm_cand = 0
+    donor_unmapped_qnames = []
+    donor_screen_unmapped = 0
+    try:
+        fa_fh = open(cands_fa, "w", encoding="utf-8") if cands_fa is not None else None
+        meta_fh = open(cands_meta_p, "w", encoding="utf-8") if cands_meta_p is not None else None
+        try:
+            with pysam.AlignmentFile(str(bam_path), "rb") as bam:
+                ref_lengths = dict(zip(bam.references, bam.lengths))
+                for rec in bam.fetch(until_eof=True):
+                    scanned += 1
+                    if on_progress is not None and bam_size > 0 and (scanned & 2047) == 0:
+                        try:
+                            off = bam.tell() >> 16
+                            on_progress(round(min(80.0, 80.0 * off / bam_size), 1), f"scanning BAM ({_fmt_reads(n_q20_reads)} Q20 reads)")
+                        except Exception:
+                            pass
+                    seq = rec.query_sequence
+                    if not seq:
+                        continue
+                    rlen = len(seq)
+                    if rec.is_unmapped:
+                        if fa_fh is not None and rlen >= 150 and not rec.is_secondary and not rec.is_supplementary:
+                            mq_u = _mean_phred(rec)
+                            _, _, dx_u = _extract_tags(rec)
+                            if (dx_u or mq_u is None or mq_u >= cand_min_q) and not denovo._is_low_complexity(seq[:1000]):
+                                cid = f"u_{n_unm_cand}"
+                                n_unm_cand += 1
+                                n_cand_fa += 1
+                                fa_fh.write(f">{cid}\n{seq[:25000]}\n")
+                                meta_fh.write(json.dumps({"id": cid, "kind": "unm", "name": rec.query_name}) + "\n")
+                        continue
+                    is_primary = not rec.is_secondary and not rec.is_supplementary
+                    is_supp = rec.is_supplementary and not rec.is_secondary
+                    is_sec = rec.is_secondary and not rec.is_supplementary
+                    if is_primary or is_supp:
+                        if rec.mapping_quality < min_mapq:
+                            continue
+                    elif not is_sec:
+                        continue
+                    mean_q = _mean_phred(rec)
+                    mm, ml, dx = _extract_tags(rec)
+                    if is_primary and mm is not None and ml is not None:
+                        modbase_seen = True
+                    # Stream soft-clip & non-collinear SA candidates before the strict Q20 gate (ONT Q12+)
+                    if is_primary and fa_fh is not None and (dx or mean_q is None or mean_q >= cand_min_q):
+                        ops = rec.cigartuples or ()
+                        total_aln = sum(length for op, length in ops if op in (0, 7, 8))
+                        if total_aln >= min_flank_bp and ops:
+                            strand_c = "-" if rec.is_reverse else "+"
+                            mq_round = round(mean_q, 1) if mean_q is not None else None
+                            if ops[0][0] == 4 and ops[0][1] >= 100 and rec.reference_start is not None:
+                                clen = ops[0][1]
+                                cseq = seq[:clen]
+                                if not denovo._is_low_complexity(cseq[:1000]):
+                                    cid = f"sc_{n_sc_sa_cand}"
+                                    n_sc_sa_cand += 1
+                                    n_cand_fa += 1
+                                    fa_fh.write(f">{cid}\n{cseq[:25000]}\n")
+                                    meta_fh.write(json.dumps({
+                                        "id": cid, "kind": "sc", "name": rec.query_name,
+                                        "chr": rec.reference_name, "pos": rec.reference_start + 1,
+                                        "rlen": rlen, "strand": strand_c, "dx": dx, "mean_q": mq_round,
+                                        "q0": 0, "q1": clen, "ins_len": clen, "side": "R",
+                                        "min_flank": total_aln, "min_mapq": rec.mapping_quality,
+                                    }) + "\n")
+                            if len(ops) > 1 and ops[-1][0] == 4 and ops[-1][1] >= 100 and rec.reference_end is not None:
+                                clen = ops[-1][1]
+                                cq0 = rlen - clen
+                                cseq = seq[cq0:rlen]
+                                if not denovo._is_low_complexity(cseq[:1000]):
+                                    cid = f"sc_{n_sc_sa_cand}"
+                                    n_sc_sa_cand += 1
+                                    n_cand_fa += 1
+                                    fa_fh.write(f">{cid}\n{cseq[:25000]}\n")
+                                    meta_fh.write(json.dumps({
+                                        "id": cid, "kind": "sc", "name": rec.query_name,
+                                        "chr": rec.reference_name, "pos": rec.reference_end,
+                                        "rlen": rlen, "strand": strand_c, "dx": dx, "mean_q": mq_round,
+                                        "q0": cq0, "q1": rlen, "ins_len": clen, "side": "L",
+                                        "min_flank": total_aln, "min_mapq": rec.mapping_quality,
+                                    }) + "\n")
+                        if rec.has_tag("SA"):
+                            strand_c = "-" if rec.is_reverse else "+"
+                            mq_round = round(mean_q, 1) if mean_q is not None else None
+                            for ev in _find_complex_sa_gaps(rec, min_insert_bp, min_flank_bp, min_mapq):
+                                ref_1, iq0, iq1, ilen, hdelta, _, mfl, mmq, ev_chr, sv_type, m_chr, m_pos = ev
+                                cseq = seq[iq0:iq1]
+                                if len(cseq) < min_insert_bp or denovo._is_low_complexity(cseq[:1000]):
+                                    continue
+                                cid = f"sa_{n_sc_sa_cand}"
+                                n_sc_sa_cand += 1
+                                n_cand_fa += 1
+                                fa_fh.write(f">{cid}\n{cseq[:25000]}\n")
+                                meta_fh.write(json.dumps({
+                                    "id": cid, "kind": "sa", "name": rec.query_name,
+                                    "chr": ev_chr, "pos": ref_1, "rlen": rlen, "strand": strand_c,
+                                    "dx": dx, "mean_q": mq_round, "q0": iq0, "q1": iq1, "ins_len": ilen,
+                                    "host_delta": hdelta, "min_flank": mfl, "min_mapq": mmq,
+                                    "sv_type": sv_type, "mate_chr": m_chr, "mate_pos": m_pos,
+                                }) + "\n")
+                    if not dx and mean_q is not None and mean_q < min_q:
+                        continue
+                    if is_primary:
+                        total_q20_bp += rlen
+                        n_q20_reads += 1
+                        total_span_bp += rlen * read_span_factor(rlen, flank_bp=span_flank_bp)
+                        events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
+                        events.extend(_find_sa_insertions(rec, min_insert_bp, max(500, min_flank_bp), max(30, min_mapq)))
+                    elif is_supp:
+                        events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
+                    else:
+                        if not rec.has_tag("NM"):
+                            continue
+                        cand = _find_large_insertions(rec, min_insert_bp, max(500, min_flank_bp))
+                        if not cand:
+                            continue
+                        aligned_bases = sum(length for op, length in (rec.cigartuples or ()) if op in (0, 7, 8))
+                        if aligned_bases <= 0:
+                            continue
+                        nm = int(rec.get_tag("NM"))
+                        events = [ev for ev in cand if (max(0, nm - ev[3]) / aligned_bases) <= sec_max_err]
+                    if not events:
+                        continue
+                    cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse, prob_threshold=None) if (mm and ml) else []
+                    cpg_bins = encode_cpg_bins(cpg_hits, rlen, n_bins=32) if cpg_hits else ""
+                    strand = "-" if rec.is_reverse else "+"
+                    ins_spans = [(q0, q1) for _, q0, q1, *_ in events]
+                    for ev in events:
+                        ref_1, ins_q0, ins_q1, ins_len, host_delta, mode, min_fl, min_mq, *rest = ev
+                        ev_chrom = rest[0] if rest else rec.reference_name
+                        chrom_len = ref_lengths.get(ev_chrom)
+                        if chrom_len is None or ref_1 < 1 or ref_1 > chrom_len:
+                            continue
+                        dedup_k = (rec.query_name, ev_chrom)
+                        if any(abs(ref_1 - prev_p) <= cluster_gap for prev_p in seen_read_pos[dedup_k]):
+                            continue
+                        seen_read_pos[dedup_k].append(ref_1)
+                        host_probs = [p for pos, p in cpg_hits if not any(a <= pos < b for a, b in ins_spans)]
+                        ins_probs = [p for pos, p in cpg_hits if ins_q0 <= pos < ins_q1]
+                        cgi_masked = _overlaps_cgi(ev_chrom, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])
+                        raw_events[ev_chrom].append({
+                            "name": rec.query_name,
+                            "chr": ev_chrom,
+                            "pos": ref_1,
+                            "read_len": rlen,
+                            "strand": strand,
+                            "dx": dx,
+                            "mean_q": round(mean_q, 1) if mean_q is not None else None,
+                            "ins_q0": ins_q0,
+                            "ins_q1": ins_q1,
+                            "ins_len": ins_len,
+                            "ins_seq": seq[ins_q0:ins_q1][:25000],
+                            "left_tail": seq[max(0, ins_q0 - 30):ins_q0].upper(),
+                            "right_head": seq[ins_q1:ins_q1 + 30].upper(),
+                            "host_delta": host_delta,
+                            "mode": mode,
+                            "min_flank": min_fl,
+                            "min_mapq": min_mq,
+                            "host_probs": host_probs,
+                            "ins_probs": ins_probs,
+                            "cgi_masked": cgi_masked,
+                            "cpg_bins": cpg_bins,
+                        })
+        finally:
+            if fa_fh is not None:
+                fa_fh.close()
+            if meta_fh is not None:
+                meta_fh.close()
+
+        # Pre-screen streamed soft-clip / complex SA / unmapped candidates against donors.fa
+        surviving_cand_events = defaultdict(list)
+        if donor_screen_enabled and n_cand_fa > 0:
+            if on_progress is not None:
                 try:
-                    off = bam.tell() >> 16
-                    on_progress(round(min(85.0, 85.0 * off / bam_size), 1), f"scanning BAM ({_fmt_reads(n_q20_reads)} Q20 reads)")
+                    on_progress(82.0, f"screening {n_cand_fa:,} clip/SA/unmapped candidates vs donors")
                 except Exception:
                     pass
-            if rec.is_unmapped:
-                continue
-            is_primary = not rec.is_secondary and not rec.is_supplementary
-            is_supp = rec.is_supplementary and not rec.is_secondary
-            is_sec = rec.is_secondary and not rec.is_supplementary
-            if is_primary or is_supp:
-                if rec.mapping_quality < min_mapq:
-                    continue
-            elif not is_sec:
-                continue
-            seq = rec.query_sequence
-            if not seq:
-                continue
-            mean_q = _mean_phred(rec)
-            mm, ml, dx = _extract_tags(rec)
-            if is_primary and mm is not None and ml is not None:
-                modbase_seen = True
-            if not dx and mean_q is not None and mean_q < min_q:
-                continue
-            rlen = len(seq)
-            if is_primary:
-                total_q20_bp += rlen
-                n_q20_reads += 1
-                total_span_bp += rlen * read_span_factor(rlen, flank_bp=span_flank_bp)
-                events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
-                events.extend(_find_sa_insertions(rec, min_insert_bp, max(500, min_flank_bp), max(30, min_mapq)))
-            elif is_supp:
-                events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
-            else:
-                # High-identity secondary CIGAR-I fallback (e.g. map-ont demoting host-insert-host to flag=256, MAPQ=0)
-                if not rec.has_tag("NM"):
-                    continue
-                cand = _find_large_insertions(rec, min_insert_bp, max(500, min_flank_bp))
-                if not cand:
-                    continue
-                aligned_bases = sum(length for op, length in (rec.cigartuples or ()) if op in (0, 7, 8))
-                if aligned_bases <= 0:
-                    continue
-                nm = int(rec.get_tag("NM"))
-                events = [ev for ev in cand if (max(0, nm - ev[3]) / aligned_bases) <= sec_max_err]
-            if not events:
-                continue
-            cpg_hits = extract_5mc_cpg_positions(seq, mm, ml, is_reverse=rec.is_reverse, prob_threshold=None) if (mm and ml) else []
-            cpg_bins = encode_cpg_bins(cpg_hits, rlen, n_bins=32) if cpg_hits else ""
-            strand = "-" if rec.is_reverse else "+"
-            ins_spans = [(q0, q1) for _, q0, q1, *_ in events]
-            for ev in events:
-                ref_1, ins_q0, ins_q1, ins_len, host_delta, mode, min_fl, min_mq, *rest = ev
-                ev_chrom = rest[0] if rest else rec.reference_name
-                chrom_len = ref_lengths.get(ev_chrom)
-                if chrom_len is None or ref_1 < 1 or ref_1 > chrom_len:
-                    continue
-                dedup_k = (rec.query_name, ev_chrom)
-                if any(abs(ref_1 - prev_p) <= cluster_gap for prev_p in seen_read_pos[dedup_k]):
-                    continue
-                seen_read_pos[dedup_k].append(ref_1)
-                host_probs = [p for pos, p in cpg_hits if not any(a <= pos < b for a, b in ins_spans)]
-                ins_probs = [p for pos, p in cpg_hits if ins_q0 <= pos < ins_q1]
-                cgi_masked = _overlaps_cgi(ev_chrom, max(0, ref_1 - 500), ref_1 + 500, cpg_islands) or is_cpg_island(seq[max(0, ins_q0 - 250):ins_q1 + 250])
-                raw_events[ev_chrom].append({
-                    "name": rec.query_name,
-                    "chr": ev_chrom,
-                    "pos": ref_1,
-                    "read_len": rlen,
-                    "strand": strand,
-                    "dx": dx,
-                    "mean_q": round(mean_q, 1) if mean_q is not None else None,
-                    "ins_q0": ins_q0,
-                    "ins_q1": ins_q1,
-                    "ins_len": ins_len,
-                    "ins_seq": seq[ins_q0:ins_q1][:25000],
-                    "left_tail": seq[max(0, ins_q0 - 30):ins_q0].upper(),
-                    "right_head": seq[ins_q1:ins_q1 + 30].upper(),
-                    "host_delta": host_delta,
-                    "mode": mode,
-                    "min_flank": min_fl,
-                    "min_mapq": min_mq,
-                    "host_probs": host_probs,
-                    "ins_probs": ins_probs,
-                    "cgi_masked": cgi_masked,
-                    "cpg_bins": cpg_bins,
-                })
+            accepted_ids, _ = _screen_lr_candidates_against_donors(cands_fa, donor_fa, platform=platform, threads=threads)
+            if accepted_ids:
+                surviving_seqs = {}
+                cur_id = None
+                cur_parts = []
+                with open(cands_fa, encoding="utf-8") as fh:
+                    for line in fh:
+                        if line.startswith(">"):
+                            if cur_id is not None:
+                                surviving_seqs[cur_id] = "".join(cur_parts)
+                            rid = line[1:].strip().split()[0]
+                            cur_id = rid if (rid in accepted_ids and not rid.startswith("u_")) else None
+                            cur_parts = []
+                        elif cur_id is not None:
+                            cur_parts.append(line.strip())
+                    if cur_id is not None:
+                        surviving_seqs[cur_id] = "".join(cur_parts)
+                with open(cands_meta_p, encoding="utf-8") as fh:
+                    for line in fh:
+                        meta = json.loads(line)
+                        cid = meta["id"]
+                        if cid not in accepted_ids:
+                            continue
+                        if meta["kind"] == "unm":
+                            donor_screen_unmapped += 1
+                            if len(donor_unmapped_qnames) < 500:
+                                donor_unmapped_qnames.append(meta["name"])
+                            continue
+                        ev_seq = surviving_seqs.get(cid, "")
+                        if not ev_seq:
+                            continue
+                        ev_chr = meta["chr"]
+                        surviving_cand_events[ev_chr].append({
+                            "name": meta["name"],
+                            "chr": ev_chr,
+                            "pos": meta["pos"],
+                            "read_len": meta["rlen"],
+                            "strand": meta["strand"],
+                            "dx": meta["dx"],
+                            "mean_q": meta["mean_q"],
+                            "ins_q0": meta["q0"],
+                            "ins_q1": meta["q1"],
+                            "ins_len": meta["ins_len"],
+                            "ins_seq": ev_seq,
+                            "left_tail": "",
+                            "right_head": "",
+                            "host_delta": int(meta.get("host_delta", 0)),
+                            "mode": "soft_clip" if meta["kind"] == "sc" else "sa_complex",
+                            "side": meta.get("side"),
+                            "sv_type": meta.get("sv_type"),
+                            "mate_chr": meta.get("mate_chr"),
+                            "mate_pos": meta.get("mate_pos"),
+                            "min_flank": meta["min_flank"],
+                            "min_mapq": meta["min_mapq"],
+                            "host_probs": [],
+                            "ins_probs": [],
+                            "cgi_masked": _overlaps_cgi(ev_chr, max(0, meta["pos"] - 500), meta["pos"] + 500, cpg_islands),
+                            "cpg_bins": "",
+                        })
+    finally:
+        if cand_tmp is not None:
+            cand_tmp.cleanup()
 
     clusters = []
+    collinear_centers = defaultdict(list)
     for chrom in sorted(raw_events):
         evs = sorted(raw_events[chrom], key=lambda it: it["pos"])
         run = [evs[0]]
@@ -953,7 +1296,31 @@ def call_insertions_from_bam(
             if ev is not None and ev["pos"] - run[-1]["pos"] <= cluster_gap:
                 run.append(ev)
                 continue
+            mid = sorted(it["pos"] for it in run)[len(run) // 2]
+            collinear_centers[chrom].append(mid)
             clusters.append((chrom, run))
+            run = [ev] if ev is not None else []
+    for chrom in sorted(surviving_cand_events):
+        # Prefer sa_complex over soft_clip and dedup same read within cluster_gap (no 2x count per molecule)
+        dedup_cands = []
+        seen_c = defaultdict(list)
+        for it in sorted(surviving_cand_events[chrom], key=lambda x: (0 if x["mode"] == "sa_complex" else 1, -x["ins_len"])):
+            dk = (it["name"], chrom)
+            if any(abs(it["pos"] - prev_p) <= cluster_gap for prev_p in seen_c[dk]):
+                continue
+            seen_c[dk].append(it["pos"])
+            dedup_cands.append(it)
+        if not dedup_cands:
+            continue
+        evs = sorted(dedup_cands, key=lambda it: it["pos"])
+        run = [evs[0]]
+        for ev in evs[1:] + [None]:
+            if ev is not None and ev["pos"] - run[-1]["pos"] <= cluster_gap:
+                run.append(ev)
+                continue
+            mid = sorted(it["pos"] for it in run)[len(run) // 2]
+            if not any(abs(mid - prev_p) <= cluster_gap for prev_p in collinear_centers[chrom]):
+                clusters.append((chrom, run))
             run = [ev] if ev is not None else []
 
     calls = []
@@ -981,6 +1348,7 @@ def call_insertions_from_bam(
                 meth_ok = None
             else:
                 meth_ok = abs(host_pct - ins_pct) <= 25.0
+            rep_item = max(items, key=lambda it: (it["mode"] != "soft_clip", it["ins_len"]))
             meth = {
                 "n_span": len(items),
                 "n_simplex_q20": n_simplex_q20,
@@ -996,6 +1364,14 @@ def call_insertions_from_bam(
                 "local_depth": local_depth,
                 "platform": platform,
             }
+            if rep_item["mode"] == "soft_clip":
+                meth["junction_type"] = "single_junction"
+                meth["clip_side"] = rep_item.get("side") or "L"
+            elif rep_item["mode"] == "sa_complex":
+                meth["sv_type"] = rep_item.get("sv_type") or "complex"
+                if rep_item.get("mate_chr") and rep_item["mate_chr"] != chrom:
+                    meth["mate_chrom"] = rep_item["mate_chr"]
+                    meth["mate_pos"] = rep_item.get("mate_pos")
             long_reads = [
                 [
                     it["name"],
@@ -1008,7 +1384,6 @@ def call_insertions_from_bam(
                 ]
                 for it in items[:max_long_reads]
             ]
-            rep_item = max(items, key=lambda it: it["ins_len"])
             key = f"{chrom}:{mid_pos}"
             entry = {
                 "sample": sample, "chr": chrom, "pos": mid_pos, "local_depth": local_depth,
@@ -1052,11 +1427,12 @@ def call_insertions_from_bam(
                     right_rec = max(1, left_rec - host_delta + 1)
                 elif tsd_side == "L":
                     left_rec = right_rec + host_delta - 1
-        observed_tsd_bp = left_rec - right_rec + 1
+        observed_tsd_bp = (left_rec - right_rec + 1) if entry.get("mode") not in ("soft_clip",) else 0
         entry["host_delta"] = host_delta
         entry["observed_tsd_bp"] = observed_tsd_bp
+        entry["meth"]["host_delta"] = host_delta
         if hit and not hit["target"].startswith("HUMAN_SELF|"):
-            tgt = hit["target"]
+            tgt = _normalize_lr_target(hit["target"])
             d_start, d_end = int(hit.get("tstart", 1)), int(hit.get("tend", entry["ins_len"]))
             qs, qe = hit.get("qstart"), hit.get("qend")
             q_fwd = (qs <= qe) if (isinstance(qs, int) and isinstance(qe, int)) else True
@@ -1064,6 +1440,35 @@ def call_insertions_from_bam(
             d_left, d_right = (d_start, d_end) if q_fwd else (d_end, d_start)
             n_sp = entry["meth"]["n_span"]
             reach = [entry["meth"]["min_flank"], entry["ins_len"]]
+            mode = entry.get("mode")
+            if mode == "soft_clip":
+                clip_side = entry["meth"].get("clip_side") or "L"
+                bps = [{
+                    "recipient": int(entry["pos"]), "flank": clip_side, "orientation": orient,
+                    "donor_chrom": tgt, "donor": d_left if clip_side == "L" else d_right,
+                    "reads": n_sp, "split": n_sp, "clipped": 0,
+                    "fragments": n_sp, "microhomology": 0, "reach": reach,
+                }]
+            elif mode == "sa_complex" and entry["meth"].get("sv_type") == "translocation":
+                bps = [{
+                    "recipient": left_rec, "flank": "L", "orientation": orient,
+                    "donor_chrom": tgt, "donor": d_left,
+                    "reads": n_sp, "split": n_sp, "clipped": 0,
+                    "fragments": n_sp, "microhomology": 0, "reach": reach,
+                }]
+            else:
+                bps = [
+                    {
+                        "recipient": left_rec, "flank": "L", "orientation": orient,
+                        "donor_chrom": tgt, "donor": d_left, "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "fragments": n_sp, "microhomology": 0, "reach": reach,
+                    },
+                    {
+                        "recipient": right_rec, "flank": "R", "orientation": orient,
+                        "donor_chrom": tgt, "donor": d_right, "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "fragments": n_sp, "microhomology": 0, "reach": reach,
+                    },
+                ]
             standalone_loci.append({
                 "id": idx,
                 "sample": sample,
@@ -1085,18 +1490,7 @@ def call_insertions_from_bam(
                 "score": float(5 * n_sp),
                 "confidence": "high" if n_sp >= 2 else "medium",
                 "observed_tsd_bp": observed_tsd_bp,
-                "breakpoints": [
-                    {
-                        "recipient": left_rec, "flank": "L", "orientation": orient,
-                        "donor_chrom": tgt, "donor": d_left, "reads": n_sp, "split": n_sp, "clipped": 0,
-                        "fragments": n_sp, "microhomology": 0, "reach": reach,
-                    },
-                    {
-                        "recipient": right_rec, "flank": "R", "orientation": orient,
-                        "donor_chrom": tgt, "donor": d_right, "reads": n_sp, "split": n_sp, "clipped": 0,
-                        "fragments": n_sp, "microhomology": 0, "reach": reach,
-                    },
-                ],
+                "breakpoints": bps,
                 "detail": [],
                 "source": "longread",
                 "meth": entry["meth"],
@@ -1111,7 +1505,7 @@ def call_insertions_from_bam(
             continue
         val = {"lr_sample": sample, "meth": entry["meth"], "long_reads": entry["long_reads"]}
         if hit and hit.get("target"):
-            val["target"] = hit["target"]
+            val["target"] = _normalize_lr_target(hit["target"])
         if "hic" in entry:
             val["hic"] = entry["hic"]
         by_transfer[f"{entry['chr']}:{entry['pos']}"] = val
@@ -1139,16 +1533,22 @@ def call_insertions_from_bam(
         "germline_mei_hits": cls_summary["germline_mei_hits"],
         "neg_ctrl_k": cls_summary["neg_ctrl_k"],
     }
+    if donor_screen_enabled:
+        summary["donor_screen_candidates"] = n_cand_fa
+        summary["donor_screen_unmapped"] = donor_screen_unmapped
     if on_progress is not None:
         try:
             on_progress(100.0, "calling complete")
         except Exception:
             pass
-    return {"sample": sample, "calls": calls, "by_transfer": by_transfer, "regions": regions, "standalone_loci": standalone_loci, "summary": summary}
+    out = {"sample": sample, "calls": calls, "by_transfer": by_transfer, "regions": regions, "standalone_loci": standalone_loci, "summary": summary}
+    if donor_unmapped_qnames:
+        out["donor_unmapped_qnames"] = donor_unmapped_qnames
+    return out
 
 
-def slice_roi_bam(in_bam, out_bam, regions, pad=5000):
-    """Extracts only candidate ROI windows into a compact sorted/indexed BAM for `D:\\wallaby_archive`."""
+def slice_roi_bam(in_bam, out_bam, regions, pad=5000, extra_qnames=None):
+    """Extracts only candidate ROI windows (and optional unmapped donor read names) into a compact sorted/indexed BAM for `D:\\wallaby_archive`."""
     import pysam
 
     out_path = Path(out_bam)
@@ -1156,6 +1556,7 @@ def slice_roi_bam(in_bam, out_bam, regions, pad=5000):
     tmp_unsorted = out_path.with_suffix(".unsorted.tmp.bam")
     sorted_tmp = out_path.with_suffix(".sorted.tmp.bam")
     seen = set()
+    want_q = set(extra_qnames) if extra_qnames else set()
     try:
         with pysam.AlignmentFile(str(in_bam), "rb") as src:
             # Clamp & merge overlapping intervals per chromosome; skip invalid/empty windows
@@ -1186,6 +1587,16 @@ def slice_roi_bam(in_bam, out_bam, regions, pad=5000):
                                 continue
                             seen.add(rk)
                             dst.write(rec)
+                if want_q:
+                    try:
+                        for rec in src.fetch("*"):
+                            if rec.query_name in want_q:
+                                rk = (rec.query_name, rec.reference_start, rec.flag)
+                                if rk not in seen:
+                                    seen.add(rk)
+                                    dst.write(rec)
+                    except (ValueError, OSError):
+                        pass
         pysam.sort("-o", str(sorted_tmp), str(tmp_unsorted))
         sorted_tmp.replace(out_path)
         pysam.index(str(out_path))

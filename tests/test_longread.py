@@ -843,5 +843,107 @@ def test_classify_lr_inserts_rejects_low_complexity_and_short_qcov(tmp_path, mon
     assert calls[3]["classification"]["target"] == "VIRAL|REAL_GOOD"
 
 
+@pytest.mark.skipif(not (shutil.which("samtools") and shutil.which("minimap2")), reason="samtools/minimap2 not installed")
+def test_lr_softclip_circular_hbv_and_complex_sa_and_normalize(tmp_path, monkeypatch):
+    """P0 regression test: 1012S single-junction HBV soft-clip crossing circular origin,
+    non-collinear SA deletion/translocation/inversion gaps, host_delta in meth, and canonicalization."""
+    import random
+    pysam = pytest.importorskip("pysam")
+    from wallaby import longread
+
+    rng = random.Random(42)
+    host_chr1 = "".join(rng.choices("ACGT", k=12_000))
+    hbv_genome = "".join(rng.choices("ACGT", k=3_182))
+    donor_fa = tmp_path / "donors.fa"
+    donor_fa.write_text(f">NC_003977.2\n{hbv_genome}\n", encoding="utf-8")
+
+    # Circularly split HBV soft-clip (last 430 bp + first 480 bp = 910 bp HBV inside 1012S)
+    lead_rand = "".join(rng.choices("ACGT", k=40))
+    tail_rand = "".join(rng.choices("ACGT", k=62))
+    hbv_clip = lead_rand + hbv_genome[2752:3182] + hbv_genome[0:480] + tail_rand
+    assert len(hbv_clip) == 1012
+    sc_read_seq = host_chr1[1000:3500] + hbv_clip
+    unm_hbv_seq = "".join(rng.choices("ACGT", k=30)) + hbv_genome[1800:2400] + "".join(rng.choices("ACGT", k=30))
+
+    bam_p = tmp_path / "lr_sc.bam"
+    header = {
+        "HD": {"VN": "1.6", "SO": "coordinate"},
+        "SQ": [{"SN": "chr1", "LN": 20_000}, {"SN": "chr2", "LN": 20_000}],
+    }
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        r_sc = pysam.AlignedSegment(out.header)
+        r_sc.query_name = "hbv_1012s"
+        r_sc.reference_id = 0
+        r_sc.reference_start = 1000
+        r_sc.flag = 0
+        r_sc.mapping_quality = 60
+        r_sc.cigar = [(0, 2500), (4, 1012)]
+        r_sc.query_sequence = sc_read_seq
+        r_sc.query_qualities = pysam.qualitystring_to_array("?" * len(sc_read_seq))
+        out.write(r_sc)
+
+        r_del = pysam.AlignedSegment(out.header)
+        r_del.query_name = "sa_del"
+        r_del.reference_id = 0
+        r_del.reference_start = 4000
+        r_del.flag = 0
+        r_del.mapping_quality = 60
+        r_del.cigar = [(0, 600), (4, 1100)]
+        r_del.query_sequence = host_chr1[4000:4600] + hbv_genome[200:700] + host_chr1[5000:5600]
+        r_del.query_qualities = pysam.qualitystring_to_array("?" * 1700)
+        r_del.set_tag("SA", "chr1,5001,+,1100S600M,60,0;")
+        out.write(r_del)
+
+        r_unm = pysam.AlignedSegment(out.header)
+        r_unm.query_name = "hbv_unm"
+        r_unm.flag = 4
+        r_unm.query_sequence = unm_hbv_seq
+        r_unm.query_qualities = pysam.qualitystring_to_array("/" * len(unm_hbv_seq))  # Q14 ONT unmapped
+        out.write(r_unm)
+    pysam.index(str(bam_p))
+
+    fake_db = tmp_path / "wallaby_nt_v2"
+    fake_db.with_suffix(".dbtype").write_bytes(b"ok")
+    orig_which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: "/opt/env/bin/mmseqs" if name == "mmseqs" else orig_which(name))
+
+    def fake_mmseqs(cmd, **kw):
+        from pathlib import Path as _P
+        qfa = _P(cmd[2]).read_text(encoding="utf-8")
+        tsv = _P(cmd[4])
+        lines = []
+        for hdr in qfa.splitlines():
+            if hdr.startswith(">"):
+                qid = hdr[1:].strip()
+                lines.append(f"{qid}\tVIRAL|NC_003977.2\t97.5\t430\t1e-180\t680\t41\t470\t1012\t2752\t3181")
+                lines.append(f"{qid}\tVIRAL|NC_003977.2\t98.0\t480\t1e-190\t720\t471\t950\t1012\t1\t480")
+        tsv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(longread.subprocess, "run", fake_mmseqs)
+    res = longread.call_insertions_from_bam(
+        bam_p, sample="S_HBV", platform="ont", donor_fa=str(donor_fa), mmseqs_db=str(fake_db), threads=2
+    )
+    assert res["summary"]["donor_screen_unmapped"] == 1
+    assert "hbv_unm" in res.get("donor_unmapped_qnames", [])
+    modes = {c["mode"]: c for c in res["calls"]}
+    assert "soft_clip" in modes and modes["soft_clip"]["meth"]["junction_type"] == "single_junction"
+    assert "sa_complex" in modes and modes["sa_complex"]["meth"]["sv_type"] == "deletion"
+    assert modes["sa_complex"]["meth"]["host_delta"] == -400
+    assert len(res["standalone_loci"]) == 2
+    by_src = {loc["breakpoints"][0]["recipient"]: loc for loc in res["standalone_loci"]}
+    sc_loc = by_src[3500]
+    assert len(sc_loc["breakpoints"]) == 1 and sc_loc["breakpoints"][0]["flank"] == "L"
+    assert sc_loc["viruses"] == {"NC_003977.2": 1}  # canonicalized from VIRAL|NC_003977.2!
+
+    # ROI slicer retains unmapped donor read names via extra_qnames
+    roi = tmp_path / "roi" / "S_HBV.roi.bam"
+    longread.slice_roi_bam(bam_p, roi, res["regions"], pad=500, extra_qnames=res.get("donor_unmapped_qnames"))
+    with pysam.AlignmentFile(str(roi), "rb") as chk:
+        qnames = {r.query_name for r in chk.fetch(until_eof=True)}
+    assert {"hbv_1012s", "sa_del", "hbv_unm"} <= qnames
+
+
+
 
 

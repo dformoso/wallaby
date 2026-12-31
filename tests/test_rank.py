@@ -1460,4 +1460,50 @@ def test_l8_2_l8_3_l8_4_chimeric_vector_poly_by_sample_and_all_resolved_index_ho
     assert not by_s["s_other"].get("index_hop_veto") and by_s["s_other"]["tier"] < 5
 
 
+def test_lr_1mol_short_donor_within_chance_and_prefix_alias_labels():
+    from wallaby.rank import explain
+    from wallaby.results import _canonicalize_locus
+
+    contigs = [{"name": "NC_003977.2", "label": "Hepatitis B virus", "kind": "virus", "length": 3182, "genes": [], "info": {}}]
+    # 60 bp 1-mol HiFi call with no dmatch must NOT trigger short_donor_fp or SR within_chance
+    bp = {**point(5000, 1, donor=100, split=1, flank="L"), "donor_chrom": "NC_003977.2", "reach": [800, 60]}
+    bp_r = {**point(5001, 1, donor=159, split=1, flank="R"), "donor_chrom": "NC_003977.2", "reach": [800, 60]}
+    loc = locus("H1", 1, [bp, bp_r], chr="chr1", start=4950, stop=5051, fragments=1, unique=1, split=1, discordant=0,
+                viruses={"NC_003977.2": 1}, source="longread", donor=[100, 159],
+                meth={"n_span": 1, "platform": "hifi", "min_flank": 800, "min_mapq": 60, "local_depth": 20, "host_delta": 0})
+    tr = transfer([loc], chr="chr1", start=4950, stop=5051, virus="NC_003977.2", discordant=0, split=1, source="longread",
+                  breakpoint=bp, joins=[bp, bp_r], meth=loc["meth"])
+    noise = {"alone": {"H1": 5000}, "genome": 3e9, "reach": 200}
+    ranked = rank_transfers([tr], [loc], CALLING, 1, "panel", contigs=contigs, noise=noise)[0]
+    assert ranked["ev_grade"] == "P2" and ranked["disposition"] == "pass"
+    assert "within_chance" not in (ranked.get("disp_reasons") or [])
+    assert "short_donor_footprint" not in (ranked.get("disp_reasons") or [])
+
+    # Single-junction 1-read soft-clip must NOT be promoted to P2 Pass via single_mol_base
+    loc_sj = locus("H1", 2, [bp], chr="chr2", start=4950, stop=5050, fragments=1, unique=1, split=1, discordant=0,
+                   viruses={"NC_003977.2": 1}, source="longread", donor=[100, 1111],
+                   meth={"n_span": 1, "platform": "hifi", "min_flank": 800, "min_mapq": 60, "local_depth": 20, "junction_type": "single_junction"})
+    tr_sj = transfer([loc_sj], chr="chr2", start=4950, stop=5050, virus="NC_003977.2", discordant=0, split=1, source="longread",
+                     breakpoint=bp, joins=[bp], meth=loc_sj["meth"])
+    r_sj = rank_transfers([tr_sj], [loc_sj], CALLING, 1, "panel", contigs=contigs, noise=noise)[0]
+    assert r_sj["ev_grade"] != "P2" and r_sj["disposition"] != "pass"
+    assert "within_chance" not in (r_sj.get("disp_reasons") or [])
+
+    # Prefix-stripped label lookup in explain() and donor aliasing in _canonicalize_locus()
+    why = explain(
+        {**tr_sj, "virus": "VIRAL|NC_003977.2", "breakpoint": {**bp, "donor_chrom": "VIRAL|NC_003977.2"}, "both_flanks": False, "n_samples": 1, "resolved": True},
+        1, "donor", labels={"NC_003977.2": "Hepatitis B virus"},
+    )
+    assert any("Hepatitis B virus" in line for line in why)
+    canon_loc = _canonicalize_locus(
+        {"virus": "VIRAL|NC_001802.1", "viruses": {"VIRAL|NC_001802.1": 2}, "donor": [100, 200],
+         "breakpoints": [{"donor_chrom": "VIRAL|NC_001802.1", "donor": 100}]},
+        {"NC_001802.1": "K03455.1"}, {"NC_001802.1": 454},
+    )
+    assert canon_loc["virus"] == "K03455.1"
+    assert canon_loc["donor"] == [554, 654]
+    assert canon_loc["breakpoints"][0]["donor_chrom"] == "K03455.1" and canon_loc["breakpoints"][0]["donor"] == 554
+
+
+
 

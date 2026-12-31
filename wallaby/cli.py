@@ -630,6 +630,7 @@ def command_run(arguments):
         calling=Calling(min_reads=arguments.min_reads, gap=arguments.gap, min_fragments=arguments.min_fragments, alpha=arguments.alpha),
         archive_dir=Path(arguments.archive_dir) if arguments.archive_dir else None,
         archive_floor_gb=arguments.archive_floor_gb,
+        mei_truth_bed=Path(arguments.mei_truth_bed) if getattr(arguments, "mei_truth_bed", "") else None,
         keep=arguments.keep, reuse=arguments.reuse)
     try:
         return asyncio.run(execute(dataset, settings, arguments.serve))
@@ -968,9 +969,10 @@ def command_longread_scan(arguments):
             threads=arguments.threads,
             platform=arguments.platform,
             mei_truth_bed=getattr(arguments, "mei_truth_bed", "") or None,
+            donor_fa=getattr(arguments, "donor", "") or None,
         )
-        if arguments.roi_bam and out["regions"]:
-            longread.slice_roi_bam(bam_path, arguments.roi_bam, out["regions"], pad=5000)
+        if arguments.roi_bam and (out["regions"] or out.get("donor_unmapped_qnames")):
+            longread.slice_roi_bam(bam_path, arguments.roi_bam, out["regions"], pad=5000, extra_qnames=out.get("donor_unmapped_qnames"))
     finally:
         if tmp_dir is not None:
             tmp_dir.cleanup()
@@ -1060,6 +1062,7 @@ def main(argv=None):
                      help="folder to save Wallaby-lossless cleaned .wra.cram archives before deleting raw reads")
     run.add_argument("--archive-floor-gb", type=at_least(0, float), default=150.0,
                      help="skip archiving (without failing the sample) if free space on --archive-dir is below this many GB")
+    run.add_argument("--mei-truth-bed", default="", help="optional known germline MEI truth BED for long-read recall calibration")
     run.add_argument("--keep", action="store_true", help="keep downloaded reads after the scan")
     run.add_argument("--reuse", action=argparse.BooleanOptionalAction, default=True,
                      help="skip steps that an earlier run finished with the same settings (default)")
@@ -1149,6 +1152,7 @@ def main(argv=None):
     lr_cmd.add_argument("--cpg-islands", default="", help="optional CpG island BED file")
     lr_cmd.add_argument("--hic-json", default="", help="optional matched cis Hi-C JSON sidecar")
     lr_cmd.add_argument("--mmseqs-db", default="", help="optional wallaby_nt_v2 MMseqs2 DB for standalone classification")
+    lr_cmd.add_argument("--donor", default="", help="optional donor FASTA (e.g. screen_v5/donors.fa) to pre-screen soft-clips, complex SA gaps, and unmapped reads")
     lr_cmd.add_argument("--mei-truth-bed", default="", help="optional known germline MEI truth BED for recall calibration")
     lr_cmd.add_argument("--min-insert-bp", type=at_least(20), default=50)
     lr_cmd.add_argument("--min-flank-bp", type=at_least(50), default=200)

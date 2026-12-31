@@ -157,6 +157,7 @@ class Settings:
     gate: str = "auto"  # "on" starts every scan with the gate (wallaby.gate), "off" without it, "auto" with it where it can run
     archive_dir: Path | None = None  # optional folder to write Wallaby-lossless cleaned .wra.cram archives before deleting raw reads
     archive_floor_gb: float = archive.DEFAULT_FLOOR_GB  # skip archiving (without failing the sample) if free space falls below this floor
+    mei_truth_bed: Path | None = None  # optional known germline MEI truth BED for long-read recall calibration
     keep: bool = False  # keep the reads after the scan
     reuse: bool = True  # do not repeat a step whose result from an earlier run still fits
 
@@ -1092,7 +1093,7 @@ class Run:
             pass
         return True
 
-    async def process_longread(self, index, sample, recipient, scratch):
+    async def process_longread(self, index, sample, recipient, scratch, donor=None):
         """Runs a native PacBio HiFi or ONT sample through download, minimap2, 5mC/MMseqs2 calling, and ROI slicing."""
         from . import longread
 
@@ -1101,6 +1102,7 @@ class Run:
         cpg_path = repo_root / "data" / "annotation" / "hg38.cpgIslandExt.bed"
         mmseqs_base = repo_root / "data" / "mmseqs2_db" / "wallaby_nt_v2"
         mmseqs_path = str(mmseqs_base) if mmseqs_base.with_suffix(".dbtype").exists() else None
+        donor_fa_path = str(donor.prefix) if (donor is not None and getattr(donor, "prefix", None) and Path(donor.prefix).exists()) else None
         mei_truth_path = getattr(settings, "mei_truth_bed", None) or os.environ.get("WALLABY_MEI_TRUTH_BED") or None
         if not mei_truth_path:
             for cand in (
@@ -1110,6 +1112,7 @@ class Run:
                 if cand.exists():
                     mei_truth_path = str(cand)
                     break
+        mei_truth_path = str(mei_truth_path) if mei_truth_path else None
         cpg_tag = cpg_path.stat().st_size if cpg_path.exists() else 0
         mmseqs_tag = mmseqs_base.with_suffix(".dbtype").stat().st_size if mmseqs_path else 0
         mei_tag = Path(mei_truth_path).stat().st_size if (mei_truth_path and Path(mei_truth_path).exists()) else 0
@@ -1238,7 +1241,7 @@ class Run:
                                 on_progress=_on_lr_align,
                             )
                             phase = "call"
-                            self.stage(name, "evidence", note="single-molecule + 5mC + MMseqs2", pct=0.0)
+                            self.stage(name, "evidence", note="single-molecule + clip/SA + MMseqs2", pct=0.0)
                             cpg_map = longread.load_cpg_islands(str(cpg_path)) if cpg_path.exists() else None
                             out = await asyncio.to_thread(
                                 _run_guarded,
@@ -1246,12 +1249,17 @@ class Run:
                                 platform=sample.modality, cpg_islands=cpg_map,
                                 sample=name, mmseqs_db=mmseqs_path, threads=threads,
                                 mei_truth_bed=mei_truth_path,
+                                donor_fa=donor_fa_path,
                                 on_progress=_on_lr_call,
                             )
-                            if settings.archive_dir and out.get("regions"):
+                            if settings.archive_dir and (out.get("regions") or out.get("donor_unmapped_qnames")):
                                 roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
                                 try:
-                                    await asyncio.to_thread(_run_guarded, longread.slice_roi_bam, tmp_bam, roi_out, out["regions"], pad=5000)
+                                    await asyncio.to_thread(
+                                        _run_guarded, longread.slice_roi_bam, tmp_bam, roi_out,
+                                        out.get("regions") or [], pad=5000,
+                                        extra_qnames=out.get("donor_unmapped_qnames"),
+                                    )
                                 except Exception as roi_err:
                                     print(f"  {name}: warning: ROI BAM archive failed ({failure_text(roi_err)[:200]}); keeping longread results",
                                           file=sys.stderr, flush=True)
@@ -1363,7 +1371,7 @@ class Run:
         if missing:
             raise StageError(f"missing read files: {', '.join(missing)}")
         if getattr(sample, "modality", "bulk") in ("hifi", "ont"):
-            return await self.process_longread(index, sample, recipient, scratch)
+            return await self.process_longread(index, sample, recipient, scratch, donor=donor)
         keys = self.keys(sample, donor, recipient)
         earlier = finished(scratch / "result", keys["evidence"]) if settings.reuse else None
         if earlier:  # the whole sample was done by an earlier run with these very settings

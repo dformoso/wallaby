@@ -326,16 +326,28 @@ def test_bug3_calibration_mei_scope_and_neg_ctrl_raw_alarm():
     assert ag_alarm["calibration"]["neg_ctrl_floor_ok"] is False
     assert ag_alarm["kpis"]["bound_method"] == "zech_helene_bg"
 
-    # Once HiFi samples exist without MEI recall, germline_mei_required flips True and blocks cal.passed
+    # Once HiFi samples exist without a configured truth BED, mei_scope is longread_no_truth (non-blocking)
     lr_samples = [
         *sr_samples,
         {"name": "H1", "stage": "done", "study": "S2", "modality": "hifi", "donor_age_years": 70.0, "sample_group": "primary_blood",
-         "longread_summary": {"n_eff_lr": 6.6, "germline_mei_recall": None, "neg_ctrl_k": 0}},
+         "longread_summary": {"n_eff_lr": 6.6, "germline_mei_recall": None, "germline_mei_hits": 1200, "neg_ctrl_k": 0}},
     ]
     ag_lr = compute_ageing(_base_doc(lr_samples, transfers_clean, contigs=contigs))
-    assert ag_lr["calibration"]["germline_mei_required"] is True
-    assert ag_lr["calibration"]["mei_scope"] == "longread"
-    assert ag_lr["calibration"]["passed"] is False
+    assert ag_lr["calibration"]["germline_mei_required"] is False
+    assert ag_lr["calibration"]["mei_scope"] == "longread_no_truth"
+    assert ag_lr["calibration"]["germline_mei_hits_total"] == 1200
+    assert ag_lr["calibration"]["passed"] is True
+
+    # When a truth BED IS configured and recall < 85%, calibration blocks as expected
+    lr_samples_fail = [
+        *sr_samples,
+        {"name": "H1", "stage": "done", "study": "S2", "modality": "hifi", "donor_age_years": 70.0, "sample_group": "primary_blood",
+         "longread_summary": {"n_eff_lr": 6.6, "germline_mei_recall": 0.72, "neg_ctrl_k": 0}},
+    ]
+    ag_lr_fail = compute_ageing(_base_doc(lr_samples_fail, transfers_clean, contigs=contigs))
+    assert ag_lr_fail["calibration"]["germline_mei_required"] is True
+    assert ag_lr_fail["calibration"]["mei_scope"] == "longread"
+    assert ag_lr_fail["calibration"]["passed"] is False
 
 
 def test_bug4_real_gencode_v50_and_loeuf_locus_selection():

@@ -10,7 +10,7 @@ function qcReport() {
   if (qcMemo?.samples === SAMPLES) return qcMemo.report;
   const report = {};
   for (const [key, options] of Object.entries(QC_KEYS)) {
-    const values = SAMPLES.map(sample => sample[key]), odd = outliers(values, options);
+    const values = SAMPLES.map(sample => (key === "viral_fraction" && isUnscreenedLr(sample) ? null : sample[key])), odd = outliers(values, options);
     report[key] = { median: median(values.filter(finite)), odd: new Set([...odd].map(at => SAMPLES[at].name)) };
   }
   qcMemo = { samples: SAMPLES, report };
@@ -19,7 +19,7 @@ function qcReport() {
 const isOdd = (sample, key) => qcReport()[key].odd.has(sample.name);
 
 const QC_COLUMNS = () => [
-  { key: "sequenced", label: "Total pairs", tip: "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
+  { key: "sequenced", label: HAS_MODALITIES ? "Total reads / pairs" : "Total pairs", tip: HAS_MODALITIES ? "Q20 long reads or sequenced short-read pairs" : "Total sequenced read pairs", format: number }, { key: "q30", label: "Q30", term: "q30", tip: GLOSSARY.q30, format: percent }, { key: "duplication", label: "Dup", term: "duplication", tip: GLOSSARY.duplication, format: percent },
   { key: "gc", label: "GC", tip: "GC base fraction (~41% in human DNA)", format: percent }, { key: "insert_peak", label: "Insert", term: "insert", tip: GLOSSARY.insert, format: value => (value == null ? "–" : `${number(value)} bp`) },
   { key: "viral_fraction", label: rpmLabel(), term: "viral", tip: SCREEN?.cells ? ["Donor DNA in sample (≥30 bp reads / M sequenced pairs)", "Outlier check uses all-pair donor fraction (incl. 20–29 bp)."] : GLOSSARY.viral, format: fractionText, cell: value => (value == null ? "–" : perMillion(value * 1e6)) }, { key: "alone", label: "Stray hits", term: "alone", tip: GLOSSARY.alone, format: number },
 ];
@@ -29,8 +29,8 @@ function qcSummaryFacts(known, odd) {
   const fragMed = rep.insert_peak.median;
   const dxs = known.map(s => SAMPLE_DEPTH.get(s.name) ?? sampleDepthX(s)), medDepth = median(dxs.map(d => d?.x).filter(finite));
   return facts([
-    { label: "Total sequenced", value: `${compact(sum(known, "sequenced"))} pairs`, note: plural(known.length, "sample") },
-    { label: "Median pairs / sample", value: compact(rep.sequenced.median) },
+    { label: "Total sequenced", value: `${compact(sum(known, "sequenced"))} ${HAS_MODALITIES ? "reads / pairs" : "pairs"}`, note: plural(known.length, "sample") },
+    { label: HAS_MODALITIES ? "Median / sample" : "Median pairs / sample", value: compact(rep.sequenced.median) },
     finite(medDepth) && medDepth > 0 ? { label: "Median depth", value: formatDepthX({ x: medDepth, exact: dxs.every(d => d?.exact) }) } : null,
     { label: "Median Q30", value: percent(rep.q30.median) },
     { label: "Median duplication", value: percent(rep.duplication.median) },
@@ -71,10 +71,11 @@ function viewQualityOf(route) {
     { label: "Adapters trimmed", value: sample.adapter_trimmed != null ? plural(sample.adapter_trimmed, u) : null }, { label: "Downloaded", value: sample.input_gb ? size(sample.input_gb) : null, note: sample.accession }]),
     sample.quality?.length ? qualityCurves(sample) : null));
 
-  const donorsCount = SAMPLE_READS.get(name)?.size ?? 0, sr = SCREEN?.cells ? sampleStrongRpm(sample) : null;
-  const allD = { ...fact("viral_fraction", plural(sample.donor_pairs ?? 0, u)), label: `All donor ${u}s` };
-  if (allD.odd) allD.note = `all-${u} outlier (${allD.note.slice(allD.note.indexOf("median"))})`;
-  root.append(block("Donor reads", { id: "to-donor" }, facts([sr ? { label: "Strong donor RPM", term: "rpm", value: sr.reads ? perMillion(sr.rpm, sr.reads) : "0", note: `${plural(sr.reads, "read")} ≥30 bp / M` } : null, allD, MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)}` } : null])), ...depthCharts(sample));
+  const donorsCount = SAMPLE_READS.get(name)?.size ?? 0, sr = SCREEN?.cells ? sampleStrongRpm(sample) : null, unscrLr = isUnscreenedLr(sample);
+  const allD = unscrLr ? { label: `All donor ${u}s`, value: "n/a (LR direct)", note: "direct hg38 alignment" } : { ...fact("viral_fraction", plural(sample.donor_pairs ?? 0, u)), label: `All donor ${u}s` };
+  if (!unscrLr && allD.odd) allD.note = `all-${u} outlier (${allD.note.slice(allD.note.indexOf("median"))})`;
+  root.append(block("Donor reads", { id: "to-donor" }, facts([sr ? { label: "Strong donor RPM", term: "rpm", value: unscrLr ? "n/a (LR direct)" : sr.reads ? perMillion(sr.rpm, sr.reads) : "0", note: unscrLr ? "not k-mer screened" : `${plural(sr.reads, "read")} ≥30 bp / M` } : null, allD, MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)}` } : null])), ...depthCharts(sample));
+  const lrBlk = lrFactsBlock(sample); if (lrBlk) root.append(lrBlk);
 
   const mC = count({ sample: name }), aC = count({ sample: name, tier: "all" });
   root.append(block("Host alignment", { id: "to-human" }, facts([

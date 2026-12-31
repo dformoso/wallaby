@@ -69,7 +69,7 @@ const aUb = (k, p, b) => k?.[p === "50" ? `${b}_lethal_50` : `${b}_lethal_adj`] 
 function ageNorm(ag, mod = "all") {
   const sl = (mod !== "all" && ag.slices?.[`mod:${mod}`]) || ag.slices?.all || ag, rv = sl.verdict ?? ag.verdict ?? {}, rk = sl.kpis ?? ag.kpis ?? {}, rc = ag.calibration ?? {}, st = rv.status || "gathering_power";
   const qa = rv.qa_status ?? (st === "supported" ? "rising" : st.startsWith("ruled_out") ? "flat_bounded" : "gathering_power"), qb = rv.qb_status ?? (st === "supported" ? "plausible_test_selection" : st), neg = rc.neg_ctrl_raw_k ?? rk.neg_ctrl_raw_k ?? rk.neg_ctrl_k ?? 0;
-  const vo = Boolean(rc.viral_pos_ctrl_ok), pass = mod === "clonal" ? vo : mod === "hifi" || mod === "ont" ? vo && Boolean(rc.germline_mei_pass) : Boolean(rc.passed);
+  const vo = Boolean(rc.viral_pos_ctrl_ok), mrq = rc.germline_mei_required ?? rc.mei_scope !== "longread_no_truth", pass = mod === "clonal" ? vo : mod === "hifi" || mod === "ont" ? vo && (!mrq || Boolean(rc.germline_mei_pass)) : Boolean(rc.passed);
   const verdict = { ...rv, status: st, qa_status: qa, qb_status: qb, qa_headline: rv.qa_headline ?? rv.headline ?? QA_B[qa]?.[0], qb_headline: rv.qb_headline ?? rv.summary ?? QB_B[qb]?.[0], causal_boundary: rv.causal_boundary ?? LYSIS_C };
   const cal = { ...rc, passed: pass, mei_scope: rc.mei_scope ?? (rc.germline_mei_recall != null ? "longread" : "longread_pending"), neg_ctrl_raw_k: neg };
   const kpis = { ...rk, n_eff_70_hifi: rk.n_eff_70_hifi ?? rk.n_eff_70_direct_lr ?? 0, n_eff_60plus: rk.n_eff_60plus ?? null, score_p: rk.score_p ?? rk.slope_p ?? null, neg_ctrl_raw_k: neg };
@@ -97,10 +97,10 @@ function ageRoadmap(v, cal, k, fn) {
 }
 
 function ageSec1(ag, cal, k, fn) {
-  const neg = cal.neg_ctrl_raw_k ?? 0, vo = cal.viral_pos_ctrl_ok, lrP = cal.mei_scope === "longread_pending", mr = cal.germline_mei_recall, hm = mr != null, mp = cal.germline_mei_pass, scP = "Scoped to long reads (pending)";
+  const neg = cal.neg_ctrl_raw_k ?? 0, vo = cal.viral_pos_ctrl_ok, lrP = cal.mei_scope === "longread_pending", lrNT = cal.mei_scope === "longread_no_truth", mr = cal.germline_mei_recall, hm = mr != null, mp = cal.germline_mei_pass, scP = "Scoped to long reads (pending)";
   const vt = aVT(), cards = [
     aCard("Positive viral controls", vo ? "Passed ✓" : "Pending", vo ? "ok" : "warn", tally({ tier: "1,2", kind: "virus" }, n => `${aN(n)} ${vt} viral`, { none: `0 ${vt} viral` }), "Viral baselines (HIV-1, HPV18, KSHV, HAdV-5, HBV)."),
-    aCard("Inherited human TE recall", hm ? (mp ? "Passed ✓" : "Below 85%") : lrP ? scP : "Pending", hm ? (mp ? "ok" : "bad") : lrP ? "info" : "warn", hm ? `${aF(mr * 100, 1)}% (≥85%)` : lrP ? scP : "Pending (≥85%)", lrP ? "Activates with HiFi/ONT; Wave 0 unaffected." : "Mobile-element recall."),
+    aCard("Inherited human TE recall", hm ? (mp ? "Passed ✓" : "Below 85%") : lrNT ? "Active (no truth BED)" : lrP ? scP : "Pending", hm ? (mp ? "ok" : "bad") : lrNT || lrP ? "info" : "warn", hm ? `${aF(mr * 100, 1)}% (≥85%)` : lrNT ? `${aN(cal.germline_mei_hits_total ?? 0)} MEIs found` : lrP ? scP : "Pending (≥85%)", lrNT ? "Germline MEI calling active; configure mei_truth_bed for % recall." : lrP ? "Activates with HiFi/ONT; Wave 0 unaffected." : "Mobile-element recall."),
     aCard("Negative-control false-positive check", neg === 0 ? "Clean (0)" : `${aN(neg)} alarm${neg === 1 ? "" : "s"}`, neg === 0 ? "ok" : "bad", neg === 0 ? `0 ${V4_SCHEMA ? "unflagged" : "raw"} ${vt} alarms` : `${aN(neg)} ${V4_SCHEMA ? "unflagged" : "raw"} alarms (bg-adj.)`, "Label-blind archaea & decoys; 0 = clean."),
   ];
   const scH = listHref({ tier: "1,2", kind: BIO_K, group: "cohort" }), fd = [

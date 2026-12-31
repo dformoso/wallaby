@@ -451,6 +451,7 @@ function appendLongReads(G, r, W, full, lo, fr) {
     const iw = Math.max(4, ib / mI * dW), dx0 = mid - iw / 2, dx1 = mid + iw / 2, g = s("g"), hits = [];
     for (const [a, z] of [[lx1, dx0], [dx1, rx0]]) if (z > a + 0.5) g.append(s("line.mates", { x1: a, x2: z, y1: y, y2: y }));
     for (const [sg, x0, x1, gn, sp, bp] of [["left", lx0, lx1, "human", hL, lb], ["donor", dx0, dx1, "donor", dS, ib], ["right", rx0, rx1, "human", hR, rb]]) {
+      if (bp <= 0 && sg !== "donor") continue;
       readBar(g, { x0, x1, y, bar: 12, genome: gn, fill: fl(sp[2] !== "-"), label: bp ? fb(bp) : "" });
       hits.push({ k: "s", sg, x0, x1: Math.max(x0 + 3, x1), h: 12, bp, sp });
     }

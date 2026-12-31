@@ -482,3 +482,30 @@ def test_parse_mmseqs_tsv_min_qcov_and_human_veto(tmp_path):
     assert hits_strict["good"]["target"] == "VIRAL|REAL"
 
 
+def test_parse_mmseqs_tsv_circular_merge_and_disjoint_human_veto(tmp_path):
+    from wallaby.denovo import parse_mmseqs_tsv
+
+    tsv = tmp_path / "circ_chim.tsv"
+    tsv.write_text(
+        "\n".join([
+            # Circularly split HBV (two ~43% HSPs across origin -> merged ~86% qcov & summed bits!)
+            "hbv_circ\tVIRAL|NC_003977.2\t97.1\t431\t1e-180\t680\t55\t485\t1012\t2782\t3179",
+            "hbv_circ\tVIRAL|NC_003977.2\t98.1\t437\t1e-190\t710\t518\t954\t1012\t30\t473",
+            # Chimeric AluY (1..280) + HBV (281..480): disjoint HUMAN_SELF| must NOT veto HBV!
+            "chim_disjoint\tHUMAN_SELF|AluY\t100.0\t280\t1e-141\t503\t1\t280\t480\t1\t280",
+            "chim_disjoint\tVIRAL|NC_003977.2\t100.0\t200\t1e-100\t358\t281\t480\t480\t100\t299",
+            # Overlapping HUMAN_SELF| MUST still veto foreign hit!
+            "chim_overlap\tHUMAN_SELF|AluY\t96.0\t180\t1e-80\t300\t100\t279\t480\t1\t180",
+            "chim_overlap\tDFAM_EUK|FP_TE\t94.0\t200\t1e-70\t310\t90\t289\t480\t1\t200",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    hits = parse_mmseqs_tsv(tsv, min_qcov=0.50)
+    assert hits["hbv_circ"]["target"] == "VIRAL|NC_003977.2"
+    assert hits["hbv_circ"]["merged_qspan"] == 868
+    assert hits["hbv_circ"]["bits"] == 1390.0
+    assert hits["chim_disjoint"]["target"] == "VIRAL|NC_003977.2"
+    assert "chim_overlap" not in hits
+
+
+

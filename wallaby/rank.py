@@ -997,8 +997,10 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         else:
             L_s = sample_read_len((sample_meta or {}).get(row["sample"]))
             s_dspan_lim, s_dm_lim = min(80, L_s // 2), min(60, int(0.45 * L_s))
+        sample_is_lr = bool(sample_loci) and all(locus.get("source") == "longread" for locus in sample_loci)
         sample_short_donor_fp = bool(
-            not sample_bf2 and s_clen >= 500 and s_dspan > 0 and s_dspan < s_dspan_lim
+            not sample_bf2 and not (sample_is_lr and s_dspan >= 50)
+            and s_clen >= 500 and s_dspan > 0 and s_dspan < s_dspan_lim
             and ((s_has_dm and s_max_dm < s_dm_lim) or (not s_has_dm and s_dspan > 1))
         )
         s_weak_exempt = bool(sample_bf2 or sample_canon or sample_lr_rep)
@@ -1009,7 +1011,7 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
             or sample_gen_masked or sample_short_donor_fp or sample_donor_weak_only or sample_hopped
         )
         sample_sig = True
-        if noise:
+        if noise and not (sample_lr_rep or sample_lr_1mol or sample_is_lr):
             raw_sample_e = log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0))], noise["genome"], noise["reach"])
             row["log10_e"] = round(raw_sample_e, 1)
             sample_sig = raw_sample_e < math.log10(calling.alpha)
@@ -1038,8 +1040,18 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
     """
     point, why = transfer["breakpoint"], []
     named = labels or {}
-    joined = named.get((point or {}).get("donor_chrom") or transfer.get("virus"), donor)
-    checked_donor = named.get(transfer.get("virus"), donor)
+    def _label(key):
+        if not key:
+            return donor
+        if key in named:
+            return named[key]
+        for pfx in _ADDON_PREFIXES:
+            if key.startswith(pfx) and key[len(pfx):] in named:
+                return named[key[len(pfx):]]
+        return donor
+
+    joined = _label((point or {}).get("donor_chrom") or transfer.get("virus"))
+    checked_donor = _label(transfer.get("virus"))
     if point:
         place = f"{transfer['chr']}:{point['recipient']:,}"
         if transfer["resolved"]:
@@ -1614,7 +1626,10 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         )
         lr_tsd_ok = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, min_split=1) or nhej_lr_clean
         lr_bact_5mc_ok = True if ck_norm != "bacterial_mge" or not meth.get("modbase_available") else (meth.get("ok") is not False)
-        single_mol_base = bool(n_lr_span == 1 and lr_plat_ok and lr_flank_ok and lr_is_low_vaf and lr_tsd_ok and lr_bact_5mc_ok)
+        single_mol_base = bool(
+            n_lr_span == 1 and lr_plat_ok and lr_flank_ok and lr_is_low_vaf
+            and lr_tsd_ok and lr_bact_5mc_ok and meth.get("junction_type") != "single_junction"
+        )
         # Generalized masked-patch sandwich & molecule-deduped clipped_mates_any
         masked = is_masked_patch(transfer["joins"], transfer["start"], transfer["stop"], transfer["discordant"])
         gen_masked = has_gen_masked_patch(transfer["joins"], transfer["start"], transfer["stop"], ep,
@@ -1690,8 +1705,10 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         else:
             L_samp = max((sample_read_len((sample_meta or {}).get(sn)) for sn in transfer["samples"]), default=150)
             dspan_lim, dm_lim = min(80, L_samp // 2), min(60, int(0.45 * L_samp))
+        is_lr = (transfer.get("source") == "longread") or (bool(members) and all(m.get("source") == "longread" for m in members))
         short_donor_fp = bool(
-            not both_flanks_2 and win_len >= 500 and dspan > 0 and dspan < dspan_lim
+            not both_flanks_2 and not (is_lr and dspan >= 50)
+            and win_len >= 500 and dspan > 0 and dspan < dspan_lim
             and ((has_dm and max_dm < dm_lim) or (not has_dm and dspan > 1))
         )
         # Sample-local donor_weak_only & unified smooth binomial donor_absent
@@ -1745,7 +1762,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         # Significance (two un-gamed exact stats: unrounded per-sample log10_e + cohort-level log10_e_cohort)
         transfer["significant"] = True
         coh_sig = True
-        if noise and not (has_lr_span or single_mol_verified):
+        if noise and not (has_lr_span or single_mol_verified or is_lr):
             raw_log10_e = log10_joint(
                 [(row["fragments"], noise["alone"].get(row["sample"], 0)) for row in transfer["by_sample"]],
                 noise["genome"], noise["reach"],

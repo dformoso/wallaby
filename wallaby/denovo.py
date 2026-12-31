@@ -577,6 +577,21 @@ def write_contigs_fasta(sites, fasta_path):
     return path
 
 
+def _merge_intervals(intervals):
+    """Merges 1-indexed inclusive `(lo, hi)` intervals."""
+    if not intervals:
+        return []
+    ordered = sorted((min(a, b), max(a, b)) for a, b in intervals)
+    merged = [list(ordered[0])]
+    for lo, hi in ordered[1:]:
+        if lo <= merged[-1][1] + 1:
+            if hi > merged[-1][1]:
+                merged[-1][1] = hi
+        else:
+            merged.append([lo, hi])
+    return [(lo, hi) for lo, hi in merged]
+
+
 def parse_mmseqs_tsv(
     tsv_path,
     min_pident=85.0,
@@ -588,11 +603,14 @@ def parse_mmseqs_tsv(
 ):
     """Parses 6- or 11-column MMseqs2/BLAST TSV (`query target pident alnlen evalue bits [qstart qend qlen tstart tend]`).
 
-    Applies bitscore/E-value/length floors (plus optional `min_qcov` on non-`HUMAN_SELF|` hits when `qlen` is present)
-    and vetoes foreign hits when any `HUMAN_SELF|` hit for the same query scores within `human_margin` bits.
+    Merges non-overlapping query HSPs per `(query, target)` so circularly split viral inserts combine
+    coverage and bitscore, applies bitscore/E-value/length/qcov floors (with a strict chimeric exemption
+    for >=150 bp, >=150 bits, <=1e-20 foreign spans), and vetoes foreign hits only when a `HUMAN_SELF|`
+    hit scoring within `human_margin` bits overlaps >=50% of the shorter span (or has no coords).
     """
     hits = {}
-    best_human = {}
+    human_raw = {}
+    grouped = {}
     path = Path(tsv_path)
     if not path.exists():
         return hits
@@ -612,10 +630,22 @@ def parse_mmseqs_tsv(
                 bits = float(cols[5])
             except ValueError:
                 continue
+            qstart = qend = qlen = tstart = tend = None
+            if len(cols) >= 11:
+                try:
+                    qstart = int(float(cols[6]))
+                    qend = int(float(cols[7]))
+                    qlen = int(float(cols[8]))
+                    tstart = int(float(cols[9]))
+                    tend = int(float(cols[10]))
+                except ValueError:
+                    qstart = qend = qlen = tstart = tend = None
             is_human = target.startswith("HUMAN_SELF|")
             if is_human:
-                if bits > best_human.get(qid, -1.0):
-                    best_human[qid] = bits
+                if qstart is not None and qend is not None and qstart > 0 and qend > 0:
+                    human_raw.setdefault(qid, []).append((min(qstart, qend), max(qstart, qend), bits))
+                else:
+                    human_raw.setdefault(qid, []).append((None, None, bits))
             if pident < min_pident or alnlen < min_alnlen or bits < min_bits or evalue > max_evalue:
                 continue
             entry = {
@@ -625,26 +655,93 @@ def parse_mmseqs_tsv(
                 "evalue": evalue,
                 "bits": bits,
             }
-            if len(cols) >= 11:
-                try:
-                    entry["qstart"] = int(float(cols[6]))
-                    entry["qend"] = int(float(cols[7]))
-                    entry["qlen"] = int(float(cols[8]))
-                    entry["tstart"] = int(float(cols[9]))
-                    entry["tend"] = int(float(cols[10]))
-                except ValueError:
-                    pass
-            if min_qcov > 0.0 and not is_human and (entry.get("qlen") or 0) > 0:
-                if (alnlen / entry["qlen"]) < min_qcov:
+            if qstart is not None and qend is not None:
+                entry["qstart"] = qstart
+                entry["qend"] = qend
+                entry["qlen"] = qlen
+                entry["tstart"] = tstart
+                entry["tend"] = tend
+            grouped.setdefault(qid, {}).setdefault(target, []).append(entry)
+
+    def _merge_target_hsps(hsps):
+        coord_hsps = [h for h in hsps if (h.get("qstart") or 0) > 0 and (h.get("qend") or 0) > 0]
+        if not coord_hsps:
+            return max(hsps, key=lambda h: h["bits"])
+        best_hsp = max(coord_hsps, key=lambda h: h["bits"])
+        intervals = _merge_intervals([(h["qstart"], h["qend"]) for h in coord_hsps])
+        merged_qspan = sum(hi - lo + 1 for lo, hi in intervals)
+        # Greedily sum bits only for HSPs mostly non-overlapping with higher-scoring ones
+        chosen = []
+        merged_bits = 0.0
+        for h in sorted(coord_hsps, key=lambda x: x["bits"], reverse=True):
+            lo, hi = min(h["qstart"], h["qend"]), max(h["qstart"], h["qend"])
+            hlen = max(1, hi - lo + 1)
+            ov = sum(max(0, min(hi, chi) - max(lo, clo) + 1) for clo, chi in chosen)
+            if ov <= 0.25 * hlen:
+                chosen.append((lo, hi))
+                merged_bits += h["bits"]
+        return {
+            "target": best_hsp["target"],
+            "pident": best_hsp["pident"],
+            "alnlen": max(best_hsp["alnlen"], merged_qspan),
+            "evalue": best_hsp["evalue"],
+            "bits": merged_bits,
+            "qstart": best_hsp["qstart"],
+            "qend": best_hsp["qend"],
+            "qlen": best_hsp.get("qlen") or 0,
+            "tstart": best_hsp.get("tstart"),
+            "tend": best_hsp.get("tend"),
+            "merged_qspan": merged_qspan,
+            "q_intervals": intervals,
+        }
+
+    def _vetoed_by_human(cand, h_hits):
+        if not h_hits:
+            return False
+        f_ints = cand.get("q_intervals")
+        f_span = cand.get("merged_qspan") or 0
+        thresh = cand["bits"] - human_margin
+        for h_lo, h_hi, h_bits in h_hits:
+            if h_bits < thresh:
+                continue
+            if h_lo is None or not f_ints or f_span <= 0:
+                return True
+            ov = sum(max(0, min(h_hi, hi) - max(h_lo, lo) + 1) for lo, hi in f_ints)
+            if ov >= 0.50 * min(f_span, max(1, h_hi - h_lo + 1)):
+                return True
+        return False
+
+    for qid, by_target in grouped.items():
+        foreign_cands = []
+        best_human_entry = None
+        for target, hsps in by_target.items():
+            cand = _merge_target_hsps(hsps)
+            if target.startswith("HUMAN_SELF|"):
+                if best_human_entry is None or cand["bits"] > best_human_entry["bits"]:
+                    best_human_entry = cand
+                continue
+            qlen = cand.get("qlen") or 0
+            eff_qspan = cand.get("merged_qspan", cand["alnlen"])
+            if min_qcov > 0.0 and qlen > 0:
+                qcov_ok = (eff_qspan / qlen) >= min_qcov
+                chimeric_ok = (
+                    eff_qspan >= 150
+                    and cand["bits"] >= 150.0
+                    and cand["evalue"] <= 1e-20
+                    and cand["pident"] >= min_pident
+                )
+                if not (qcov_ok or chimeric_ok):
                     continue
-            prev = hits.get(qid)
-            if prev is None or bits > prev["bits"]:
-                hits[qid] = entry
-    for qid in list(hits):
-        hit = hits[qid]
-        if not hit["target"].startswith("HUMAN_SELF|"):
-            if best_human.get(qid, 0.0) >= hit["bits"] - human_margin:
-                del hits[qid]
+            foreign_cands.append(cand)
+        foreign_cands.sort(key=lambda c: c["bits"], reverse=True)
+        h_hits = human_raw.get(qid)
+        winner = next((c for c in foreign_cands if not _vetoed_by_human(c, h_hits)), None)
+        if winner is not None:
+            hits[qid] = winner
+        elif best_human_entry is not None and (
+            not foreign_cands or best_human_entry["bits"] >= foreign_cands[0]["bits"]
+        ):
+            hits[qid] = best_human_entry
     return hits
 
 

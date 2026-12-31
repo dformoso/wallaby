@@ -1546,15 +1546,16 @@ def compute_ageing(doc, target_n_eff_70=600.0):
     lr_done = [s for s in samples if s.get("longread_summary")]
     lr_fp_rates = [float(s["longread_summary"].get("neg_ctrl_k", 0) or 0) for s in lr_done]
     single_mol_fp = round(sum(lr_fp_rates) / len(lr_fp_rates), 5) if lr_fp_rates else None
+    mei_hits_total = sum(int((s.get("longread_summary") or {}).get("germline_mei_hits") or 0) for s in lr_done)
 
     kpis, n_eff_map, foreign_tr_by_s, neg_by_s, human_te_by_s = _compute_slice_kpis(
         samples, transfers, by_contig, all_sample_by_name, target_n_eff_70=target_n_eff_70
     )
 
-    # Scope MEI recall gate to long-read once LR single-cell power or explicit MEI recall is present
+    # Require >=85% MEI recall only when a truth BED actually produced recall measurements
     has_lr_power = kpis["n_eff_70_direct_lr"] > 0.0
-    mei_required = bool(has_lr_power or recalls)
-    mei_scope = "longread" if mei_required else "longread_pending"
+    mei_required = bool(recalls)
+    mei_scope = "longread" if recalls else ("longread_no_truth" if has_lr_power else "longread_pending")
 
     paired_strata, upper_bound_only, pooled_f, pooled_h, mh_rr, mh_p = _build_strata_and_trends(
         samples, n_eff_map, foreign_tr_by_s, neg_by_s, human_te_by_s
@@ -1579,6 +1580,7 @@ def compute_ageing(doc, target_n_eff_70=600.0):
         "germline_mei_recall": mei_recall,
         "germline_mei_pass": mei_pass,
         "germline_mei_required": mei_required,
+        "germline_mei_hits_total": mei_hits_total,
         "mei_scope": mei_scope,
         "viral_pos_ctrl_ok": viral_ok,
         "neg_ctrl_raw_k": kpis["neg_ctrl_raw_k"],
