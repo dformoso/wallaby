@@ -697,10 +697,17 @@ def _screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="ont", thre
         return set(), {}
     is_hifi = str(platform or "").strip().lower() == "hifi"
     min_id = 0.78 if is_hifi else 0.70
+    mmi_suffix = ".hifi.mmi" if is_hifi else ".ont.mmi"
+    target_p = donor_p
+    donor_mtime = donor_p.stat().st_mtime
+    for cand_mmi in (donor_p.with_suffix(mmi_suffix), Path(f"{donor_p}{mmi_suffix}")):
+        if cand_mmi.exists() and cand_mmi.stat().st_size > 0 and cand_mmi.stat().st_mtime >= donor_mtime:
+            target_p = cand_mmi
+            break
     cmd = (
-        [mm2_bin, "-x", "map-hifi", "-c", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
+        [mm2_bin, "-x", "map-hifi", "-c", "--secondary=no", "-t", str(max(1, threads)), str(target_p), str(cand_p)]
         if is_hifi
-        else [mm2_bin, "-x", "map-ont", "-k", "13", "-w", "5", "-c", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
+        else [mm2_bin, "-x", "map-ont", "-k", "13", "-w", "5", "-c", "--secondary=no", "-t", str(max(1, threads)), str(target_p), str(cand_p)]
     )
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     grouped = defaultdict(list)
@@ -1537,6 +1544,7 @@ def call_insertions_from_bam(
         "neg_ctrl_k": cls_summary["neg_ctrl_k"],
     }
     if donor_screen_enabled:
+        summary["donor_prescreen"] = Path(donor_fa).name
         summary["donor_screen_candidates"] = n_cand_fa
         summary["donor_screen_unmapped"] = donor_screen_unmapped
     if on_progress is not None:

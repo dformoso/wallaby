@@ -1102,7 +1102,11 @@ class Run:
         cpg_path = repo_root / "data" / "annotation" / "hg38.cpgIslandExt.bed"
         mmseqs_base = repo_root / "data" / "mmseqs2_db" / "wallaby_nt_v2"
         mmseqs_path = str(mmseqs_base) if mmseqs_base.with_suffix(".dbtype").exists() else None
-        donor_fa_path = str(donor.prefix) if (donor is not None and getattr(donor, "prefix", None) and Path(donor.prefix).exists()) else None
+        prescreen_fa = repo_root / "data" / "mmseqs2_db" / "lr_prescreen_v2.fa"
+        if prescreen_fa.exists() and prescreen_fa.stat().st_size > 0:
+            donor_fa_path = str(prescreen_fa)
+        else:
+            donor_fa_path = str(donor.prefix) if (donor is not None and getattr(donor, "prefix", None) and Path(donor.prefix).exists()) else None
         mei_truth_path = getattr(settings, "mei_truth_bed", None) or os.environ.get("WALLABY_MEI_TRUTH_BED") or None
         if not mei_truth_path:
             for cand in (
@@ -1116,8 +1120,9 @@ class Run:
         cpg_tag = cpg_path.stat().st_size if cpg_path.exists() else 0
         mmseqs_tag = mmseqs_base.with_suffix(".dbtype").stat().st_size if mmseqs_path else 0
         mei_tag = Path(mei_truth_path).stat().st_size if (mei_truth_path and Path(mei_truth_path).exists()) else 0
+        prescreen_tag = (Path(donor_fa_path).name, Path(donor_fa_path).stat().st_size) if donor_fa_path else None
         source_id = sample.accession or file_key(*sample.fastq)
-        lr_key = digest("longread", SCHEMA, source_id, recipient.folder.name, sample.modality, cpg_tag, mmseqs_tag, mei_tag)
+        lr_key = digest("longread", SCHEMA, source_id, recipient.folder.name, sample.modality, cpg_tag, mmseqs_tag, mei_tag, prescreen_tag)
         earlier = finished(scratch / "result", lr_key) if settings.reuse else None
         if earlier:
             self.delete_reads(sample, scratch)
@@ -1350,7 +1355,7 @@ class Run:
                 "alone": 0,
             },
             "loci": loci,
-            "donor_pairs": sum(int(loc.get("fragments") or 0) for loc in loci),
+            "donor_pairs": sum(int(loc.get("fragments") or 0) for loc in loci) + int(summary.get("donor_screen_unmapped") or 0),
             "profile": {"longread": [{"name": f"minimap2 ({sample.modality})", "seconds": elapsed, "n_calls": len(calls_list)}]},
             "donor_depth": None,
             "accession": sample.accession,

@@ -71,10 +71,14 @@ function viewQualityOf(route) {
     { label: "Adapters trimmed", value: sample.adapter_trimmed != null ? plural(sample.adapter_trimmed, u) : null }, { label: "Downloaded", value: sample.input_gb ? size(sample.input_gb) : null, note: sample.accession }]),
     sample.quality?.length ? qualityCurves(sample) : null));
 
-  const donorsCount = SAMPLE_READS.get(name)?.size ?? 0, sr = SCREEN?.cells ? sampleStrongRpm(sample) : null, unscrLr = isUnscreenedLr(sample);
+  const donorsCount = SAMPLE_READS.get(name)?.size ?? 0, sr = SCREEN?.cells ? sampleStrongRpm(sample) : null, unscrLr = isUnscreenedLr(sample), scrLr = isLrSample(sample) && !unscrLr;
+  const lrUnm = sample.longread?.donor_screen_unmapped ?? 0;
   const allD = unscrLr ? { label: `All donor ${u}s`, value: "n/a (LR direct)", note: "direct hg38 alignment" } : { ...fact("viral_fraction", plural(sample.donor_pairs ?? 0, u)), label: `All donor ${u}s` };
   if (!unscrLr && allD.odd) allD.note = `all-${u} outlier (${allD.note.slice(allD.note.indexOf("median"))})`;
-  root.append(block("Donor reads", { id: "to-donor" }, facts([sr ? { label: "Strong donor RPM", term: "rpm", value: unscrLr ? "n/a (LR direct)" : sr.reads ? perMillion(sr.rpm, sr.reads) : "0", note: unscrLr ? "not k-mer screened" : `${plural(sr.reads, "read")} ≥30 bp / M` } : null, allD, MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)}` } : null])), ...depthCharts(sample));
+  const rpmFact = scrLr
+    ? { label: "Screened donor RPM", term: "rpm", value: sample.donor_pairs && sample.viral_fraction != null ? perMillion(sample.viral_fraction * 1e6, sample.donor_pairs) : "0", note: `clip/SA/unmapped pre-screen${lrUnm ? ` · ${number(lrUnm)} unmapped` : ""}` }
+    : sr ? { label: "Strong donor RPM", term: "rpm", value: unscrLr ? "n/a (LR direct)" : sr.reads ? perMillion(sr.rpm, sr.reads) : "0", note: unscrLr ? "not k-mer screened" : `${plural(sr.reads, "read")} ≥30 bp / M` } : null;
+  root.append(block("Donor reads", { id: "to-donor" }, facts([rpmFact, allD, MULTI ? { label: "Donors with reads", value: number(donorsCount), note: `of ${number(CONTIGS.length)}` } : null])), ...depthCharts(sample));
   const lrBlk = lrFactsBlock(sample); if (lrBlk) root.append(lrBlk);
 
   const mC = count({ sample: name }), aC = count({ sample: name, tier: "all" });

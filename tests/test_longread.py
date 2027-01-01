@@ -1046,6 +1046,54 @@ def test_lr_ont_divergent_hbv_homopolymer_and_cigar_paf(tmp_path, monkeypatch):
     assert c_ont[0]["classification"]["target"] == "VIRAL|NC_003977.2"
 
 
+def test_screen_lr_uses_cached_mmi_and_records_donor_prescreen(tmp_path, monkeypatch):
+    import io
+    from wallaby import longread
+
+    donor_fa = tmp_path / "lr_prescreen_v2.fa"
+    donor_fa.write_text(">NC_003977.2\n" + "ACGT" * 40 + "\n", encoding="utf-8")
+    hifi_mmi = tmp_path / "lr_prescreen_v2.hifi.mmi"
+    hifi_mmi.write_bytes(b"fake_hifi_mmi")
+    ont_mmi = tmp_path / "lr_prescreen_v2.ont.mmi"
+    ont_mmi.write_bytes(b"fake_ont_mmi")
+    cand_fa = tmp_path / "cands.fa"
+    cand_fa.write_text(">sc_0\n" + "ACGT" * 40 + "\n", encoding="utf-8")
+
+    seen_targets = []
+
+    class _FakeProc:
+        def __init__(self, cmd, **kw):
+            seen_targets.append((cmd[2], cmd[-2]))
+            self.stdout = io.StringIO("sc_0\t160\t0\t160\t+\tNC_003977.2\t160\t0\t160\t155\t160\t60\n")
+            self.returncode = 0
+
+        def communicate(self, timeout=None):
+            return ("", "")
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/minimap2" if name == "minimap2" else None)
+    monkeypatch.setattr(longread.subprocess, "Popen", _FakeProc)
+
+    acc_h, top_h = longread._screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="hifi", threads=2)
+    assert acc_h == {"sc_0"} and top_h["sc_0"][0] == "NC_003977.2"
+    acc_o, _ = longread._screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="ont", threads=2)
+    assert acc_o == {"sc_0"}
+    assert seen_targets == [
+        ("map-hifi", str(hifi_mmi)),
+        ("map-ont", str(ont_mmi)),
+    ]
+
+    # Empty BAM still records donor_prescreen when donor_fa exists
+    pysam = pytest.importorskip("pysam")
+    bam_p = tmp_path / "empty.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 5000}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header):
+        pass
+    pysam.index(str(bam_p))
+    res = longread.call_insertions_from_bam(bam_p, sample="S_EMPTY", platform="hifi", donor_fa=str(donor_fa))
+    assert res["summary"]["donor_prescreen"] == "lr_prescreen_v2.fa"
+
+
+
 
 
 

@@ -5489,7 +5489,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, isLrSample, sampleModalityTag, sampleDonorFacts, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, drawLrOnly, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, drawLrOnly, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -6038,7 +6038,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       genes_info: { MYC: { name: "MYC proto-oncogene", type: "protein-coding", location: "8q24.21" } },
     });
     const qoLr = l1.viewQualityOf({ args: ["LR1"], query: new URLSearchParams() }).node;
-    assert.ok(qoLr.textContent.includes("Strong donor RPM") && qoLr.textContent.includes("All donor reads") && qoLr.textContent.includes("Total reads") && qoLr.textContent.includes("2 total"), `L7-12 viewQualityOf LR: ${qoLr.textContent.slice(0, 450)}`);
+    assert.ok(qoLr.textContent.includes("Screened donor RPM") && qoLr.textContent.includes("All donor reads") && qoLr.textContent.includes("Total reads") && qoLr.textContent.includes("2 total"), `L7-12 viewQualityOf LR: ${qoLr.textContent.slice(0, 450)}`);
     const kb = l1.donorKindBar({ kind: "" }, x => `#${x.kind}`, k => (k === "virus" ? 1 : 0), k => `tip ${k}`);
     assert.ok(kb.findAll(n => n.tag === "span" && (n.attrs.class ?? "").includes("zero") && n.attrs.tabindex === "0").length >= 1, "L7-13 zero donorKindBar chip has tabindex=0");
     assert.ok(l1.geneHoverLines("MYC").some(l => l.includes("P2 · Pass")), `L7-13 geneHoverLines uses V4 evTag: ${l1.geneHoverLines("MYC")}`);
@@ -6549,6 +6549,19 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const insLinks = vs.findAll(n => n.tag === "a" && (n.attrs.href ?? "").startsWith("#/insertions"));
     assert.ok(insLinks.every(a => !a.attrs.href.includes("status=")), "11: #/insertions links never leak status=");
     assert.ok(!statusChips[0].attrs.href.includes("status="), "11: Status: All link clears status=");
+  });
+
+  runL1("Screened vs unscreened LR isUnscreenedLr and rpmPair", () => {
+    const legacy = { name: "LR_LEG", modality: "hifi", donor_depth: null, donor_pairs: 0, viral_fraction: 0, sequenced: 1_000_000 };
+    const screenedZero = { name: "LR_SCR0", modality: "hifi", donor_depth: null, donor_pairs: 0, viral_fraction: 0, sequenced: 1_000_000, longread: { donor_screen_candidates: 42, donor_screen_unmapped: 0 } };
+    const screenedHit = { name: "LR_SCR1", modality: "ont", donor_depth: null, donor_pairs: 5, viral_fraction: 5e-6, sequenced: 1_000_000, longread: { donor_screen_candidates: 42, donor_screen_unmapped: 2 } };
+    assert.equal(l1.isUnscreenedLr(legacy), true, "legacy unscreened LR");
+    same(l1.rpmPair(legacy), ["n/a", -1], "legacy unscreened rpmPair");
+    assert.equal(l1.isUnscreenedLr(screenedZero), false, "screened 0-hit LR");
+    same(l1.rpmPair(screenedZero), ["0", 0], "screened 0-hit rpmPair");
+    assert.equal(l1.isUnscreenedLr(screenedHit), false, "screened hit LR");
+    const [hitLabel, hitVal] = l1.rpmPair(screenedHit);
+    assert.ok(hitLabel === "5" && hitVal === 5, `screened hit rpmPair: ${hitLabel} ${hitVal}`);
   });
 }
 
