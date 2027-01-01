@@ -283,3 +283,26 @@ def test_l8_17_dispatch_releases_permits_on_failed_early_return(tmp_path):
 
     asyncio.run(check())
 
+
+def test_slices_folder_falls_back_when_shm_too_small(tmp_path, monkeypatch):
+    from collections import namedtuple
+    from pathlib import Path
+
+    Usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(stream.Path, "is_dir", lambda self: True)
+    monkeypatch.setattr(stream.os, "access", lambda p, m: True)
+
+    # Docker default 64 MB /dev/shm -> must fall back to <work>/feed
+    monkeypatch.setattr(stream.shutil, "disk_usage", lambda p: Usage(64 << 20, 0, 64 << 20))
+    assert stream.slices_folder(tmp_path) == tmp_path / "feed"
+
+    # Adequate 8 GiB /dev/shm -> uses /dev/shm
+    monkeypatch.setattr(stream.shutil, "disk_usage", lambda p: Usage(8 << 30, 0, 8 << 30))
+    assert stream.slices_folder(tmp_path) == Path("/dev/shm")
+
+    # OSError probing /dev/shm -> falls back safely
+    def _boom(p):
+        raise OSError("no access")
+    monkeypatch.setattr(stream.shutil, "disk_usage", _boom)
+    assert stream.slices_folder(tmp_path) == tmp_path / "feed"
+

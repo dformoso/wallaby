@@ -49,10 +49,19 @@ def usable():
     return all(shutil.which(each) for each in TOOLS) and hasattr(os, "mkfifo")
 
 
+SHM_MIN_FREE = 4 * (1 << 30)  # 4 GiB: Docker's default 64 MB /dev/shm overflows on the first 250 MB fastq-dump slice
+
+
 def slices_folder(work):
-    """Where slices wait for the scan: memory (/dev/shm) where there is any, since a disk halves the speed of the decoders and Docker's own disk only grows."""
+    """Where slices wait for the scan: memory (/dev/shm) when it has >= 4 GiB free, else <work>/feed."""
     shm = Path("/dev/shm")
-    return shm if shm.is_dir() and os.access(shm, os.W_OK) else Path(work) / "feed"
+    if shm.is_dir() and os.access(shm, os.W_OK):
+        try:
+            if shutil.disk_usage(shm).free >= SHM_MIN_FREE:
+                return shm
+        except OSError:
+            pass
+    return Path(work) / "feed"
 
 
 async def stats(sra):
