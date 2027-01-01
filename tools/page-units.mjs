@@ -6401,6 +6401,25 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const earlierBar = g12Rects.find(r => Number(r.attrs.y) === 92);
     assert.ok(earlierBar && earlierBar.attrs["fill-opacity"] === "0.45" && earlierBar.attrs.stroke === "var(--bg)" && earlierBar.attrs["stroke-dasharray"] === "none", `U12 dimmed earlier bar: ${JSON.stringify(earlierBar?.attrs)}`);
     assert.equal(rc12.findAll(n => n.tag === "details" && /Machine usage table|Jobs table/.test(n.textContent ?? "")).length, 0, "folded tables removed from runCharts");
+    // Cross-restart regression: RUN.jobs uses RUN.started (not liveStarted) so old jobs never stretch past now
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, []),
+      meta: { generated: "2026-12-31T22:38:34Z", finished: false },
+      samples: [{ name: "OLD_S", state: "done" }, { name: "NEW_S", state: "running" }],
+      run: {
+        started: 100000,
+        threads: 32,
+        jobs: [{ job: "scan", sample: "OLD_S", start: 0, end: 15258, threads: 8 }],
+      },
+    });
+    l1.setLiveStages(new Map([["NEW_S", { stage: "reading", pct: 40, note: "4/10 GB", since: 200 }]]));
+    const rs = [{ t: 0, cpu: 50, memory_gb: 10 }, { t: 83157, cpu: 90, memory_gb: 25 }];
+    rs._startEpoch = 44285; // windowStart
+    rs._jobOffset = 80077;  // liveStarted (124362) - windowStart (44285)
+    const ejXr = l1.effectiveRunJobs(rs);
+    const oldJ = ejXr.find(j => j.sample === "OLD_S");
+    assert.ok(oldJ && oldJ.start === 55715 && oldJ.end === 70973, `cross-restart old job placed at RUN.started offset: ${JSON.stringify(oldJ)}`);
+    assert.ok(ejXr.every(j => j.end <= 83157), `no job extends past nowT (83157): ${JSON.stringify(ejXr)}`);
     l1.setLiveStages(new Map());
   });
 

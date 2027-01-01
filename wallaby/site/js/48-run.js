@@ -136,20 +136,27 @@ function effectiveRunUsage(r) {
 
 function effectiveRunJobs(readings) {
   const off = finite(readings?._jobOffset) ? readings._jobOffset : 0, hasLive = liveStages.size > 0;
-  const base = (RUN.jobs ?? []).map(j => {
-    const c = { ...j, start: (j.start ?? 0) + off, end: (j.end ?? 0) + off };
+  const se = finite(readings?._startEpoch) ? readings._startEpoch : null;
+  const baseOff = finite(RUN.started) && se != null ? +(RUN.started - se).toFixed(1) : off;
+  const nowT = readings.length ? readings.at(-1).t : null;
+  const sameRun = !(typeof liveStarted !== "undefined" && finite(liveStarted) && finite(RUN.started) && Math.abs(liveStarted - RUN.started) > 5);
+  const base = [];
+  for (const j of RUN.jobs ?? []) {
+    const s = (j.start ?? 0) + baseOff, e = (j.end ?? 0) + baseOff;
+    if (e <= 0) continue;
+    const start = Math.max(0, s), end = nowT != null ? Math.min(nowT, Math.max(start, e)) : Math.max(start, e);
+    const c = { ...j, start, end };
     if (hasLive) delete c.live;
-    return c;
-  });
-  if (hasLive && readings.length) {
-    const nowT = readings.at(-1).t;
+    base.push(c);
+  }
+  if (hasLive && nowT != null) {
     liveActivityItems().active.forEach((it, order) => {
       const k = STAGE_TO_JOB[it.stage];
       if (!k) return;
       const patch = { live: true, liveOrder: order, stage: it.stage, note: it.note, pct: it.pct, label: it.label, stageLine: it.stageLine, tipLines: it.tipLines };
-      const m = base.findLast(j => j.sample === it.name && jobKind(j) === k);
-      if (m) { Object.assign(m, patch); m.end = Math.max(m.end ?? 0, nowT); return; }
       const start = clamp(off + (finite(it.since) ? it.since : 0), 0, nowT);
+      const m = base.findLast(j => j.sample === it.name && jobKind(j) === k && (sameRun || j.end >= start - 60));
+      if (m) { Object.assign(m, patch); m.end = Math.max(m.end ?? 0, nowT); return; }
       base.push({ job: k, sample: it.name, start, end: Math.max(nowT, start + 1), threads: k === "download" ? 0 : (RUN.scan_threads || 1), ...patch });
     });
   }
