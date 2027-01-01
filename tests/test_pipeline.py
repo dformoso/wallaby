@@ -514,5 +514,25 @@ def test_l10_6_donor_depth_omits_top_level_mean_for_multi_contig_only(tmp_path):
     assert all(c["mean"] for c in d2["contigs"])
 
 
+def test_stage_preserves_since_within_stage(monkeypatch):
+    from wallaby import pipeline
+
+    t = [100.0]
+    monkeypatch.setattr(pipeline.time, "monotonic", lambda: t[0])
+    run = object.__new__(pipeline.Run)
+    run.begun = 0.0
+    run.status = {}
+
+    run.stage("S1", "reading", pct=1.0, note="1/10 GB")
+    assert run.status["S1"]["since"] == 100.0
+    t[0] = 145.5
+    run.stage("S1", "reading", pct=5.0, note="5/10 GB")
+    assert run.status["S1"]["since"] == 100.0 and run.status["S1"]["pct"] == 5.0
+    t[0] = 210.0
+    run.stage("S1", "scanning", pct=0.0, note="starting")
+    assert run.status["S1"]["since"] == 210.0
+
+
+
 
 

@@ -276,7 +276,8 @@ function paintStatus(status) {
     const prev = liveStages.get(name), pct = pctOf(each);
     if (prev?.stage !== st) different = true;
     if (prev?.pct !== pct) pctMoved = true;
-    nextStages.set(name, { stage: st, since: each.since, message: each.message, note: each.note, pct, reused: Boolean(each.reused) });
+    const since = prev?.stage === st && finite(prev.since) && finite(each.since) && each.since > prev.since ? prev.since : each.since;
+    nextStages.set(name, { stage: st, since, message: each.message, note: each.note, pct, reused: Boolean(each.reused) });
     total++;
     effCounts.set(eff, (effCounts.get(eff) ?? 0) + 1);
     if (st === "done") done++;

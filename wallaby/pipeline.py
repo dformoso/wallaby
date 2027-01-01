@@ -679,7 +679,9 @@ class Run:
         self.tools = package_versions(TOOLS)
 
     def stage(self, name, stage, **more):
-        self.status[name] = {"stage": stage, "since": round(time.monotonic() - self.begun, 1), **more}
+        prev = self.status.get(name)
+        since = prev["since"] if (prev and prev.get("stage") == stage and "since" in prev) else round(time.monotonic() - self.begun, 1)
+        self.status[name] = {"stage": stage, "since": since, **more}
 
     def earlier_run(self):
         """The record, in the results already on disk, of the run that did the work: {jobs, telemetry, usage}, or None."""
