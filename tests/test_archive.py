@@ -827,4 +827,80 @@ def test_already_archived_verifies_sidecar_size_and_depth_track(tmp_path: Path):
         assert already_archived(adir, "S1") is False
 
 
+def test_l2_already_archived_crai_depth_and_timeout(tmp_path: Path, monkeypatch):
+    import gzip
+    import json
+    import subprocess
+    from wallaby import archive
+
+    adir = tmp_path / "arch"
+    adir.mkdir()
+    p = archive.archive_paths(adir, "S2")
+    p["cram"].write_bytes(b"c" * 16)
+    p["crai"].write_bytes(b"i" * 8)
+    with gzip.open(p["depth"], "wb") as fh:
+        fh.write(b"\x01\x02\x03")
+    p["json"].write_text(
+        json.dumps({"cram_bytes": 16, "crai_bytes": 99, "depth_track": "S2.wra.depth.gz"}),
+        encoding="utf-8",
+    )
+    assert archive.already_archived(adir, "S2") is False  # crai_bytes mismatch
+
+    p["json"].write_text(
+        json.dumps({"cram_bytes": 16, "crai_bytes": 8, "depth_track": "S2.wra.depth.gz"}),
+        encoding="utf-8",
+    )
+    p["depth"].write_bytes(b"NOT_GZIP")
+    assert archive.already_archived(adir, "S2") is False  # invalid gzip depth track
+
+    with gzip.open(p["depth"], "wb") as fh:
+        fh.write(b"\x01\x02\x03")
+    monkeypatch.setattr(archive.shutil, "which", lambda name: "/usr/bin/samtools" if name == "samtools" else None)
+
+    def _timeout(*a, **kw):
+        assert kw.get("timeout") == 60
+        raise subprocess.TimeoutExpired(cmd=a[0], timeout=60)
+
+    monkeypatch.setattr(archive.subprocess, "run", _timeout)
+    assert archive.already_archived(adir, "S2") is True  # transient timeout trusts matching sidecar sizes
+
+
+def test_l2_nb_filter_qual_star_no_buffer_overflow():
+    import numpy as np
+    from wallaby import archive
+
+    seq = b"A" * 200
+    sam_line = b"r1\t4\t*\t0\t0\t*\t*\t0\t0\t" + seq + b"\t*\n"
+    data = np.frombuffer(sam_line, dtype=np.uint8)
+    nl = len(sam_line) - 1
+    f0e = sam_line.index(b"\t")
+    f9s = sam_line.index(seq)
+    f9e = f9s + 200
+    f10s = f9e + 1
+    f10e = f10s + 1
+    # Budget tight enough to hold line with QUAL='*' (no extra 199 bytes) -> must return -1, NOT overflow
+    tight_out = np.empty((nl - f0e) + 24, dtype=np.uint8)
+    counts = np.zeros(9, dtype=np.int64)
+    g = lambda v: np.array([v], dtype=np.int64)
+    ret = archive._nb_eval_and_emit_depth(
+        data, tight_out, 0, True, counts, 1,
+        g(0), g(nl), g(f0e), g(f9s), g(f9e), g(f10s), g(f10e), g(4), g(1),
+        g(-1), g(-1), g(0),
+        np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.uint16),
+        np.zeros(2, dtype=np.int64),
+    )
+    assert ret == -1
+    big_out = np.empty(600, dtype=np.uint8)
+    counts2 = np.zeros(9, dtype=np.int64)
+    ret2 = archive._nb_eval_and_emit_depth(
+        data, big_out, 0, True, counts2, 1,
+        g(0), g(nl), g(f0e), g(f9s), g(f9e), g(f10s), g(f10e), g(4), g(1),
+        g(-1), g(-1), g(0),
+        np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.uint16),
+        np.zeros(2, dtype=np.int64),
+    )
+    assert ret2 > 200 and ret2 <= big_out.shape[0]
+
+
+
 

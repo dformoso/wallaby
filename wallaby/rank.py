@@ -12,7 +12,7 @@ from pathlib import Path
 import math
 import re
 
-from .ageing import CH_DRIVER_GENES, NUMT_GENE_RE, biological_donor_id, canonical_kind
+from .ageing import _ADDON_PREFIXES, CH_DRIVER_GENES, NUMT_GENE_RE, _lookup_contig as _ageing_lookup_contig, biological_donor_id, canonical_kind
 from .clonality import binom_sf
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, dedup_sample_counts, molecule_key, pool_breakpoints, read_part, read_row
@@ -638,7 +638,7 @@ def eval_disp(ev_grade, flags, *, ignore_neg_ctrl=False):
     # 6. Sub-threshold (clean P4 ALWAYS routes here — Pass · P4 == 0!)
     if ev_grade == "P4":
         r.append("unproven_sparse")
-    for k in ("within_chance", "near_overhang_28_34", "short_mates"):
+    for k in ("within_chance", "near_overhang_28_34", "short_clear_span", "short_mates"):
         if flags.get(k):
             r.append(k)
     if r:
@@ -758,7 +758,8 @@ def _proof_flags(point, discordant, pairs, calling, *, lr_any=False):
     reach = reach_of(point) if (resolved(point) and not proven(point)) else None
     return {
         "short_overhang_sub28": bool(reach is not None and ep < pairs_only_min and not lr_any and (reach[0] < 28 or reach[1] < 22)),
-        "near_overhang_28_34": bool(reach is not None and ep < pairs_only_min and not lr_any and (reach[0] >= 28 and reach[1] >= 22)),
+        "near_overhang_28_34": bool(reach is not None and ep < pairs_only_min and not lr_any and (28 <= reach[0] <= 34 and reach[1] >= 22)),
+        "short_clear_span": bool(reach is not None and ep < pairs_only_min and not lr_any and (reach[0] >= MIN_REACH and 22 <= reach[1] < MIN_CLEAR)),
         "short_mates": bool(
             pairs is not None and ep < discordant and not proven(point)
             and discordant >= pairs_only_min and ep < pairs_only_min and not lr_any
@@ -1217,40 +1218,13 @@ def _is_short_n_heavy_donor(contig):
 
 
 def _lookup_contig(by_contig, name):
-    if not name:
-        return None
-    hit = by_contig.get(name)
-    if hit is not None:
-        return hit
-    for pfx in _ADDON_PREFIXES:
-        if name.startswith(pfx):
-            hit = by_contig.get(name[len(pfx):])
-            if hit is not None:
-                return hit
-    return None
+    hit = _ageing_lookup_contig(by_contig, name)
+    return hit if hit else None
 
 
 def _contig_kind(by_contig, name):
     contig = _lookup_contig(by_contig, name)
-    kind = (contig or {}).get("kind") or ""
-    if kind:
-        return contig, kind
-    if not name:
-        return None, ""
-    raw = name
-    for pfx in _ADDON_PREFIXES:
-        if raw.startswith(pfx):
-            raw = raw[len(pfx):]
-            break
-    if raw.startswith("gnl|uv|") or name.startswith("SENTINEL_vector|"):
-        return contig, "vector"
-    if name.startswith("SENTINEL_"):
-        return contig, "control"
-    if name.startswith("VIRAL|"):
-        return contig, "virus"
-    if name.startswith("DFAM_EUK|"):
-        return contig, "foreign_euk_te"
-    return contig, ""
+    return contig, (contig or {}).get("kind") or ""
 
 
 def _supported_assembled_contig(transfer, members=()):
@@ -1554,7 +1528,13 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=True, min_split=2)
         meth = transfer.get("meth") or {}
         n_lr_span = int(meth.get("n_span", 0) or 0)
-        is_single_junc = (meth.get("junction_type") == "single_junction")
+        sv_type = meth.get("sv_type")
+        host_delta = meth.get("host_delta")
+        is_sa_noncollinear = bool(
+            sv_type in ("deletion", "duplication", "inversion", "translocation")
+            or (sv_type and isinstance(host_delta, (int, float)) and abs(host_delta) > 30)
+        )
+        is_single_junc = (meth.get("junction_type") == "single_junction") or is_sa_noncollinear
         has_lr_span = (n_lr_span >= 2) and not is_single_junc
         # Upgraded 6-gate Single-Molecule Verified (allows NHEJ/viral/zero-TSD + CpG-poor bacterial MGEs)
         lr_ref_sp = meth.get("ref_span")
@@ -1565,7 +1545,6 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         lr_1end_rep = bool(n_lr_span >= 2 and lr_flank_ok and is_single_junc)
         lr_plat_ok = (meth.get("platform") == "hifi") or int(meth.get("n_duplex", 0) or 0) >= 1
         ck_norm = canonical_kind(contig_kind, (contig or {}).get("info"))
-        host_delta = meth.get("host_delta")
         nhej_lr_clean = (
             (host_delta is None or (isinstance(host_delta, (int, float)) and abs(host_delta) <= 30))
             and lr_flank_ok

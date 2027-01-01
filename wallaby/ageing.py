@@ -1553,9 +1553,8 @@ def compute_ageing(doc, target_n_eff_70=600.0):
     )
 
     # Require >=85% MEI recall only when a truth BED actually produced recall measurements
-    has_lr_power = kpis["n_eff_70_direct_lr"] > 0.0
     mei_required = bool(recalls)
-    mei_scope = "longread" if recalls else ("longread_no_truth" if has_lr_power else "longread_pending")
+    mei_scope = "longread" if recalls else ("longread_no_truth" if lr_done else "longread_pending")
 
     paired_strata, upper_bound_only, pooled_f, pooled_h, mh_rr, mh_p = _build_strata_and_trends(
         samples, n_eff_map, foreign_tr_by_s, neg_by_s, human_te_by_s

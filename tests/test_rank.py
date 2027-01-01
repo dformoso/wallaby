@@ -1566,6 +1566,31 @@ def test_single_junction_2read_capped_at_p2_and_explain_strips_prefixes():
     assert any("NC_001665.2" in line and "screen_v5" not in line for line in why_s)
 
 
+def test_l2_sa_complex_capped_below_p1_and_proof_flags_bounded():
+    from wallaby.rank import _proof_flags
+
+    # 1. sa_complex translocation (2-read ONT) must be capped below P1
+    contigs = [{"name": "NC_003977.2", "label": "Hepatitis B virus", "kind": "virus", "length": 3182, "genes": [], "info": {}}]
+    bp = {**point(5000, 2, donor=100, split=2, flank="L"), "donor_chrom": "NC_003977.2", "reach": [800, 484]}
+    loc_tx = locus(
+        "O1", 1, [bp], chr="chr1", start=4950, stop=5050, fragments=2, unique=2, split=2, discordant=0,
+        viruses={"NC_003977.2": 2}, source="longread", donor=[100, 583],
+        meth={"n_span": 2, "platform": "ont", "min_flank": 800, "min_mapq": 60, "local_depth": 20, "sv_type": "translocation"},
+    )
+    tr_tx = transfer([loc_tx], chr="chr1", start=4950, stop=5050, virus="NC_003977.2", discordant=0, split=2, source="longread",
+                     breakpoint=bp, joins=[bp], meth=loc_tx["meth"])
+    ranked_tx = rank_transfers([tr_tx], [loc_tx], CALLING, 1, "screen_v5", contigs=contigs)[0]
+    assert ranked_tx["ev_grade"] == "P2" and ranked_tx["by_sample"][0]["tier"] == 2
+
+    # 2. _proof_flags near_overhang_28_34 is bounded to 28 <= reach[0] <= 34
+    pt_mh = {"donor": 10, "split": 2, "reach": [40, 40], "microhomology": 15}
+    flags = _proof_flags(pt_mh, 0, 0, CALLING)
+    assert flags["near_overhang_28_34"] is False and flags["short_clear_span"] is True
+    pt_28 = {"donor": 10, "split": 2, "reach": [30, 30], "microhomology": 0}
+    assert _proof_flags(pt_28, 0, 0, CALLING)["near_overhang_28_34"] is True
+
+
+
 
 
 

@@ -411,7 +411,15 @@ def _nb_eval_and_emit_depth(
     for k in range(grp_n):
         r_mask |= g_mask[k]
         if (g_flag[k] & 0x900) == 0:
-            needed += (g_le[k] - g_f0e[k]) + 24
+            row_bytes = (g_le[k] - g_f0e[k]) + 24
+            if q_mode_drop:
+                seq_s = g_f9s[k]
+                seq_len = g_f9e[k] - seq_s
+                if not (seq_len == 1 and data[seq_s] == 42):
+                    qual_len = g_f10e[k] - g_f10s[k]
+                    if seq_len > qual_len:
+                        row_bytes += seq_len - qual_len
+            needed += row_bytes
     if r_mask != 0 and out_pos + needed > out.shape[0]:
         return -1
     for k in range(grp_n):
@@ -882,21 +890,34 @@ def archive_paths(archive_dir, name):
     }
 
 
+def _gzip_readable(path):
+    """True when `path` is a readable non-empty gzip file."""
+    try:
+        with gzip.open(path, "rb") as fh:
+            return len(fh.read(1)) > 0
+    except (OSError, EOFError, ValueError):
+        return False
+
+
 def already_archived(archive_dir, name):
-    """True if .wra.cram, .wra.cram.crai, .wra.json (and recorded .wra.depth.gz) exist, match sidecar size, and pass quickcheck."""
+    """True if .wra.cram, .wra.cram.crai, .wra.json (and recorded .wra.depth.gz) exist, match sidecar sizes, and pass quickcheck."""
     paths = archive_paths(archive_dir, name)
     try:
         cram_st = paths["cram"].stat()
-        if cram_st.st_size <= 0 or paths["crai"].stat().st_size <= 0 or paths["json"].stat().st_size <= 0:
+        crai_st = paths["crai"].stat()
+        if cram_st.st_size <= 0 or crai_st.st_size <= 0 or paths["json"].stat().st_size <= 0:
             return False
         sidecar = json.loads(paths["json"].read_text(encoding="utf-8"))
         exp_cram = int(sidecar.get("cram_bytes") or 0)
         if exp_cram > 0 and cram_st.st_size != exp_cram:
             return False
+        exp_crai = int(sidecar.get("crai_bytes") or 0)
+        if exp_crai > 0 and crai_st.st_size != exp_crai:
+            return False
         depth_name = sidecar.get("depth_track")
         if depth_name:
             dp = Path(archive_dir) / depth_name
-            if not dp.exists() or dp.stat().st_size <= 0:
+            if not dp.exists() or dp.stat().st_size <= 0 or not _gzip_readable(dp):
                 return False
     except (OSError, ValueError, TypeError):
         return False
@@ -904,13 +925,24 @@ def already_archived(archive_dir, name):
         try:
             res = subprocess.run(
                 ["samtools", "quickcheck", str(paths["cram"])],
-                capture_output=True, text=True, timeout=15,
+                capture_output=True, text=True, timeout=60,
             )
             if res.returncode != 0:
                 return False
+        except subprocess.TimeoutExpired:
+            print(
+                f"  {name}: warning: samtools quickcheck timed out after 60s on {paths['cram']}; trusting matching sidecar sizes",
+                file=sys.stderr, flush=True,
+            )
+            return True
         except (OSError, subprocess.SubprocessError):
             return False
     return True
+
+
+async def already_archived_async(archive_dir, name):
+    """Runs `already_archived()` off the asyncio event loop."""
+    return await asyncio.to_thread(already_archived, archive_dir, name)
 
 
 def _copy_atomic(src, dst):
@@ -1192,6 +1224,7 @@ async def archive_sample(
     auto_trim=None,
     on_progress=None,
     on_stage=None,
+    check_existing=True,
 ):
     """Stream raw reads through fastp -> minimap2 -> WRA filter -> sorted CRAM 3.1 + index."""
     from contextlib import nullcontext
@@ -1199,7 +1232,7 @@ async def archive_sample(
     from .pipeline import FIRST, NO_TRIM, TRIM, read_quality, told
 
     archive_dir = Path(archive_dir)
-    if already_archived(archive_dir, name):
+    if check_existing and already_archived(archive_dir, name):
         return None
     archive_dir.mkdir(parents=True, exist_ok=True)
     avail = _free_gb(archive_dir)

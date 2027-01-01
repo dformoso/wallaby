@@ -114,6 +114,7 @@ const REASONS = {
   unproven_sparse: ["Sparse P4", "Below proof floor (<35 bp reach, <2 split, or <5 pairs).", "Confirm with deeper reads or long reads."],
   within_chance: ["Random chance (E≥α)", "Pile-up does not beat sample stray-fragment noise.", "Likely background; confirm only if replicated."],
   near_overhang_28_34: ["28–34 bp reach", "Split reach 28–34 bp (just under 35 bp Pass floor).", "Inspect alignment outside microhomology."],
+  short_clear_span: ["22–29 bp clear span", "Overhang ≥35 bp, but non-shared clear span is 22–29 bp (under 30 bp).", "Confirm with longer or long reads."],
   short_mates: ["Mates <30 bp", "Too few hybrid pairs with ≥30 bp host & donor mates.", "Short matches often reflect sequence homology."],
   low_uniqueness: ["Multi-mapping", "<50% unique host fragments (repetitive locus).", "Short reads cannot place it; needs long reads."],
   short_donor_footprint: ["Short donor (<80 bp)", "Donor alignments span <80 bp of the donor contig.", "Short spans mimic homology; inspect Donor view."],
@@ -825,7 +826,7 @@ function sampleHoverLines(sampleOrName) {
   if (sample.study || sample.study_title) lines.push([sample.study, sample.study_title ? short(sample.study_title, 78) : ""].filter(Boolean).join(": "));
   else if (sample.description) lines.push(short(sample.description.split("|")[0].trim(), 84));
   const rpmTxt = SCREEN?.cells ? (sample.sequenced != null ? `${(st => st?.reads ? perMillion(st.rpm, st.reads) : "0")(sampleStrongRpm(sample))} donor RPM` : "") : (sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} all-pair RPM` : "");
-  const stats = joinDot(sample.biosample || "", formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "", sample.sequenced ? `${number(sample.sequenced)} pairs` : "", rpmTxt);
+  const stats = joinDot(sample.biosample || "", formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "", sample.sequenced ? `${number(sample.sequenced)} ${isLrSample(sample) ? "reads" : "pairs"}` : "", rpmTxt);
   if (stats) lines.push(stats);
   const sb = sentinelBadge(sample);
   if (sb) lines.push(sb.tip[0]);

@@ -5735,7 +5735,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     for (const d of l1.DISP_ORDER) { const t = l1.dispTip(d); assert.ok(Array.isArray(t) && t.length === 3 && t.every(Boolean), `U6 dispTip(${d})`); }
     for (const g of l1.EV_ORDER) { const t = l1.evTip(g); assert.ok(Array.isArray(t) && t.length === 3 && t.every(Boolean), `U6 evTip(${g})`); }
     const rKeys = Object.keys(l1.REASON_LABEL);
-    assert.equal(rKeys.length, 26, "U6 all 26 REASON_LABEL keys present");
+    assert.equal(rKeys.length, 27, "U6 all 27 REASON_LABEL keys present");
     for (const r of rKeys) { const t = l1.reasonTip(r); assert.ok(Array.isArray(t) && t.length === 3 && t.every(Boolean), `U6 reasonTip(${r})`); }
 
     const contigs = [{ name: "kshv", label: "KSHV", kind: "virus", length: 137969 }];

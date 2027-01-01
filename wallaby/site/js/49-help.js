@@ -314,14 +314,16 @@ function mAddons() {
 function mLongRead() {
   const ticks = [42, 74, 108, 146, 290, 326, 360, 412, 466, 610, 646, 682, 720];
   const svg = mD(760, 126, "Single-molecule host-insert-host read with 5mC CpG concordance vs unmethylated contaminant", [
-    ["t", 16, 22, "Real integrated DNA — single molecule spans both flanks, 5mC CpG matches flanking host", "b"],
-    ["r", 16, 36, 228, 20, "h"], ["r", 244, 36, 272, 20, "d"], ["r", 516, 36, 228, 20, "h"],
-    ["pl", 130, 36, 60, 20, "h", "host L"], ["pl", 380, 36, 84, 20, "d", "insert (5mC)"], ["pl", 630, 36, 60, 20, "h", "host R"],
-    ...ticks.map(x => ["c", x, 31, 3.2, "ok"]),
+    ["t", 16, 22, "Real integrated DNA — single molecule spans both flanks, 5mC CpG stripe matches flanking host", "b"],
+    ["r", 16, 34, 228, 22, "h"], ["r", 244, 34, 272, 22, "d"], ["r", 516, 34, 228, 22, "h"],
+    ["pl", 130, 34, 60, 18, "h", "host L"], ["pl", 380, 34, 84, 18, "d", "insert (5mC)"], ["pl", 630, 34, 60, 18, "h", "host R"],
+    ["r", 17, 51, 726, 4, "", "", { class: "lr-cpg-bg" }],
+    ...ticks.map(x => ["l", x, 51, x, 55, "", { stroke: "var(--ok)", "stroke-width": 2.2 }]),
     ["t", 16, 82, "Unmethylated contaminant / bacterial 6mA — skipped or discordant (CpG-island-masked loci marked ?)", "s"],
-    ["r", 16, 94, 228, 18, "h"], ["r", 244, 94, 272, 18, "d", "", { opacity: 0.45 }], ["r", 516, 94, 228, 18, "h"],
-    ...[42, 74, 108, 146, 610, 646, 682, 720].map(x => ["c", x, 89, 3, "ok"]),
-    ...[290, 326, 360, 412, 466].map(x => ["c", x, 89, 3, "l2"]),
+    ["r", 16, 94, 228, 20, "h"], ["r", 244, 94, 272, 20, "d", "", { opacity: 0.45 }], ["r", 516, 94, 228, 20, "h"],
+    ["r", 17, 109, 726, 4, "", "", { class: "lr-cpg-bg" }],
+    ...[42, 74, 108, 146, 610, 646, 682, 720].map(x => ["l", x, 109, x, 113, "", { stroke: "var(--ok)", "stroke-width": 2.2 }]),
+    ...[290, 326, 360, 412, 466].map(x => ["l", x, 109, x, 113, "", { stroke: "var(--ink-3)", "stroke-width": 2.2 }]),
   ]);
   const rows = [
     ["Saved archives keep", "Both primary mates if either is unmapped, split, discordant, end-clipped ≥8 bp (≥5 bp MAPQ=0), indel ≥3 bp, or NM>3.5%."],

@@ -335,18 +335,19 @@ function qcStrip(host, samples) {
   host.replaceChildren();
   const width = widthOf(host), left = 2, right = 2, count = samples.length, panelHeight = 80, gap = 26;
   const height = 2 * panelHeight + gap + 28;
+  const unit = HAS_MODALITIES ? "reads / pairs" : "pairs";
   const svg = chartSvg(width, height, { role: "group",
-    "aria-label": `Read pairs sequenced and donor read share for ${plural(count, "sample")}. See Table view for numbers.` });
+    "aria-label": `Sequenced ${unit} and donor read share for ${plural(count, "sample")}. See Table view for numbers.` });
   const column = (width - left - right) / Math.max(1, count), barWidth = clamp(column * 0.68, 3, 22);
-  const reads = samples.map(sample => sample.sequenced), shares = samples.map(sample => sample.viral_fraction);
+  const reads = samples.map(sample => sample.sequenced), shares = samples.map(sample => (isUnscreenedLr(sample) ? null : sample.viral_fraction));
   const oddReads = outliers(reads, { log: true, floor: 0.2 }), oddShares = outliers(shares, { log: true, floor: 0.35 });
   let maxR = 1, minS = Infinity, maxS = -Infinity;
   for (const v of reads) if (finite(v) && v > maxR) maxR = v;
   for (const v of shares) if (finite(v) && v > 0) { if (v < minS) minS = v; if (v > maxS) maxS = v; }
   const lowS = minS < Infinity ? Math.log10(minS / 2) : 0, spanS = minS < Infinity ? Math.max(1e-6, Math.log10(maxS) - lowS) : 1;
   const panels = [
-    { title: "Sequenced pairs", values: reads, odd: oddReads, y: 24, format: value => `${fixed(value / 1e6, 0)} M`, scale: value => value / maxR },
-    { title: "Donor read share (log₁₀)", tip: "Share of sequenced pairs matching a donor; each step up is 10×.", values: shares, odd: oddShares, y: 24 + panelHeight + gap, format: fractionText,
+    { title: `Sequenced ${unit}`, values: reads, odd: oddReads, y: 24, format: value => `${fixed(value / 1e6, 0)} M`, scale: value => value / maxR },
+    { title: "Donor read share (log₁₀)", tip: "Share of sequenced reads/pairs matching a donor; each step up is 10×.", values: shares, odd: oddShares, y: 24 + panelHeight + gap, format: fractionText,
       scale: value => (value > 0 && minS < Infinity ? (Math.log10(value) - lowS) / spanS : 0) },
   ];
   for (const panel of panels) {
@@ -356,11 +357,12 @@ function qcStrip(host, samples) {
     let lastLbl = -1e9;
     samples.forEach((sample, at) => {
       const value = panel.values[at], x = left + at * column + (column - barWidth) / 2, isOdd = panel.odd.has(at);
+      const u = isLrSample(sample) ? "read" : "pair";
       const link = s("a", { href: qualityHref(sample.name), "aria-label": `${sample.name}, ${panel.title}: ${finite(value) ? panel.format(value) : "not recorded"}${isOdd ? ", outlier" : ""}` });
       const tall = finite(value) ? Math.max(2, panel.scale(value) * (panelHeight - 20)) : 0;
       if (tall) link.append(sRect(x, panel.y + panelHeight - tall, barWidth, tall, { rx: Math.min(3, barWidth / 3), fill: isOdd ? "var(--warn)" : "var(--ink-3)" }));
       link.append(sRect(left + at * column, panel.y, column, panelHeight, { fill: "transparent" }));
-      tipOn(link, () => [sample.name, sampleDonorFacts(sample), `${plural(sample.sequenced ?? 0, "pair")} sequenced`, `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, "pair")})`, isOdd ? "unlike most samples" : ""].filter(Boolean));
+      tipOn(link, () => [sample.name, sampleDonorFacts(sample), `${plural(sample.sequenced ?? 0, u)} sequenced`, isUnscreenedLr(sample) ? "donor fraction n/a (LR direct)" : `${fractionText(sample.viral_fraction)} reach a donor (${plural(sample.donor_pairs ?? 0, u)})`, isOdd ? "unlike most samples" : ""].filter(Boolean));
       svg.append(link);
       if (isOdd && tall) {
         const lx = clamp(x + barWidth / 2, 40, width - 40);

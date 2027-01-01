@@ -868,6 +868,28 @@ class Run:
                 return await fetch.unpack(sample.fastq[0], folder)
         return sample.fastq
 
+    @staticmethod
+    def _existing_raw_source(accession, folder, expected_sra=None):
+        """Returns a complete local raw read source (`Streamed(sra)` or paired `(r1, r2)` FASTQs) in `folder`, or None."""
+        folder = Path(folder)
+        if not folder.exists():
+            return None
+        if accession:
+            sra_path = folder / f"{accession}.sra"
+            if fetch.file_complete(sra_path, expected=expected_sra if expected_sra and expected_sra > 0 else None, unlink_sparse=False):
+                return fetch.Streamed(sra_path)
+            r1 = folder / f"{accession}_1.fastq.gz"
+            r2 = folder / f"{accession}_2.fastq.gz"
+            if fetch.file_complete(r1, unlink_sparse=False) and fetch.file_complete(r2, unlink_sparse=False):
+                return (r1, r2)
+        fqs = sorted(p for p in folder.iterdir() if p.is_file() and p.name.endswith(".fastq.gz"))
+        r1s = [p for p in fqs if fetch.FIRST.search(p.name)]
+        r2s = [p for p in fqs if fetch.SECOND.search(p.name)]
+        if len(r1s) == 1 and len(r2s) == 1:
+            if fetch.file_complete(r1s[0], unlink_sparse=False) and fetch.file_complete(r2s[0], unlink_sparse=False):
+                return (r1s[0], r2s[0])
+        return None
+
     def _record_archive_status(self, name, status):
         if not hasattr(self, "_archive_status"):
             self._archive_status = {}
@@ -879,7 +901,7 @@ class Run:
         archive_dir = self.settings.archive_dir
         if not archive_dir:
             return []
-        if archive.already_archived(archive_dir, name):
+        if await archive.already_archived_async(archive_dir, name):
             self._record_archive_status(name, "ok")
             return []
         try:
@@ -893,13 +915,14 @@ class Run:
                     scratch / "scan", report_path, self.budget, self.settings,
                     trim=self.settings.trim, floor_gb=self.settings.archive_floor_gb,
                     accession=sample.accession, source_bytes=src_bytes, auto_trim=auto_trim,
+                    check_existing=False,
                     on_stage=lambda st, p, n: (
                         self.stage(name, st, note=n, pct=p),
                         self._set_job_pct(name, "save-cram" if st == "saving" else "human-align", p),
                     ),
                 )
                 if summary is None:
-                    self._record_archive_status(name, "ok" if archive.already_archived(archive_dir, name) else "skipped")
+                    self._record_archive_status(name, "ok" if await archive.already_archived_async(archive_dir, name) else "skipped")
                     return []
                 self._record_archive_status(name, "ok")
                 prof = summary.get("profile") or [] if isinstance(summary, dict) else []
@@ -1223,6 +1246,11 @@ class Run:
                             self.stage(name, "longread", note=f"checking {sample.modality} index")
                             async with self._mm2_lock:
                                 await asyncio.to_thread(_run_guarded, longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
+                            if Path(raw_path).suffix.lower() == ".sra":
+                                _, _, csra_refs = await stream.stats(raw_path)
+                                if csra_refs:
+                                    self.stage(name, "reading", note=f"fetching {len(csra_refs)} cSRA ref(s)")
+                                    await stream.fetch_references(csra_refs, Path(raw_path).parent)
                             self.stage(name, "longread", note=f"minimap2 ({sample.modality})", pct=0.0)
                             await asyncio.to_thread(
                                 _run_guarded,
@@ -1241,6 +1269,7 @@ class Run:
                                 mei_truth_bed=mei_truth_path,
                                 donor_fa=donor_fa_path,
                                 on_progress=_on_lr_call,
+                                cancelled=cancelled,
                             )
                             if settings.archive_dir and (out.get("regions") or out.get("donor_unmapped_qnames")):
                                 roi_out = Path(settings.archive_dir) / "longread_roi" / f"{name}.roi.bam"
@@ -1380,13 +1409,20 @@ class Run:
             hits, profile = scratch / "scan" / "donor_hits.bam", scanned["stages"]
             report = scratch / "scan" / ("gate.json" if scanned.get("gate") and (scratch / "scan" / "gate.json").exists() else "fastp.json")
             size = 0.0
-            if settings.archive_dir and not archive.already_archived(settings.archive_dir, name):
+            if settings.archive_dir and not await archive.already_archived_async(settings.archive_dir, name):
                 folder = self.reads_folder(sample, scratch)
-                sra_path = folder / f"{sample.accession}.sra" if sample.accession else None
-                if sra_path is not None and sra_path.exists() and not Path(f"{sra_path}.aria2").exists():
+                raw_source = self._existing_raw_source(sample.accession, folder, expected_sra=self.sra.get(sample.accession))
+                if raw_source is not None:
                     detected_trim = tuple(scanned["auto_trim"]) if "auto_trim" in scanned else None
-                    await self.maybe_archive(sample, fetch.Streamed(sra_path), recipient, scratch, report, size, auto_trim=detected_trim)
-                self.delete_reads(sample, scratch)
+                    await self.maybe_archive(sample, raw_source, recipient, scratch, report, size, auto_trim=detected_trim)
+                else:
+                    self._record_archive_status(name, "skipped")
+                    msg = f"{name}: archive skipped on resume (no complete raw .sra or paired FASTQ found in {folder})"
+                    self.warnings.append(msg)
+                    print(f"  {msg}", file=sys.stderr, flush=True)
+                arch_st = getattr(self, "_archive_status", {}).get(name)
+                if arch_st in ("ok", "skipped"):
+                    self.delete_reads(sample, scratch)
         else:
             hits, report, profile, size = await self.read_and_scan(index, sample, donor, recipient, scratch, keys["scan"])
         quality = read_quality(report)
@@ -1414,7 +1450,8 @@ class Run:
             result["archive_status"] = arch_status
         (scratch / "result").mkdir(parents=True, exist_ok=True)
         finish(scratch / "result", keys["evidence"], result=result)
-        self.delete_reads(sample, scratch)
+        if arch_status != "failed":
+            self.delete_reads(sample, scratch)
         return result
 
     def notify(self, name, result):

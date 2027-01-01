@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .stages import StageError
+from .stages import StageError, stop as stop_processes
 
 # The threads that wait for a reader, or pour into a pipe, for as long as a scan lasts. They have a pool of their own so that they can never
 # use up the threads of the loop's default pool, which the rest of the engine waits on (every process of every scan has a thread that waits for it).
@@ -275,11 +275,20 @@ class Feed:
             for attempt in range(SLICE_RETRIES):
                 shutil.rmtree(folder, ignore_errors=True)
                 folder.mkdir(parents=True, exist_ok=True)
-                process = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                process = await asyncio.create_subprocess_exec(
+                    *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
+                )
                 self._processes.add(process)
                 try:
                     said, error = await process.communicate()  # it says how many spots it read and wrote on its standard output
                 finally:
+                    if process.returncode is None:
+                        stop_processes([process])
+                        try:
+                            await asyncio.wait_for(process.wait(), timeout=5.0)
+                        except BaseException:
+                            pass
                     self._processes.discard(process)
                 if self._failed.is_set():
                     return
@@ -358,11 +367,7 @@ class Feed:
         if self.error is None:
             self.error = error
         self._failed.set()
-        for process in list(self._processes):
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
+        stop_processes(list(self._processes))
         if self._dispatcher:
             self._dispatcher.cancel()
 
@@ -395,6 +400,9 @@ class Feed:
         for each in self._tasks:
             each.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self._processes:
+            stop_processes(list(self._processes))
+            await asyncio.gather(*(p.wait() for p in list(self._processes) if p.returncode is None), return_exceptions=True)
         self.close()
 
     def close(self):

@@ -103,8 +103,8 @@ function readsFrom(loci, { best = null, donor, meth = null } = {}) {
   const names = unique(loci.flatMap(l => Object.keys(l.viruses ?? {}))), mainDonor = donor ?? donorOfLocus(loci[0] ?? {});
   const bothF = x => (x[2]?.[1] ?? 0) > (x[2]?.[0] ?? 0) && (x[4]?.[1] ?? 0) > (x[4]?.[0] ?? 0);
   const allLr = loci.flatMap(l => l.long_reads ?? []).sort((a, b) => Number(bothF(b)) - Number(bothF(a)));
-  const longReads = allLr.slice(0, 10), longReadsTotal = allLr.length;
-  return { loci, pairs, joins, longReads, longReadsTotal, meth: loci.find(l => l.meth)?.meth ?? meth ?? null, best: near ?? joins[0] ?? null, chr, start, stop, donor: mainDonor, others: names.filter(n => n !== mainDonor), sample: loci[0]?.sample ?? "",
+  const lrSpanTotal = sum(loci, l => l.meth?.n_span ?? 0) || meth?.n_span || allLr.length;
+  return { loci, pairs, joins, longReads: allLr, longReadsTotal: allLr.length, lrSpanTotal, meth: loci.find(l => l.meth)?.meth ?? meth ?? null, best: near ?? joins[0] ?? null, chr, start, stop, donor: mainDonor, others: names.filter(n => n !== mainDonor), sample: loci[0]?.sample ?? "",
     crossing: sum(loci, "pairs"), fragments: sum(loci, "fragments"), chimeric: sum(loci, "split"), hybrid: sum(loci, "discordant"), shared: sum(loci, "shared"), kept: sum(loci, l => l.detail?.length ?? 0) };
 }
 function readsOf(t, sm) {
@@ -377,6 +377,12 @@ function drawAcross(host, r, pairs = [], whole = pairs, { band = null, onSpread 
   const W = lrOnly ? (r.longReads.some(x => x[5]) ? Math.min(full, full - 50) : full) : copiesColumn(pairs, full).width;
   const fr = frameOf(r), layout = layoutOf(pairs, fr, W), { row, bar } = rowHeight(pairs.length);
   layout.tsd = tsdOf(fr, r); layout.terms = frameTerms(fr, r);
+  if (r.longReads?.length) {
+    const sl = a => Math.max(0, (a?.[1] ?? 0) - (a?.[0] ?? 0)), visLr = r.longReads.slice(0, 10);
+    const mL = Math.max(1, ...visLr.map(x => sl(x[2]))), mR = Math.max(1, ...visLr.map(x => sl(x[4]))), mI = Math.max(1, ...visLr.map(x => sl(x[3])));
+    const dW = Math.max(4, layout.x.donorR - layout.x.donorL);
+    layout.lrScaled = { lrOnly, L: mL * layout.k > layout.humanL ? mL : 0, R: mR * layout.k > W - layout.humanR ? mR : 0, I: mI * layout.k > dW ? mI : 0 };
+  }
   const str = layout.placed.filter(e => !e.pair.weak), weak = layout.placed.filter(each => each.pair.weak).sort((a, b) => byStrength(a.pair, b.pair) || a.parts[0].x0 - b.parts[0].x0);
   const gps = groupedRows({ placed: str }), sW = whole.filter(p => !p.weak), pks = [];
   const gr = h("div.rgraph", { tabindex: "0", role: "group", "aria-label": lrOnly ? `${headWords(fr, r)} ${plural(r.longReads.length, "long read")}.` : `Read pairs of ${r.sample}: ${gps.map(g => `${g.rows.length} ${GROUPS[g.name].many}`).join(", ")}${band?.count ? `; ${plural(band.count, "weak pair")} ${band.open ? "below" : "hidden"}` : ""}.` });
@@ -433,8 +439,9 @@ function drawAcross(host, r, pairs = [], whole = pairs, { band = null, onSpread 
   return { frame: fr, layout };
 }
 function appendLongReads(G, r, W, full, lo, fr) {
-  const L = r.longReads;
-  if (!L?.length) return null;
+  const allL = r.longReads;
+  if (!allL?.length) return null;
+  const L = allL.slice(0, 10);
   const H = 26, B = 16, svg = s("svg.rrows.lr-rows", { width: full, height: L.length * H, viewBox: `0 0 ${full} ${L.length * H}`, role: "img", "aria-label": plural(L.length, "single-molecule long read") }), fl = arrows(svg, H, B);
   const fb = b => (b >= 1000 ? `${fixed(b / 1000, 1)} kb` : `${number(Math.round(b))} bp`), sl = a => Math.max(0, (a?.[1] ?? 0) - (a?.[0] ?? 0));
   const nD = L.filter(x => x[5]).length, dw = nD ? Math.min(W, full - 50) : W;
@@ -475,8 +482,9 @@ function appendLongReads(G, r, W, full, lo, fr) {
   const pk = pickRows(G, svg, rows, H, tip, { width: full, hitsOf: rw => rw.hits });
   const ch = m?.platform === "hifi" ? "HiFi" : nD ? `${number(nD)} duplex` : m?.platform === "ont" ? "ONT Q20+ simplex" : "Q20+";
   const pr = m?.lr_sample && m.lr_sample !== r.sample ? ` · from paired ${m.platform?.toUpperCase() || "LR"} ${m.lr_sample}` : "";
-  const tot = r.longReadsTotal ?? L.length, cnt = tot > L.length ? `${number(L.length)} / ${number(tot)}` : number(L.length);
-  G.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, "Single-molecule long reads"), "Host→donor→host reads; 5mC CpG stripe on bottom edge"), h("span.n", `${cnt} · aligned at join · median ${fb(median(L.map(x => sl(x[3]))))} insert · flanks ${fb(median(L.map(x => sl(x[2]))))} / ${fb(median(L.map(x => sl(x[4]))))} · ${ch}${pr}`)), svg);
+  const tot = r.longReadsTotal ?? allL.length, spTot = r.lrSpanTotal ?? tot;
+  const cnt = tot > L.length ? `${number(spTot)} spanning (${number(L.length)} of ${number(tot)} stored shown)` : `${number(spTot)} spanning (${number(tot)} stored)`;
+  G.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, "Single-molecule long reads"), "Host→donor→host reads; 5mC CpG stripe on bottom edge · zone widths scaled to fit"), h("span.n", `${cnt} · aligned at join · median ${fb(median(L.map(x => sl(x[3]))))} insert · flanks ${fb(median(L.map(x => sl(x[2]))))} / ${fb(median(L.map(x => sl(x[4]))))} · ${ch}${pr}`)), svg);
   return { pick: pk, count: L.length };
 }
 // The ground that the rows lie on: a tint for each genome, and a line at each join
@@ -488,7 +496,7 @@ function backdrop(graph, { x, humanL, humanR, has, farL, farR, width }, frame) {
   for (const [end, at] of [[frame.left, x.left], [frame.right, x.right]]) if (end && end.state !== "near") graph.append(h("i.joinline", { style: { left: `${at}px` } }));
 }
 // The two genomes above the rows, with the bases where they meet
-function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, farL, farR, zone, tsd: pT, terms: pM }, fr, r) {
+function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, farL, farR, zone, tsd: pT, terms: pM, lrScaled: ls }, fr, r) {
   const tsd = pT ?? tsdOf(fr, r), tm = pM ?? frameTerms(fr, r), y = 24, bar = 12, low = 52, tight = fr.left && fr.right && x.right - x.left < 150;
   const wid = w => w.length * 6.6 + 2, ins = (a, an, w) => (an === "end" ? Math.max(a, wid(w)) : an === "start" ? Math.min(a, W - wid(w)) : a);
   const lbl = donorShortLabel(fr.joinDonor ?? r.donor, nr ? 12 : 30), f0 = farL ? zone : 0, t0 = farR ? W - zone : W, ex = typeof expBp === "function" ? expBp(tsd?.expected) : "";
@@ -524,9 +532,13 @@ function genomeHead({ x, k, humanL: hL, humanR: hR, has, width: W, narrow: nr, f
   const cW = Math.min(5, Math.max(3, (x.donorR - x.donorL) / 6));
   for (const [m, cx] of [[tm.left, x.donorL], [tm.right, x.donorR - cW]]) if (m && x.donorR > x.donorL) svg.append(tipOn(sRect(cx, y, cW, bar, { rx: 1, class: `genome ${m.atEnd ? "term-ok" : "term-warn"}` }), () => termTip(m)));
   tipOn(tx((x.left + x.right) / 2, 15, lbl, "middle", "strong"), dTip);
+  const fbZ = b => (b >= 1000 ? `${fixed(b / 1000, 1)} kb` : `${number(Math.round(b))} bp`);
   const nt = (a, w, rm) => { for (let i = 100; i < rm; i += 100) svg.append(s("line.notch", { x1: a + w * i * k, x2: a + w * i * k, y1: 32, y2: 36 })); };
-  if (has.hl) nt(hL, -1, (hL - f0) / k); if (has.hr) nt(hR, 1, (t0 - hR) / k);
-  if (fr.whole) nt(x.donorL, 1, fr.whole); else { if (fr.left) nt(x.donorL, 1, (x.middle0 - x.donorL) / k); if (fr.right) nt(x.donorR, -1, (x.donorR - x.middle1) / k); }
+  const scLbl = (a, b, mx) => { if (b - a > 42) svg.append(sText((a + b) / 2, 46, nr ? `≤${fbZ(mx)}` : `scaled · ≤${fbZ(mx)}`, { "text-anchor": "middle", class: "m-sm" })); };
+  if (has.hl) { if (ls?.L) scLbl(f0, hL, ls.L); else if (!ls?.lrOnly) nt(hL, -1, (hL - f0) / k); }
+  if (has.hr) { if (ls?.R) scLbl(hR, t0, ls.R); else if (!ls?.lrOnly) nt(hR, 1, (t0 - hR) / k); }
+  if (ls?.I) scLbl(x.donorL, x.donorR, ls.I);
+  else if (!ls?.lrOnly) { if (fr.whole) nt(x.donorL, 1, fr.whole); else { if (fr.left) nt(x.donorL, 1, (x.middle0 - x.donorL) / k); if (fr.right) nt(x.donorR, -1, (x.donorR - x.middle1) / k); } }
   for (const j of jl) { tx(j.hm - j.w * 5, low, j.mine, j.w > 0 ? "end" : "start", "num"); tx(j.dn + j.w * 5, (tight && j.w < 0) || j.meet ? 65 : low, j.oth, j.w > 0 ? "start" : "end", "num"); }
   const cx = tsd ? clamp((x.left + x.right) / 2, pw / 2 + 4, W - pw / 2 - 4) : (x.left + x.right) / 2;
   const pill = (c, px, py, w_, t_, tip) => svg.append(tipOn(s("g", { class: c, role: "note" }, sRect(Math.round(px), py, Math.round(w_), 16, { rx: 8 }), sText(Math.round(px + w_ / 2), py + 11.5, t_, { "text-anchor": "middle" })), tip));
@@ -584,8 +596,7 @@ function stretchesOf(reads, genome, pairs, contig = reads.donor) {
 function drawPile(host, r, pairs, genome, { genes = [], whole = pairs, lrHref = "" } = {}) {
   host.replaceChildren();
   const ev = whole.flatMap(i => i.members ?? [i]), W = Math.max(280, Math.floor(host.clientWidth || 800)), own = genome === "human", fr = frameOf(r), pD = fr.joinDonor ?? r.donor, st = stretchesOf(r, genome, ev, pD), { row, bar } = rowHeight(pairs.length);
-  const jHref = lrHref || (location?.hash ?? "").replace(/([?&])view=[^&]*(&|$)/, (_, a, b) => (b ? a : "")).replace(/\?$/, "") || "#/";
-  const lrNote = () => (r.longReads?.length ? pNote(`${plural(r.longReadsTotal ?? r.longReads.length, "long read")} shown in `, h("a", { href: jHref }, "Across join →")) : null);
+  const lrNote = () => (r.longReads?.length ? pNote(`${plural(r.longReadsTotal ?? r.longReads.length, "long read")} shown in `, h("a", { href: lrHref || "#/" }, "Across join →")) : null);
   if (!st.length) {
     host.append(pNote("No reads on this genome."), lrNote());
     return { empty: true };

@@ -436,6 +436,7 @@ def test_l9_10_and_l9_11_cached_external_meta_and_lr_call_progress_and_phase_gat
     pct_seen = []
     monkeypatch.setattr(fetch, "file_report_any", spy_ena)
     monkeypatch.setattr(fetch, "fetch_longread", lambda *a, **kw: asyncio.sleep(0, result=sra_file))
+    monkeypatch.setattr(pipeline.stream, "stats", lambda *a, **kw: asyncio.sleep(0, result=(10, 1000, [])))
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda *a, **kw: None)
     monkeypatch.setattr(longread, "align_long_reads", lambda *a, **kw: None)
 
@@ -663,6 +664,72 @@ def test_prune_stale_scratch_tmp_sweeps_orphan_feed_dirs(tmp_path):
     assert removed == 1
     assert not stale_feed.exists()
     assert fresh_feed.exists()
+
+
+def test_l2_existing_raw_source_ena_fallback_and_no_delete_on_archive_failure(tmp_path, monkeypatch):
+    import asyncio
+    from pathlib import Path
+    from types import SimpleNamespace
+    from wallaby import archive, pipeline
+
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    r1 = folder / "ERR4583362_1.fastq.gz"
+    r2 = folder / "ERR4583362_2.fastq.gz"
+    r1.write_bytes(b"r1data")
+    r2.write_bytes(b"r2data")
+    assert pipeline.Run._existing_raw_source("ERR4583362", folder) == (r1, r2)
+
+    ctrl = Path(f"{r2}.aria2")
+    ctrl.write_bytes(b"pending")
+    assert pipeline.Run._existing_raw_source("ERR4583362", folder) is None
+    ctrl.unlink()
+
+    # Transient archive failure on resume must NOT delete raw FASTQs
+    scratch = tmp_path / "work" / "samples" / "ds" / "ERR4583362"
+    (scratch / "scan").mkdir(parents=True)
+    (scratch / "scan" / "donor_hits.bam").write_bytes(b"bam")
+    (scratch / "scan" / "fastp.json").write_text("{}", encoding="utf-8")
+    recip_fa = tmp_path / "hg38.fa"
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    sample = SimpleNamespace(name="ERR4583362", accession="ERR4583362", fastq=(), bytes=12, modality="bulk")
+    ds = SimpleNamespace(
+        name="ds", samples=[sample], reads=None, donor=str(recip_fa), recipient=str(recip_fa),
+        donor_annotation=None, donor_title="d", recipient_title="h", donor_seed=0,
+        library="dna", donor_circular=False, cohort_target=0, dataset_title="",
+    )
+    settings = pipeline.Settings(
+        work=tmp_path / "work", out=tmp_path / "out", threads=4, memory_gb=16,
+        gate="off", archive_dir=tmp_path / "arch", reuse=True,
+    )
+    run = pipeline.Run(ds, settings, SimpleNamespace(memory_gb=16, jobs=[]), pool=None)
+    monkeypatch.setattr(run, "reads_folder", lambda s, sc: folder)
+    monkeypatch.setattr(run, "keys", lambda *a: {"scan": "k1", "recipient": "k2", "evidence": "k3"})
+    monkeypatch.setattr(pipeline, "finished", lambda p, k: {"stages": []} if p.name == "scan" else None)
+    monkeypatch.setattr(pipeline, "flagstat", lambda h: asyncio.sleep(0, result={"primary": 0, "secondary": 0, "supplementary": 0, "singletons": 0, "paired": 0, "properly paired": 0}))
+    monkeypatch.setattr(pipeline, "check_pairing", lambda n, c: 0)
+    monkeypatch.setattr(pipeline, "read_quality", lambda r: {})
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: False)
+    seen_src = []
+
+    async def fake_maybe_archive(smp, raw_source, *a, **kw):
+        seen_src.append(raw_source)
+        run._record_archive_status(smp.name, "failed")
+        return []
+
+    monkeypatch.setattr(run, "maybe_archive", fake_maybe_archive)
+
+    async def _go():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        recip = SimpleNamespace(ready=fut, prefix=recip_fa)
+        donor = SimpleNamespace(prefix=recip_fa)
+        return await run.process(0, sample, donor, recip, scratch)
+
+    asyncio.run(_go())
+    assert seen_src == [(r1, r2)]
+    assert r1.exists() and r2.exists()
+
 
 
 

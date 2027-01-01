@@ -588,4 +588,32 @@ def test_fetch_longread_prefetch_ignores_sidecars_and_sra_bytes_retries(tmp_path
     assert got.name == "reads.fastq.gz"
 
 
+def test_l2_fetch_file_blank_md5_completeness_and_lr_paired_guard(tmp_path, monkeypatch):
+    # 1. Blank MD5 with truncated file or lingering .aria2 must fail instead of returning partial file
+    async def fake_trunc_with_aria2(cmd, folder):
+        p = Path(folder) / "R1.fastq.gz"
+        p.write_bytes(b"abc")
+        Path(f"{p}.aria2").write_bytes(b"ctrl")
+
+    monkeypatch.setattr(fetch, "run", fake_trunc_with_aria2)
+    with pytest.raises(RuntimeError, match="incomplete, sparse"):
+        asyncio.run(fetch.fetch_file("https://ftp.sra.ebi.ac.uk/R1.fastq.gz", "", 100, tmp_path, 4))
+
+    # 2. fetch_longread must raise on unexpected multi-file ENA report instead of dropping mate 2
+    async def no_sra(_acc):
+        return 0
+
+    async def paired_ena(_acc):
+        return [
+            ("https://ftp.sra.ebi.ac.uk/SRR_P_1.fastq.gz", "", 10),
+            ("https://ftp.sra.ebi.ac.uk/SRR_P_2.fastq.gz", "", 12),
+        ]
+
+    monkeypatch.setattr(fetch, "sra_bytes", no_sra)
+    monkeypatch.setattr(fetch, "file_report_any", paired_ena)
+    with pytest.raises(RuntimeError, match="expected a single long-read file"):
+        asyncio.run(fetch.fetch_longread("SRR_P", tmp_path / "lr_p"))
+
+
+
 

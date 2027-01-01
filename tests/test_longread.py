@@ -485,7 +485,7 @@ def test_l7_4_longread_mmseqs_reverse_qstart_sets_minus_strand_and_swaps_donor_b
             out.write(r)
     pysam.index(str(bam_p))
 
-    def fake_cls(calls, mmseqs_db, threads=4, platform=None):
+    def fake_cls(calls, mmseqs_db, threads=4, platform=None, **_kw):
         for c in calls:
             c["classification"] = {
                 "target": "V5|NC_001526.4|HPV16", "pident": 99.0, "alnlen": 500,
@@ -646,7 +646,7 @@ def test_l9_3_real_minimap2_3k_6k_3k_hifi_and_ont_plus_secondary_and_sa_bridge(t
         out_sa.write(rs)
     with pysam.AlignmentFile(str(sa_bam), "rb") as in_sa:
         rec = next(iter(in_sa))
-        evs = longread._find_sa_insertions(rec, min_insert_bp=50, min_flank_bp=500, min_mapq=30)
+        evs = longread._find_sa_events(rec, min_insert_bp=50, min_flank_bp=500, min_mapq=30, mode="collinear", max_bridge=3)
     assert len(evs) == 1 and evs[0][0] == 6_001 and evs[0][3] == 4_000 and evs[0][5] == "sa_split"
 
 
@@ -1153,15 +1153,9 @@ def test_audit2_3_5_cancel_longread_regressions(tmp_path, monkeypatch):
     assert longread._is_lr_low_complexity(mkseq(400) + ("ATAT" * 300)) is True
     assert longread._is_lr_low_complexity(mkseq(1600)) is False
 
-    # AUDIT-5: opposing same-read R/L soft clips pair into one dual_junction event
-    ev_r = {"name": "r1", "chr": "chr1", "pos": 1000, "side": "R", "mode": "soft_clip", "ins_len": 250, "min_flank": 500, "min_mapq": 60}
-    ev_l = {"name": "r1", "chr": "chr1", "pos": 1500, "side": "L", "mode": "soft_clip", "ins_len": 300, "min_flank": 600, "min_mapq": 50}
-    paired = longread._pair_opposing_soft_clips([ev_r, ev_l])
-    assert len(paired) == 1 and paired[0]["mode"] == "soft_clip_pair"
-    assert (paired[0]["paired_r_pos"], paired[0]["paired_l_pos"], paired[0]["ins_len"]) == (1000, 1500, 550)
-    # Distant opposing clips (>25 kb) remain separate
-    far_l = {**ev_l, "pos": 40_000}
-    assert len(longread._pair_opposing_soft_clips([ev_r, far_l])) == 2
+    # L2-1: _pair_opposing_soft_clips was deleted so opposing soft clips remain honest single_junction events
+    assert not hasattr(longread, "_pair_opposing_soft_clips")
+    assert "soft_clip_pair" not in longread._MODE_PRIORITY
 
     # AUDIT-5: unified _cluster_lr_events prefers collinear over shadowed soft_clip and records drop_reasons
     clusters, drops = longread._cluster_lr_events({"chr1": [

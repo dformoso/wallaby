@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 
 from .annotate import annotate
-from .loci import Calling, best_join, dedup_sample_counts, merge_samples, pool_breakpoints
+from .loci import Calling, best_join, best_lr_meth, dedup_sample_counts, merge_samples, pool_breakpoints
 import math
 from collections import Counter
 
@@ -1218,11 +1218,18 @@ def assemble(found):
             transfer["breakpoint_genes"] = point.get("genes", "")
         transfer["gene_models"] = found.genes.models(transfer["chr"], transfer["start"], transfer["stop"]) if found.genes else []
         if "meth" not in transfer:
-            m_src = next((m for m in members if m.get("meth")), None)
-            if m_src:
-                transfer["meth"] = dict(m_src["meth"])
+            best_meth = best_lr_meth(members)
+            if best_meth:
+                transfer["meth"] = best_meth
         if members and not members[0].get("long_reads"):
-            lr_src = next((m for m in members if m.get("long_reads")), None)
+            lr_src = max(
+                (m for m in members if m.get("long_reads")),
+                key=lambda m: (
+                    int((m.get("meth") or {}).get("junction_type") != "single_junction"),
+                    len(m.get("long_reads") or ()),
+                ),
+                default=None,
+            )
             if lr_src:
                 members[0]["long_reads"] = list(lr_src["long_reads"])[:10]
     labels = {each["name"]: each["label"] for each in contigs}
@@ -1557,9 +1564,9 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 _attach_lr_hit(tr, hit, by_locus)
                 continue
             # No verified match: purge stale (possibly cross-sample) evidence, keeping only the transfer's own LR loci.
-            own = next((m for m in members if m.get("source") == "longread" and m.get("meth")), None)
-            if own is not None:
-                tr["meth"] = dict(own["meth"])
+            own_meth = best_lr_meth([m for m in members if m.get("source") == "longread"])
+            if own_meth:
+                tr["meth"] = own_meth
             else:
                 tr.pop("meth", None)
             for m in members:

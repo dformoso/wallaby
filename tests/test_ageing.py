@@ -619,14 +619,14 @@ def test_longread_lr_flanks_tsd_spanning_factor_ont_zero_and_lr_1mol_reachable(t
         sp.flag = 0
         sp.mapping_quality = 60
         sp.cigar = [(0, 6504), (4, 8496)]
-        sp.query_sequence = "A" * 6504 + "C" * ins_len + "G" * 6496
+        sp.query_sequence = "A" * 6504 + ("ATGCTACGTTAGCGCAATTCGGAATCCTAGCTTGACGATC" * 50)[:ins_len] + "G" * 6496
         sp.query_qualities = pysam.qualitystring_to_array("?" * 15_000)
         sp.set_tag("SA", "chr1,7501,+,8504S6496M,60,0;")
         out.write(sp)
     pysam.index(str(bam_p))
 
     # Fake MMseqs2 classification returning canonical Mariner/piggyBac outer termini (1..2000)
-    def _fake_cls(calls, mmseqs_db, threads=4):
+    def _fake_cls(calls, mmseqs_db, threads=4, **_kw):
         for c in calls:
             c["classification"] = {
                 "target": "MARINER_TEST", "pident": 99.0, "alnlen": 2000, "evalue": 1e-100, "bits": 3500.0,
@@ -685,14 +685,14 @@ def test_longread_lr_flanks_tsd_spanning_factor_ont_zero_and_lr_1mol_reachable(t
         r.flag = 0
         r.mapping_quality = 60
         left_seq = "A" * 596 + "TTAA"
-        ins_body = "C" * 100 + "TTAA"
+        ins_body = ("ATGCTACGTTAGCGCAATTCGGAATCCTAGCTTGACGATC" * 3)[:100] + "TTAA"
         right_seq = "G" * 600
         r.cigar = [(0, 600), (1, 104), (0, 600)]
         r.query_sequence = left_seq + ins_body + right_seq
         r.query_qualities = pysam.qualitystring_to_array("?" * len(r.query_sequence))
         out.write(r)
 
-    def _fake_cls_cigar(calls, mmseqs_db, threads=4):
+    def _fake_cls_cigar(calls, mmseqs_db, threads=4, **_kw):
         for c in calls:
             c["classification"] = {
                 "target": "IS5_TEST", "pident": 99.0, "alnlen": 100, "evalue": 1e-40, "bits": 200.0,
@@ -981,6 +981,19 @@ def test_l10_1_addon_prefix_lookup_and_fallbacks():
     assert _contig_kind(by_c, "SENTINEL_vector|pUC19")[1] == "vector"
     assert _contig_kind(by_c, "V5|gnl|uv|NGB001")[1] == "vector"
     assert _contig_kind(by_c, "SENTINEL_archaea|A1")[1] == "control"
+
+
+def test_l2_mei_scope_longread_no_truth_when_lr_done():
+    samples = [
+        {
+            "name": "ONT_CTRL", "stage": "done", "sample_group": "control_cell_line",
+            "modality": "ont", "longread_summary": {"n_eff_lr": 0.0, "germline_mei_hits": 729, "neg_ctrl_k": 0},
+        },
+    ]
+    ag = compute_ageing(_base_doc(samples, []))
+    assert ag["calibration"]["germline_mei_hits_total"] == 729
+    assert ag["calibration"]["mei_scope"] == "longread_no_truth"
+
 
 
 

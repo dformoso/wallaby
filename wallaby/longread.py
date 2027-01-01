@@ -684,11 +684,6 @@ def _find_sa_events(rec, min_insert_bp, min_flank_bp=200, min_mapq=20, *, mode="
     return events
 
 
-def _find_sa_insertions(rec, min_insert_bp, min_flank_bp=500, min_mapq=30):
-    """Detects collinear same-chromosome SA split `host_L - insert(50..25000 bp) - host_R` events."""
-    return _find_sa_events(rec, min_insert_bp, min_flank_bp, min_mapq, mode="collinear", max_bridge=3)
-
-
 def _screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="ont", threads=4):
     """Pre-screens soft-clip, non-collinear SA, and unmapped LR candidates against `donor_fa` using minimap2.
 
@@ -845,56 +840,7 @@ def _local_bam_depth(bam, chrom, pos, window=20, min_ins_bp=50, min_clip_bp=100)
         return None
 
 
-_MODE_PRIORITY = {"cigar_i": 0, "sa_split": 0, "sa_complex": 1, "soft_clip_pair": 2, "soft_clip": 3}
-
-
-def _pair_opposing_soft_clips(events, max_gap=25_000):
-    """Pairs opposing donor-screened `R`/`L` soft clips from the same read on the same chrom into one dual-end event."""
-    if not events:
-        return []
-    by_rc = defaultdict(list)
-    others = []
-    for ev in events:
-        if ev["mode"] == "soft_clip":
-            by_rc[(ev["name"], ev["chr"])].append(ev)
-        else:
-            others.append(ev)
-    out = list(others)
-    for evs in by_rc.values():
-        lefts = sorted([e for e in evs if e.get("side") == "L"], key=lambda e: e["pos"])
-        rights = sorted([e for e in evs if e.get("side") == "R"], key=lambda e: e["pos"])
-        used_l, used_r = set(), set()
-        for li, lv in enumerate(lefts):
-            best_ri = best_d = None
-            for ri, rv in enumerate(rights):
-                if ri in used_r:
-                    continue
-                d = abs(lv["pos"] - rv["pos"])
-                if d <= max_gap and (best_d is None or d < best_d):
-                    best_d, best_ri = d, ri
-            if best_ri is not None:
-                rv = rights[best_ri]
-                used_l.add(li)
-                used_r.add(best_ri)
-                longer = lv if lv["ins_len"] >= rv["ins_len"] else rv
-                out.append({
-                    **longer,
-                    "mode": "soft_clip_pair",
-                    "pos": min(lv["pos"], rv["pos"]),
-                    "paired_l_pos": lv["pos"],
-                    "paired_r_pos": rv["pos"],
-                    "ins_len": lv["ins_len"] + rv["ins_len"],
-                    "host_delta": lv["pos"] - rv["pos"] + 1,
-                    "min_flank": min(lv["min_flank"], rv["min_flank"]),
-                    "min_mapq": min(lv["min_mapq"], rv["min_mapq"]),
-                })
-        for li, lv in enumerate(lefts):
-            if li not in used_l:
-                out.append(lv)
-        for ri, rv in enumerate(rights):
-            if ri not in used_r:
-                out.append(rv)
-    return out
+_MODE_PRIORITY = {"cigar_i": 0, "sa_split": 0, "sa_complex": 1, "soft_clip": 2}
 
 
 def _cluster_lr_events(events_by_chrom, cluster_gap=200):
@@ -1040,7 +986,7 @@ def _mmseqs_split_mem(split_memory_limit=None):
     return "10G"
 
 
-def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None, platform=None):
+def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None, platform=None, cancelled=None):
     """Optional MMseqs2 easy-search classification of inserted long-read sequences against `wallaby_nt_v2`."""
     import tempfile
     from . import denovo
@@ -1073,12 +1019,40 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None, p
             "--split-memory-limit", split_mem,
             "--format-output", "query,target,pident,alnlen,evalue,bits,qstart,qend,qlen,tstart,tend",
         ]
+        if cancelled is not None and cancelled.is_set():
+            raise RuntimeError("mmseqs easy-search cancelled")
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-            if res.returncode != 0 or not tsv.exists():
-                err_tail = (res.stderr or res.stdout or "").strip()[-400:]
+            if cancelled is None:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+                rc, out_s, err_s = res.returncode, res.stdout, res.stderr
+            else:
+                proc = subprocess.Popen(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                )
+                deadline = time.monotonic() + 1800.0
+                while proc.poll() is None:
+                    if cancelled.is_set():
+                        from .stages import stop as stop_processes
+                        stop_processes([proc])
+                        proc.communicate()
+                        raise RuntimeError("mmseqs easy-search cancelled")
+                    if time.monotonic() >= deadline:
+                        from .stages import stop as stop_processes
+                        stop_processes([proc])
+                        proc.communicate()
+                        msg = (
+                            f"mmseqs easy-search timed out after 1800s on {wrote} "
+                            f"long-read insert(s) against {db_p} (split_memory_limit={split_mem})"
+                        )
+                        print(f"wallaby.longread: {msg}", file=sys.stderr, flush=True)
+                        raise RuntimeError(msg)
+                    time.sleep(0.25)
+                out_s, err_s = proc.communicate()
+                rc = proc.returncode
+            if rc != 0 or not tsv.exists():
+                err_tail = (err_s or out_s or "").strip()[-400:]
                 msg = (
-                    f"mmseqs easy-search failed (rc={res.returncode}, tsv_exists={tsv.exists()}, "
+                    f"mmseqs easy-search failed (rc={rc}, tsv_exists={tsv.exists()}, "
                     f"inserts={wrote}, split_memory_limit={split_mem}): {err_tail}"
                 )
                 print(f"wallaby.longread: {msg}", file=sys.stderr, flush=True)
@@ -1157,6 +1131,7 @@ def call_insertions_from_bam(
     mei_truth_bed=None,
     donor_fa=None,
     on_progress=None,
+    cancelled=None,
 ):
     """Scans an aligned HiFi/ONT BAM for `host-insert-host` reads (CIGAR `I` + collinear `SA`), optional
     donor-screened soft-clips / complex SA gaps / unmapped reads, and 5mC CpG tags."""
@@ -1201,6 +1176,8 @@ def call_insertions_from_bam(
             with pysam.AlignmentFile(str(bam_path), "rb") as bam:
                 ref_lengths = dict(zip(bam.references, bam.lengths))
                 for rec in bam.fetch(until_eof=True):
+                    if cancelled is not None and (scanned & 1023) == 0 and cancelled.is_set():
+                        raise RuntimeError("long-read calling cancelled")
                     scanned += 1
                     if on_progress is not None and bam_size > 0 and (scanned & 2047) == 0:
                         try:
@@ -1232,7 +1209,12 @@ def call_insertions_from_bam(
                     if is_primary and mm is not None and ml is not None:
                         modbase_seen = True
                     # Stream soft-clip & non-collinear SA candidates before the strict Q20 gate (ONT Q12+)
-                    if is_primary and fa_fh is not None and (dx or mean_q is None or mean_q >= cand_min_q):
+                    sa_both = None
+                    want_cand = is_primary and fa_fh is not None and (dx or mean_q is None or mean_q >= cand_min_q)
+                    want_q20 = dx or mean_q is None or mean_q >= min_q
+                    if is_primary and rec.has_tag("SA") and (want_cand or want_q20):
+                        sa_both = _find_sa_events(rec, min_insert_bp, min_flank_bp, min_mapq, mode="both", max_bridge=3)
+                    if want_cand:
                         ops = rec.cigartuples or ()
                         total_aln = sum(length for op, length in ops if op in (0, 7, 8))
                         strand_c = "-" if rec.is_reverse else "+"
@@ -1257,8 +1239,10 @@ def call_insertions_from_bam(
                                     "q0": cq0, "q1": rlen, "ins_len": clen, "side": "L",
                                     "min_flank": total_aln, "min_mapq": rec.mapping_quality,
                                 })
-                        if rec.has_tag("SA"):
-                            for ev in _find_sa_events(rec, min_insert_bp, min_flank_bp, min_mapq, mode="complex", max_bridge=2):
+                        if sa_both:
+                            for ev in sa_both:
+                                if ev[5] != "sa_complex":
+                                    continue
                                 ref_1, iq0, iq1, ilen, hdelta, _, mfl, mmq, ev_chr, sv_type, m_chr, m_pos = ev
                                 cseq = seq[iq0:iq1]
                                 if len(cseq) < min_insert_bp:
@@ -1270,14 +1254,17 @@ def call_insertions_from_bam(
                                     "host_delta": hdelta, "min_flank": mfl, "min_mapq": mmq,
                                     "sv_type": sv_type, "mate_chr": m_chr, "mate_pos": m_pos,
                                 })
-                    if not dx and mean_q is not None and mean_q < min_q:
+                    if not want_q20:
                         continue
                     if is_primary:
                         total_q20_bp += rlen
                         n_q20_reads += 1
                         total_span_bp += rlen * read_span_factor(rlen, flank_bp=span_flank_bp)
                         events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
-                        events.extend(_find_sa_insertions(rec, min_insert_bp, max(500, min_flank_bp), max(30, min_mapq)))
+                        if sa_both:
+                            sa_fl = max(500, min_flank_bp)
+                            sa_mq = max(30, min_mapq)
+                            events.extend(ev for ev in sa_both if ev[5] == "sa_split" and ev[6] >= sa_fl and ev[7] >= sa_mq)
                     elif is_supp:
                         events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
                     else:
@@ -1407,7 +1394,7 @@ def call_insertions_from_bam(
                             "cgi_masked": _overlaps_cgi(ev_chr, max(0, meta["pos"] - 500), meta["pos"] + 500, cpg_islands),
                             "cpg_bins": "",
                         })
-        for ev in _pair_opposing_soft_clips(surviving_cands, max_gap=25_000):
+        for ev in surviving_cands:
             all_events[ev["chr"]].append(ev)
     finally:
         if cand_tmp is not None:
@@ -1473,10 +1460,11 @@ def call_insertions_from_bam(
             if rep_item["mode"] == "soft_clip":
                 meth["junction_type"] = "single_junction"
                 meth["clip_side"] = rep_item.get("side") or "L"
-            elif rep_item["mode"] == "soft_clip_pair":
-                meth["junction_type"] = "dual_junction"
             elif rep_item["mode"] == "sa_complex":
-                meth["sv_type"] = rep_item.get("sv_type") or "complex"
+                sv_t = rep_item.get("sv_type") or "complex"
+                meth["sv_type"] = sv_t
+                if sv_t == "translocation":
+                    meth["junction_type"] = "single_junction"
                 if rep_item.get("mate_chr") and rep_item["mate_chr"] != chrom:
                     meth["mate_chrom"] = rep_item["mate_chr"]
                     meth["mate_pos"] = rep_item.get("mate_pos")
@@ -1503,9 +1491,6 @@ def call_insertions_from_bam(
                 "_left_tail": rep_item["left_tail"],
                 "_right_head": rep_item["right_head"],
             }
-            if rep_item["mode"] == "soft_clip_pair":
-                entry["_paired_l_pos"] = rep_item["paired_l_pos"]
-                entry["_paired_r_pos"] = rep_item["paired_r_pos"]
             if hic_map and key in hic_map:
                 entry["hic"] = score_hic_cis_support(**hic_map[key])
             calls.append(entry)
@@ -1521,8 +1506,10 @@ def call_insertions_from_bam(
                 on_progress(90.0, "classifying inserts (MMseqs2)")
         except Exception:
             pass
+    if cancelled is not None and cancelled.is_set():
+        raise RuntimeError("long-read calling cancelled")
     mmseqs_active = bool(mmseqs_db and (Path(mmseqs_db).exists() or Path(f"{mmseqs_db}.dbtype").exists()))
-    cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads, platform=platform) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+    cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads, platform=platform, cancelled=cancelled) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
     n_human_self_calls = 0
     n_unclassified_calls = 0
     persisted_calls = []
@@ -1530,15 +1517,10 @@ def call_insertions_from_bam(
         ins_seq = entry.pop("_ins_seq", "")
         left_tail = entry.pop("_left_tail", "")
         right_head = entry.pop("_right_head", "")
-        paired_l = entry.pop("_paired_l_pos", None)
-        paired_r = entry.pop("_paired_r_pos", None)
         hit = entry.get("classification")
         host_delta = int(entry.get("host_delta", 0))
-        if paired_l is not None and paired_r is not None:
-            left_rec, right_rec = int(paired_l), int(paired_r)
-        else:
-            left_rec = max(1, int(entry["pos"]) - 1)
-            right_rec = max(1, left_rec - host_delta + 1)
+        left_rec = max(1, int(entry["pos"]) - 1)
+        right_rec = max(1, left_rec - host_delta + 1)
         if hit and entry.get("mode") == "cigar_i" and host_delta == 0:
             tsd_bp, tsd_side = _infer_cigar_tsd(ins_seq, left_tail, right_head, hit)
             if tsd_bp > 0:

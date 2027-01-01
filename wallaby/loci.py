@@ -451,6 +451,23 @@ def dedup_sample_counts(sample_loci, saved_dedup=None):
     return totals
 
 
+def best_lr_meth(members):
+    """Picks the strongest representative LR `meth` dict across `members` (dual-end > single_junction, duplex, n_span)."""
+    cands = [m["meth"] for m in members if isinstance(m.get("meth"), dict) and m["meth"]]
+    if not cands:
+        return None
+    best = max(
+        cands,
+        key=lambda m: (
+            int(m.get("junction_type") != "single_junction" and not m.get("sv_type")),
+            int(m.get("junction_type") != "single_junction"),
+            int((m.get("n_duplex") or 0) > 0),
+            int(m.get("n_span") or 0),
+        ),
+    )
+    return dict(best)
+
+
 def merge_samples(loci, calling=Calling()):
     """Transfers: loci of all samples that sit within `merge_gap` of one another, as dicts, strongest first.
 
@@ -520,9 +537,9 @@ def merge_samples(loci, calling=Calling()):
             item["counted_pairs_exact"] = max(0, sum(locus["counted_pairs_exact"] for locus in members) - dup_dc)
         if members and all(locus.get("source") == "longread" for locus in members):
             item["source"] = "longread"
-        m_src = next((locus for locus in members if locus.get("meth")), None)
-        if m_src:
-            item["meth"] = dict(m_src["meth"])
+        best_meth = best_lr_meth(members)
+        if best_meth:
+            item["meth"] = best_meth
         merged.append(item)
     merged.sort(key=lambda each: (-each["score"], each["chr"], each["start"]))
     for number, each in enumerate(merged, 1):

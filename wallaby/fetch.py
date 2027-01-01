@@ -267,10 +267,25 @@ async def fetch_file(url, md5, size, folder, connections):
     """One file from ENA, in pieces, checked against its checksum; retries cleanly with 1 stream on MD5 mismatch."""
     path = Path(folder) / url.rsplit("/", 1)[1]
     ctrl = Path(f"{path}.aria2")
+    expected = size if size and size > 0 else None
     for attempt in range(3):
         use_conns = connections if attempt == 0 else 1
-        if not path.exists() or ctrl.exists() or (size > 0 and path.stat().st_size != size) or path.stat().st_size == 0:
+        if not file_complete(path, expected=expected):
             await run(aria_command(url, folder, use_conns), folder)
+        if not file_complete(path, expected=expected):
+            if attempt + 1 < 3:
+                print(
+                    f"  Incomplete/sparse download on {path.name} (attempt {attempt + 1}/3); "
+                    f"removing file+.aria2 and retrying single-stream",
+                    file=sys.stderr, flush=True,
+                )
+                path.unlink(missing_ok=True)
+                ctrl.unlink(missing_ok=True)
+                continue
+            raise RuntimeError(
+                f"{path.name} is incomplete, sparse, or still has a .aria2 file after download"
+                + (f" (expected {expected:,} bytes)" if expected else "")
+            )
         if not md5:
             return path
         got = await asyncio.to_thread(md5_of, path)
@@ -330,6 +345,9 @@ async def fetch_longread(accession, folder, connections=8):
         return await download_sra(accession, folder, validate=False)
     files = await file_report_any(accession)
     if files:
+        if len(files) > 1:
+            names = ", ".join(Path(u).name for u, _, _ in files)
+            raise RuntimeError(f"{accession}: expected a single long-read file from ENA, got {len(files)} files ({names})")
         url, md5, size = files[0]
         return await fetch_file(url, md5, size, folder, max(1, connections))
     await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
@@ -477,24 +495,35 @@ def stream_usable():
     return all(shutil.which(each) for each in STREAM_TOOLS)
 
 
-def sra_complete(accession, folder, expected=None):
-    """True when `<folder>/<accession>.sra` exists, has no `.aria2`, matches `expected` bytes, and is non-sparse.
-    Unlinks sparse placeholder files whose allocated blocks cover < 99% of `expected`."""
-    sra = Path(folder) / f"{accession}.sra"
-    if not expected or expected <= 0 or not sra.exists() or Path(f"{sra}.aria2").exists():
+def file_complete(path, expected=None, *, unlink_sparse=True):
+    """True when `path` exists, has no `.aria2`, is non-empty, matches `expected` bytes (when >0), and is non-sparse.
+    When `unlink_sparse` is True, removes sparse placeholder files whose allocated blocks cover < 99% of size."""
+    path = Path(path)
+    if not path.exists() or Path(f"{path}.aria2").exists():
         return False
     try:
-        st = sra.stat()
+        st = path.stat()
     except OSError:
         return False
-    if st.st_size != expected:
+    if st.st_size <= 0:
+        return False
+    if expected is not None and expected > 0 and st.st_size != expected:
         return False
     blocks = getattr(st, "st_blocks", None)
-    non_sparse = (blocks is None) or (blocks * 512 >= expected * 0.99)
+    check_size = expected if (expected is not None and expected > 0) else st.st_size
+    non_sparse = (blocks is None) or (blocks * 512 >= check_size * 0.99)
     if not non_sparse:
-        sra.unlink(missing_ok=True)
+        if unlink_sparse:
+            path.unlink(missing_ok=True)
         return False
     return True
+
+
+def sra_complete(accession, folder, expected=None):
+    """True when `<folder>/<accession>.sra` exists, has no `.aria2`, matches `expected` bytes, and is non-sparse."""
+    if not expected or expected <= 0:
+        return False
+    return file_complete(Path(folder) / f"{accession}.sra", expected=expected)
 
 
 async def download_sra(accession, folder, validate=True):
@@ -509,11 +538,9 @@ async def download_sra(accession, folder, validate=True):
         await run(["aria2c", "-x", "8", "-s", "32", "-k", "8M", "--disable-ipv6=true", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",
                    "--summary-interval=0", *_download_limit_args(), "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
-        if expected > 0:
-            if not sra_complete(accession, folder, expected=expected):
-                raise RuntimeError(f"{sra.name} is incomplete, sparse, or still has a .aria2 file after download (expected {expected:,} bytes)")
-        elif not (sra.exists() and sra.stat().st_size > 0 and not Path(f"{sra}.aria2").exists()):
-            raise RuntimeError(f"{sra.name} is missing, empty, or still has a .aria2 file after download")
+        if not file_complete(sra, expected=expected if expected > 0 else None):
+            detail = f" (expected {expected:,} bytes)" if expected > 0 else ""
+            raise RuntimeError(f"{sra.name} is incomplete, sparse, or still has a .aria2 file after download{detail}")
     if validate:
         await run(["vdb-validate", str(sra)], folder)
     return sra
