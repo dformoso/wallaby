@@ -364,6 +364,8 @@ function paintStatus(status) {
   say($("live-active"), stalled ? `Last news ${ago(silent)} ago${finite(status.time) ? ` (${newsTime(status.time)})` : ""}.${open ? ` ${plural(open, "sample")} not finished.` : ""} This page follows the run again if it goes on.` : quiet ? `No news from the run for ${Math.round((performance.now() - changed) / 1000)} s. It may have stopped.` : activeSummary);
   const hi = Array.isArray(status.history) ? status.history : [];
   if (hi.length) liveHistory = hi;
+  if (Array.isArray(status.jobs)) liveJobs = status.jobs;
+  else if (status.started != null && liveStarted != null && Math.abs(status.started - liveStarted) > 5) liveJobs = [];
   if (readings.length) {
     if (status.started != null && liveStarted != null && Math.abs(status.started - liveStarted) > 5) {
       if (!hi.length && liveTelemetry.length) liveHistory = [...liveHistory, ...liveTelemetry.filter(r => finite(r?.t)).map(r => ({ ...r, ep: +(liveStarted + r.t).toFixed(1) }))].slice(-1200);
@@ -402,7 +404,7 @@ function update(next) {
   lastInsertion = again(last)?.id ?? null;
   const now = again(seen);
   if (now && now.id !== seen.id) { try { history.replaceState(null, "", insertionHref(now, Object.fromEntries(route.query))); } catch { /* the address keeps the old number */ } }
-  if (META.finished !== false) { following = stalled = false; liveStages.clear(); liveTelemetry = []; liveStarted = null; if (!liveControl) $("live").hidden = true; }
+  if (META.finished !== false) { following = stalled = false; liveStages.clear(); liveTelemetry = []; liveJobs = []; liveStarted = null; if (!liveControl) $("live").hidden = true; }
   drawFoot();
   renderSoon();
 }

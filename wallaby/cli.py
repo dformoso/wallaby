@@ -492,11 +492,14 @@ async def execute(dataset, settings, port=0, quiet=False):
     last_publish = [started_mono]
     publish_every = 300.0
     closing = [False]
+    fresh_done = [0]
 
     def can_publish():
-        if baseline_done <= 0 or len(run.results) >= baseline_done:
+        if baseline_done <= 0 or len(run.results) >= baseline_done or fresh_done[0] > 0:
             return True
-        return (time.monotonic() - started_mono >= 30.0) and not any(s.get("stage") == "waiting" for s in run.status.values())
+        return (time.monotonic() - started_mono >= 60.0) and (
+            len(run.results) > 0 or not any(s.get("stage") == "waiting" for s in run.status.values())
+        )
 
     async def heartbeat():
         """Writes status.json each second: what each sample is doing and the latest machine readings."""
@@ -518,8 +521,22 @@ async def execute(dataset, settings, port=0, quiet=False):
                     cached_history = await asyncio.to_thread(history.export, telemetry)
                     last_hist_export = now_mono
                 raw_samples = list(telemetry.samples)
+                now_job = round(time.monotonic() - budget.begun, 1)
+                live_jobs = [
+                    {
+                        "job": j.get("job", ""),
+                        "sample": j.get("sample", ""),
+                        "start": round(float(j.get("start") or 0.0), 1),
+                        "end": round(float(j["end"]), 1) if j.get("end") is not None else now_job,
+                        "threads": int(j.get("threads") or 0),
+                        "live": j.get("end") is None,
+                        **({"pct": j["pct"]} if j.get("pct") is not None else {}),
+                    }
+                    for j in budget.jobs[-150:]
+                ]
                 status = {"time": time.time(), "started": telemetry.begun_epoch, "dataset": dataset.name,
                           "threads": settings.threads, "busy": budget.busy_threads(), "samples": dict(run.status),
+                          "jobs": live_jobs,
                           "telemetry": telemetry.merged(raw_samples[-1800:-30:15] + raw_samples[-30:])}
                 if cached_history:
                     status["history"] = cached_history
@@ -545,7 +562,10 @@ async def execute(dataset, settings, port=0, quiet=False):
         if result is None:
             say(f"  {name}: FAILED {run.failures.get(name, '')[:140]}", flush=True)
         else:
-            say(f"  {name}: {len(result['loci'])} loci" + (" (from an earlier run)" if run.status[name].get("reused") else ""),
+            reused = bool(run.status.get(name, {}).get("reused"))
+            if not reused:
+                fresh_done[0] += 1
+            say(f"  {name}: {len(result['loci'])} loci" + (" (from an earlier run)" if reused else ""),
                 flush=True)
         if can_publish():
             last_publish[0] = time.monotonic()

@@ -5489,7 +5489,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, drawLrOnly, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, drawLrOnly, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveJobs(v) { liveJobs = v; }, setLiveStarted(v) { liveStarted = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -6420,6 +6420,24 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const oldJ = ejXr.find(j => j.sample === "OLD_S");
     assert.ok(oldJ && oldJ.start === 55715 && oldJ.end === 70973, `cross-restart old job placed at RUN.started offset: ${JSON.stringify(oldJ)}`);
     assert.ok(ejXr.every(j => j.end <= 83157), `no job extends past nowT (83157): ${JSON.stringify(ejXr)}`);
+    // Live jobs from status.json + row separation + narrow live bar left-halo label
+    l1.setLiveStarted(124362);
+    l1.setLiveJobs([{ job: "download", sample: "OLD_S", start: 2000, end: 3000, threads: 0, live: true, pct: 25 }]);
+    l1.setLiveStages(new Map([["OLD_S", { stage: "reading", pct: 25, note: "2.5/10 GB", since: 2000 }]]));
+    const ejLj = l1.effectiveRunJobs(rs);
+    const oldBar = ejLj.find(j => j.sample === "OLD_S" && j._old);
+    const liveBar = ejLj.find(j => j.sample === "OLD_S" && j.live);
+    assert.ok(oldBar && liveBar && !liveBar._old && liveBar.start === 82077 && liveBar.end === 83157, `liveJobs separated from _old: old=${JSON.stringify(oldBar)} live=${JSON.stringify(liveBar)}`);
+    const rcLj = l1.runCharts([{ t: 0, cpu: 50, memory_gb: 10 }, { t: 83157, cpu: 90, memory_gb: 25 }], ejLj, {});
+    for (const n of rcLj.findAll(() => true)) n.isConnected = true;
+    l1.redrawAll();
+    const gLj = rcLj.findAll(n => n.tag === "svg" && n.attrs["aria-label"] === "Jobs timeline")[0];
+    const gLjTexts = gLj.findAll(n => n.tag === "text");
+    assert.ok(gLjTexts.some(t => t.textContent === "Jobs (1 active · 1 earlier)"), `separated active+earlier rows: ${gLjTexts.map(t => t.textContent).join(", ")}`);
+    const haloLbl = gLjTexts.find(t => t.textContent === "↓ 25%");
+    assert.ok(haloLbl && haloLbl.attrs["text-anchor"] === "end" && (haloLbl.attrs.class ?? "").includes("halo"), `narrow live bar left halo label: ${JSON.stringify(haloLbl?.attrs)}`);
+    l1.setLiveJobs([]);
+    l1.setLiveStarted(undefined);
     l1.setLiveStages(new Map());
   });
 

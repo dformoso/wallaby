@@ -1,7 +1,7 @@
 // 48-run: how the run went: the machine over time, the schedule of jobs, settings, versions, time by step, failures.
 
 const GUTTER = 52, EDGE = 12, RUN_WINDOW_S = 86400;
-let liveHistory = [], liveControl = null;
+let liveHistory = [], liveJobs = [], liveControl = null;
 const MOMENTS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800];
 const RUN_TZ = "Australia/Sydney";
 const tzParts = (ep, o) => new Intl.DateTimeFormat("en-AU", { timeZone: RUN_TZ, hourCycle: "h23", ...o }).formatToParts(new Date(ep * 1000));
@@ -146,8 +146,19 @@ function effectiveRunJobs(readings) {
     if (e <= 0) continue;
     const start = Math.max(0, s), end = nowT != null ? Math.min(nowT, Math.max(start, e)) : Math.max(start, e);
     const c = { ...j, start, end };
-    if (hasLive) delete c.live;
+    if (hasLive) { delete c.live; if (!sameRun) c._old = true; }
     base.push(c);
+  }
+  if (hasLive && liveJobs.length) {
+    for (const j of liveJobs) {
+      const s = (j.start ?? 0) + off, e = (j.end ?? 0) + off;
+      if (e <= 0) continue;
+      const start = Math.max(0, s), end = nowT != null ? Math.min(nowT, Math.max(start, e)) : Math.max(start, e);
+      const c = { ...j, start, end, live: Boolean(j.live) };
+      if (!sameRun) { base.push(c); continue; }
+      const m = base.findLast(x => !x._old && x.sample === c.sample && jobKind(x) === jobKind(c) && Math.abs(x.start - c.start) <= 5);
+      if (m) Object.assign(m, c); else base.push(c);
+    }
   }
   if (hasLive && nowT != null) {
     liveActivityItems().active.forEach((it, order) => {
@@ -155,7 +166,7 @@ function effectiveRunJobs(readings) {
       if (!k) return;
       const patch = { live: true, liveOrder: order, stage: it.stage, note: it.note, pct: it.pct, label: it.label, stageLine: it.stageLine, tipLines: it.tipLines };
       const start = clamp(off + (finite(it.since) ? it.since : 0), 0, nowT);
-      const m = base.findLast(j => j.sample === it.name && jobKind(j) === k && (sameRun || j.end >= start - 60));
+      const m = base.findLast(j => !j._old && j.sample === it.name && jobKind(j) === k && (j.live || sameRun || j.end >= start - 60));
       if (m) { Object.assign(m, patch); m.end = Math.max(m.end ?? 0, nowT); return; }
       base.push({ job: k, sample: it.name, start, end: Math.max(nowT, start + 1), threads: k === "download" ? 0 : (RUN.scan_threads || 1), ...patch });
     });
@@ -430,9 +441,9 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     gantt.replaceChildren();
     const actOrd = new Map(liveActivityItems().active.map((it, i) => [it.name, i])), owners = new Map();
     for (const j of jobs) {
-      const k = j.sample || j.job, o = owners.get(k) ?? { k, start: j.start, end: j.end, jobs: [], live: false, ord: 1e9 };
+      const rk = j.sample || j.job, k = j._old ? `old:${rk}` : rk, o = owners.get(k) ?? { k, start: j.start, end: j.end, jobs: [], live: false, ord: 1e9 };
       o.start = Math.min(o.start, j.start); o.end = Math.max(o.end, j.end); o.jobs.push(j);
-      if (j.live) { o.live = true; o.ord = Math.min(o.ord, actOrd.get(k) ?? j.liveOrder ?? 1e6); }
+      if (j.live) { o.live = true; o.ord = Math.min(o.ord, actOrd.get(rk) ?? j.liveOrder ?? 1e6); }
       owners.set(k, o);
     }
     const liveR = [...owners.values()].filter(o => o.live).sort((a, b) => a.ord - b.ord || a.start - b.start).map(o => ({ end: o.end, jobs: o.jobs, live: true })), oldR = [];
@@ -446,7 +457,9 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     gantt.append(s("text.strong", { x: GUTTER, y: 18 }, lN > 0 ? `Jobs (${number(lN)} active${eN > 0 ? ` · ${number(eN)} earlier` : ""})` : `Jobs (${plural(rows.length, "row")})`));
     rows.forEach((row, idx) => {
       for (const j of row.jobs) {
-        const from = frame.x(j.start), to = Math.max(from + 2, frame.x(j.end)), bw = to - from, wait = j.threads === 0, dim = lN > 0 && !j.live, jk = jobKind(j);
+        const rawFrom = frame.x(j.start), rawTo = frame.x(j.end), minW = j.live ? 4 : 2;
+        const bw = Math.max(minW, rawTo - rawFrom), from = j.live && rawTo - rawFrom < minW ? Math.max(GUTTER, rawTo - minW) : rawFrom;
+        const wait = j.threads === 0, dim = lN > 0 && !j.live, jk = jobKind(j);
         const bar = sRect(from, 26 + idx * 22, bw, 17, {
           rx: 2, fill: (JOBS[jk] ?? [0, "var(--quiet)"])[1],
           "fill-opacity": dim ? (wait ? 0.22 : 0.45) : (j.live ? (wait ? 0.72 : 1) : (wait ? 0.55 : 1)),
@@ -464,6 +477,8 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
         if (bt) {
           const fill = wait ? "var(--ink)" : jk === "evidence" ? "var(--bg)" : /^(archive|save-cram|human-align|longread|recipient)$/.test(jk) ? "light-dark(#fff,#191919)" : /^(index|mm2-index)$/.test(jk) ? "light-dark(#191919,#fff)" : "#191919";
           gantt.append(s("text.strong.num", { x: from + bw / 2, y: 38 + idx * 22, "text-anchor": "middle", style: { fill } }, bt));
+        } else if (j.live && lbl) {
+          gantt.append(s("text.halo.strong.num", { x: Math.max(GUTTER + 4, from - 6), y: 38 + idx * 22, "text-anchor": "end", style: { fill: "var(--ink)" } }, lbl));
         }
       }
     });
