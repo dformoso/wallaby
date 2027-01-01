@@ -446,6 +446,9 @@ def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path,
             self._ready = ev_ready
             self._consumed = [0] * total_slices
 
+        def counts(self):
+            return (sum(c >= 2 for c in self._consumed), sum(e.is_set() for e in self._ready), len(self.ranges))
+
         async def start(self, threads):
             return (r1, r2)
 
@@ -746,7 +749,7 @@ def test_option2d_fused_cached_depth_kernel_exact_parity_and_retry_safety(tmp_pa
     from wallaby import archive
 
     compiled = archive._get_numba_filter()
-    assert compiled is not None and len(compiled) == 3
+    assert compiled is not None and len(compiled) == 2
 
     # Build a rich SAM covering all 7 Profile B keep reasons, dropped concordant pairs, low-MAPQ/secondary/dup exclusions,
     # multi-chunk @SQ headers, and >2048 records in one QNAME group to exercise status == -2 retry without double-counting!
@@ -798,5 +801,30 @@ def test_option2d_fused_cached_depth_kernel_exact_parity_and_retry_safety(tmp_pa
     assert out_nb.getvalue().decode("utf-8") == out_py.getvalue()
     with gzip.open(d_py, "rb") as f1, gzip.open(d_nb, "rb") as f2:
         assert f2.read() == f1.read()
+
+
+def test_already_archived_verifies_sidecar_size_and_depth_track(tmp_path: Path):
+    import json
+    from wallaby.archive import already_archived, archive_paths
+
+    adir = tmp_path / "arch"
+    adir.mkdir()
+    p = archive_paths(adir, "S1")
+    p["cram"].write_bytes(b"x" * 16)
+    p["crai"].write_bytes(b"y" * 8)
+    p["json"].write_text(json.dumps({"cram_bytes": 32}), encoding="utf-8")
+    assert already_archived(adir, "S1") is False  # cram_bytes mismatch
+
+    p["json"].write_text(json.dumps({"cram_bytes": 16, "depth_track": "S1.wra.depth.gz"}), encoding="utf-8")
+    assert already_archived(adir, "S1") is False  # missing depth_track
+
+    p["depth"].write_bytes(b"")
+    assert already_archived(adir, "S1") is False  # empty depth_track
+
+    p["depth"].write_bytes(b"gzdata")
+    # Real samtools quickcheck rejects dummy bytes (if samtools is installed)
+    if shutil.which("samtools"):
+        assert already_archived(adir, "S1") is False
+
 
 

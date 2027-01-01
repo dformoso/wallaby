@@ -28,14 +28,43 @@ def _make_transfer(tid, virus, pos, start=None, stop=None, sample="S1"):
 
 def test_repeats_overlap_inside_flank_outside_and_chr_spelling():
     rep = Repeats({"chr1": [(1000, 1500, "DNA/TcMar-Tigger:Tigger1"), (5000, 5600, "LINE/L1:L1HS")]})
+    assert rep.te_bed_only is True and rep.has_non_te_repeats is False
     inside = rep.overlap("chr1", 1200, 1200, flank=500)
-    assert inside == {"name": "Tigger1", "family": "DNA/TcMar-Tigger", "distance": 0, "inside": True}
+    assert inside == {"name": "Tigger1", "family": "DNA/TcMar-Tigger", "repeat_class": "TE", "distance": 0, "inside": True}
 
     near = rep.overlap("1", 1800, 1800, flank=500)
-    assert near == {"name": "Tigger1", "family": "DNA/TcMar-Tigger", "distance": 300, "inside": False}
+    assert near == {"name": "Tigger1", "family": "DNA/TcMar-Tigger", "repeat_class": "TE", "distance": 300, "inside": False}
 
     assert rep.overlap("chr1", 3000, 3100, flank=500) is None
     assert rep.overlap("chr2", 1200, 1200, flank=500) is None
+
+
+def test_audit6_repeats_non_te_classes_and_te_bed_only_flag():
+    full_rep = Repeats({"chr1": [
+        (100, 200, "Simple_repeat:(CA)n"),
+        (1000, 1200, "Satellite/centr:ALR/Alpha"),
+        (2000, 2200, "Satellite:SATR1"),
+        (3000, 3200, "Low_complexity:A-rich"),
+        (4000, 4200, "rRNA:LSU-rRNA_Hsa"),
+        (5000, 5200, "LINE/L1:L1HS"),
+    ]})
+    assert full_rep.has_non_te_repeats is True and full_rep.te_bed_only is False
+    assert full_rep.overlap("chr1", 150, 150)["repeat_class"] == "simple_repeat"
+    assert full_rep.overlap("chr1", 1100, 1100)["repeat_class"] == "centromeric"
+    assert full_rep.overlap("chr1", 2100, 2100)["repeat_class"] == "satellite"
+    assert full_rep.overlap("chr1", 3100, 3100)["repeat_class"] == "low_complexity"
+    assert full_rep.overlap("chr1", 4100, 4100)["repeat_class"] == "rRNA"
+    assert full_rep.overlap("chr1", 5100, 5100)["repeat_class"] == "TE"
+
+    contigs = [{"name": "is1_1", "label": "IS1", "kind": "bacterial_te", "length": 768}]
+    t1, l1 = _make_transfer(1, "is1_1", 15000)
+    r_full = rank_transfers([t1], [l1], Calling(), total=1, donor="panel", contigs=contigs, repeats=full_rep)[0]
+    assert r_full.get("outside_known_human_te") is True and "te_bed_only" not in r_full
+
+    te_only = Repeats({"chr1": [(5000, 5200, "LINE/L1:L1HS")]})
+    t2, l2 = _make_transfer(2, "is1_1", 15000)
+    r_te = rank_transfers([t2], [l2], Calling(), total=1, donor="panel", contigs=contigs, repeats=te_only)[0]
+    assert r_te.get("outside_known_human_te") is True and r_te.get("te_bed_only") is True
 
 
 def test_rank_demotes_shared_te_inside_human_repeat_and_keeps_outside():
@@ -68,12 +97,12 @@ def test_rank_demotes_shared_te_inside_human_repeat_and_keeps_outside():
 
     out_call = by_virus_pos[("is630_1", 9000)]
     assert out_call["tier"] == 2 and not out_call.get("held")
-    assert out_call.get("outside_known_human_te") is True
+    assert out_call.get("outside_known_human_te") is True and out_call.get("te_bed_only") is True
     assert not any(f["code"] == "known_human_te_site" for f in out_call["flags"])
 
     bact_call = by_virus_pos[("is1_1", 15000)]
     assert bact_call["tier"] == 2
-    assert bact_call.get("outside_known_human_te") is True
+    assert bact_call.get("outside_known_human_te") is True and bact_call.get("te_bed_only") is True
 
     ctrl_call = by_virus_pos[("ctrl_Ac", 20000)]
     assert ctrl_call.get("is_control") is True

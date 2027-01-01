@@ -281,7 +281,7 @@ def test_read_cgroup_memory_parses_anon_shmem_fallback_and_uncapped(tmp_path):
     (tmp_path / "memory.stat").write_text("anon 12000000000\nfile 8000000000\nshmem 3000000000\n", encoding="utf-8")
     (tmp_path / "memory.events").write_text("low 0\nhigh 2\nmax 5\noom 0\n", encoding="utf-8")
     got = read_cgroup_memory(tmp_path)
-    assert got == {"limit_gb": 35.0, "used_gb": 15.0, "max_events": 5, "high_events": 2}
+    assert got == {"limit_gb": 35.0, "used_gb": 15.0, "anon_gb": 12.0, "max_events": 5, "high_events": 2}
 
     # Missing anon falls back to memory.current
     (tmp_path / "memory.stat").write_text("file 8000000000\n", encoding="utf-8")
@@ -477,3 +477,31 @@ def test_budget_splits_two_concurrent_heavy_jobs_16_and_16():
     assert asyncio.run(pair_threads("human-align", 16, "human-align", 16)) == {"j1": 16, "j2": 16}
     assert asyncio.run(pair_threads("human-align", 16, "longread", 14)) == {"j1": 16, "j2": 16}
     assert asyncio.run(pair_threads("longread", 14, "human-align", 16)) == {"j1": 16, "j2": 16}
+
+
+def test_budget_ignores_shmem_burst_in_observed_gb_and_resolves_cgroup(tmp_path):
+    from wallaby.scheduler import Budget, read_cgroup_memory
+
+    cg = tmp_path / "cg"
+    cg.mkdir()
+    (cg / "memory.max").write_text(str(40_000_000_000))
+    (cg / "memory.stat").write_text("anon 2000000000\nshmem 5000000000\n")
+    (cg / "memory.events").write_text("high 0\nmax 0\n")
+    got = read_cgroup_memory(str(cg))
+    assert got["used_gb"] == pytest.approx(7.0)
+    assert got["anon_gb"] == pytest.approx(2.0)
+
+    # Simulate a huge shmem spike while anon stays flat: _observed_gb must NOT ratchet up
+    snaps = iter([
+        {"limit_gb": 40.0, "used_gb": 2.0, "anon_gb": 2.0, "max_events": 0, "high_events": 0},
+        {"limit_gb": 40.0, "used_gb": 8.0, "anon_gb": 2.2, "max_events": 0, "high_events": 0},
+    ])
+    budget = Budget(8, 30, memory_probe=lambda: next(snaps))
+
+    async def _run():
+        async with budget.reserve("scan", "S1", least=2, memory_gb=3.0):
+            pass
+
+    asyncio.run(_run())
+    assert "scan" not in budget._observed_gb
+

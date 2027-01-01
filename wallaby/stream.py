@@ -85,21 +85,39 @@ async def stats(sra):
 
 async def fetch_references(references, folder):
     """Fetches the reference sequences of an aligned run into the folder of its file, where fastq-dump looks for them first, and returns how many
-    were fetched. Left to itself fastq-dump fetches them as it needs them, every decoder on its own and into the same cache files, and they come out
-    corrupt ("binary large object corrupt", the first time this was tried on a real run). Fetched here, once and whole, decoding needs no network."""
+    were fetched. Routed through fetch.run() so live bandwidth caps, transient retry/backoff, and cancel reaping apply."""
+    from . import fetch
+
     folder = Path(folder)
-    wanted = [(name, url) for name, url in references if not (folder / name).exists() or (folder / f"{name}.aria2").exists()]
+    wanted = [
+        (name, url)
+        for name, url in references
+        if not (folder / name).exists()
+        or (folder / name).stat().st_size == 0
+        or (folder / f"{name}.aria2").exists()
+    ]
     if not wanted:
         return 0
     listing = folder / "references.txt"
     listing.write_text("".join(f"{url}\n  out={name}\n  dir={folder}\n" for name, url in wanted))
-    process = await asyncio.create_subprocess_exec(
-        "aria2c", "-i", str(listing), "-j", "8", "-x", "4", "-s", "4", "-k", "4M", "--file-allocation=none", "--auto-file-renaming=false",
-        "--allow-overwrite=true", "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30",
-        "--console-log-level=warn", "--summary-interval=0", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    out, error = await process.communicate()
-    if process.returncode:
-        raise StageError(f"the reference sequences of {Path(folder).name} could not be fetched: {(error or out)[-400:].decode(errors='replace')}")
+    cmd = [
+        "aria2c", "-i", str(listing), "-j", "8", "-x", "4", "-s", "4", "-k", "4M",
+        "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
+        "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30",
+        "--console-log-level=warn", "--summary-interval=0",
+    ]
+    try:
+        await fetch.run(cmd, folder)
+    except RuntimeError as error:
+        raise StageError(f"the reference sequences of {folder.name} could not be fetched: {error}") from error
+    missing = [
+        name for name, _ in wanted
+        if not (folder / name).exists()
+        or (folder / name).stat().st_size == 0
+        or (folder / f"{name}.aria2").exists()
+    ]
+    if missing:
+        raise StageError(f"the reference sequences of {folder.name} could not be fetched (empty or incomplete): {', '.join(missing[:5])}")
     listing.unlink(missing_ok=True)
     return len(wanted)
 
@@ -210,10 +228,18 @@ class Feed:
         """What went wrong first, in words, or None."""
         return str(self.error) if self.error else None
 
+    def counts(self):
+        """(consumed, decoded, total) slice counts for progress reporting."""
+        return (
+            sum(c >= 2 for c in self._consumed),
+            sum(e.is_set() for e in self._ready),
+            len(self.ranges),
+        )
+
     def progress(self):
         """How far the slices have come, for the page: decoded of all."""
-        done = sum(each.is_set() for each in self._ready)
-        return f"{done} of {len(self.ranges)} slices decoded"
+        _, done, total = self.counts()
+        return f"{done} of {total} slices decoded"
 
     async def start(self, threads):
         """Begins decoding with `threads` decoders and returns the two files of the first slice, which are there for a first look at the reads

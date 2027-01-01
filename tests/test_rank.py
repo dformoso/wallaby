@@ -5,9 +5,31 @@ from types import SimpleNamespace
 
 from wallaby.evidence import Rules
 from wallaby.loci import JUNCTION, UNIQUE, Calling, detail
-from wallaby.rank import MIN_CLEAR, MIN_MATE, donor_junctions, gene_table, hotspots, legend, rank_transfers, reach_of, real_pairs, short_overhang, tier_of
+from wallaby.rank import MIN_CLEAR, MIN_MATE, _proof_flags, donor_junctions, ev_grade_of, eval_disp, gene_table, hotspots, legacy_tier, legend, rank_transfers, reach_of, real_pairs
 
 CALLING = Calling()
+
+
+def tier_of(point, discordant, both, calling, pairs=None, floor=True, canonical_scar=False,
+            is_assembled=False, contig_unverified=False, lr_rep=False, lr_1mol=False,
+            hard_blocked=False, significant=True):
+    """Test helper evaluating V4 `ev_grade_of` + `eval_disp` + `legacy_tier` parity."""
+    bp_fr = point["fragments"] if point else 0
+    bp_sp = point.get("split", 0) if point else 0
+    ep = discordant if (pairs is None or not floor) else min(pairs, discordant)
+    g, _, _ = ev_grade_of(point, bp_fr, bp_sp, ep, both, calling,
+                          canonical_scar=canonical_scar, is_assembled=is_assembled,
+                          contig_unverified=contig_unverified, lr_rep=lr_rep, lr_1mol=lr_1mol)
+    if not floor:
+        return {"P1": 1, "P2": 2, "P3": 3}.get(g, 4)
+    flags = {
+        "within_chance": not significant,
+        **_proof_flags(point, discordant, pairs, calling, lr_any=bool(lr_rep or lr_1mol)),
+    }
+    if hard_blocked:
+        return 5
+    d, rs = eval_disp(g, flags)
+    return legacy_tier(g, d, rs)
 
 
 def point(position, fragments, donor=None, split=None, flank="L", orientation="+"):
@@ -219,7 +241,7 @@ def test_a_join_whose_reads_all_stop_short_on_one_side_fails_proof_unless_five_p
     assert tier_of(point(100, 6, donor=50), 2, False, CALLING) == 2  # breakpoint without stored reach is not judged by it
     one = {**point(100, 6, donor=50), "split": 1, "reach": [90, 22]}  # single split fragment with short overhang -> Tier 5
     assert tier_of(one, 2, False, CALLING) == 5 and tier_of({**one, "reach": [90, 60]}, 2, False, CALLING) == 4  # split=1 < 2 -> Tier 4
-    assert tier_of(short, 3, False, CALLING, floor=False) == 2  # floor=False gives pre-gate tier (for `held`)
+    assert tier_of(short, 3, False, CALLING, floor=False) == 4  # V4 ev_grade_of requires proven_35 even without disposition gates
 
 
 def test_the_bases_that_both_genomes_share_at_a_join_do_not_prove_it():
@@ -416,19 +438,33 @@ def test_a_join_is_read_through_from_35_bases_on_each_side_and_30_of_the_shorter
     assert (tier([60, 90], shared=30), tier([60, 90], shared=31)) == (2, 5)  # of the shorter side, 30 or 29 bases are left
 
 
-def test_the_rule_before_the_checks_has_its_edges_where_it_had_them():
-    """`short_overhang` helper is retained for backwards compatibility."""
-    base = {**point(100, 6, donor=50), "reach": [34, 90]}
-    assert short_overhang({**base, "split": 2}, 2) and not short_overhang({**base, "split": 1}, 2)
-    assert short_overhang(base, 2) and not short_overhang(base, 3)
-    assert short_overhang(base, 0) and not short_overhang({**base, "reach": [35, 90]}, 0) and not short_overhang({**base, "reach": [90, 35]}, 0)
-    assert not short_overhang({**base, "reach": None}, 0)
+def test_v4_proof_flags_and_per_sample_parity():
+    """Replaces legacy `short_overhang` test with V4 `_proof_flags` and checks `per_sample` parity."""
+    base = {**point(100, 6, donor=50), "reach": [27, 90]}
+    assert _proof_flags(base, 2, None, CALLING)["short_overhang_sub28"] is True
+    assert _proof_flags(base, 5, None, CALLING)["short_overhang_sub28"] is False
+    near = {**point(100, 6, donor=50), "reach": [34, 90]}
+    assert _proof_flags(near, 2, None, CALLING)["near_overhang_28_34"] is True
+    assert _proof_flags({**base, "reach": [35, 90]}, 0, None, CALLING)["short_overhang_sub28"] is False
+    assert _proof_flags({**base, "reach": None}, 0, None, CALLING)["short_overhang_sub28"] is False
+    # Single-sample transfer: per_sample tier must match rank_transfers tier across V4 gates
+    bp = {**point(100, 6, donor=50), "reach": [27, 90]}
+    members = [locus("a", 1, [bp], discordant=2)]
+    tr = rank_transfers([transfer(members, discordant=2)], members, CALLING, 1, "d")[0]
+    assert tr["tier"] == 5 and tr["by_sample"][0]["tier"] == tr["tier"]
+    # LR VAF uses ref_span + alt_span over stale/clamped local_depth
+    lr_m = {"n_span": 1, "platform": "hifi", "min_flank": 600, "min_mapq": 40, "ref_span": 12, "alt_span": 1, "local_depth": 5}
+    lr_loc = locus("lr1", 9, [point(200, 1, donor=50)], fragments=1, split=1, discordant=0, source="longread", meth=lr_m, long_reads=[["r1"]])
+    tr_lr = rank_transfers([transfer([lr_loc], discordant=0, split=1, source="longread", meth=lr_m)], [lr_loc], CALLING, 1, "d")[0]
+    assert tr_lr["ev_grade"] == "P2" and tr_lr["tier"] == 2
 
 
 def test_tier_edges_fragments_split_pairs_and_canonical_scar():
     # Tier 1 needs both_flanks_2 + >=3 frags + >=1 pair + canonical_scar
     assert tier_of(point(100, 3, donor=50), 1, True, CALLING, canonical_scar=True) == 1
-    assert tier_of(point(100, 2, donor=50), 1, True, CALLING, canonical_scar=True) == 4
+    # V4 ev_grade_of counts proven 2-split + 1-pair low-VAF somatic calls as P3 (Tier 3)
+    assert tier_of(point(100, 2, donor=50), 1, True, CALLING, canonical_scar=True) == 3
+    assert tier_of(point(100, 2, donor=50), 0, True, CALLING, canonical_scar=True) == 4
     assert tier_of(point(100, 3, donor=50), 0, True, CALLING, canonical_scar=True) == 3
     # Tier 2 needs both_flanks_2 + >=3 frags + >=1 pair, OR >=5 frags (>=2 split) + >=2 pairs
     assert (tier_of(point(100, 5, donor=50), 2, False, CALLING), tier_of(point(100, 4, donor=50), 2, False, CALLING)) == (2, 3)
@@ -631,7 +667,7 @@ def test_a_breakpoint_whose_reach_or_microhomology_is_not_made_of_numbers_is_not
     for reach, shared in (([123, None], None), (["a", 90], None), ([90, 90], "x"), ("ab", None), (5, None), ([None, None], 3), ([20], None), ([], None), ([20, 90, 90], None)):  # and a reach of fewer or more than two numbers
         joined = {**point(100, 6, donor=50), "reach": reach, "microhomology": shared}
         assert tier_of(joined, 2, False, CALLING) == 2 and tier_of(joined, 2, False, CALLING, floor=False) == 2, (reach, shared)  # as before reach was kept
-        assert not short_overhang(joined, 0), (reach, shared)
+        assert not _proof_flags(joined, 0, None, CALLING)["short_overhang_sub28"], (reach, shared)
         members = [locus("a", 1, [joined], discordant=2)]
         found = rank_transfers([transfer(members, discordant=2)], members, CALLING, 1, "d")[0]  # it must not raise
         assert found["tier"] == 2 and "short_overhang" not in {each["code"] for each in found["flags"]}, (reach, shared)

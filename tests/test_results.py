@@ -853,8 +853,8 @@ def test_l4_4_and_u8_keep_reads_atomic_io_fetch_and_source_of(tmp_path, monkeypa
     assert run_obj._source is None, "must not lock _source when sample 0 had files=[]"
     assert asyncio.run(run_obj.source_of(SimpleNamespace(accession="S1"))) == "sra"
     assert run_obj._source == "sra"
-    assert pipeline._is_corrupt_sra_error(RuntimeError("fastq-dump failed to resolve column 'READ' idx '4'")) is True
-    assert pipeline._is_corrupt_sra_error(RuntimeError("fastq-dump exit code 3")) is True
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed to resolve column 'READ' idx '4'")) is True
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump exit code 3")) is True
 
 
 def test_apply_cohort_plan_drops_stale_queued_rows():

@@ -176,7 +176,7 @@ def test_round3_longread_c5_c7_regressions(tmp_path):
     pysam = pytest.importorskip("pysam")
     bam_p = tmp_path / "r3.bam"
     header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 2000}]}
-    ins = "ACGT" * 20
+    ins = ("ATGCTACGTTAGCGCAATTCGGAATCCTAGCTTGACGATC" * 2)  # 80 bp complex insert
     host_l = ("CGTACG" * 8) + "AA"  # 50 bp, 8 CpG Cs on left flank
     with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
         for nm, pos in (("r_a", 199), ("r_b", 201)):
@@ -224,8 +224,9 @@ def test_round9_longread_multimod_and_multi_insert_host_probs(tmp_path):
     bam_p = tmp_path / "two_ins.bam"
     header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 2000}]}
     host = "CGTACG" * 8 + "AA"  # 50 bp
-    ins1 = "CGAAAATTTT" * 6  # 60 bp (0% meth, non-CGI)
-    ins2 = "CGAAAATTTT" * 6  # 60 bp (100% meth, non-CGI)
+    ins1 = "CGAAATTTAACGTTATAACGTATATTACGATATTTCGAAATAACGTTATATTAGTCAGTA"  # 60 bp complex, 6 CpGs, <50% GC (non-CGI)
+    assert len(ins1) == 60
+    ins2 = ins1  # 60 bp complex (100% meth, non-CGI)
     seq = host + ins1 + host + ins2 + host
     c_pos = [i for i, ch in enumerate(seq) if ch == "C"]
     cpg_i = [i for i, p in enumerate(c_pos) if p + 1 < len(seq) and seq[p + 1] == "G"]
@@ -429,8 +430,8 @@ def test_l7_2_sa_depth_includes_clipped_reads_and_neg_ctrl_not_precounted(tmp_pa
             out.write(r)
     pysam.index(str(bam_p))
     with pysam.AlignmentFile(str(bam_p), "rb") as bam:
-        # Must count both the 10 spanning reads AND the 2 SA-split variant reads -> 12
-        assert _local_bam_depth(bam, "chr1", 1001) == 12
+        # Must count 10 uninterrupted spanning ref reads and 2 SA-split alt reads -> (10, 2)
+        assert _local_bam_depth(bam, "chr1", 1001) == (10, 2)
 
     # _classify_lr_inserts leaves neg_ctrl_k == 0 (single source of truth is standalone_loci in ageing.py)
     # and preserves depth >= 12 for somatic human_te_somatic_k
@@ -479,7 +480,7 @@ def test_l7_4_longread_mmseqs_reverse_qstart_sets_minus_strand_and_swaps_donor_b
             r.flag = 0
             r.mapping_quality = 60
             r.cigar = [(0, 300), (1, 500), (0, 300)]
-            r.query_sequence = "A" * 300 + "C" * 500 + "G" * 300
+            r.query_sequence = "A" * 300 + ("ATGCTACGTTAGCGCAATTCGGAATCCTAGCTTGACGATC" * 13)[:500] + "G" * 300
             r.query_qualities = pysam.qualitystring_to_array("?" * 1100)
             out.write(r)
     pysam.index(str(bam_p))
@@ -613,7 +614,7 @@ def test_l9_3_real_minimap2_3k_6k_3k_hifi_and_ont_plus_secondary_and_sa_bridge(t
             rd.flag = flg
             rd.mapping_quality = 60
             rd.cigar = [(0, 1_000), (1, 500), (0, 1_000)]
-            rd.query_sequence = "A" * 2_500
+            rd.query_sequence = "A" * 1_000 + ("ATGCTACGTTAGCGCAATTCGGAATCCTAGCTTGACGATC" * 13)[:500] + "G" * 1_000
             rd.query_qualities = pysam.qualitystring_to_array("?" * 2_500)
             out_b.write(rd)
     pysam.index(str(sec_bam))
@@ -663,7 +664,7 @@ def test_l9_2_missing_mmseqs_raises_and_cli_mei_truth_bed(tmp_path, monkeypatch)
         r.flag = 0
         r.mapping_quality = 60
         r.cigar = [(0, 300), (1, 120), (0, 300)]
-        r.query_sequence = "A" * 300 + "CGAT" * 30 + "G" * 300
+        r.query_sequence = "A" * 300 + ("ATGCTACGTTAGCGCAATTCGGAATCCTAGCTTGACGATC" * 3) + "G" * 300
         r.query_qualities = pysam.qualitystring_to_array("?" * 720)
         out.write(r)
     pysam.index(str(bam_p))
@@ -748,7 +749,9 @@ def test_cross_chrom_sa_uses_sa_chrom_and_slice_roi_bam_clamps_atomically(tmp_pa
         r.flag = 0
         r.mapping_quality = 60
         r.cigar = [(0, 600), (4, 5_400)]
-        r.query_sequence = "A" * 6_000
+        import random as _rnd
+        _rng = _rnd.Random(7)
+        r.query_sequence = "".join(_rng.choices("ACGT", k=6_000))
         r.query_qualities = pysam.qualitystring_to_array("?" * 6_000)
         # Matching SA pair lies on chr8 at pos 25,000 (> len(chr12) = 10,000!)
         r.set_tag("SA", "chr8,24001,+,600S1000M4400S,60,0;chr8,25001,+,4600S1000M400S,60,0;")
@@ -796,7 +799,8 @@ def test_cross_chrom_sa_uses_sa_chrom_and_slice_roi_bam_clamps_atomically(tmp_pa
 
     monkeypatch.setattr(longread.subprocess, "run", fake_mmseqs)
     res_mm = longread.call_insertions_from_bam(bam_p, sample="SX", mmseqs_db=str(fake_db))
-    assert len(res_mm["calls"]) == 1 and res_mm["standalone_loci"] == [] and res_mm["regions"] == []
+    assert res_mm["calls"] == [] and res_mm["standalone_loci"] == [] and res_mm["regions"] == []
+    assert res_mm["summary"]["human_self_calls"] == 1 and res_mm["summary"]["unclassified_calls"] == 0
 
 
 def test_classify_lr_inserts_rejects_low_complexity_and_short_qcov(tmp_path, monkeypatch):
@@ -1091,6 +1095,87 @@ def test_screen_lr_uses_cached_mmi_and_records_donor_prescreen(tmp_path, monkeyp
     pysam.index(str(bam_p))
     res = longread.call_insertions_from_bam(bam_p, sample="S_EMPTY", platform="hifi", donor_fa=str(donor_fa))
     assert res["summary"]["donor_prescreen"] == "lr_prescreen_v2.fa"
+
+
+def test_audit2_3_5_cancel_longread_regressions(tmp_path, monkeypatch):
+    import random
+    import threading
+    from wallaby import longread
+
+    pysam = pytest.importorskip("pysam")
+    rng = random.Random(99)
+    mkseq = lambda n: "".join(rng.choices("ACGT", k=n))
+
+    # AUDIT-2: _local_bam_depth separates ref_span vs alt_span (excludes CIGAR I / clip / SA near pos) & no max() clamp
+    bam_p = tmp_path / "lr_audit.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 20_000}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        # Coordinate-sorted: alt reads at 4700 first, then ref reads at 4800
+        # 2 alt CIGAR-I reads of different lengths (100 and 300) + 1 low-complexity CIGAR-I read (poly-A, dropped!)
+        for nm, ilen, iseq in (("alt_1", 100, mkseq(100)), ("alt_2", 300, mkseq(300)), ("alt_lc", 200, "A" * 200)):
+            r = pysam.AlignedSegment(out.header)
+            r.query_name = nm
+            r.reference_id = 0
+            r.reference_start = 4_700
+            r.flag = 0
+            r.mapping_quality = 60
+            r.cigar = [(0, 300), (1, ilen), (0, 300)]
+            r.query_sequence = mkseq(300) + iseq + mkseq(300)
+            r.query_qualities = pysam.qualitystring_to_array("?" * (600 + ilen))
+            out.write(r)
+        for i in range(4):
+            r = pysam.AlignedSegment(out.header)
+            r.query_name = f"ref_{i}"
+            r.reference_id = 0
+            r.reference_start = 4_800
+            r.flag = 0
+            r.mapping_quality = 60
+            r.cigar = [(0, 400)]
+            r.query_sequence = mkseq(400)
+            r.query_qualities = pysam.qualitystring_to_array("?" * 400)
+            out.write(r)
+    pysam.index(str(bam_p))
+
+    with pysam.AlignmentFile(str(bam_p), "rb") as bam:
+        ref_sp, alt_sp = longread._local_bam_depth(bam, "chr1", 5_001)
+    assert (ref_sp, alt_sp) == (4, 3)
+
+    res = longread.call_insertions_from_bam(bam_p, sample="S_AUD", platform="hifi")
+    assert len(res["calls"]) == 1
+    c = res["calls"][0]
+    assert c["meth"]["n_span"] == 2
+    assert c["meth"]["ref_span"] == 4 and c["meth"]["alt_span"] == 3 and c["local_depth"] == 7
+    assert c["ins_len"] == 200  # median(100, 300) == 200, NOT max()==300
+    assert c["stdev_len"] == 100.0 and c["stdev_pos"] == 0.0
+    assert res["summary"]["drop_reasons"]["low_complexity"] == 1
+
+    # AUDIT-3: >1 kb low-complexity sampling catches pure repeat behind clean prefix
+    assert longread._is_lr_low_complexity(mkseq(400) + ("ATAT" * 300)) is True
+    assert longread._is_lr_low_complexity(mkseq(1600)) is False
+
+    # AUDIT-5: opposing same-read R/L soft clips pair into one dual_junction event
+    ev_r = {"name": "r1", "chr": "chr1", "pos": 1000, "side": "R", "mode": "soft_clip", "ins_len": 250, "min_flank": 500, "min_mapq": 60}
+    ev_l = {"name": "r1", "chr": "chr1", "pos": 1500, "side": "L", "mode": "soft_clip", "ins_len": 300, "min_flank": 600, "min_mapq": 50}
+    paired = longread._pair_opposing_soft_clips([ev_r, ev_l])
+    assert len(paired) == 1 and paired[0]["mode"] == "soft_clip_pair"
+    assert (paired[0]["paired_r_pos"], paired[0]["paired_l_pos"], paired[0]["ins_len"]) == (1000, 1500, 550)
+    # Distant opposing clips (>25 kb) remain separate
+    far_l = {**ev_l, "pos": 40_000}
+    assert len(longread._pair_opposing_soft_clips([ev_r, far_l])) == 2
+
+    # AUDIT-5: unified _cluster_lr_events prefers collinear over shadowed soft_clip and records drop_reasons
+    clusters, drops = longread._cluster_lr_events({"chr1": [
+        {"name": "a", "chr": "chr1", "pos": 1000, "mode": "cigar_i", "ins_len": 200},
+        {"name": "b", "chr": "chr1", "pos": 1010, "mode": "soft_clip", "ins_len": 300},
+    ]}, cluster_gap=200)
+    assert len(clusters) == 1 and [x["name"] for x in clusters[0][1]] == ["a"]
+    assert drops["shadowed_by_collinear"] == 1
+
+    # P0-CANCEL-01: pre-set Event raises InterruptedError immediately without spawning subprocesses
+    ev = threading.Event()
+    ev.set()
+    with pytest.raises(InterruptedError, match="cancelled"):
+        longread.align_long_reads("fake.fq", "fake.fa", tmp_path / "out.bam", cancelled=ev)
 
 
 

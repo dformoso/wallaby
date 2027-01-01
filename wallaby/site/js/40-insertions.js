@@ -7,11 +7,11 @@ const breakable = name => name.replaceAll("_", "_\u200b"); // a long name such a
 const dtag = (cls, text, tip) => tipOn(h("small", { class: `dtag ${cls}`, tabindex: "0" }, text), tip);
 function contextTag(t) {
   const kind = CONTIG.get(t.v.donor)?.kind, codes = t.v.flagCodes;
-  if (t.is_control || kind === "control" || kind === "negative_control") return dtag("bad", "Neg. control", "Negative-control donor (archaea, synthetic decoy, or plasmid) — measures false-positive background");
-  if (kind === "human_te_control") return dtag("info", "Human TE ctrl", "Endogenous human mobile element positive-control comparator");
-  if (codes.includes("index_hop_veto")) return dtag("bad", "Index-hop", "Exact join seen at ≥10× higher depth in another sample of the same study");
-  if (codes.includes("ch_cancer_driver")) return dtag("warn", "CH driver", "Lies in a clonal-hematopoiesis cancer driver gene (excluded from selection test)");
-  if (t.is_vector || kind === "vector" || codes.includes("lab_tool_risk")) return dtag("muted", "Vector", !t.is_vector && kind !== "vector" && codes.includes("lab_tool_risk") ? "Common lab transposon tool (e.g. piggyBac/Tol2) — verify against vector carry-over" : "Lab vector, plasmid or sequencing adapter decoy");
+  if (t.is_control || kind === "control" || kind === "negative_control") return dtag("bad", "Neg. control", "Negative-control decoy (measures false-positive rate)");
+  if (kind === "human_te_control") return dtag("info", "Human TE ctrl", "Human mobile-element positive control");
+  if (codes.includes("index_hop_veto")) return dtag("bad", "Index-hop", "Exact join seen at ≥10× depth in another sample");
+  if (codes.includes("ch_cancer_driver")) return dtag("warn", "CH driver", "Clonal-hematopoiesis driver gene (excluded from selection test)");
+  if (t.is_vector || kind === "vector" || codes.includes("lab_tool_risk")) return dtag("muted", "Vector", !t.is_vector && kind !== "vector" && codes.includes("lab_tool_risk") ? "Lab transposon tool — check vector carry-over" : "Lab vector, plasmid or adapter decoy");
   if (t.human_repeat?.inside && (kind === "shared_te" || kind === "bacterial_te")) return dtag("warn", "Known human TE", () => ["Inside annotated human repeat", `${t.human_repeat.family || "TE"}${t.human_repeat.name ? ` (${t.human_repeat.name})` : ""}`]);
   return null;
 }
@@ -28,18 +28,18 @@ function tsdEndTag(t) {
   if (fp?.verdict === "terminus_matched" || fp?.verdict === "vector_terminus" || fp?.left_at_end === true || fp?.right_at_end === true || fp?.termini_ok === true || Boolean(t.v?.checks?.bonus)) {
     const term = fp?.terminal && fp.terminal !== "none" ? fp.terminal : t.v?.checks?.bonus ? "LTR" : "";
     const lbl = term === "LTR" ? "LTR end" : term === "TIR" ? "TIR end" : term === "polyA" ? "1 end" : fp?.verdict === "terminus_matched" ? "TIR/LTR end" : "1 end";
-    return dtag(muted || fp?.vector_risk ? "muted" : "ok", lbl, term === "polyA" ? "One element terminus matched (non-LTR end; TSD requires both ends)" : fp?.vector_risk ? "Breakpoint at a lab-tool / vector terminal repeat end" : "Breakpoint falls at the element's outer terminal repeat end");
+    return dtag(muted || fp?.vector_risk ? "muted" : "ok", lbl, term === "polyA" ? "Non-LTR terminus (TSD needs both ends)" : fp?.vector_risk ? "Lab-tool / vector terminal repeat" : "Join at outer terminal repeat end");
   }
   return null;
 }
 function statusTag(t) {
   const kind = CONTIG.get(t.v.donor)?.kind;
-  return contextTag(t) ?? tsdEndTag(t) ?? (t.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te") ? dtag("ok", "Outside human TE", "No RepeatMasker human TE within 500 bp of breakpoint") : null);
+  return contextTag(t) ?? tsdEndTag(t) ?? (t.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te") ? dtag("muted", t.repeat_class ? String(t.repeat_class) : "No TE in RepeatMasker", "RepeatMasker TE-only BED (rDNA, satellites, simple repeats may be absent)") : null);
 }
 function extraTags(t) {
   const out = [];
   if (contextTag(t)) { const te = tsdEndTag(t); if (te) out.push(te); }
-  if (t.source === "assembled") out.push(dtag("info", "Assembled", "Assembled directly from clipped reads without a reference library, then matched by sequence search"));
+  if (t.source === "assembled") out.push(dtag("info", "Assembled", "Assembled from clipped reads; classified by sequence search"));
   const m = t.meth;
   if (m) {
     const lbl = m.cgi_masked ? "5mC ?" : m.ok === true ? "5mC ✓" : m.ok === false ? "5mC ✕" : "5mC ?";
@@ -106,7 +106,7 @@ function insertionColumns(fx = {}) {
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fx.donor?.length ? [{ key: "donor", label: "Donor", render: t => { const { v } = t, st = statusTag(t), ex = extraTags(t); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span.d-tags", st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => (V4_SCHEMA ? evidenceV4(v) : evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : ""))), value: ({ v }) => (V4_SCHEMA ? (DISP_ORDER.indexOf(v.disp) * 10 + (EV_RANK[v.evGrade] || 9)) * 1e7 - v.fragments : (v.tier || 9) * 1e7 - v.fragments) },
-    { key: "reads", label: "", render: t => h("span.row-acts", h("a.see", { href: insertionHref(t), "aria-label": `See the reads of insertion ${t.id}, ${donorLabel(t.v.donor)} at ${t.v.locusText}` }, "Reads"), h("button.copy-locus", { title: `Copy ${igvLocus(t)}`, "aria-label": `Copy locus ${igvLocus(t)}`, onclick: ev => { ev.stopPropagation(); copyText(igvLocus(t), "Locus copied"); } }, icon("copy"))) },
+    { key: "reads", label: "", render: t => h("span.row-acts", h("a.see", { href: insertionHref(t), "aria-label": `Reads for #${t.id}` }, "Reads"), h("button.copy-locus", { title: `Copy ${igvLocus(t)}`, "aria-label": `Copy ${igvLocus(t)}`, onclick: ev => { ev.stopPropagation(); copyText(igvLocus(t), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
 function geneCell(t) {
@@ -166,7 +166,7 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
     loose.length > 1 ? h("a.small", { href: at({ ...fixed, ...scopeOf(f) }) }, "Clear") : null,
     watch.names.length > 0 && !fixed.gene ? tipOn(h("button.pill", { onclick: () => showFold("more-filters") }, icon("star"), `Watching ${number(watch.names.length)}`), () => [`Watchlist (${watch.names.length})`, watch.names.join(", "), "Pinned to top across all sorts — click to edit"]) : null,
     found ? h("div.row.end",
-      tipOn(h("button.btn.quiet", { onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download IGV/UCSC 6-column BED track (PA=Pass, ST=Sub-threshold, AM=Ambiguous, CP=Compartment, CT=Control, AR=Artifact)"),
+      tipOn(h("button.btn.quiet", { onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.bed`, insertionsBed(select(f), f.sample || META.dataset_title || META.dataset || "Wallaby"), "text/plain") }, icon("download"), "BED"), "Download 6-col BED (PA/ST/AM/CP/CT/AR)"),
       tipOn(h("button.btn.quiet", { onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
 }
 
@@ -190,7 +190,7 @@ function outcomeChips(filter, at = listHref) {
   const dCounts = new Map(DISP_ORDER.map(d => [d, 0]));
   for (const t of select(baseD)) dCounts.set(t.v.disp, (dCounts.get(t.v.disp) ?? 0) + 1);
   return choiceRow("Verdict", "Verdict", "",
-    chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: ["All verdicts (all 6)", "Shows Pass, Sub-threshold, Ambiguous, Compartment, Decoy / Vector, and Artifact.", "Click individual verdicts to multi-select or compare buckets."] }),
+    chip("All", { href: at(allD), count: count(allD), current: f.disp === "all", key: "disp-all", val: "all", tip: ["All 6 verdicts", "Multi-select verdicts to compare."] }),
     DISP_ORDER.map(d => mChip(DISP_DEF[d][0], "disp", d, curD, baseD, at, dCounts.get(d) ?? 0, { mark: dispMark(d), tip: dispTip(d) }, DISP_ORDER, "all")));
 }
 function gradeChips(filter, at = listHref) {
@@ -199,7 +199,7 @@ function gradeChips(filter, at = listHref) {
   const gCounts = new Map(EV_ORDER.map(g => [g, 0]));
   for (const t of select(baseE)) gCounts.set(t.v.evGrade, (gCounts.get(t.v.evGrade) ?? 0) + 1);
   return choiceRow("Grade", "Grade", "",
-    chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: ["All physical grades (P1–P4)", "Includes every physical evidence grade matching the selected Verdict(s).", "Click P1–P4 to narrow to specific proof levels."] }),
+    chip("All", { href: at(baseE), count: count(baseE), current: !evOf(f), key: "ev-all", val: "all", tip: ["All grades (P1–P4)", "All physical evidence grades."] }),
     EV_ORDER.map(g => mChip(g, "ev", g, curE, baseE, at, gCounts.get(g) ?? 0, { tip: evTip(g) }, EV_ORDER, "all")));
 }
 function reasonChips(filter, at = listHref) {
@@ -214,7 +214,7 @@ function reasonChips(filter, at = listHref) {
   if (!keys.length) return null;
   const cur = curOf(f.reason);
   return h("div.choice-sub", choiceRow("Reason", "Reason", "wide-choice",
-    chip("All", { href: at(baseR), count: rows.length, current: !f.reason, key: "reason-", val: "", tip: ["All reasons", "Shows every call in the selected Verdict(s) regardless of specific reason.", "Click reason chips to isolate one or more exclusion causes."] }),
+    chip("All", { href: at(baseR), count: rows.length, current: !f.reason, key: "reason-", val: "", tip: "All exclusion reasons" }),
     keys.map(k => mChip(REASON_LABEL[k] ?? k.replaceAll("_", " "), "reason", k, cur, baseR, at, rCounts.get(k) ?? 0, { tip: reasonTip(k) ?? CAUTIONS[k] }, keys))));
 }
 function levelChips(filter, at = listHref) {
@@ -256,7 +256,7 @@ function kindChips(filter, at = listHref, list = "insertions") {
     let detail = "";
     if (k === "virus") detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;
     else if (k === "bacterial_te") detail = `${plural(unique(matched.map(t => donorFamily(t.v.donor))).length, "family", "families")} · ${plural(samplesHit, "sample")}`;
-    else if (k === "shared_te") detail = `${number(matched.filter(t => t.outside_known_human_te).length)} outside human TE · ${number(matched.filter(t => t.human_repeat?.inside).length)} inside`;
+    else if (k === "shared_te") detail = `${number(matched.filter(t => t.outside_known_human_te).length)} no TE in RM · ${number(matched.filter(t => t.human_repeat?.inside).length)} inside`;
     else if (k === "vector") detail = `decoy sink (${plural(donorsHit.length, "vector")})`;
     else if (k === "control") detail = n === 0 ? "0 hits (clean)" : `${plural(n, "hit")} — check artifact`;
     else detail = `${plural(donorsHit.length, "donor")} · ${plural(samplesHit, "sample")}`;

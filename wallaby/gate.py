@@ -671,7 +671,7 @@ def main(argv=None):
             stats = gate(options.mates, options.donor, out, options.k, options.threads)
     except (GateError, OSError) as error:
         print(f"gate: {error}", file=sys.stderr, flush=True)
-        os._exit(1)  # without waiting for threads that are still unpacking
+        return 1  # allow finally/atexit cleanup (e.g. gpu_gate temp/CUDA teardown)
     if options.stats:
         Path(options.stats).write_text(json.dumps(stats))
     device = "GPU" if stats.get("gpu") else "CPU"

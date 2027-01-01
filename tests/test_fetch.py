@@ -63,7 +63,9 @@ def fake_tools(monkeypatch, made=None, unpaired=False):
         seen.append(command)
         folder = Path(folder)
         if command[0] == "aria2c":
-            (folder / command[command.index("-o") + 1]).write_text("sra")
+            out_file = folder / command[command.index("-o") + 1]
+            out_file.write_text("sra")
+            Path(f"{out_file}.aria2").unlink(missing_ok=True)
         elif command[0] == "fasterq-dump":
             accession = Path(command[1]).stem
             (folder / "temporary").mkdir(exist_ok=True)
@@ -99,7 +101,7 @@ def test_an_sra_file_that_is_there_whole_is_not_fetched_again_and_one_that_is_no
     asyncio.run(fetch.download_sra("SRR5", folder, validate=True))
     assert [command[0] for command in seen] == ["aria2c", "vdb-validate"]
     (folder / "SRR5.sra").write_text("sr")  # a file of another size than the archive's is fetched again
-    (folder / "SRR5.sra.aria2").unlink()
+    (folder / "SRR5.sra.aria2").unlink(missing_ok=True)
     seen.clear()
     asyncio.run(fetch.download_sra("SRR5", folder, validate=False))
     assert [command[0] for command in seen] == ["aria2c"]
@@ -526,5 +528,64 @@ def test_fetch_file_unlinks_aria2_and_retries_single_stream_on_md5_mismatch(tmp_
     assert got.read_bytes() == good_data
     assert conns_seen == [4, 1]
     assert aria2_present_at_retry == [False, False]
+
+
+def test_download_sra_rechecks_completeness_after_aria2c_exit_zero(tmp_path, monkeypatch):
+    async def exp(_acc):
+        return 100
+
+    async def fake_trunc(cmd, folder):
+        (Path(folder) / "SRR_TRUNC.sra").write_bytes(b"short")
+
+    monkeypatch.setattr(fetch, "sra_bytes", exp)
+    monkeypatch.setattr(fetch, "run", fake_trunc)
+    with pytest.raises(RuntimeError, match="incomplete, sparse"):
+        asyncio.run(fetch.download_sra("SRR_TRUNC", tmp_path, validate=False))
+
+
+def test_fetch_longread_prefetch_ignores_sidecars_and_sra_bytes_retries(tmp_path, monkeypatch):
+    # sra_bytes retries transient TimeoutError before succeeding
+    calls = []
+
+    def flaky_head(url, timeout=30):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError("hiccup")
+        return (200, 12345)
+
+    monkeypatch.setattr(fetch, "head", flaky_head)
+    monkeypatch.setattr(fetch.asyncio, "sleep", lambda _s: REAL_SLEEP(0))
+    assert asyncio.run(fetch.sra_bytes("SRR_RETRY")) == 12345 and len(calls) == 2
+
+    # fetch_longread prefetch ignores .vdbcache/.xml/logs and picks valid read file only
+    async def no_sra(_acc):
+        return 0
+
+    async def no_ena(_acc):
+        return []
+
+    async def fake_prefetch(cmd, folder):
+        sub = Path(folder) / "SRR_PF"
+        sub.mkdir(parents=True, exist_ok=True)
+        (sub / "AAA.vdbcache").write_bytes(b"cache")
+        (sub / "meta.xml").write_text("<x/>")
+        (sub / "notes.txt").write_text("log")
+
+    monkeypatch.setattr(fetch, "sra_bytes", no_sra)
+    monkeypatch.setattr(fetch, "file_report_any", no_ena)
+    monkeypatch.setattr(fetch, "run", fake_prefetch)
+    with pytest.raises(RuntimeError, match="no downloadable long-read file"):
+        asyncio.run(fetch.fetch_longread("SRR_PF", tmp_path / "pf1"))
+
+    async def fake_prefetch_ok(cmd, folder):
+        sub = Path(folder) / "SRR_PF2"
+        sub.mkdir(parents=True, exist_ok=True)
+        (sub / "AAA.vdbcache").write_bytes(b"cache")
+        (sub / "reads.fastq.gz").write_bytes(b"fq")
+
+    monkeypatch.setattr(fetch, "run", fake_prefetch_ok)
+    got = asyncio.run(fetch.fetch_longread("SRR_PF2", tmp_path / "pf2"))
+    assert got.name == "reads.fastq.gz"
+
 
 

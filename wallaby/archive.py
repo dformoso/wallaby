@@ -20,8 +20,14 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 from .stages import free_gb as _free_gb, run_chain
+
+_MANIFEST_LOCK = threading.Lock()
 
 CLIP_BP = 8
 MAX_TLEN = 1500
@@ -185,7 +191,7 @@ def _write_depth_track(depth_out, depth_map, read_len_sum, read_cnt, bin_bp=1024
         "chroms": chroms,
     }
     p = Path(depth_out)
-    tmp = p.parent / f".{p.name}.tmp"
+    tmp = p.parent / f".{p.name}.{os.getpid()}.tmp"
     try:
         with gzip.open(tmp, "wb", compresslevel=3) as fh:
             fh.write((json.dumps(meta, separators=(",", ":")) + "\n").encode("utf-8"))
@@ -393,205 +399,6 @@ def _nb_copy_bytes(data, s, e, out, pos):
         out[pos] = data[i]
         pos += 1
     return pos
-
-
-def _nb_eval_and_emit(
-    data, out, out_pos, q_mode_drop, counts, grp_n,
-    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-):
-    needed = 0
-    r_mask = 0
-    for k in range(grp_n):
-        r_mask |= g_mask[k]
-        if (g_flag[k] & 0x900) == 0:
-            needed += (g_le[k] - g_f0e[k]) + 24
-    if r_mask != 0 and out_pos + needed > out.shape[0]:
-        return -1
-    counts[0] += 1
-    if r_mask == 0:
-        return out_pos
-    counts[1] += 1
-    pair_id = counts[1]
-    for bit in range(7):
-        if r_mask & (1 << bit):
-            counts[2 + bit] += 1
-    for k in range(grp_n):
-        if g_flag[k] & 0x900:
-            continue
-        out_pos = _nb_write_uint(out, out_pos, pair_id)
-        out_pos = _nb_copy_bytes(data, g_f0e[k], g_f10s[k], out, out_pos)
-        seq_s = g_f9s[k]
-        seq_e = g_f9e[k]
-        seq_len = seq_e - seq_s
-        if q_mode_drop and not (seq_len == 1 and data[seq_s] == 42):
-            for _ in range(seq_len):
-                out[out_pos] = 73  # 'I'
-                out_pos += 1
-        else:
-            out_pos = _nb_copy_bytes(data, g_f10s[k], g_f10e[k], out, out_pos)
-        out_pos = _nb_copy_bytes(data, g_f10e[k], g_le[k], out, out_pos)
-        out[out_pos] = 10
-        out_pos += 1
-    return out_pos
-
-
-def _nb_filter_chunk(
-    data, out, q_mode_drop, flush_last, counts,
-    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-):
-    n = data.shape[0]
-    pos = 0
-    out_pos = 0
-    cur_qs = -1
-    cur_qe = -1
-    grp_n = 0
-    grp_cap = g_ls.shape[0]
-    fs = _nb_np.empty(12, dtype=_nb_np.int64)
-    fe = _nb_np.empty(12, dtype=_nb_np.int64)
-    while pos < n:
-        nl = pos
-        while nl < n and data[nl] != 10:
-            nl += 1
-        if nl == n and not flush_last:
-            return out_pos, (g_ls[0] if grp_n > 0 else pos)
-        le = nl
-        if le > pos and data[le - 1] == 13:
-            le -= 1
-        ls = pos
-        pos = nl + 1 if nl < n else n
-        if le == ls:
-            continue
-        if data[ls] == 64:
-            if grp_n > 0:
-                res = _nb_eval_and_emit(
-                    data, out, out_pos, q_mode_drop, counts, grp_n,
-                    g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-                )
-                if res < 0:
-                    return -1, g_ls[0]
-                out_pos = res
-                grp_n = 0
-                cur_qs = -1
-            if out_pos + (le - ls) + 1 > out.shape[0]:
-                return -1, ls
-            out_pos = _nb_copy_bytes(data, ls, le, out, out_pos)
-            out[out_pos] = 10
-            out_pos += 1
-            continue
-
-        nf = 0
-        f0 = ls
-        i = ls
-        while i < le and nf < 11:
-            if data[i] == 9:
-                fs[nf] = f0
-                fe[nf] = i
-                nf += 1
-                f0 = i + 1
-            i += 1
-        if nf < 10:
-            continue
-        if nf == 10:
-            fs[10] = f0
-            fe[10] = le
-            opt_s = le
-        else:
-            opt_s = f0
-
-        qs = fs[0]
-        qe = _nb_norm_qend(data, fs[0], fe[0])
-        if grp_n > 0 and not _nb_bytes_eq(data, cur_qs, cur_qe, qs, qe):
-            res = _nb_eval_and_emit(
-                data, out, out_pos, q_mode_drop, counts, grp_n,
-                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-            )
-            if res < 0:
-                return -1, g_ls[0]
-            out_pos = res
-            grp_n = 0
-        if grp_n >= grp_cap:
-            return -2, g_ls[0]
-        if grp_n == 0:
-            cur_qs = qs
-            cur_qe = qe
-
-        flag = _nb_parse_uint(data, fs[1], fe[1])
-        rmask = 0
-        if (flag & 0x4) or (flag & 0x8):
-            rmask |= 1
-        if flag & 0x800:
-            rmask |= 2
-        lead, trail, aligned, max_indel = _nb_parse_cigar(data, fs[5], fe[5])
-        max_clip = lead if lead >= trail else trail
-        if max_clip >= CLIP_BP:
-            rmask |= 4
-        if max_indel >= MIN_INDEL_BP:
-            rmask |= 16
-        if (flag & 0x1) and (flag & 0xC) == 0 and (flag & 0x900) == 0:
-            tlen, _ = _nb_parse_int_strict(data, fs[8], fe[8])
-            if tlen < 0:
-                tlen = -tlen
-            rn_s = fs[6]
-            rn_e = fe[6]
-            rn_len = rn_e - rn_s
-            same_ref = (
-                (rn_len == 1 and (data[rn_s] == 61 or data[rn_s] == 42))
-                or _nb_bytes_eq(data, rn_s, rn_e, fs[2], fe[2])
-            )
-            if (flag & 0x2) == 0 or (not same_ref) or tlen > MAX_TLEN:
-                rmask |= 8
-        mapq, ok_mq = _nb_parse_int_strict(data, fs[4], fe[4])
-        if not ok_mq:
-            mapq = 0
-        if mapq == 0 and max_clip >= LOW_MAPQ_CLIP_BP:
-            rmask |= 64
-
-        seen_nm = False
-        ts = opt_s
-        while ts < le:
-            if data[ts] == 9:
-                ts += 1
-            te = ts
-            while te < le and data[te] != 9:
-                te += 1
-            tlen_b = te - ts
-            if tlen_b >= 5:
-                b0 = data[ts]
-                b1 = data[ts + 1]
-                b2 = data[ts + 2]
-                b3 = data[ts + 3]
-                b4 = data[ts + 4]
-                if b0 == 83 and b1 == 65 and b2 == 58 and b3 == 90 and b4 == 58:
-                    rmask |= 2
-                elif (not seen_nm) and aligned > 0 and b0 == 78 and b1 == 77 and b2 == 58 and b3 == 105 and b4 == 58:
-                    nm, ok_nm = _nb_parse_int_strict(data, ts + 5, te)
-                    if ok_nm and nm / aligned > MAX_NM_RATE:
-                        rmask |= 32
-                    seen_nm = True
-            ts = te
-
-        g_ls[grp_n] = ls
-        g_le[grp_n] = le
-        g_f0e[grp_n] = fe[0]
-        g_f9s[grp_n] = fs[9]
-        g_f9e[grp_n] = fe[9]
-        g_f10s[grp_n] = fs[10]
-        g_f10e[grp_n] = fe[10]
-        g_flag[grp_n] = flag
-        g_mask[grp_n] = rmask
-        grp_n += 1
-
-    if grp_n > 0:
-        if flush_last:
-            res = _nb_eval_and_emit(
-                data, out, out_pos, q_mode_drop, counts, grp_n,
-                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-            )
-            if res < 0:
-                return -1, g_ls[0]
-            return res, n
-        return out_pos, g_ls[0]
-    return out_pos, n
 
 
 def _nb_eval_and_emit_depth(
@@ -851,11 +658,11 @@ def _nb_filter_chunk_depth(
 
 
 def _get_numba_filter():
-    """Lazily compile the cached module-level Numba raw-byte Profile B SAM filters, or return None if unavailable."""
+    """Lazily compile the cached module-level Numba raw-byte Profile B SAM filter, or return None if unavailable."""
     global _NUMBA_FILTER, _NUMBA_AVAILABLE, _nb_np
     global _nb_norm_qend, _nb_bytes_eq, _nb_parse_uint, _nb_parse_int_strict
     global _nb_parse_cigar, _nb_write_uint, _nb_copy_bytes
-    global _nb_eval_and_emit, _nb_filter_chunk, _nb_eval_and_emit_depth, _nb_filter_chunk_depth
+    global _nb_eval_and_emit_depth, _nb_filter_chunk_depth
     if _NUMBA_AVAILABLE is False:
         return None
     if _NUMBA_FILTER is not None:
@@ -879,12 +686,10 @@ def _get_numba_filter():
     _nb_parse_cigar = njit(cache=True)(_nb_parse_cigar)
     _nb_write_uint = njit(cache=True)(_nb_write_uint)
     _nb_copy_bytes = njit(cache=True)(_nb_copy_bytes)
-    _nb_eval_and_emit = njit(cache=True)(_nb_eval_and_emit)
-    _nb_filter_chunk = njit(cache=True)(_nb_filter_chunk)
     _nb_eval_and_emit_depth = njit(cache=True)(_nb_eval_and_emit_depth)
     _nb_filter_chunk_depth = njit(cache=True)(_nb_filter_chunk_depth)
 
-    _NUMBA_FILTER = (np, _nb_filter_chunk, _nb_filter_chunk_depth)
+    _NUMBA_FILTER = (np, _nb_filter_chunk_depth)
     _NUMBA_AVAILABLE = True
     return _NUMBA_FILTER
 
@@ -903,85 +708,8 @@ def filter_sam_binary(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20, de
             depth_out=depth_out,
             bin_bp=bin_bp,
         )
-    np, _filter_chunk_nb, _ = compiled
-    if depth_out:
-        return _filter_sam_binary_with_depth(in_buf, out_buf, q_mode=q_mode, chunk_bytes=chunk_bytes, depth_out=depth_out, bin_bp=bin_bp)
-    q_mode_drop = q_mode == "drop"
-    counts = np.zeros(9, dtype=np.int64)
-    grp_cap = 1024
-    g_ls = np.empty(grp_cap, dtype=np.int64)
-    g_le = np.empty(grp_cap, dtype=np.int64)
-    g_f0e = np.empty(grp_cap, dtype=np.int64)
-    g_f9s = np.empty(grp_cap, dtype=np.int64)
-    g_f9e = np.empty(grp_cap, dtype=np.int64)
-    g_f10s = np.empty(grp_cap, dtype=np.int64)
-    g_f10e = np.empty(grp_cap, dtype=np.int64)
-    g_flag = np.empty(grp_cap, dtype=np.int64)
-    g_mask = np.empty(grp_cap, dtype=np.int64)
-    out_arr = np.empty(max(chunk_bytes * 2 + 65536, 1 << 20), dtype=np.uint8)
-
-    carry = b""
-    eof = False
-    while not eof:
-        chunk = in_buf.read(chunk_bytes)
-        if not chunk:
-            eof = True
-        data_bytes = carry + chunk if carry else chunk
-        if not data_bytes:
-            break
-        data = np.frombuffer(bytearray(data_bytes), dtype=np.uint8)
-        need_out = data.shape[0] * 2 + 65536
-        if out_arr.shape[0] < need_out:
-            out_arr = np.empty(need_out, dtype=np.uint8)
-        while True:
-            saved_counts = counts.copy()
-            out_pos, next_start = _filter_chunk_nb(
-                data, out_arr, q_mode_drop, eof, counts,
-                g_ls, g_le, g_f0e, g_f9s, g_f9e, g_f10s, g_f10e, g_flag, g_mask,
-            )
-            if out_pos == -1:
-                counts[:] = saved_counts
-                out_arr = np.empty(out_arr.shape[0] * 2, dtype=np.uint8)
-                continue
-            if out_pos == -2:
-                counts[:] = saved_counts
-                grp_cap *= 2
-                g_ls = np.empty(grp_cap, dtype=np.int64)
-                g_le = np.empty(grp_cap, dtype=np.int64)
-                g_f0e = np.empty(grp_cap, dtype=np.int64)
-                g_f9s = np.empty(grp_cap, dtype=np.int64)
-                g_f9e = np.empty(grp_cap, dtype=np.int64)
-                g_f10s = np.empty(grp_cap, dtype=np.int64)
-                g_f10e = np.empty(grp_cap, dtype=np.int64)
-                g_flag = np.empty(grp_cap, dtype=np.int64)
-                g_mask = np.empty(grp_cap, dtype=np.int64)
-                continue
-            break
-        if out_pos > 0:
-            out_buf.write(memoryview(out_arr)[:out_pos])
-        carry = data_bytes[next_start:] if next_start < len(data_bytes) else b""
-
-    total = int(counts[0])
-    kept = int(counts[1])
-    return {
-        "total_pairs": total,
-        "kept_pairs": kept,
-        "kept_fraction": round(kept / total, 6) if total else 0.0,
-        "reasons": {
-            "unmapped": int(counts[2]),
-            "supplementary": int(counts[3]),
-            "clipped": int(counts[4]),
-            "discordant": int(counts[5]),
-            "indel": int(counts[6]),
-            "high_nm": int(counts[7]),
-            "low_mapq_clip": int(counts[8]),
-        },
-    }
-
-
-def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes=4 << 20, depth_out=None, bin_bp=1024):
-    """Runs the fused single-pass cached Numba Profile B filter + 1-kb primary-alignment depth tracker."""
-    np, _, _filter_chunk_depth_nb = _get_numba_filter()
+    np, _filter_chunk_depth_nb = compiled
+    track_depth = bool(depth_out)
     q_mode_drop = q_mode == "drop"
     counts = np.zeros(9, dtype=np.int64)
     grp_cap = 1024
@@ -999,7 +727,7 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
     g_slen = np.empty(grp_cap, dtype=np.int64)
     out_arr = np.empty(max(chunk_bytes * 2 + 65536, 1 << 20), dtype=np.uint8)
 
-    depth_init = False
+    depth_init = not track_depth
     chrom_names = []
     flat_names = np.empty(0, dtype=np.uint8)
     name_offs = np.empty(0, dtype=np.int64)
@@ -1135,7 +863,7 @@ def _filter_sam_binary_with_depth(in_buf, out_buf, *, q_mode="drop", chunk_bytes
             "low_mapq_clip": int(counts[8]),
         },
     }
-    if depth_init and chrom_names:
+    if track_depth and depth_init and chrom_names:
         depth_map = {cn: depth_buf[int(depth_offs[i]):int(depth_offs[i] + depth_lens[i])] for i, cn in enumerate(chrom_names)}
         dmeta = _write_depth_track(depth_out, depth_map, int(rl_acc[0]), int(rl_acc[1]), bin_bp=bin_bp)
         if dmeta:
@@ -1155,20 +883,38 @@ def archive_paths(archive_dir, name):
 
 
 def already_archived(archive_dir, name):
-    """True if .wra.cram, .wra.cram.crai, and .wra.json all exist and CRAM is non-empty."""
+    """True if .wra.cram, .wra.cram.crai, .wra.json (and recorded .wra.depth.gz) exist, match sidecar size, and pass quickcheck."""
     paths = archive_paths(archive_dir, name)
     try:
-        return (
-            paths["cram"].stat().st_size > 0
-            and paths["crai"].stat().st_size > 0
-            and paths["json"].stat().st_size > 0
-        )
-    except OSError:
+        cram_st = paths["cram"].stat()
+        if cram_st.st_size <= 0 or paths["crai"].stat().st_size <= 0 or paths["json"].stat().st_size <= 0:
+            return False
+        sidecar = json.loads(paths["json"].read_text(encoding="utf-8"))
+        exp_cram = int(sidecar.get("cram_bytes") or 0)
+        if exp_cram > 0 and cram_st.st_size != exp_cram:
+            return False
+        depth_name = sidecar.get("depth_track")
+        if depth_name:
+            dp = Path(archive_dir) / depth_name
+            if not dp.exists() or dp.stat().st_size <= 0:
+                return False
+    except (OSError, ValueError, TypeError):
         return False
+    if shutil.which("samtools"):
+        try:
+            res = subprocess.run(
+                ["samtools", "quickcheck", str(paths["cram"])],
+                capture_output=True, text=True, timeout=15,
+            )
+            if res.returncode != 0:
+                return False
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return True
 
 
 def _copy_atomic(src, dst):
-    tmp = dst.parent / f".{dst.name}.tmp"
+    tmp = dst.parent / f".{dst.name}.{os.getpid()}.tmp"
     try:
         shutil.copyfile(src, tmp)
         os.replace(tmp, dst)
@@ -1178,7 +924,7 @@ def _copy_atomic(src, dst):
 
 
 def _write_json_atomic(path, payload):
-    tmp = path.parent / f".{path.name}.tmp"
+    tmp = path.parent / f".{path.name}.{os.getpid()}.tmp"
     try:
         tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
@@ -1283,9 +1029,10 @@ def detect_uniform_5p_clip(
             ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", str(max(1, int(threads))), str(mm2_index), "-"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
-    except OSError:
+    except OSError as error:
+        print(f"  warning: detect_uniform_5p_clip could not launch minimap2: {error}", file=sys.stderr, flush=True)
         return 0, 0
 
     def _feeder():
@@ -1314,8 +1061,25 @@ def detect_uniform_5p_clip(
             except OSError:
                 pass
 
+    stderr_chunks = []
+
+    def _drain_err():
+        try:
+            data = proc.stderr.read()
+            if data:
+                stderr_chunks.append(data[-500:])
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stderr.close()
+            except OSError:
+                pass
+
     t = threading.Thread(target=_feeder, daemon=True)
+    te = threading.Thread(target=_drain_err, daemon=True)
     t.start()
+    te.start()
     try:
         import io
         m1, m2 = probe_5p_clip_from_sam(
@@ -1333,8 +1097,16 @@ def detect_uniform_5p_clip(
         except OSError:
             pass
         t.join(timeout=10)
+        te.join(timeout=5)
         rc = proc.wait()
-    return (m1, m2) if rc == 0 else (0, 0)
+    if rc != 0:
+        detail = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
+        print(
+            f"  warning: detect_uniform_5p_clip minimap2 exit {rc}" + (f": {detail[:300]}" if detail else ""),
+            file=sys.stderr, flush=True,
+        )
+        return 0, 0
+    return m1, m2
 
 
 def samtools_supports_fused_cram_index():
@@ -1555,9 +1327,8 @@ async def archive_sample(
             if archive_feed is not None and (on_progress is not None or on_stage is not None):
                 async def _arch_tick():
                     while True:
-                        total = max(1, len(archive_feed.ranges))
-                        consumed = sum(c >= 2 for c in archive_feed._consumed)
-                        decoded = sum(e.is_set() for e in archive_feed._ready)
+                        consumed, decoded, raw_total = archive_feed.counts()
+                        total = max(1, raw_total)
                         if consumed >= total or stats_path.exists():
                             emit(25.0, "sorting & compressing CRAM", stage="saving")
                         else:
@@ -1667,8 +1438,16 @@ async def archive_sample(
             profile_rows = [s.summary() for s in chain_stages if hasattr(s, "summary")]
             if profile_rows:
                 summary["profile"] = profile_rows
-            with open(paths["manifest"], "a", encoding="utf-8") as mf:
-                mf.write(json.dumps({k: v for k, v in summary.items() if k != "profile"}) + "\n")
+            line = json.dumps({k: v for k, v in summary.items() if k != "profile"}) + "\n"
+            with _MANIFEST_LOCK, open(paths["manifest"], "a", encoding="utf-8") as mf:
+                if fcntl is not None:
+                    fcntl.flock(mf.fileno(), fcntl.LOCK_EX)
+                try:
+                    mf.write(line)
+                    mf.flush()
+                finally:
+                    if fcntl is not None:
+                        fcntl.flock(mf.fileno(), fcntl.LOCK_UN)
             emit(100.0, "saved CRAM", stage="saving")
             return summary
     finally:

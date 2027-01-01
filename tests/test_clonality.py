@@ -124,8 +124,46 @@ def test_l9_8_annotate_transfer_vaf_from_depth_track_with_min_ref_depth_guard(tm
     t_zero = {"id": 2, "chr": "chrX", "start": 400, "stop": 600, "samples": ["S1"], "fragments": 6, "breakpoint": {"recipient": 500}, "vaf": 1.0}
     n = annotate_transfer_vaf([t_ok, t_zero], tmp_path)
     assert n == 1
-    assert t_ok["vaf"] == round(6 / (6 + 29), 4)
+    assert t_ok["vaf"] == round(6 / 29, 4)
     assert t_ok["clonality"] == "clonal_somatic"
+    assert "vaf_depth_mismatch" not in t_ok
     assert "vaf" not in t_zero and "clonality" not in t_zero
+
+
+def test_audit1_vaf_from_total_depth_genotype_likelihood_and_binom_sf(tmp_path):
+    import gzip
+    import json
+    import struct
+    from wallaby.clonality import annotate_transfer_vaf, binom_sf, genotype_likelihood, vaf_from_total_depth
+
+    # Total-depth math avoids double-counting alt in denominator
+    res = vaf_from_total_depth(10, 40)
+    assert res["vaf"] == 0.25 and res["ref"] == 30 and res["total_depth"] == 40
+    assert res["vaf_depth_mismatch"] is False
+    # alt > total_depth clamps VAF to 1.0 and flags mismatch
+    over = vaf_from_total_depth(25, 20)
+    assert over["vaf"] == 1.0 and over["ref"] == 0 and over["vaf_depth_mismatch"] is True
+    # annotate_transfer_vaf propagates vaf_depth_mismatch when alt > 1-kb binned total_depth
+    dp = tmp_path / "S2.wra.depth.gz"
+    hdr = json.dumps({"bin_bp": 1024, "mean_read_len": 150.0, "chroms": [["chr1", 2]]}) + "\n"
+    with gzip.open(dp, "wb") as fh:
+        fh.write(hdr.encode("utf-8"))
+        fh.write(struct.pack("<HH", 100, 100))  # 100*150/1024 = 15x total depth
+    t_over = {"id": 1, "chr": "chr1", "start": 400, "stop": 600, "samples": ["S2"], "fragments": 20, "breakpoint": {"recipient": 500}}
+    assert annotate_transfer_vaf([t_over], tmp_path) == 1
+    assert t_over["vaf"] == 1.0 and t_over["vaf_depth_mismatch"] is True
+
+    # Diploid binomial genotype likelihood (Sniffles2-style)
+    assert genotype_likelihood(0, 0) == ("./.", 0)
+    gt_ref, gq_ref = genotype_likelihood(0, 30)
+    gt_het, gq_het = genotype_likelihood(15, 15)
+    gt_hom, gq_hom = genotype_likelihood(30, 0)
+    assert gt_ref == "0/0" and gq_ref >= 50
+    assert gt_het == "0/1" and gq_het >= 50
+    assert gt_hom == "1/1" and gq_hom >= 50
+
+    # Consolidated overflow-safe binom_sf
+    assert 0.0 <= binom_sf(1500, 3000, 0.5) <= 1.0
+    assert binom_sf(6, 6, 1.3 / 2.3) < 0.05 and binom_sf(5, 5, 1.3 / 2.3) >= 0.05
 
 

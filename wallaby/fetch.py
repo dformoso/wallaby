@@ -210,20 +210,28 @@ def transient(error):
     return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
 
 
-async def file_report(accession, attempts=4):
-    """The paired FASTQ files that ENA holds for a run, [(url, md5, bytes)] for mates 1 and 2, or [] if it holds none."""
+LONGREAD_EXTS = (".sra", ".bam", ".cram", ".fastq", ".fq", ".fastq.gz", ".fq.gz")
+
+
+async def _ena_report(url_template, parser, accession, attempts=4):
+    """Fetches and parses an ENA portal TSV file report with transient retry/backoff."""
     def _read_ena():
-        with urllib.request.urlopen(ENA.format(accession), timeout=60) as response:
+        with urllib.request.urlopen(url_template.format(accession), timeout=60) as response:
             return response.read().decode()
 
     for attempt in range(attempts):
         try:
             text = await asyncio.to_thread(_read_ena)
-            return parse_report(text, accession)
+            return parser(text, accession)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             if attempt == attempts - 1 or not transient(error):
                 raise
             await asyncio.sleep(2 ** (attempt + 1))
+
+
+async def file_report(accession, attempts=4):
+    """The paired FASTQ files that ENA holds for a run, [(url, md5, bytes)] for mates 1 and 2, or [] if it holds none."""
+    return await _ena_report(ENA, parse_report, accession, attempts=attempts)
 
 
 def head(url, timeout=30):
@@ -278,7 +286,7 @@ async def fetch_file(url, md5, size, folder, connections):
         ctrl.unlink(missing_ok=True)
         if attempt == 1:
             await asyncio.sleep(10.0)
-    raise RuntimeError(f"{path.name} still fails its checksum after a second download")
+    raise RuntimeError(f"{path.name} still fails its checksum after 3 attempts")
 
 
 def parse_report_any(text, accession):
@@ -311,18 +319,7 @@ def parse_report_any(text, accession):
 
 async def file_report_any(accession, attempts=4):
     """ENA file report preferring submitted BAM/CRAM, else FASTQ (supports single-end long reads)."""
-    def _read_ena():
-        with urllib.request.urlopen(ENA_ANY.format(accession), timeout=60) as response:
-            return response.read().decode()
-
-    for attempt in range(attempts):
-        try:
-            text = await asyncio.to_thread(_read_ena)
-            return parse_report_any(text, accession)
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-            if attempt == attempts - 1 or not transient(error):
-                raise
-            await asyncio.sleep(2 ** (attempt + 1))
+    return await _ena_report(ENA_ANY, parse_report_any, accession, attempts=attempts)
 
 
 async def fetch_longread(accession, folder, connections=8):
@@ -337,9 +334,12 @@ async def fetch_longread(accession, folder, connections=8):
         return await fetch_file(url, md5, size, folder, max(1, connections))
     await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
     for cand in (folder / accession / f"{accession}.sra", folder / f"{accession}.sra"):
-        if cand.exists():
+        if cand.exists() and cand.stat().st_size > 0:
             return cand
-    found = sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.endswith(".aria2"))
+    found = sorted(
+        p for p in folder.rglob("*")
+        if p.is_file() and p.name.lower().endswith(LONGREAD_EXTS) and p.stat().st_size > 0
+    )
     if found:
         return found[0]
     raise RuntimeError(f"{accession}: no downloadable long-read file found")
@@ -424,13 +424,18 @@ def downloaded_bytes(folder):
     return done_total, exp_total
 
 
-async def sra_bytes(accession):
-    """Bytes of the run's SRA file in NCBI's open copy, or 0 when it has none (a HEAD request, nothing is downloaded)."""
-    try:
-        status, length = await asyncio.to_thread(head, SRA[0].format(accession))
-    except (OSError, urllib.error.URLError, ValueError, TimeoutError):
-        return 0
-    return length if status == 200 and length > 0 else 0
+async def sra_bytes(accession, attempts=3):
+    """Bytes of the run's SRA file in NCBI's open copy, or 0 when it has none (HEAD request with transient retry)."""
+    url = SRA[0].format(accession)
+    for attempt in range(attempts):
+        try:
+            status, length = await asyncio.to_thread(head, url)
+            return length if status == 200 and length > 0 else 0
+        except (OSError, urllib.error.URLError, ValueError, TimeoutError) as error:
+            if attempt == attempts - 1 or not transient(error):
+                return 0
+            await asyncio.sleep(2 ** attempt)
+    return 0
 
 
 def sra_usable():
@@ -504,6 +509,11 @@ async def download_sra(accession, folder, validate=True):
         await run(["aria2c", "-x", "8", "-s", "32", "-k", "8M", "--disable-ipv6=true", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",
                    "--summary-interval=0", *_download_limit_args(), "-d", str(folder), "-o", sra.name, *[url.format(accession) for url in SRA]], folder)
+        if expected > 0:
+            if not sra_complete(accession, folder, expected=expected):
+                raise RuntimeError(f"{sra.name} is incomplete, sparse, or still has a .aria2 file after download (expected {expected:,} bytes)")
+        elif not (sra.exists() and sra.stat().st_size > 0 and not Path(f"{sra}.aria2").exists()):
+            raise RuntimeError(f"{sra.name} is missing, empty, or still has a .aria2 file after download")
     if validate:
         await run(["vdb-validate", str(sra)], folder)
     return sra

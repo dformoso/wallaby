@@ -14,6 +14,54 @@ def _log_comb(n, k):
     return math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
 
 
+def binom_sf(k, n, p):
+    """Log-space exact one-sided upper-tail binomial probability P(Bin(n, p) >= k), overflow-safe for large n."""
+    if k <= 0:
+        return 1.0
+    if k > n or n <= 0 or p <= 0.0:
+        return 0.0
+    if p >= 1.0:
+        return 1.0
+    log_p, log_q = math.log(p), math.log1p(-p)
+    lg_n1 = math.lgamma(n + 1)
+    if n > 20000:
+        mu = n * p
+        sd = math.sqrt(n * p * (1.0 - p))
+        z = (k - 0.5 - mu) / sd if sd > 0 else 0.0
+        return 0.5 * math.erfc(z / math.sqrt(2.0))
+    total = 0.0
+    for i in range(k, n + 1):
+        lp = lg_n1 - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * log_p + (n - i) * log_q
+        if lp > -745.0:
+            total += math.exp(lp)
+    return min(1.0, total)
+
+
+def genotype_likelihood(alt, ref, beta=0.05):
+    """Sniffles2-style diploid binomial genotype call returning `(gt, gq)`.
+
+    Evaluates 0/0 (`p=beta`), 0/1 (`p=0.5`), and 1/1 (`p=1-beta`) in log space and returns
+    the MAP genotype and Phred-scaled posterior quality capped at 99.
+    """
+    a, r = max(0, int(alt)), max(0, int(ref))
+    if a + r == 0:
+        return "./.", 0
+    b = min(0.499999, max(1e-6, float(beta)))
+    lls = {
+        "0/0": a * math.log(b) + r * math.log1p(-b),
+        "0/1": (a + r) * math.log(0.5),
+        "1/1": a * math.log1p(-b) + r * math.log(b),
+    }
+    gt = max(lls, key=lls.get)
+    ll_best = lls[gt]
+    others = [v for k, v in lls.items() if k != gt]
+    m_other = max(others)
+    log_other = m_other + math.log(sum(math.exp(v - m_other) for v in others))
+    log_all = max(ll_best, log_other) + math.log1p(math.exp(-abs(ll_best - log_other)))
+    gq = min(99, max(0, int(round(-10.0 * (log_other - log_all) / math.log(10.0)))))
+    return gt, gq
+
+
 def binomial_two_sided_p(k, n, p=0.5, exact=False):
     """Two-sided binomial p-value (exact for n <= 200 or when `exact=True`, else normal approx)."""
     k, n = int(k), int(n)
@@ -104,32 +152,73 @@ def diversity_and_strand(pairs):
     }
 
 
-def allele_fraction(alt_fragments, ref_depth):
-    """Estimates variant allele fraction (VAF) and clonality class from alt fragments vs ref depth."""
+def _clonality_class(vaf, ci_high):
+    if ci_high >= 0.45 and vaf >= 0.30:
+        return "germline_like"
+    if vaf >= 0.10:
+        return "clonal_somatic"
+    if vaf >= 0.02:
+        return "subclonal"
+    return "low_af_or_artifact"
+
+
+def allele_fraction(alt_fragments, ref_span):
+    """Estimates VAF (`alt / (alt + ref_span)`) strictly from alt vs uninterrupted ref-spanning alleles.
+
+    Do NOT pass total sequencing depth as `ref_span`; use `vaf_from_total_depth()` for total-depth tracks.
+    """
     alt = max(0, int(alt_fragments))
-    if ref_depth is None:
+    if ref_span is None:
         return {"vaf": None, "ci_low": None, "ci_high": None, "alt": alt, "ref": None, "clonality": "unknown_archive_depth"}
-    ref = max(0, int(ref_depth))
+    ref = max(0, int(ref_span))
     total = alt + ref
     if total == 0:
         return {"vaf": None, "ci_low": None, "ci_high": None, "alt": alt, "ref": ref, "clonality": "unknown"}
     vaf = alt / total
     lo, hi = wilson_ci(alt, total)
-    if hi >= 0.45 and vaf >= 0.30:
-        clonality = "germline_like"
-    elif vaf >= 0.10:
-        clonality = "clonal_somatic"
-    elif vaf >= 0.02:
-        clonality = "subclonal"
-    else:
-        clonality = "low_af_or_artifact"
     return {
         "vaf": round(vaf, 4),
         "ci_low": lo,
         "ci_high": hi,
         "alt": alt,
         "ref": ref,
-        "clonality": clonality,
+        "clonality": _clonality_class(vaf, hi),
+    }
+
+
+def vaf_from_total_depth(alt_fragments, total_depth):
+    """Estimates VAF (`min(1.0, alt / total_depth)`) from alt fragments and TOTAL pre-archive depth.
+
+    Avoids double-counting `alt` in the denominator. Flags `vaf_depth_mismatch=True` when
+    `alt > total_depth` (e.g. 1-kb bin smoothing mismatch) without diluting the denominator.
+    """
+    alt = max(0, int(alt_fragments))
+    if total_depth is None:
+        return {
+            "vaf": None, "ci_low": None, "ci_high": None,
+            "alt": alt, "ref": None, "total_depth": None,
+            "clonality": "unknown_archive_depth", "vaf_depth_mismatch": False,
+        }
+    total = max(0, int(total_depth))
+    if total == 0:
+        return {
+            "vaf": None, "ci_low": None, "ci_high": None,
+            "alt": alt, "ref": 0, "total_depth": 0,
+            "clonality": "unknown", "vaf_depth_mismatch": False,
+        }
+    mismatch = alt > total
+    eff_alt = min(alt, total)
+    vaf = eff_alt / total
+    lo, hi = wilson_ci(eff_alt, total)
+    return {
+        "vaf": round(vaf, 4),
+        "ci_low": lo,
+        "ci_high": hi,
+        "alt": alt,
+        "ref": max(0, total - alt),
+        "total_depth": total,
+        "clonality": _clonality_class(vaf, hi),
+        "vaf_depth_mismatch": mismatch,
     }
 
 
@@ -249,10 +338,11 @@ MIN_VAF_REF_DEPTH = 8
 
 
 def annotate_transfer_vaf(transfers, archive_dir, loci=None, *, min_ref_depth=MIN_VAF_REF_DEPTH):
-    """Attaches `vaf` and `clonality` to transfers using archived `<sample>.wra.depth.gz` 1-kb tracks.
+    """Attaches `vaf` and `clonality` to transfers using archived `<sample>.wra.depth.gz` 1-kb TOTAL-depth tracks.
 
-    Strictly guards on `ref_depth >= min_ref_depth` (default 8) so zero-MAPQ or unmappable regions
-    never emit spurious `vaf = 1.0`. Returns count of annotated transfers.
+    Uses `vaf_from_total_depth()` so `alt` is never double-counted in the denominator, and guards on
+    `total_depth >= min_ref_depth` (default 8) so zero-MAPQ or unmappable regions never emit spurious
+    `vaf = 1.0`. Flags `vaf_depth_mismatch=True` when `alt > total_depth`. Returns count of annotated transfers.
     """
     if not archive_dir or not transfers:
         return 0
@@ -304,26 +394,32 @@ def annotate_transfer_vaf(transfers, archive_dir, loci=None, *, min_ref_depth=MI
             continue
 
         alt_sum = 0
-        ref_sum = 0
+        total_depth_sum = 0
         used_any = False
         for sn in matched_tracks:
-            rd = read_depth_track(depth_files[sn], chrom, pos)
-            if rd is None or rd < min_ref_depth:
+            td = read_depth_track(depth_files[sn], chrom, pos)
+            if td is None or td < min_ref_depth:
                 continue
             alt_sum += max(0, int(sample_frags[sn]))
-            ref_sum += int(rd)
+            total_depth_sum += int(td)
             used_any = True
 
-        if not used_any or ref_sum < min_ref_depth:
+        if not used_any or total_depth_sum < min_ref_depth:
             tr.pop("vaf", None)
             tr.pop("clonality", None)
+            tr.pop("vaf_depth_mismatch", None)
             continue
-        af = allele_fraction(alt_sum, ref_sum)
+        af = vaf_from_total_depth(alt_sum, total_depth_sum)
         if af["vaf"] is not None:
             tr["vaf"] = af["vaf"]
             tr["clonality"] = af["clonality"]
+            if af["vaf_depth_mismatch"]:
+                tr["vaf_depth_mismatch"] = True
+            else:
+                tr.pop("vaf_depth_mismatch", None)
             annotated += 1
         else:
             tr.pop("vaf", None)
             tr.pop("clonality", None)
+            tr.pop("vaf_depth_mismatch", None)
     return annotated

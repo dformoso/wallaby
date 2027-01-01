@@ -237,7 +237,10 @@ def test_references_that_are_there_whole_are_not_fetched_again_and_a_cut_off_one
     assert asyncio.run(stream.fetch_references([], reads)) == 0
 
 
-def test_a_run_whose_references_cannot_be_fetched_is_refused_before_decoding(tools):
+def test_a_run_whose_references_cannot_be_fetched_is_refused_before_decoding(tools, monkeypatch):
+    from wallaby import fetch
+    monkeypatch.setattr(fetch, "ARIA_RETRY_WAIT_S", 0.0)
+    monkeypatch.setattr(fetch, "ARIA_RETRY_ATTEMPTS", 2)
     sra = fake_sra.make_sra(tools / "reads", ACCESSION, spots=300, refs=["NC_1.1"], refs_unreachable=True)
     with pytest.raises(StageError, match="reference sequences .* could not be fetched"):
         asyncio.run(stream.Feed.open(sra, tools / "feed"))

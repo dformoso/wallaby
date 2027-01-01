@@ -52,14 +52,20 @@ def wait_for(process, started):
 
 
 def stop(processes):
-    """Kills any of the processes that are still going. Popen.kill() would poll them, which could take the exit
-    status away from the thread that is waiting for it, so the signal is sent directly."""
+    """Kills the process group of any process that is still going (falling back to PID). Popen.kill() would
+    poll them, which could take the exit status away from the thread waiting for it, so the signal is sent directly."""
     for process in processes:
         if process.returncode is None:
             try:
-                os.kill(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+                if hasattr(os, "killpg"):
+                    os.killpg(process.pid, signal.SIGKILL)
+                else:
+                    os.kill(process.pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    os.kill(process.pid, signal.SIGKILL)
+                except OSError:
+                    pass
 
 
 def start_chain(commands, errors):
@@ -69,13 +75,19 @@ def start_chain(commands, errors):
         last = number == len(commands) - 1
         read, write = (None, subprocess.DEVNULL) if last else os.pipe()
         try:
-            process = subprocess.Popen([str(each) for each in command], stdin=previous, stdout=write, stderr=errors)
+            process = subprocess.Popen(
+                [str(each) for each in command],
+                stdin=previous,
+                stdout=write,
+                stderr=errors,
+                start_new_session=True,
+            )
         except OSError as error:
             for descriptor in (previous, None if last else read, None if last else write):
                 if descriptor is not None:
                     os.close(descriptor)
+            stop(processes)
             for each in processes:
-                each.kill()
                 each.wait()
             raise StageError(f"could not start {command[0]}: {error}") from error
         processes.append(process)

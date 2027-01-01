@@ -97,7 +97,7 @@ function ageRoadmap(v, cal, k, fn) {
 }
 
 function ageSec1(ag, cal, k, fn) {
-  const neg = cal.neg_ctrl_raw_k ?? 0, vo = cal.viral_pos_ctrl_ok, lrP = cal.mei_scope === "longread_pending", lrNT = cal.mei_scope === "longread_no_truth", mr = cal.germline_mei_recall, hm = mr != null, mp = cal.germline_mei_pass, scP = "Scoped to long reads (pending)";
+  const neg = cal.neg_ctrl_raw_k ?? 0, vo = cal.viral_pos_ctrl_ok, lrNT = cal.mei_scope === "longread_no_truth" || (cal.germline_mei_hits_total ?? 0) > 0, lrP = !lrNT && cal.mei_scope === "longread_pending", mr = cal.germline_mei_recall, hm = mr != null, mp = cal.germline_mei_pass, scP = "Scoped to long reads (pending)";
   const vt = aVT(), cards = [
     aCard("Positive viral controls", vo ? "Passed ✓" : "Pending", vo ? "ok" : "warn", tally({ tier: "1,2", kind: "virus" }, n => `${aN(n)} ${vt} viral`, { none: `0 ${vt} viral` }), "Viral baselines (HIV-1, HPV18, KSHV, HAdV-5, HBV)."),
     aCard("Inherited human TE recall", hm ? (mp ? "Passed ✓" : "Below 85%") : lrNT ? "Active (no truth BED)" : lrP ? scP : "Pending", hm ? (mp ? "ok" : "bad") : lrNT || lrP ? "info" : "warn", hm ? `${aF(mr * 100, 1)}% (≥85%)` : lrNT ? `${aN(cal.germline_mei_hits_total ?? 0)} MEIs found` : lrP ? scP : "Pending (≥85%)", lrNT ? "Germline MEI calling active; configure mei_truth_bed for % recall." : lrP ? "Activates with HiFi/ONT; Wave 0 unaffected." : "Mobile-element recall."),
@@ -294,17 +294,17 @@ function viewAgeing(route) {
   const ag = DOC?.ageing ?? null, root = aD("stack age-story"), q = n => route.query.get(n);
   const mod = SC_MODS.some(([k]) => k === q("mod")) ? q("mod") : "all", pl = q("plethal") === "50" ? "50" : "15", mv = ["all", "young", "old"].includes(q("mview")) ? q("mview") : "all", st = { mod, plethal: pl, mview: mv };
   if (!ag) {
-    root.append(pageHead("Do foreign DNA insertions rise with age — and speed up ageing?", "Single-cell audit of non-viral foreign insertions across human age"), empty("No ageing analysis yet", "Process samples with donor ages to populate this page."));
+    root.append(pageHead("Do foreign DNA insertions rise with age?", "Single-cell audit across human age"), empty("No ageing analysis yet", "Process samples with donor ages to populate."));
     return finish("Ageing verdict", root, "ageing");
   }
   const { verdict: v, cal, kpis: k, funnel: fn, studyCoverage: sc, bulkLane: bk } = ageNorm(ag, mod), pc = ag.power_curve ?? {};
   const ub70 = aUb(k, pl, "ub95_70"), ub60 = aUb(k, pl, "ub95_60plus"), qas = v.qa_status, qbs = v.qb_status, [qaL, qaC] = QA_B[qas] ?? ["Pending", "m"], [qbL, qbC] = QB_B[qbs] ?? ["Pending", "m"];
   const fH = listHref({ tier: "1,2", kind: BIO_K, group: "cohort" });
-  const noBulk = tipOn(h("span.tipq.small", { tabindex: "0" }, "? Why no Bulk?"), ["Why no Bulk?", "30× bulk WGS only detects clones ≥15% VAF, not single-cell hits; Bulk runs in its own Clonal-Sweep lane in Section 3."]);
+  const noBulk = tipOn(h("span.tipq.small", { tabindex: "0" }, "? Why no Bulk?"), ["Why no Bulk?", "30× bulk WGS sees ≥15% VAF clones; runs in Section 3."]);
 
   root.append(pageHead("Do foreign DNA insertions rise with age — and speed up ageing?",
-    ["Separates ", bold("Question A (rise?)"), " from ", bold("Question B (speed up ageing?)"), ` using ${aVT()} single-cell calls. `, aA(address("help", { part: "m-ageing" }), "Methods & math →")],
-    aD("ag-mbar", aCh("Single-cell modality", "Assay", SC_MODS, mod, mk => aHr({ ...st, mod: mk }), noBulk), aSm("Filters Q-A & Q-B single-cell power (Bulk is in Section 3)."))),
+    [bold("Q-A (rise?)"), " vs ", bold("Q-B (ageing impact?)"), ` · ${aVT()} single-cell calls. `, aA(address("help", { part: "m-ageing" }), "Methods →")],
+    aD("ag-mbar", aCh("Single-cell modality", "Assay", SC_MODS, mod, mk => aHr({ ...st, mod: mk }), noBulk), aSm("Filters Q-A & Q-B (Bulk in Section 3)."))),
     ageRoadmap(v, cal, k, fn));
 
   const dO = cal.passed && ub70 != null && ub70 <= (pc.thresh_driver ?? 0.1), mO = cal.passed && ub70 != null && ub70 <= (pc.thresh_minor ?? 0.01);

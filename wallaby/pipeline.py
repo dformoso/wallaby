@@ -14,12 +14,12 @@ what it was made from, and a step whose stamp still fits is not done again: an i
 """
 import asyncio
 import ctypes
+import gzip
 import hashlib
 import importlib.util
 import json
 import os
 import re
-import shlex
 import shutil
 import sys
 import threading
@@ -111,11 +111,6 @@ def _is_sra_stream_crash(error):
     )
 
 
-def _is_corrupt_sra_error(error):
-    """Backward-compatible wrapper for SRA/fastq-dump stream crashes."""
-    return _is_sra_stream_crash(error)
-
-
 def _progress_pct(note):
     """Extracts a 0..99.9% progress percentage from a stream/stage note like '120 of 500 slices decoded'."""
     if not note:
@@ -194,22 +189,6 @@ def auto_seed(donor_bases, share=0.005):
     while 2 * 136 * 2 * donor_bases / 4 ** seed > share and seed < 31:
         seed += 1
     return seed
-
-
-async def shell(command, log, label):
-    """Runs a pipe of commands, and fails if any one of them fails."""
-    log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "wb") as handle:
-        process = await asyncio.create_subprocess_exec("bash", "-c", "set -o pipefail\n" + command,
-                                                       stdout=asyncio.subprocess.DEVNULL, stderr=handle)
-        code = await process.wait()
-    if code:
-        tail = log.read_bytes()[-1500:].decode(errors="replace")
-        raise StageError(f"{label} failed with exit code {code}:\n{tail}")
-
-
-def pipe(*commands):
-    return " | ".join(shlex.join(map(str, command)) for command in commands)
 
 
 def split_threads(threads):
@@ -331,13 +310,15 @@ class Index:
             if self.circular:
                 write_extended(self.fasta, self.prefix, only=None if self.circular is True else set(self.circular))
             elif self.fasta.suffix == ".gz":  # the aligners need the plain text
-                await shell(f"gzip -dc {shlex.quote(str(self.fasta))} > {shlex.quote(str(self.prefix))}",
-                            self.folder / "unzip.log", "unzipping the genome")
+                def _gunzip():
+                    with gzip.open(self.fasta, "rb") as src, open(self.prefix, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                await asyncio.to_thread(_gunzip)
             elif not self.prefix.exists():
                 self.prefix.symlink_to(self.fasta.resolve())
-            await shell(pipe(["samtools", "faidx", self.prefix]), self.folder / "faidx.log", "samtools faidx")
+            await run_chain([["samtools", "faidx", self.prefix]], self.folder / "faidx.log", "samtools faidx")
             tool = ["bwa-mem2", "index"] if self.aligner == "bwa-mem2" else ["bwa", "index"]
-            await shell(pipe([*tool, self.prefix]), self.folder / "index.log", f"{tool[0]} index")
+            await run_chain([[*tool, self.prefix]], self.folder / "index.log", f"{tool[0]} index")
         (self.folder / "done").write_text("")
         return self
 
@@ -814,6 +795,46 @@ class Run:
                 job["pct"] = round(min(100.0, max(0.0, float(pct))), 1)
                 break
 
+    async def _download_with_retry(self, sample, folder, expected_b, fetch_fn, size, *, note_prefix=""):
+        """Runs a download coroutine under `self.downloads` + `budget.track('download')` with resume-aware progress & transient retries."""
+        folder = Path(folder)
+
+        async def dl_ticker():
+            while True:
+                await asyncio.sleep(2.0)
+                done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                if denom > 0:
+                    pct = round(min(99.9, 100.0 * done_b / denom), 1)
+                    self.stage(sample.name, "reading", note=f"{note_prefix}{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
+                    self._set_job_pct(sample.name, "download", pct)
+
+        for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
+            try:
+                async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
+                    done_b, ctrl_tot = fetch.downloaded_bytes(folder)
+                    denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                    init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
+                    self.stage(sample.name, "reading", note=f"{note_prefix}{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
+                    self._set_job_pct(sample.name, "download", init_pct)
+                    ticker = asyncio.create_task(dl_ticker())
+                    try:
+                        return await fetch_fn()
+                    finally:
+                        ticker.cancel()
+            except Exception as error:
+                if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
+                    raise
+                wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
+                label = note_prefix.strip() or "download"
+                print(
+                    f"  {sample.name}: transient {label} error ({failure_text(error)[:160]}); "
+                    f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
+                    file=sys.stderr, flush=True,
+                )
+                self.stage(sample.name, "waiting", note=f"retrying {label} ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
+                await asyncio.sleep(wait_s)
+
     async def reads(self, sample, scratch, size):
         """Paths of the mates, downloading or unpacking them when needed. For an SRA file that is streamed through the scan: the file, as fetch.Streamed."""
         folder = self.reads_folder(sample, scratch)
@@ -832,52 +853,34 @@ class Run:
                 or int(sample.bytes or 0)
                 or int(size * 1e9)
             )
-            async def dl_ticker():
-                while True:
-                    await asyncio.sleep(2.0)
-                    done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                    denom = ctrl_tot if ctrl_tot > 0 else expected_b
-                    if denom > 0:
-                        pct = round(min(99.9, 100.0 * done_b / denom), 1)
-                        self.stage(sample.name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
-                        self._set_job_pct(sample.name, "download", pct)
-            for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
-                try:
-                    async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
-                        done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                        denom = ctrl_tot if ctrl_tot > 0 else expected_b
-                        init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
-                        self.stage(sample.name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
-                        self._set_job_pct(sample.name, "download", init_pct)
-                        ticker = asyncio.create_task(dl_ticker())
-                        try:
-                            if self.sra.get(sample.accession):
-                                if self.streaming:
-                                    return fetch.Streamed(await fetch.download_sra(sample.accession, folder, validate=False))
-                                return await fetch.fetch_run_sra(sample.accession, folder, threads=max(2, min(8, self.settings.threads // 2)))
-                            return await fetch.fetch_run(sample.accession, folder, files=self.files.get(sample.accession))
-                        finally:
-                            ticker.cancel()
-                except Exception as error:
-                    if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
-                        raise
-                    wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
-                    print(f"  {sample.name}: transient download error ({failure_text(error)[:160]}); "
-                          f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
-                          file=sys.stderr, flush=True)
-                    self.stage(sample.name, "waiting", note=f"retrying download ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
-                    await asyncio.sleep(wait_s)
+
+            async def _fetch():
+                if self.sra.get(sample.accession):
+                    if self.streaming:
+                        return fetch.Streamed(await fetch.download_sra(sample.accession, folder, validate=False))
+                    return await fetch.fetch_run_sra(sample.accession, folder, threads=max(2, min(8, self.settings.threads // 2)))
+                return await fetch.fetch_run(sample.accession, folder, files=self.files.get(sample.accession))
+
+            return await self._download_with_retry(sample, folder, expected_b, _fetch, size)
         if len(sample.fastq) == 1:
             async with self.budget.reserve("unpack", sample.name, least=1, memory_gb=0.5, gb=round(size, 2)):
                 self.stage(sample.name, "reading", note="unpacking")
                 return await fetch.unpack(sample.fastq[0], folder)
         return sample.fastq
 
+    def _record_archive_status(self, name, status):
+        if not hasattr(self, "_archive_status"):
+            self._archive_status = {}
+        self._archive_status[name] = status
+
     async def maybe_archive(self, sample, raw_source, recipient, scratch, report_path, size, *, auto_trim=None):
-        """Archive a Wallaby-lossless cleaned .wra.cram for `sample` without ever failing the sample."""
+        """Archive a Wallaby-lossless cleaned .wra.cram for `sample`, recording explicit archive_status and warning on failure."""
         name = sample.name
         archive_dir = self.settings.archive_dir
-        if not archive_dir or archive.already_archived(archive_dir, name):
+        if not archive_dir:
+            return []
+        if archive.already_archived(archive_dir, name):
+            self._record_archive_status(name, "ok")
             return []
         try:
             self.stage(name, "waiting", note="waiting for human-align slot")
@@ -895,6 +898,10 @@ class Run:
                         self._set_job_pct(name, "save-cram" if st == "saving" else "human-align", p),
                     ),
                 )
+                if summary is None:
+                    self._record_archive_status(name, "ok" if archive.already_archived(archive_dir, name) else "skipped")
+                    return []
+                self._record_archive_status(name, "ok")
                 prof = summary.get("profile") or [] if isinstance(summary, dict) else []
                 if prof:
                     if not hasattr(self, "_archive_profiles"):
@@ -903,7 +910,9 @@ class Run:
                 return prof
         except Exception as error:
             msg = failure_text(error)
-            print(f"  {name}: archive skipped ({msg[:180]})", file=sys.stderr, flush=True)
+            self._record_archive_status(name, "failed")
+            self.warnings.append(f"{name}: CRAM archive failed ({msg[:180]})")
+            print(f"  {name}: WARNING archive failed ({msg[:180]})", file=sys.stderr, flush=True)
             try:
                 scratch.mkdir(parents=True, exist_ok=True)
                 (scratch / "archive_error.txt").write_text(traceback.format_exc(), encoding="utf-8")
@@ -914,35 +923,11 @@ class Run:
     async def _download_ena_fallback(self, sample, folder, ena_files, size):
         """Fetches paired ENA .fastq.gz files under download semaphore with retry + live progress (bypasses fastq-dump)."""
         expected_b = sum(int(sz or 0) for _, _, sz in ena_files) or int(size * 1e9)
-
-        async def dl_ticker():
-            while True:
-                await asyncio.sleep(2.0)
-                done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                denom = ctrl_tot if ctrl_tot > 0 else expected_b
-                if denom > 0:
-                    pct = round(min(99.9, 100.0 * done_b / denom), 1)
-                    self.stage(sample.name, "reading", note=f"ENA fallback {done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
-                    self._set_job_pct(sample.name, "download", pct)
-
-        for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
-            try:
-                async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
-                    self.stage(sample.name, "reading", note=f"ENA fallback 0.0/{expected_b / 1e9:.1f} GB", pct=0.0)
-                    ticker = asyncio.create_task(dl_ticker())
-                    try:
-                        return await fetch.fetch_run(sample.accession, folder, files=ena_files)
-                    finally:
-                        ticker.cancel()
-            except Exception as error:
-                if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
-                    raise
-                wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
-                print(f"  {sample.name}: transient ENA fallback error ({failure_text(error)[:160]}); "
-                      f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
-                      file=sys.stderr, flush=True)
-                self.stage(sample.name, "waiting", note=f"retrying ENA fallback ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
-                await asyncio.sleep(wait_s)
+        return await self._download_with_retry(
+            sample, folder, expected_b,
+            lambda: fetch.fetch_run(sample.accession, folder, files=ena_files),
+            size, note_prefix="ENA fallback ",
+        )
 
     async def read_and_scan(self, index, sample, donor, recipient, scratch, key):
         """Fetches the reads when it is the sample's turn and there is room, scans them, archives if asked, and deletes them."""
@@ -1158,45 +1143,35 @@ class Run:
                 self.stage(name, "waiting", note=f"queued ({size:.1f} GB)")
                 if sample.accession:
                     self._migrate_legacy_longread_partial(sample.accession, folder)
-                    if fetch.sra_complete(sample.accession, folder, expected=base_bytes):
-                        raw_path = folder / f"{sample.accession}.sra"
+                    lr_partial_exts = (".bam", ".cram", ".fastq.gz", ".fq.gz", ".bam.aria2", ".cram.aria2", ".fastq.gz.aria2", ".fq.gz.aria2")
+                    has_lr_ena_partial = (
+                        folder.exists()
+                        and not (folder / f"{sample.accession}.sra").exists()
+                        and any(p.is_file() and p.name.lower().endswith(lr_partial_exts) for p in folder.iterdir())
+                    )
+                    if has_lr_ena_partial:
+                        ena_files = await fetch.file_report_any(sample.accession)
+                        if ena_files:
+                            url, md5, fsize = ena_files[0]
+                            raw_path = await self._download_with_retry(
+                                sample, folder, int(fsize or 0) or int(raw_gb * 1e9),
+                                lambda: fetch.fetch_file(url, md5, fsize, folder, 8),
+                                size, note_prefix="ENA fallback ",
+                            )
+                        else:
+                            raw_path = None
                     else:
-                        expected_b = base_bytes or int(raw_gb * 1e9)
-
-                        async def lr_dl_ticker():
-                            while True:
-                                await asyncio.sleep(2.0)
-                                done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                                denom = ctrl_tot if ctrl_tot > 0 else expected_b
-                                if denom > 0:
-                                    pct = round(min(99.9, 100.0 * done_b / denom), 1)
-                                    self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
-                                    self._set_job_pct(name, "download", pct)
-
                         raw_path = None
-                        for dl_attempt in range(1, DOWNLOAD_RETRY_ATTEMPTS + 1):
-                            try:
-                                async with self.downloads, self.budget.track("download", name, gb=round(size, 2)):
-                                    done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                                    denom = ctrl_tot if ctrl_tot > 0 else expected_b
-                                    init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
-                                    self.stage(name, "reading", note=f"{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
-                                    self._set_job_pct(name, "download", init_pct)
-                                    ticker = asyncio.create_task(lr_dl_ticker())
-                                    try:
-                                        raw_path = await fetch.fetch_longread(sample.accession, folder, connections=8)
-                                    finally:
-                                        ticker.cancel()
-                                    break
-                            except Exception as error:
-                                if dl_attempt >= DOWNLOAD_RETRY_ATTEMPTS or not _is_transient_download_error(error):
-                                    raise
-                                wait_s = DOWNLOAD_RETRY_WAIT_S * dl_attempt
-                                print(f"  {name}: transient long-read download error ({failure_text(error)[:160]}); "
-                                      f"retrying ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS}) in {wait_s:.0f}s",
-                                      file=sys.stderr, flush=True)
-                                self.stage(name, "waiting", note=f"retrying download ({dl_attempt + 1}/{DOWNLOAD_RETRY_ATTEMPTS})")
-                                await asyncio.sleep(wait_s)
+                    if raw_path is None:
+                        if fetch.sra_complete(sample.accession, folder, expected=base_bytes):
+                            raw_path = folder / f"{sample.accession}.sra"
+                        else:
+                            expected_b = base_bytes or int(raw_gb * 1e9)
+                            raw_path = await self._download_with_retry(
+                                sample, folder, expected_b,
+                                lambda: fetch.fetch_longread(sample.accession, folder, connections=8),
+                                size,
+                            )
                 else:
                     raw_path = Path(sample.fastq[0])
 
@@ -1253,7 +1228,7 @@ class Run:
                                 _run_guarded,
                                 longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
                                 platform=sample.modality, threads=threads, sort_mem="256M",
-                                on_progress=_on_lr_align,
+                                on_progress=_on_lr_align, cancelled=cancelled,
                             )
                             phase = "call"
                             self.stage(name, "evidence", note="single-molecule + clip/SA + MMseqs2", pct=0.0)
@@ -1298,9 +1273,11 @@ class Run:
                                 Path(f"{raw_path}.aria2").unlink(missing_ok=True)
                                 shutil.rmtree(tmp_dir, ignore_errors=True)
                                 tmp_dir.mkdir(parents=True, exist_ok=True)
-                                self.stage(name, "reading", note=f"ENA fallback {Path(url).name}")
-                                async with self.downloads, self.budget.track("download", name, gb=round(size, 2)):
-                                    raw_path = await fetch.fetch_file(url, md5, fsize, folder, 4)
+                                raw_path = await self._download_with_retry(
+                                    sample, folder, int(fsize or 0) or int(raw_gb * 1e9),
+                                    lambda: fetch.fetch_file(url, md5, fsize, folder, 8),
+                                    size, note_prefix="ENA fallback ",
+                                )
                                 continue
                         raise
                 elapsed = round(time.monotonic() - t0, 2)
@@ -1432,6 +1409,9 @@ class Run:
         result = {"name": name, "status": "done", "quality": quality, "totals": totals, "loci": loci,
                   "donor_pairs": pairs, "profile": profiles, "donor_depth": depth, "accession": sample.accession,
                   "input_gb": round(size or sample.bytes / 1e9, 2), "unpaired": unpaired}
+        arch_status = getattr(self, "_archive_status", {}).pop(name, None)
+        if arch_status is not None:
+            result["archive_status"] = arch_status
         (scratch / "result").mkdir(parents=True, exist_ok=True)
         finish(scratch / "result", keys["evidence"], result=result)
         self.delete_reads(sample, scratch)
@@ -1538,9 +1518,9 @@ class Run:
         return time.monotonic() - self.begun
 
 
-def prune_stale_scratch_tmp(work, dataset=None):
-    """Removes dead `<work>/samples/<dataset>/*/longread/` and `<work>/longread_tmp/*` dirs at startup.
-    Never touches `result/` caches or `/work/reads/`."""
+def prune_stale_scratch_tmp(work, dataset=None, *, orphan_age_s=300.0):
+    """Removes dead `<work>/samples/<dataset>/*/longread/`, `<work>/longread_tmp/*`, and orphaned `wallaby-feed-*`
+    dirs inside `/dev/shm` and `<work>/feed` at startup. Never touches `result/` caches or `/work/reads/`."""
     work = Path(work)
     removed = 0
     samples_root = (work / "samples" / dataset) if dataset else (work / "samples")
@@ -1559,6 +1539,24 @@ def prune_stale_scratch_tmp(work, dataset=None):
             else:
                 child.unlink(missing_ok=True)
                 removed += 1
+    now = time.time()
+    for feed_root in (Path("/dev/shm"), work / "feed"):
+        if not feed_root.is_dir():
+            continue
+        try:
+            entries = sorted(feed_root.glob("wallaby-feed-*"))
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_dir():
+                continue
+            try:
+                if orphan_age_s > 0 and (now - entry.stat().st_mtime) < orphan_age_s:
+                    continue
+            except OSError:
+                continue
+            shutil.rmtree(entry, ignore_errors=True)
+            removed += 1
     return removed
 
 

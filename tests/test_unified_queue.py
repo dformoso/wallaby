@@ -118,13 +118,13 @@ def test_process_longread_and_assemble_propagate_summary_and_meth(tmp_path, monk
     monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
     monkeypatch.setattr(fetch, "fetch_longread", fake_fetch_lr)
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda ref, platform="hifi", threads=4: str(ref))
-    def fake_hifi_align(inp, ref, out_bam, platform="hifi", threads=4, sort_mem="256M", on_progress=None):
+    def fake_hifi_align(inp, ref, out_bam, platform="hifi", threads=4, sort_mem="256M", on_progress=None, cancelled=None):
         if on_progress is not None:
             on_progress(42.0, "6.50M / 15.48M reads (hifi)")
         Path(out_bam).write_bytes(b"bam")
 
     monkeypatch.setattr(longread, "align_long_reads", fake_hifi_align)
-    monkeypatch.setattr(longread, "slice_roi_bam", lambda in_bam, out_bam, regions, pad=5000: roi_calls.append((Path(out_bam), regions)))
+    monkeypatch.setattr(longread, "slice_roi_bam", lambda in_bam, out_bam, regions, pad=5000, extra_qnames=None: roi_calls.append((Path(out_bam), regions)))
 
     fake_meth = {"n_span": 2, "cpg_mean": 0.12, "duplex": False, "platform": "hifi"}
     fake_lrs = [["read1", 12000, [0, 5000, "+"], [5000, 7000, "+", 0], [7000, 12000, "+"], 0, "000111"]]
@@ -356,7 +356,7 @@ def test_process_longread_falls_back_to_ena_on_sra_failure(tmp_path, monkeypatch
         p.write_bytes(b"good_fq")
         return p
 
-    def fake_align(inp, ref, out_bam, platform="ont", threads=4, sort_mem="256M", on_progress=None):
+    def fake_align(inp, ref, out_bam, platform="ont", threads=4, sort_mem="256M", on_progress=None, cancelled=None):
         inputs.append(Path(inp).name)
         if Path(inp).suffix == ".sra":
             raise RuntimeError("Long-read alignment pipeline failed (codes 1, 0, 0)")

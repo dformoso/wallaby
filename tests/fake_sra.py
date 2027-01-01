@@ -124,7 +124,10 @@ for job in jobs:
         sys.stderr.write("fake aria2c: could not connect to " + job["url"] + "\n")
         sys.exit(1)
 for job in jobs:
-    open(os.path.join(job["dir"], job["out"]), "w").write("reference")
+    out = os.path.join(job["dir"], job["out"])
+    open(out, "w").write("reference")
+    if os.path.exists(out + ".aria2"):
+        os.unlink(out + ".aria2")
 '''
 
 

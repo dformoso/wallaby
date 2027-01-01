@@ -30,11 +30,19 @@ function readsStatusTag(tr) {
 }
 
 const lrP1Lbl = (t, v) => v.evGrade === "P1" && lrMeta(t, v).n_span >= 2 && !(t.canonical_scar || /^canonical_/.test(resolveTeFp(t)?.verdict ?? "")) ? "P1 · Complete (≥2 long reads)" : null;
+function lrTotals(t, v = t?.v) {
+  const ls = (v?.loci ?? []).filter(l => l.meth?.n_span > 0 || l.long_reads?.length), m = lrMeta(t, v);
+  if (!ls.length) return { n: m.n_span ?? 0, loci: 0, depth: m.local_depth ?? null, rows: [], m };
+  const rows = ls.map(l => [l.sample || "LR", l.meth?.n_span ?? l.long_reads?.length ?? 0, l.meth?.local_depth ?? null]);
+  const dL = rows.map(x => x[2]).filter(x => x != null), n = Math.max(sum(rows, r => r[1]), m.n_span ?? 0);
+  return { n, loci: ls.length, depth: dL.length ? Math.max(...dL) : (m.local_depth ?? null), rows, m };
+}
 
 function verdict(t) {
   const v = t.v, { point: pt } = v, host = HOST(), lbl = donorShortLabel(pt?.donor_chrom ?? v.donor, 28), sp = spotText(t), wh = sp ? ` (${sp})` : "", say_ = [];
-  const lrO = isLrOnly(t), lrN = lrO ? (lrMeta(t).n_span ?? (v.fragments || v.chimeric)) : 0;
-  const cnts = lrO ? plural(lrN, "spanning long read") : [v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`;
+  const lrO = isLrOnly(t), lrT = lrTotals(t, v), lrN = lrO ? (lrT.n || (v.fragments || v.chimeric)) : 0;
+  const srCnts = [v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`;
+  const cnts = lrO ? plural(lrN, "spanning long read") : `${srCnts}${lrT.n > 0 ? ` + ${number(lrT.n)} LR` : ""}`;
   const rE = resolvedEndsOf(v.joins, pt), endsT = pt?.donor != null ? (rE.count === 2 || t.both_flanks ? " · 2 ends" : " · 1 end") : "", samT = SAMPLES.length > 1 && v.nsamples > 1 ? ` · ${number(v.nsamples)} samples` : "";
   if (pt?.donor != null) {
     const p = featureText(pt.donor, pt.donor_chrom ?? v.donor);
@@ -47,16 +55,19 @@ function verdict(t) {
     ? [h("span.ev-lbl", `Against (${number(ag.length)}):`), ...ag.map(i => tipOn(h("button", { class: `ev-chip ${i.block ? "bad" : "warn"}`, onclick: showWhy }, i.block ? "✕ " : "⚠ ", brief(i.text)), () => [i.label, i.text]))]
     : [h("span.ev-chip.ok", "✓ No issues found"), neut?.id === "structure" && /Only one end/.test(neut.note) ? tipOn(h("span.ev-chip.neut", { tabindex: "0" }, "1 end only · neutral"), () => [neut.label, neut.note]) : null];
   const nDone = SAMPLES.filter(s => stageOf(s) === "done").length || SAMPLES.length, ec = (c, tx, tp) => { const n = h("span", { class: `ev-chip ${c}`, ...(tp ? { tabindex: "0" } : {}) }, tx); return tp ? tipOn(n, tp) : n; };
+  const lrDepthFlag = lrT.n > 0 && (lrT.depth == null || lrT.depth === lrT.n);
   const v4C = V4_SCHEMA ? [
     v.log10ECohort != null ? ec(v.cohSig ? "ok" : "neut", `Cohort E (N=${nDone}): ${v.log10ECohort < -3 ? `10⁻${superscript(Math.round(-v.log10ECohort))}` : Math.pow(10, v.log10ECohort).toPrecision(2)}`, `Cohort-wide Bonferroni E-value across ${plural(nDone, "tested sample")} (Ageing v2 FWER, not single-sample Pass; ${v.cohSig ? "<" : "≥"} α=${ALPHA})`) : null,
     v.originTag ? ec("neut", `Origin: ${ORIGIN_LABEL[v.originTag] ?? v.originTag}`, "Non-blocking donor origin / viral copy-number tag") : null,
+    !lrO && lrT.loci > 1 ? ec("neut", `${number(lrT.n)} LR reads (${lrT.loci} loci)`, () => lrT.rows.map(([s_, n_, d_]) => `${s_}: ${n_} span${d_ != null ? ` / ${d_}× depth` : ""}`)) : null,
+    lrDepthFlag ? ec("warn", lrT.depth == null ? "⚠ LR depth unverified" : `⚠ LR depth = n_span (${number(lrT.n)})`, "Local long-read depth is unverified or equals n_span; VAF cannot separate somatic vs clonal/artifact.") : null,
     t.clipped_unverified && !lrO ? ec("warn", "⚠ Clipped stats unverified (legacy)") : null,
     t.weak_unverified ? ec("warn", "⚠ Local weak-donor depth absent") : null,
   ].filter(Boolean) : [];
   const v4L = V4_SCHEMA ? evTag(v) : "";
   return h("div", { class: `verdict ${V4_SCHEMA ? `d-${v.disp}` : `t${v.tier}`}` }, tipOn(h("p.level", V4_SCHEMA ? dispMark(v.disp) : strength(v.tier), h("b", V4_SCHEMA ? v4L : v.tier ? tierInfo(v.tier).label : "Not graded"), mechBadge(t)), () => (V4_SCHEMA ? [lrP1Lbl(t, v) ?? EV_DEF[v.evSub]?.[0] ?? EV_DEF[v.evGrade]?.[0] ?? v.evGrade, EV_DEF[v.evSub]?.[1] ?? EV_DEF[v.evGrade]?.[1] ?? "", DISP_DEF[v.disp]?.[1] || ""] : tierTip(v.tier))),
     h("div", h("p.sentence", say_), v.tier ? h("p.ev-why", bold(V4_SCHEMA ? `Why ${v4L}: ` : `Why ${tierInfo(v.tier).label}: `), verdictWhy(t)) : null, v4C.length ? h("div.ev-rail", ...v4C) : null,
-      h("div.ev-brief", ...chips.filter(Boolean), h("button.link.ev-more", { onclick: showWhy }, "Full breakdown ↓")),
+      h("div.ev-brief", ...chips.filter(Boolean)),
       bal.tension && !v.held ? h("p", { class: `ev-alert${v.tier <= 2 ? " warn" : ""}` }, icon("warn"), h("span", bal.tension)) : null));
 }
 function verdictWhy(t) {
@@ -76,13 +87,16 @@ function verdictWhy(t) {
     const eNote = v.dispReasons?.includes("within_chance") && finite(t.log10_e) ? ` (Sample E=${Math.pow(10, t.log10_e).toPrecision(2)} ≥ α=${ALPHA})` : "";
     return `${rs.length ? listOf(rs, 4) : (DISP_DEF[v.disp]?.[1] ?? v.disp)}${eNote}${v.proofGap ? ` (${proofGapText(v.proofGap)})` : ""}${v.evGrade && v.evGrade !== "P4" ? ` · physical grade ${gLbl}` : ""}`;
   }
-  if (v.tier === 1) return t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning long reads` : t.both_flanks ? `${both} + TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`} ✓` : `1 end (${number(f)} frags, ${plural(p, "pair")})`;
-  if (v.tier === 2) return t.meth?.n_span === 1 ? "1-mol verified HiFi/duplex long read (6-gate)" : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — needs long reads to confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — no split join` : t.both_flanks ? `${both} — needs TSD + ends or ≥2 long reads for Tier 1` : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")}) — needs both ends + TSD or ≥2 long reads for Tier 1`;
-  if (v.tier === 3) return v.held > 0 ? `Lowered from ${tierInfo(v.held).label} by gate below` : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Verified assembled contig — caps at Tier 3 until long reads confirm" : !v.checks.resolved ? `Pairs only (${number(p)} spanning) — needs a proven split join for Tier 2` : `Incomplete (${number(f)} frags, ${number(sp)} split, ${number(p)} pairs) — needs ≥${number(hi)} frags + ≥2 pairs or both ends for Tier 2`;
-  if (v.tier === 4) return !v.significant ? `Clean call within random noise (E ≥ ${ALPHA})` : `Clean low support (${number(f)} frags, ${plural(p, "pair")}; needs ≥${number(lo)} frags or ≥${number(lo + 2)} pairs for Tier 3)`;
+  const t5 = {
+    1: () => (t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning LR` : t.both_flanks ? `${both} + scar ✓` : `1 end (${number(f)} frags, ${plural(p, "pair")})`),
+    2: () => (t.meth?.n_span === 1 ? "1-mol HiFi/duplex LR" : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Assembled contig (needs LR)" : !v.checks.resolved ? `Pairs only (${number(p)})` : t.both_flanks ? `${both} — needs scar or ≥2 LR` : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")})`),
+    3: () => (v.held > 0 ? `Held from ${tierInfo(v.held).label}` : t.source === "assembled" ? "Assembled contig (caps at T3)" : !v.checks.resolved ? `Pairs only (${number(p)})` : `${number(f)} frags, ${number(sp)} split, ${number(p)} pairs (needs ≥${number(hi)} frags)`),
+    4: () => (!v.significant ? `Within chance (E ≥ ${ALPHA})` : `Low support (${number(f)} frags, ${plural(p, "pair")}; needs ≥${number(lo)})`),
+  };
+  if (t5[v.tier]) return t5[v.tier]();
   const cs = HELD_CAUSES.filter(([code]) => v.engineCodes.includes(code)).map(([code]) => cautionWord(code));
   const bkt = T5_BUCKETS.find(b => b[0] === v.t5Bucket)?.[1] ?? "Blocked";
-  return `${bkt}${v.held > 0 ? ` (lowered from ${tierInfo(v.held).label})` : ""}${cs.length ? ` — ${listOf(cs, 3)}` : ""}`;
+  return `${bkt}${v.held > 0 ? ` (from ${tierInfo(v.held).label})` : ""}${cs.length ? ` — ${listOf(cs, 3)}` : ""}`;
 }
 // Open rank-explanation or evidence-breakdown fold and focus its summary
 function showFold(id) {
@@ -153,15 +167,15 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
   if (!hasPairs && hasLr) {
     registerDraw(() => {
       if (vw === "table") { host.replaceChildren(h("p.rcount", bold(plural(r.longReads.length, "spanning long read"))), longReadTable(r)); foot.replaceChildren(); }
-      else { const lg = drawLrOnly(host, r); foot.replaceChildren(readsLegend(r, "", lg)); }
+      else { const lg = drawAcross(host, r, []).layout; foot.replaceChildren(readsLegend(r, "", lg)); }
     }, box);
     return box;
   }
   if (!hasPairs) {
     registerDraw(() => {
       const sk = drawSketch(host, r);
-      if (!sk) { host.replaceChildren(pNote("Individual read alignments were not stored for this call (reads are saved for P1–2, Pass, clonal Ambiguous, held, and top loci).")); foot.replaceChildren(); return; }
-      foot.replaceChildren(pNote(`Summary sketch only (reads stored for P1–2, Pass, clonal Ambiguous, held & top loci; ${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} cohort loci)`), readsLegend(r, "sketch", sk));
+      if (!sk) { host.replaceChildren(pNote("Read alignments not stored for this call.")); foot.replaceChildren(); return; }
+      foot.replaceChildren(pNote(`Summary sketch (${number(LOCI.filter(l => l.detail?.length).length)}/${number(LOCI.length)} loci keep reads)`), readsLegend(r, "sketch", sk));
     }, box);
     return box;
   }
@@ -173,7 +187,7 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
     let lo = null, pl = null;
     const band = { count: fP, rows: fnt.length, open, href: href({ weak: open ? "hide" : "show" }) };
     if (tbl) host.replaceChildren(pairTable(r, ranked), hasLr ? h("div.stack-s", h("h3.rgroup", "Single-molecule long reads"), longReadTable(r)) : null);
-    else if (vw) pl = drawPile(host, r, pairs, vw, { genes: vw === "human" ? genes ?? [] : contigOf(fr.joinDonor ?? r.donor)?.genes ?? [], whole: ranked });
+    else if (vw) pl = drawPile(host, r, pairs, vw, { genes: vw === "human" ? genes ?? [] : contigOf(fr.joinDonor ?? r.donor)?.genes ?? [], whole: ranked, lrHref: at({ view: "" }) });
     else ({ layout: lo } = drawAcross(host, r, pairs, ranked, { band, onSpread: nm => { st.spread.add(nm); readState.set(key, st); draw(); } }));
     const dist = new Set(r.pairs.map(p => p.key)).size, mrg = r.pairs.length - dist, stl = r.pairs.length - items.length;
     const cN = !mrg ? "" : stl === mrg ? "merged into ×N rows" : !stl ? "expanded one by one" : `${number(stl)} merged into ×N rows, ${number(mrg - stl)} expanded`;
@@ -184,17 +198,17 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
       tipOn(h("span", { tabindex: "0" }, bold(mrg > 0 || r.pairs.length > 1 ? `${number(dist)} distinct pairs` : plural(dist, "read pair"))), [plural(r.pairs.length, "stored pair"), mrg > 0 ? `${plural(mrg, "identical PCR copy", "identical PCR copies")} ${cN}` : "All stored pairs are distinct"]),
       mrg > 0 ? tipQ(`+${plural(mrg, "PCR copy", "PCR copies")}${!stl ? " (expanded)" : stl < mrg ? ` (${number(stl)} merged)` : ""}`, `Identical PCR copies ${cN}. ${stl ? "Click ×N or Expand copies to show each." : "Click Merge copies to collapse."}`) : null,
       !str.length ? "0 strong" : null,
-      fP ? (tbl ? tipQ(plural(fP, "weak read"), "Marked in the Weak reason column below.")
+      fP ? (tbl ? tipQ(plural(fP, "weak read"), "See Weak reason column.")
         : tipOn(h("a", { class: `weak-toggle${open ? " on" : ""}`, href: href({ weak: open ? "hide" : "show" }), "aria-expanded": String(open), "data-key": "weak" },
-          `${plural(fP, "weak read")} ${open ? "shown · Hide" : "hidden · Show"}`), "Ambiguous locus, <35 bp match, or outside join window. Click to toggle.")) : null,
+          `${plural(fP, "weak read")} ${open ? "shown · Hide" : "hidden · Show"}`), "Multi-map, <35 bp, or >900 bp away.")) : null,
     ].filter(Boolean);
     host.prepend(...[h("p.rcount", cP.flatMap((p, i) => (i ? ["·", p] : [p]))), rsBar].filter(Boolean));
     const btns = [], dr = new Set(pairs), lf = ranked.filter(i => !dr.has(i));
     const lO = [...Object.keys(GROUPS).map(nm => [`${number(lf.filter(i => !i.weak && i.group === nm).length)} ${GROUPS[nm].many}`, lf.some(i => !i.weak && i.group === nm)]), [`${number(lf.filter(i => i.weak).length)} weak`, lf.some(i => i.weak)]].filter(([, a]) => a).map(([tx]) => tx);
     if (pairs.length < ranked.length) btns.push(h("button.btn", { onclick: () => { st.more = true; draw(); } }, r.kept < r.crossing ? `Show ${number(ranked.length)} kept` : `Show all ${number(ranked.length)} rows`));
     if (mrg > 0 || copies) btns.push(h("a.btn", { href: href({ copies: copies ? "" : "1" }), "aria-pressed": String(copies), "data-key": "copies" }, copies ? "Merge copies" : "Expand copies"));
-    const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipQ(`${number(r.kept)}/${number(r.crossing)} stored`, "Per-locus cap keeps join-spanning reads first; numbers below count all pairs.") : null,
-      r.others.length ? `Also matches ${listOf(r.others.map(d => donorShortLabel(d, 22)), 3)}${r.pairs.some(p => p.donor.some(x => x[5])) ? " (each match names its sequence)" : "; individual contig tags not stored"}` : null].filter(Boolean);
+    const mP = [lO.length ? `Not shown: ${lO.join(", ")}` : null, r.kept < r.crossing ? tipQ(`${number(r.kept)}/${number(r.crossing)} stored`, "Join-spanning reads kept first.") : null,
+      r.others.length ? `Also hits ${listOf(r.others.map(d => donorShortLabel(d, 22)), 3)}` : null].filter(Boolean);
     const lg = lo ? { hasHuman: true, hasDonor: true, hasMates: lo.hasMates, hasRest: lo.hasRest, hasJoin: lo.hasJoin, joinDonor: lo.joinDonor, weak: dW > 0, farOther: Boolean(lo.farOther), farAway: Boolean(lo.farAway), farPast: Boolean(lo.farPast), farGuess: Boolean(lo.farGuess), farHuman: Boolean(lo.farL || lo.farR), copies: mrg > 0 && !copies, pale: lo.x.middle1 > lo.x.middle0 && !lo.whole, tsd: lo.tsd ?? null, terms: lo.terms ?? null }
       : pl && !pl.empty ? { ...pl, weak: dW > 0 } : null;
     foot.replaceChildren(...[btns.length ? h("div.row", btns) : null, tbl || !lg ? null : readsLegend(r, vw, lg),
@@ -203,26 +217,29 @@ function readsBlock(r, { view = "", at, href, key, title, choice, genes, copies 
   registerDraw(draw, box);
   return box;
 }
-function readsLegend(r, view, { hasHuman = true, hasDonor = view !== "human", hasMates = false, hasRest = false, hasCutOther = false, hasMate = false, hasHollow = false, hasJoin = true, joinDonor = null, weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null, terms = null } = {}) {
+function readsLegend(r, view, o = {}) {
+  const { hasHuman = true, hasDonor = view !== "human", hasMates = false, hasRest = false, hasCutOther = false, hasMate = false, hasHollow = false, hasJoin = true, joinDonor = null, weak = false, farOther = false, farAway = false, farPast = false, farGuess = false, farHuman = false, copies = false, pale = false, tsd = null, terms = null } = o;
   const pile = view === "human" || view === "donor", sk = view === "sketch", hu = HOST(), dId = joinDonor ?? r.donor, lbl = donorLabel(dId), dLbl = donorShortLabel(dId, 18), dShort = donorShortLabel(dId, 14);
-  const it = (mk, tx, tp) => h("li", mk, tp ? tipQ(tx, tp) : h("span", tx)), sm = nm => { const svg = s("svg.key", { width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
-  const tl = [terms?.left, terms?.right].filter(Boolean), tOk = tl.find(t => t.atEnd), oth = view === "human" ? "donor" : "human";
-  return h("ul.legend.keys", { "aria-label": "Key to the graph" },
-    hasHuman ? it(sm("human"), hu) : null, hasDonor ? it(sm("donor"), dLbl) : null,
-    pile && hasCutOther ? it(h("i", { class: `k cut-${oth}` }), view === "human" ? `overhang on ${dShort}` : `overhang on ${hu}`, view === "human" ? `Soft-clipped part of a chimeric read extending past the join onto ${lbl}` : `Soft-clipped part of a chimeric read extending past the join onto ${hu}`) : null,
-    hasRest ? it(h("i", { class: pile ? "k cut-rest" : "k rest" }), "unmapped overhang", "Soft-clipped read bases extending past the match that did not align to either genome") : null,
-    hasMates ? it(h("i.k.mates"), "pair link") : null, hasJoin ? it(h("i.k.join"), "join") : null,
-    pile && hasMate ? it(h("i", { class: `k mate ${oth}` }), `mate on ${view === "human" ? dShort : hu}`, view === "human" ? `This read's paired mate aligns on ${lbl} across the join` : `This read's paired mate aligns on ${hu} across the join`) : null,
-    sk && hasHollow ? it(h("i.k.far"), r.hybrid ? "hybrid (positions not stored)" : "crossing pairs (positions not stored)", `${r.hybrid ? "One mate on each genome" : "Summary crossing count"}; read positions not stored for counts-only loci`) : null,
-    tsd ? it(h("i", { class: `k tsd${tsd.match === false ? " warn" : ""}` }), `TSD (${number(tsd.bp)} bp)`, () => tsdTip(tsd, r.chr)) : null,
-    tOk ? it(h("i.k.term-ok"), termLbl(tOk.terminal), "Join hits within 15 bp of outer terminus") : null,
-    tl.some(t => !t.atEnd) ? it(h("i.k.term-warn"), "internal break", "Join breaks >15 bp inside element") : null,
-    pale ? it(h("i.k.pale"), "unseen body", "Interior of the inserted sequence not directly covered by stored reads") : null,
-    farAway || farPast || farOther ? it(h("i.k.far"), `${dShort} off-scale`, `A match on ${farOther && !farAway && !farPast ? "another donor sequence" : lbl}: ${[farOther ? "homologous donor contig" : "", farAway ? "away from join" : "", farPast ? `past the ${farGuess ? "estimated " : ""}insertion end` : ""].filter(Boolean).join(", or ")}`) : null,
-    farHuman ? it(h("i.k.far.human"), `${r.chr}: >${number(REACH)} bp`, `A match on ${r.chr} reaches more than ${number(REACH)} bases from the join`) : null,
-    copies ? it(h("i.k.copies", "×N"), "copies", "Click ×N to expand identical PCR copies") : null,
-    r.longReads?.length ? it(h("i.k.cpg"), "5mC CpG", "Single-molecule mammalian 5mC methylation decile ticks (0–9)") : null,
-    weak ? it(h("i", { class: `k unsure${view === "donor" ? " donor" : ""}` }), "weak", "Faint bars: multi-mapping, <35 bp reach, or >900 bp from join") : null);
+  const sm = nm => { const svg = s("svg.key", { width: 34, height: 12, "aria-hidden": "true" }); readBar(svg, { x0: 1, x1: 33, y: 6, bar: 11, genome: nm, fill: arrows(svg, 12, 11)(true) }); return svg; };
+  const tl = [terms?.left, terms?.right].filter(Boolean), tOk = tl.find(t => t.atEnd), oth = view === "human" ? "donor" : "human", oL = view === "human" ? dShort : hu, oF = view === "human" ? lbl : hu;
+  const defs = [
+    [hasHuman, sm("human"), hu], [hasDonor, sm("donor"), dLbl],
+    [pile && hasCutOther, h("i", { class: `k cut-${oth}` }), `overhang on ${oL}`, `Split-read clip extending onto ${oF}`],
+    [hasRest, h("i", { class: pile ? "k cut-rest" : "k rest" }), "unmapped clip", "Soft-clipped bases matching neither genome"],
+    [hasMates, h("i.k.mates"), "pair link"], [hasJoin, h("i.k.join"), "join"],
+    [pile && hasMate, h("i", { class: `k mate ${oth}` }), `mate on ${oL}`, `Paired mate aligns on ${oF}`],
+    [sk && hasHollow, h("i.k.far"), r.hybrid ? "hybrid (counts only)" : "crossing (counts only)", "Read positions not stored"],
+    [tsd, h("i", { class: `k tsd${tsd?.match === false ? " warn" : ""}` }), tsd ? `TSD (${number(tsd.bp)} bp)` : "", () => tsdTip(tsd, r.chr)],
+    [tOk, h("i.k.term-ok"), tOk ? termLbl(tOk.terminal) : "", "Join ≤15 bp from outer terminus"],
+    [tl.some(t => !t.atEnd), h("i.k.term-warn"), "internal break", "Join >15 bp inside element"],
+    [pale, h("i.k.pale"), "unseen body", "Interior not covered by stored reads"],
+    [farAway || farPast || farOther, h("i.k.far"), `${dShort} off-scale`, [farOther ? "homologous contig" : "", farAway ? "away from join" : "", farPast ? `past ${farGuess ? "est. " : ""}end` : ""].filter(Boolean).join(", ")],
+    [farHuman, h("i.k.far.human"), `${r.chr}: >${number(REACH)} bp`, `Match >${number(REACH)} bp from join`],
+    [copies, h("i.k.copies", "×N"), "copies", "Click ×N to expand PCR copies"],
+    [!pile && r.longReads?.length, h("i.k.cpg"), "5mC CpG", "Bottom-edge methylation decile stripe (0–9)"],
+    [weak, h("i", { class: `k unsure${view === "donor" ? " donor" : ""}` }), "weak", "Multi-map, <35 bp reach, or >900 bp away"],
+  ];
+  return h("ul.legend.keys", { "aria-label": "Key to the graph" }, defs.filter(x => x[0]).map(([, mk, tx, tp]) => h("li", mk, tp ? tipQ(tx, tp) : h("span", tx))));
 }
 
 // ---------- What stands behind the folds ----------
@@ -310,33 +327,16 @@ function stepper(tr) {
 }
 
 const teWhy=(o,s_,t,j,l)=>[o===true?`At ${termLbl(t,j?.donor,l)} ✓`:o===false?"Internal break":t==="none"?"n/a":"Unresolved",o==null?t==="none"?"no TE ends":`no split read (${s_})`:`${j?.donor!=null?`base ${number(j.donor)}${l?`/${number(l)}`:""}, `:""}${o?"≤15 bp of tip":">15 bp inside body"}`];
-function teFingerprintDiagram(fp, ctx) {
-  const {left:l,right:r,length:len=0,chr="",orientation:o}=ctx??{},rev=o==="-",t=fp.terminal,obs=fp.observed_tsd_bp,tC=fp.tsd_match===false?"var(--warn)":"var(--ok)";
-  const R=(x,y,w,h_,c,rx=0,f)=>s("rect",{x:Math.round(x),y,width:Math.round(w),height:h_,...(c?{class:c}:{}),...(rx?{rx}:{}),...(f?{fill:f}:{})});
-  const T=(x,y,tx,c,a="middle",f)=>s("text",{x:Math.round(x),y,"text-anchor":a,class:c,...(f?{style:{fill:f}}:{})},tx);
-  const wOf=(k,ok,j)=>`${k}: ${ok===true?termLbl(t,j?.donor,len):ok===false?"internal break":t==="none"?"n/a":"unresolved"}${ok!=null&&j?.donor!=null?` (${number(j.donor)})`:""}`;
-  const svg=s("svg.chart.te-diagram", { viewBox:"0 0 740 150", role:"img", "aria-label":`TE: ${wOf("L",fp.left_at_end,l)}, ${wOf("R",fp.right_at_end,r)}` }),mx=p=>156+((rev?len-p:p-1)/Math.max(1,len-1))*428,sc=len>0&&(l?.donor!=null||r?.donor!=null);
-  svg.append(R(14,49,134,18,"te-h",3),R(592,49,134,18,"te-h",3),T(64,38,upper(HOST()),"te-lbl"),T(676,38,upper(HOST()),"te-lbl"),T(370,18,short(`${fp.family||"Element"} (${fp.class||"TE"})`,36),"strong te-body-lbl"),R(156,46,428,24,sc?"te-d sc":"te-d",4));
-  if(obs>0)for(const cx of[122,592])svg.append(tipOn(s("g.te-tsd-cap",T(cx+13,44,"TSD","te-cap-lbl","middle",tC),R(cx,49,26,18,"",2,tC),T(cx+13,61,fp.tsd_seq&&fp.tsd_seq.length<=6?fp.tsd_seq:`${obs}bp`,"te-cap-num")),`${number(obs)} bp duplicated on both flanks`));
-  else if(obs<0)for(const cx of[144,592])svg.append(R(cx,49,4,18,"",0,"var(--warn)"));
-  if(sc){const xL=l?.donor!=null?clamp(mx(l.donor),156,584):null,xR=r?.donor!=null?clamp(mx(r.donor),156,584):null,a=xL!=null&&xR!=null?Math.min(xL,xR):(xL??156),sw=Math.max(6,(xL!=null&&xR!=null?Math.max(xL,xR):(xR??584))-a);svg.append(tipOn(R(Math.min(a,584-sw),47,sw,22,"te-ins",3),`${l?.donor!=null?`L ${number(l.donor)}`:"L –"} · ${r?.donor!=null?`R ${number(r.donor)}`:"R –"} / ${number(len)} bp`));}
-  if(t!=="none"){const c5=t==="LTR"||t==="TIR"?`5' ${t}`:t==="polyA"||t==="rolling-circle"?"5'":"end",c3=t==="LTR"||t==="TIR"?`3' ${t}`:t==="polyA"?"3' pA":t==="rolling-circle"?"3'":"end";for(const[cx,tx]of[[156,rev?c3:c5],[550,rev?c5:c3]])svg.append(R(cx,46,34,24,tx.includes("pA")?"te-cap pa":"te-cap",3),T(cx+17,61.5,tx,"te-cap-lbl"));}
-  const pxL=sc&&l?.donor!=null?clamp(mx(l.donor),156,584):156,pxR=sc&&r?.donor!=null?clamp(mx(r.donor),156,584):584,cl=pxR-pxL<185;
-  for(const[px,ok,k,j]of[[pxL,fp.left_at_end,"L",l],[pxR,fp.right_at_end,"R",r]]){const col=ok===true?"var(--ok)":ok===false?"var(--warn)":"var(--ink-3)",x_=Math.round(px),lx=Math.round(cl?(k==="L"?clamp(px-10,155,545):clamp(px+10,195,585)):clamp(px,78,662));svg.append(tipOn(s("g.te-pin-g",sLine(x_, 28, x_, 84, { stroke: col, class: ok==null?"te-pin u":"te-pin" }),s("circle.te-pin", { cx:x_, cy:28, r:5, fill:ok==null?"var(--bg)":col, stroke:col }),cl?sLine(x_, 84, k==="L"?lx+4:lx-4, 93, { stroke: col }):null,T(lx,97,wOf(k,ok,j),"te-end-lbl",cl?(k==="L"?"end":"start"):"middle",col)),()=>teWhy(ok,k==="L"?"left":"right",t,j,len).join(" — ")));}
-  if(len>0)svg.append(T(163,81,rev?`${number(len)} bp ←`:"1","te-scale halo","start"),T(577,81,rev?"1":`${number(len)} bp`,"te-scale halo","end"));
-  const ex=expBp(fp.expected_tsd),sp=obs>0&&l?.recipient!=null&&r?.recipient!=null?` · ${chr?`${chr}:`:""}${number(Math.min(l.recipient,r.recipient))}–${number(Math.max(l.recipient,r.recipient))}`:"";
-  svg.append(T(370,118,`${obs!=null?`TSD: ${obs<0?`${number(-obs)} bp del`:`${obs} bp`}${fp.tsd_seq?` (${fp.tsd_seq})`:""}${fp.tsd_match?" ✓":fp.tsd_match===false?" (outside)":""}`:"TSD: needs both ends"}${ex?` · expected ${ex} bp${fp.expected_motif?` ${fp.expected_motif}`:""}`:""}${sp}`,"te-tsd-lbl"));
-  let kx=68;
-  for(const[sh,col,tx,tp]of[["r","var(--human)",upper(HOST())],["r",tC,"TSD (duplicated host)"],["r","var(--donor)","Inserted span"],["d","var(--ok)","Terminus","≤15 bp of tip"],["d","var(--warn)","Internal",">15 bp inside"],["o","var(--ink-3)","Unresolved","No split read"]]){const g=s("g",tp?{class:"te-key-g"}:{},sh==="r"?R(kx,133,10,8,"",1.5,col):s("circle",{cx:kx+4,cy:137,r:3.5,fill:sh==="o"?"var(--bg)":col,stroke:col,"stroke-width":1.5}),T(kx+14,140.5,tx,"te-key","start"));svg.append(tp?tipOn(g,tp):g);kx+=34+tx.length*5.8;}
-  return svg;
-}
 
-function methCard(meth) {
+function methCard(meth, tr = null) {
   if (!meth) return null;
+  const lrT = tr ? lrTotals(tr) : { n: meth.n_span ?? 0, loci: 1, depth: meth.local_depth ?? null };
+  const dFlag = lrT.depth == null ? " · depth unverified" : lrT.depth === lrT.n ? ` · depth = n_span (${number(lrT.n)})` : ` · ${number(lrT.depth)}× depth`;
   const tag = meth.cgi_masked ? ["CGI-masked", "muted", "Overlaps CpG island (normally unmethylated)"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : ["Insufficient CpG", "muted"];
   const tagEl = h("small", { class: `dtag ${tag[1]}`, ...(tag[2] ? { tabindex: "0" } : {}) }, tag[0]);
   const bar = (lbl, pct, cls) => h("div.meth-row", h("span.meth-lbl", lbl), h("span.meth-track", { "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span.meth-val", pct != null ? `${fixed(pct, 1)}%` : "n/a"));
-  return block("Long-read 5mC methylation", { id: "meth-card", hint: [tag[2] ? tipOn(tagEl, tag[2]) : tagEl, ` · ${number(meth.n_cpg ?? 0)} CpG · ${number(meth.n_span ?? 0)} spanning (${number(meth.n_duplex ?? 0)} duplex, ${number(meth.n_simplex_q20 ?? 0)} Q20+ simplex)${meth.lr_sample ? ` · ${meth.lr_sample}` : ""}`] },
+  const spTxt = lrT.loci > 1 ? `${number(lrT.n)} spanning across ${lrT.loci} LR loci` : `${number(lrT.n)} spanning`;
+  return block("Long-read 5mC methylation", { id: "meth-card", hint: [tag[2] ? tipOn(tagEl, tag[2]) : tagEl, ` · ${number(meth.n_cpg ?? 0)} CpG · ${spTxt} (${number(meth.n_duplex ?? 0)} duplex, ${number(meth.n_simplex_q20 ?? 0)} Q20+ simplex)${dFlag}${meth.lr_sample ? ` · ${meth.lr_sample}` : ""}`] },
     h("div.meth-bars", { role: "img", "aria-label": `5mC methylation: host ${meth.host_pct ?? "n/a"}%, insert ${meth.ins_pct ?? "n/a"}%` },
       bar("Host flanks", meth.host_pct, "human"), bar("Inserted DNA", meth.ins_pct, "donor")));
 }
@@ -400,7 +400,7 @@ function viewInsertion(route) {
   const nf = facts([
     { label: "Locus", value: hTip(region(tr.chr, tr.start, tr.stop), () => chrHoverLines(tr.chr)), note: `${number(tr.stop - tr.start + 1)} bp span` },
     { label: "Support", value: plural(v.fragments, "distinct fragment"), note: sup },
-    tr.outside_known_human_te ? { label: "Repeat context", value: "Outside human TEs", note: "No RepeatMasker TE within 500 bp" }
+    tr.outside_known_human_te ? { label: "Repeat context", value: tr.repeat_class ? String(tr.repeat_class) : "No TE in RepeatMasker", note: "TE-only BED (rDNA/satellites/simple repeats may be absent)" }
       : tr.human_repeat ? { label: "Repeat context", value: `${tr.human_repeat.inside ? "Inside" : `${number(tr.human_repeat.distance)} bp from`} ${tr.human_repeat.family}`, note: tr.human_repeat.name } : null,
     (ch || nr) ? { label: "Chance & noise", value: ch || `${nr} stray fragments`, note: ch ? joinDot(v.significant ? `below α = ${ALPHA}` : `within chance (α = ${ALPHA})`, nr ? `${nr} stray fragments` : "") : "sample noise (stray donor fragments)" } : null,
     fL.length ? { label: "Also matches", value: h("span", fL.slice(0, 2).map(([k, n]) => (n > 1 ? `${k} (×${number(n)})` : k)).join(", "), " ", h("button.link", { onclick: () => showFold("donors-here") }, fMore ? `+${number(fMore)} ↓` : "↓")) } : null,
@@ -412,21 +412,21 @@ function viewInsertion(route) {
   const jk = j => `${j.flank ?? ""}|${j.recipient ?? ""}|${j.donor ?? ""}|${j.donor_chrom ?? v.donor ?? ""}`, mk = new Set(v.joins.map(jk));
   const exJ = reads.joins.filter(j => !mk.has(jk(j)));
   const exF = exJ.length ? fold(`More breakpoints in ${sm} (+${number(exJ.length)})`, () => h("div.stack-s", joinsTable(exJ.slice(0, 9), tr.chr, v.donor, tr), exJ.length > 9 ? pNote(`Showing 9 best supported of ${number(exJ.length)} extra breakpoints.`) : null), { id: "joins-extra", open: false }) : null;
-  for (const el of [block(v.joins.length ? "Summary & joins" : "Summary", { id: "details", actions: h("button.btn.quiet", { title: `Copy ${igvLocus(tr)} for IGV`, onclick: () => copyText(igvLocus(tr), "Copied for IGV") }, icon("copy"), "Copy IGV") }, nf, h("div", { id: "joins" }, joinsTable(v.joins, tr.chr, v.donor, tr), sN, exF)), methCard(tr.meth), assemblyCard(tr)]) if (el) root.append(el);
+  for (const el of [block(v.joins.length ? "Summary & joins" : "Summary", { id: "details", actions: h("button.btn.quiet", { title: `Copy ${igvLocus(tr)} for IGV`, onclick: () => copyText(igvLocus(tr), "Copied for IGV") }, icon("copy"), "Copy IGV") }, nf, h("div", { id: "joins" }, joinsTable(v.joins, tr.chr, v.donor, tr), sN, exF)), methCard(tr.meth, tr), assemblyCard(tr)]) if (el) root.append(el);
 
   const near = (BY_CHR.get(tr.chr) ?? []).filter(o => o !== tr && Math.abs(o.v.at - v.at) <= 50_000).sort((a, b) => a.v.tier - b.v.tier || Math.abs(a.v.at - v.at) - Math.abs(b.v.at - v.at));
   const tL = cg?.length || 0, sD = CONTIGS.length > 0 && !(sT && !(cg?.genes?.length) && !cg?.circular), sG = Boolean(ANNOTATED || tr.gene_models?.length);
   const tP = fp?.termini_ok === false && fp.left_at_end != null && fp.right_at_end != null && fp.left_at_end !== fp.right_at_end;
   const exN = (fp?.notes ?? []).map(n => (fp?.terminal === "polyA" ? n.replace(/TIR\/LTR terminus/g, "5'/3' end") : n)).filter(n => !/^Join lies inside/.test(n));
-  const oF = (t, fn, o) => fold(t, fn, { ...o, open: true });
+  const oF = (t, fn, o) => fold(t, fn, { open: false, ...o });
   const fpLbl = ({ canonical_transposition: "TSD + ends", canonical_vector: "Vector + TSD", terminus_matched: "End matched", vector_end: "Vector end", vector_terminus: "Vector end", lab_vector: "Lab vector", internal_fragment: "Internal", viral_integration: "Viral integration", non_terminal: "No TE ends", unresolved: "Unresolved" })[fp?.verdict] ?? String(fp?.verdict || "").replaceAll("_", " ");
   const teFold = sT ? oF("Insertion scar (TSD & termini)", () => {
-    const lO = fp.left_at_end, rO = fp.right_at_end, ob2 = fp.observed_tsd_bp, un = lO == null || rO == null, t = fp.terminal;
+    const lO = fp.left_at_end, rO = fp.right_at_end, ob2 = fp.observed_tsd_bp, un = lO == null || rO == null, t = fp.terminal, ex = expBp(fp.expected_tsd);
     const [lc, lt, lm] = /^canonical_/.test(fp.verdict ?? "") ? ["ok", "Full scar", "Both tips + TSD matched."] : fp.termini_ok ? ["ok", "End matched", `≤15 bp of tip${ob2 == null ? "; need other end for TSD." : "."}`] : tP ? ["warn", "1 end, 1 internal", "One tip; other >15 bp inside."] : lO === false || rO === false ? ["warn", "Internal break", `>15 bp inside body${un ? "; unresolved = no split read yet, no TSD." : "."}`] : ["muted", "Unresolved", "No split read yet; TSD unknown."];
     const br = (ok, s_, j) => { const [a, b] = teWhy(ok, s_, t, j, tL); return [bold(a), ` — ${b}`]; }, rw = (k, x) => h("tr", h("th", { scope: "row" }, k), h("td", x));
+    const tsdTx = ob2 != null ? `${ob2 < 0 ? `${number(-ob2)} bp del` : `${number(ob2)} bp`}${fp.tsd_seq ? ` (${fp.tsd_seq})` : ""}${fp.tsd_match ? " ✓" : fp.tsd_match === false ? " (outside)" : ""}` : "needs both ends";
     return h("div.stack-s",
-      h("p.te-lead", h("small", { class: `dtag ${lc}` }, lt), fp.vector_risk ? h("small.dtag.warn", "Vector risk") : null, lm),
-      teFingerprintDiagram(fp, { left: l, right: r, length: tL, chr: tr.chr, orientation: l?.orientation ?? r?.orientation ?? v.orientation }),
+      h("p.te-lead", h("small", { class: `dtag ${lc}` }, lt), fp.vector_risk ? h("small.dtag.warn", "Vector risk") : null, h("small.dtag.muted", `TSD: ${tsdTx}${ex ? ` · exp ${ex} bp` : ""}`), lm),
       h("div.tablewrap", h("table.te-rows", h("tbody", rw("Left (L)", br(lO, "left", l)), rw("Right (R)", br(rO, "right", r)), exN.length ? rw("Notes", exN.join(" ")) : null))),
       !sD ? pNote(h("a", { href: donorHref(cg?.name ?? v.donor, { at: l?.donor ?? r?.donor, site: tr.id }) }, `All ${cg?.label ?? sL} joins & sequence →`)) : null);
   }, { id: "te-fp", hint: tP ? "1 end matched, 1 internal" : fpLbl }) : null;
@@ -438,7 +438,7 @@ function viewInsertion(route) {
   const bal = evidenceBalance(tr), agN = bal.againstItems.length, blkN = bal.againstItems.filter(it => it.block).length;
   const whyHint = `${number(bal.forCount)} for · ${number(agN)} against${agN ? (blkN ? ` (${number(blkN)} blocking)` : " (cautions)") : ""}`;
   root.append(h("div.folds",
-    oF(v.tier ? `Why ${evTag(v)}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: whyHint }),
+    oF(v.tier ? `Why ${evTag(v)}` : "Why it is listed", () => whyInside(tr), { id: "why", hint: whyHint, open: V4_SCHEMA ? v.disp !== "pass" : v.tier >= 3 }),
     teFold, locFold,
     sev ? fold("Samples", () => samplesTable(tr, n => at({ sample: n }), sm), { id: "samples", hint: `${number(v.nsamples)} of ${number(SAMPLES.length)}`, open: v.rows.length <= 8 }) : null,
     otherOrganismsFold(tr)));

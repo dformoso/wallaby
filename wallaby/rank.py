@@ -13,6 +13,7 @@ import math
 import re
 
 from .ageing import CH_DRIVER_GENES, NUMT_GENE_RE, biological_donor_id, canonical_kind
+from .clonality import binom_sf
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, dedup_sample_counts, molecule_key, pool_breakpoints, read_part, read_row
 from .report import plural
@@ -203,58 +204,6 @@ def is_masked_patch(points, start, stop, discordant):
     return False
 
 
-def short_overhang(point, discordant):
-    """Legacy pre-2026-12-25 helper retained for backwards compatibility."""
-    found = reach_of(point)
-    return resolved(point) and point.get("split", 0) >= 2 and found is not None and found[0] < MIN_REACH and discordant < 3
-
-
-def tier_of(point, discordant, both, calling, pairs=None, floor=True, canonical_scar=False,
-            is_assembled=False, contig_unverified=False, lr_rep=False, lr_1mol=False,
-            hard_blocked=False, significant=True):
-    """MECE 5-tier classification (1=Complete, 2=Strong, 3=Moderate, 4=Low, 5=Blocked) in strict priority order.
-
-    1) Tier 5 · Blocked: `hard_blocked` OR `proof_failed` (`((is_short_overhang and eff_pairs < pairs_only_min) or is_short_mates) and not (lr_rep or lr_1mol)`), where `pairs_only_min = calling.confident_split + 2` and `is_short_overhang = resolved(bp) and not proven(bp)`.
-    2) Tier 4 · Low: `(not significant) and not (lr_rep or lr_1mol)`.
-    3) Tier 1 · Complete: `lr_rep` OR `(not is_assembled and proven(bp) and both_flanks_2 and bp.fragments >= some and eff_pairs >= 1 and canonical_scar)`.
-    4) Tier 2 · Strong: `lr_1mol` OR `(not is_assembled and proven(bp) and ((both_flanks_2 and bp.fragments >= some and eff_pairs >= 1) or (bp.fragments >= many and bp.split >= 2 and eff_pairs >= 2)))`.
-    5) Tier 3 · Moderate: `(proven(bp) and bp.fragments >= some and bp.split >= 2) or eff_pairs >= pairs_only_min or (is_assembled and not contig_unverified)`.
-    6) Tier 4 · Low: all remaining clean biological calls.
-
-    With `floor=False`, ignores `hard_blocked` and `proof_failed` and uses `resolved(point)` and `discordant` to compute `pre_gate_tier` (for `held`).
-    """
-    fragments = point["fragments"] if point else 0
-    split = point.get("split", 0) if point else 0
-    many, some = calling.high_fragments, calling.confident_split
-    pairs_only_min = some + 2
-    if floor:
-        eff_pairs = discordant if pairs is None else min(pairs, discordant)
-        sure = proven(point)
-        is_short_overhang = resolved(point) and not sure
-        is_short_mates = (
-            pairs is not None
-            and eff_pairs < discordant
-            and not sure
-            and discordant >= pairs_only_min
-            and eff_pairs < pairs_only_min
-        )
-        proof_failed = bool(((is_short_overhang and eff_pairs < pairs_only_min) or is_short_mates) and not (lr_rep or lr_1mol))
-        if hard_blocked or proof_failed:
-            return 5
-    else:
-        eff_pairs = discordant
-        sure = resolved(point)
-    if (not significant) and not (lr_rep or lr_1mol):
-        return 4
-    if lr_rep or (not is_assembled and sure and both and fragments >= some and eff_pairs >= 1 and canonical_scar):
-        return 1
-    if lr_1mol or (not is_assembled and sure and ((both and fragments >= some and eff_pairs >= 1) or (fragments >= many and split >= 2 and eff_pairs >= 2))):
-        return 2
-    if (sure and fragments >= some and split >= 2) or eff_pairs >= pairs_only_min or (is_assembled and not contig_unverified):
-        return 3
-    return 4
-
-
 def longest(spans, low=None, high=None):
     """The length of the longest of some stored parts, read as (first base, last base, strand) (among those that touch low..high when given), or 0."""
     return max((end - start + 1 for start, end, _ in spans if low is None or (start <= high and end >= low)), default=0)
@@ -263,30 +212,6 @@ def longest(spans, low=None, high=None):
 def molecule(near, far):
     """What the copies of one molecule share: where it began on each match, from the parts of a stored read pair (read as (first base, last base, strand))."""
     return molecule_key(near, far)
-
-
-def binom_sf(k, n, p):
-    """Log-space exact one-sided upper-tail binomial probability P(Bin(n, p) >= k), overflow-safe for large n."""
-    if k <= 0:
-        return 1.0
-    if k > n or n <= 0 or p <= 0.0:
-        return 0.0
-    if p >= 1.0:
-        return 1.0
-    log_p, log_q = math.log(p), math.log1p(-p)
-    lg_n1 = math.lgamma(n + 1)
-    # Normal tail shortcut only when n is huge and k is far past mean (avoids looping 100k terms)
-    if n > 20000:
-        mu = n * p
-        sd = math.sqrt(n * p * (1.0 - p))
-        z = (k - 0.5 - mu) / sd if sd > 0 else 0.0
-        return 0.5 * math.erfc(z / math.sqrt(2.0))
-    total = 0.0
-    for i in range(k, n + 1):
-        lp = lg_n1 - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * log_p + (n - i) * log_q
-        if lp > -745.0:
-            total += math.exp(lp)
-    return min(1.0, total)
 
 
 def sample_read_len(sample):
@@ -827,6 +752,20 @@ def real_pairs(members):
     return {"pairs": counted + unchecked if looked else None, "stored": stored + unchecked, "total": total}
 
 
+def _proof_flags(point, discordant, pairs, calling, *, lr_any=False):
+    pairs_only_min = (calling.confident_split if calling else 3) + 2
+    ep = discordant if pairs is None else min(pairs, discordant)
+    reach = reach_of(point) if (resolved(point) and not proven(point)) else None
+    return {
+        "short_overhang_sub28": bool(reach is not None and ep < pairs_only_min and not lr_any and (reach[0] < 28 or reach[1] < 22)),
+        "near_overhang_28_34": bool(reach is not None and ep < pairs_only_min and not lr_any and (reach[0] >= 28 and reach[1] >= 22)),
+        "short_mates": bool(
+            pairs is not None and ep < discordant and not proven(point)
+            and discordant >= pairs_only_min and ep < pairs_only_min and not lr_any
+        ),
+    }
+
+
 def pairs_matter(transfer, calling, both_flanks_2=None, canonical_scar=False):
     """Whether counting only the pairs that `real_pairs` shows to count gives the transfer a lower tier than counting every pair would."""
     if "counted_pairs" not in transfer:
@@ -836,40 +775,18 @@ def pairs_matter(transfer, calling, both_flanks_2=None, canonical_scar=False):
         both_flanks_2 = has_both_flanks(transfer.get("joins") or [], transfer.get("start"), transfer.get("stop"), min_split=2)
     is_asm = transfer.get("source") == "assembled"
     unv = bool(transfer.get("contig_unverified"))
-    with_all = tier_of(point, transfer["discordant"], both_flanks_2, calling, pairs=None, floor=True,
-                       canonical_scar=canonical_scar, is_assembled=is_asm, contig_unverified=unv)
-    with_real = tier_of(point, transfer["discordant"], both_flanks_2, calling, pairs=transfer["counted_pairs"], floor=True,
-                        canonical_scar=canonical_scar, is_assembled=is_asm, contig_unverified=unv)
-    return with_all < with_real
+    bp_fr = point["fragments"] if point else 0
+    bp_sp = point.get("split", 0) if point else 0
+    disc = transfer["discordant"]
 
+    def _eval(pairs):
+        ep = disc if pairs is None else min(pairs, disc)
+        g, _, _ = ev_grade_of(point, bp_fr, bp_sp, ep, both_flanks_2, calling,
+                              canonical_scar=canonical_scar, is_assembled=is_asm, contig_unverified=unv)
+        d, rs = eval_disp(g, _proof_flags(point, disc, pairs, calling))
+        return legacy_tier(g, d, rs)
 
-def donor_control(members, contig, strong, calling):
-    """The samples of a place in which the donor is not there: [(sample, fragments of the place, reads that match the donor well)], the widest gap first.
-
-    Every fragment of an insertion has a read with some of the donor in it, and all but those with fewer than 30 bases of it are counted among `strong`, the reads
-    that match a donor sequence over 30 bases or more. So a sample that holds an insertion has about as many such reads as the place has fragments, or more: simulated
-    insertions of 30 to 60 bases give 1.1 to 1.3 fragments for each such read, longer ones fewer, and the sure calls of a real run 0.27 at most. A sample with more than
-    DONOR_MARGIN times as many fragments of the donor at the place as it has such reads cannot hold that insertion: what the place shows there comes from the
-    recipient and a short stretch of the donor that it resembles, and the same reads in the other samples prove no more. `strong` is {sample: {donor sequence: reads}};
-    without it, or for a sample or a sequence it does not list, nothing is known and nothing is said. A sample needs `calling.confident_split` fragments for this:
-    a stray one or two are what chance gives.
-
-    One donor sequence is judged in every sample: `contig`, the one that most of the fragments of the place match (`virus`), which is not always the sequence of the join
-    (`breakpoint.donor_chrom`, 58 of the 16,691 places of the 32-genome run) and not always the one that a sample's own fragments there mostly match. Judging each sample
-    by its own sequence would have lowered one more call of that run, and judging the join's sequence another, neither a known real one; neither was adopted, to
-    keep the answer and to keep a stray sample from vetoing a call by a sequence that is not the call's (`docs/results-format.md`, "The checks of the first two tiers").
-    """
-    if not strong or not contig:
-        return []
-    found = Counter()
-    for each in members:
-        found[each["sample"]] += each.get("viruses", {}).get(contig, 0)
-    out = []
-    for sample, fragments in found.items():
-        reads = (strong.get(sample) or {}).get(contig)
-        if reads is not None and fragments >= calling.confident_split and fragments > DONOR_MARGIN * reads:
-            out.append((sample, fragments, reads))
-    return sorted(out, key=lambda each: (each[2] - each[1], each[0]))
+    return _eval(None) < _eval(transfer["counted_pairs"])
 
 
 def _bio_donor_for(sname, sample_meta=None):
@@ -923,8 +840,9 @@ def _is_sample_index_hopped(sname, point, frags, chrom, default_donor, calling, 
 def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, contig=None,
                is_assembled=False, contig_unverified=False, lr_rep=False, lr_1mol=False,
                saved_dedup=None, was_clipped_mates=False, study_joins=None, sample_studies=None,
-               sample_meta=None, chrom="", default_donor="", strong=None, screen_weak=None):
-    """One row for each sample that has loci in a transfer, with the MECE 5-tier classification of its own evidence."""
+               sample_meta=None, chrom="", default_donor="", strong=None, screen_weak=None,
+               base_flags=None):
+    """One row for each sample that has loci in a transfer, graded via V4 `ev_grade_of` + `eval_disp` + `legacy_tier`."""
     rows = {}
     for locus in members:
         row = rows.setdefault(locus["sample"], {
@@ -1006,27 +924,41 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         s_weak_exempt = bool(sample_bf2 or sample_canon or sample_lr_rep)
         sample_donor_weak_only, _, _ = _donor_weak_info(sample_loci, s_contig, strong, screen_weak=screen_weak, ep=s_ep, exempt=s_weak_exempt)
         sample_absent = bool((row["sample"] in absent) and not (sample_lr_rep or sample_lr_1mol))
-        sample_blocked = bool(
-            hard_blocked or sample_absent or sample_low_uniq or sample_clipped or sample_masked
-            or sample_gen_masked or sample_short_donor_fp or sample_donor_weak_only or sample_hopped
-        )
         sample_sig = True
         if noise and not (sample_lr_rep or sample_lr_1mol or sample_is_lr):
             raw_sample_e = log10_joint([(row["fragments"], noise["alone"].get(row["sample"], 0))], noise["genome"], noise["reach"])
             row["log10_e"] = round(raw_sample_e, 1)
             sample_sig = raw_sample_e < math.log10(calling.alpha)
-        row["tier"] = tier_of(
-            point, row["discordant"], sample_bf2, calling,
-            pairs=s_checked["pairs"],
-            floor=True,
-            canonical_scar=sample_canon,
-            is_assembled=is_assembled,
-            contig_unverified=contig_unverified,
-            lr_rep=sample_lr_rep,
-            lr_1mol=sample_lr_1mol,
-            hard_blocked=sample_blocked,
-            significant=sample_sig,
+        s_lr_pairs = list(_matching_flank_pairs(points, sample_start, sample_stop, check=proven, sandwich=True, min_split=2))
+        s_lr_gap = min((abs(l["recipient"] - r["recipient"]) for l, r in s_lr_pairs), default=None)
+        s_te_internal = bool((sample_fp or {}).get("verdict") == "internal_fragment")
+        s_bp_fr = point["fragments"] if point else 0
+        s_bp_sp = point.get("split", 0) if point else 0
+        s_ev_grade, _, _ = ev_grade_of(
+            point, s_bp_fr, s_bp_sp, s_ep, sample_bf2, calling,
+            canonical_scar=sample_canon, is_assembled=is_assembled, contig_unverified=contig_unverified,
+            lr_rep=sample_lr_rep, lr_1mol=sample_lr_1mol,
+            mol_clip_frac=s_clip_frac, gen_masked_patch=bool(sample_masked or sample_gen_masked),
+            clipped_mates_any=sample_clipped, te_internal_fragment=s_te_internal,
+            left_right_gap=s_lr_gap,
         )
+        s_flags = dict(base_flags) if base_flags else {}
+        s_flags.update({
+            "index_hop_veto": bool(sample_hopped or s_flags.get("index_hop_veto")),
+            "gen_masked_patch": bool(sample_masked or sample_gen_masked),
+            "clipped_mates_any": sample_clipped,
+            "low_uniqueness": sample_low_uniq,
+            "short_donor_footprint": sample_short_donor_fp,
+            "donor_absent": sample_absent,
+            "donor_weak_only": sample_donor_weak_only,
+            "within_chance": not sample_sig,
+            **_proof_flags(point, row["discordant"], s_checked["pairs"], calling, lr_any=bool(sample_lr_rep or sample_lr_1mol)),
+        })
+        if hard_blocked and not base_flags:
+            row["tier"] = 5
+        else:
+            s_disp, s_reasons = eval_disp(s_ev_grade, s_flags, ignore_neg_ctrl=False)
+            row["tier"] = legacy_tier(s_ev_grade, s_disp, s_reasons)
         row["score"] = round(row["score"], 1)
         found.append(row)
     return sorted(found, key=lambda row: (row["tier"], -row["fragments"], row["sample"]))
@@ -1036,7 +968,7 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
     """Short reasons for a transfer's tier, strongest first. `labels` says what to call each of the donor's sequences, and `donor` what to call one that it does not name.
 
     The sentences about the join name the join's own donor sequence (`breakpoint.donor_chrom`), which can differ from the sequence that most of the fragments of the
-    place match (`virus`); the sentence about the samples that lack the donor names the one that `donor_control` looked at, which is that second one.
+    place match (`virus`); the sentence about the samples that lack the donor names the one that `_donor_absent_v4` looked at, which is that second one.
     """
     point, why = transfer["breakpoint"], []
     named = labels or {}
@@ -1481,7 +1413,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
     poly_idxs = _cross_study_poly_set(transfers, sample_studies=sample_studies, sample_meta=sample_meta, tol=10)
     for t_idx, transfer in enumerate(transfers):
         was_clipped_mates = bool(transfer.get("clipped_mates"))
-        for stale in ("held", "raw_tier", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "numt_paralog", "human_repeat", "outside_known_human_te", "masked_patch", "clipped_mates",
+        for stale in ("held", "raw_tier", "counted_pairs", "shared_end", "te_fingerprint", "is_vector", "is_control", "numt_paralog", "human_repeat", "outside_known_human_te", "te_bed_only", "masked_patch", "clipped_mates",
                       "short_n_donor", "grade", "compartment", "q_mode_dropped", "contig_unverified", "long_homology_cap", "chimera_dup", "kitome_demoted",
                       "mechanism_class", "ch_cancer_driver", "lab_tool_risk", "index_hop_veto",
                       "ev_grade", "ev_sub", "proof_gap", "disposition", "disp_reasons", "origin_tag", "log10_e_cohort", "coh_sig",
@@ -1582,6 +1514,8 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
                 transfer["human_repeat"] = hit
             elif contig_kind in ("shared_te", "bacterial_te", "bacterial_mge", "foreign_euk_te"):
                 transfer["outside_known_human_te"] = True
+                if getattr(repeats, "te_bed_only", False):
+                    transfer["te_bed_only"] = True
         if fp:
             transfer["te_fingerprint"] = fp
         tr_genes = [g.strip().upper() for g in str(transfer.get("genes") or "").split(",") if g.strip()]
@@ -1623,7 +1557,9 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         is_single_junc = (meth.get("junction_type") == "single_junction")
         has_lr_span = (n_lr_span >= 2) and not is_single_junc
         # Upgraded 6-gate Single-Molecule Verified (allows NHEJ/viral/zero-TSD + CpG-poor bacterial MGEs)
-        lr_local_d = meth.get("local_depth")
+        lr_ref_sp = meth.get("ref_span")
+        lr_alt_sp = meth.get("alt_span")
+        lr_local_d = (lr_ref_sp + lr_alt_sp) if (lr_ref_sp is not None and lr_alt_sp is not None) else meth.get("local_depth")
         lr_is_low_vaf = (lr_local_d is not None and lr_local_d >= 12 and (n_lr_span / lr_local_d) < 0.20)
         lr_flank_ok = int(meth.get("min_flank", 0) or 0) >= 500 and int(meth.get("min_mapq", 0) or 0) >= 30
         lr_1end_rep = bool(n_lr_span >= 2 and lr_flank_ok and is_single_junc)
@@ -1735,14 +1671,32 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             and not (transfer.get("is_vector") or numt_paralog or long_mh_cap or kitome_hits or short_n_donor)
         )
         single_mol_verified = bool(single_mol_blind and not transfer.get("is_control"))
-        sample_hard_blocked = bool(
-            transfer.get("is_vector") or transfer.get("is_control") or numt_paralog or is_mito or is_unplaced or is_chrebv
-            or shared_te_inside or long_mh_cap or contig_unverified or chimera_dup or bool(kitome_hits) or short_n_donor
-            or t_idx in poly_idxs
+        # Somatic human chrM transfer into nuclear non-NUMT locus (activates once human-chrM panel is enabled)
+        somatic_mtdna = bool(
+            _HUMAN_CHRM_DONOR_RE.search(win_contig)
+            and not is_mito and not numt_paralog and not is_unplaced and not is_chrebv
+            and (transfer.get("vaf") is None or transfer.get("vaf") < 0.20)
+            and transfer["n_samples"] == 1
         )
+        shared_flags = {
+            "negative_control": bool(transfer.get("is_control")),
+            "lab_vector": bool(transfer.get("is_vector")),
+            "kitome_demoted": bool(kitome_hits),
+            "chrM_self": is_mito,
+            "germline_numt": numt_paralog,
+            "somatic_mtdna_transfer": somatic_mtdna,
+            "chrEBV": is_chrebv,
+            "shared_te_inside": shared_te_inside,
+            "chimera_dup": chimera_dup,
+            "contig_unverified": contig_unverified,
+            "short_n_donor": short_n_donor,
+            "long_homology_cap": long_mh_cap,
+            "cross_study_poly": t_idx in poly_idxs,
+            "unplaced_alt": is_unplaced,
+        }
         transfer["by_sample"] = per_sample(
             members, calling, noise, {each[0] for each in control},
-            hard_blocked=sample_hard_blocked, contig=contig,
+            contig=contig,
             is_assembled=is_assembled, contig_unverified=contig_unverified,
             lr_rep=has_lr_span, lr_1mol=single_mol_verified,
             saved_dedup=saved_dedup,
@@ -1754,6 +1708,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             default_donor=win_contig,
             strong=strong,
             screen_weak=screen_weak,
+            base_flags=shared_flags,
         )
         index_hop_veto = bool(transfer["by_sample"]) and all(row.get("index_hop_veto") for row in transfer["by_sample"])
         if index_hop_veto:
@@ -1786,50 +1741,18 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             transfer["log10_e_cohort"] = round(raw_coh, 2)
             coh_sig = raw_coh < math.log10(calling.alpha)
         transfer["coh_sig"] = coh_sig
-        # Somatic human chrM transfer into nuclear non-NUMT locus (activates once human-chrM panel is enabled)
-        somatic_mtdna = bool(
-            _HUMAN_CHRM_DONOR_RE.search(win_contig)
-            and not is_mito and not numt_paralog and not is_unplaced and not is_chrebv
-            and (transfer.get("vaf") is None or transfer.get("vaf") < 0.20)
-            and transfer["n_samples"] == 1
-        )
-        # Overhang split: <28 (or clear<22) = Artifact; 28-34 (clear>=22) = Sub-threshold
-        pairs_only_min = calling.confident_split + 2
-        reach = reach_of(point) if (resolved(point) and not proven(point)) else None
-        short_oh_sub28 = bool(reach is not None and ep < pairs_only_min and not (has_lr_span or single_mol_verified) and (reach[0] < 28 or reach[1] < 22))
-        near_oh_28_34 = bool(reach is not None and ep < pairs_only_min and not (has_lr_span or single_mol_verified) and (28 <= reach[0] <= 34 and reach[1] >= 22))
-        short_mates = bool(
-            checked["pairs"] is not None and ep < transfer["discordant"]
-            and not proven(point) and transfer["discordant"] >= pairs_only_min and ep < pairs_only_min
-            and not (has_lr_span or single_mol_verified)
-        )
         # Axis 2: strict 7-level MECE automated disposition!
         gate_flags = {
-            "negative_control": bool(transfer.get("is_control")),
-            "lab_vector": bool(transfer.get("is_vector")),
+            **shared_flags,
             "index_hop_veto": index_hop_veto,
-            "kitome_demoted": bool(kitome_hits),
-            "chrM_self": is_mito,
-            "germline_numt": numt_paralog,
-            "somatic_mtdna_transfer": somatic_mtdna,
-            "chrEBV": is_chrebv,
-            "shared_te_inside": shared_te_inside,
-            "chimera_dup": chimera_dup,
-            "contig_unverified": contig_unverified,
             "donor_weak_only": donor_weak_only,
             "gen_masked_patch": bool(masked or gen_masked),
             "clipped_mates_any": clipped_mates_any,
-            "short_n_donor": short_n_donor,
-            "long_homology_cap": long_mh_cap,
-            "cross_study_poly": t_idx in poly_idxs,
-            "short_overhang_sub28": short_oh_sub28,
-            "unplaced_alt": is_unplaced,
             "low_uniqueness": low_uniq,
             "short_donor_footprint": short_donor_fp,
             "donor_absent": donor_absent,
             "within_chance": not transfer["significant"],
-            "near_overhang_28_34": near_oh_28_34,
-            "short_mates": short_mates,
+            **_proof_flags(point, transfer["discordant"], checked["pairs"], calling, lr_any=bool(has_lr_span or single_mol_verified)),
         }
         disp, disp_reasons = eval_disp(ev_grade, gate_flags, ignore_neg_ctrl=False)
         transfer["ev_grade"] = ev_grade

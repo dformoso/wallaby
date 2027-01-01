@@ -433,12 +433,12 @@ function drawOverviewSignal(host, filter, rows) {
   const hasBio = KINDS.some(isBioKind), negKind = KINDS.includes("negative_control") ? "negative_control" : KINDS.includes("control") ? "control" : "";
   const bioOtherTarget = bioOtherVirus && !bioOtherNonVirus && KINDS.includes("virus") ? { ...filter, kind: "virus" } : hasBio ? { ...filter, kind: "bio" } : null;
   const ctxItems = [
-    ["Biological — outside human TEs", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
-    ["Biological — inside/near human TEs", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "click to filter to all biological donors"],
-    ["Biological — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? `click to filter to ${kindName("virus").toLowerCase()}` : "click to filter to all biological donors"],
-    ["Other / unclassified", ctx.other, "ctx-other", KINDS.includes("donor") ? { ...filter, kind: "donor" } : null, "filter to other sequences"],
-    ["Lab vectors", ctx.vec, "ctx-vec", KINDS.includes("vector") ? { ...filter, kind: "vector" } : null, "filter to lab vectors"],
-    ["Negative controls", ctx.ctrl, "ctx-ctrl", negKind ? { ...filter, kind: negKind } : null, "filter to negative controls"],
+    ["Biological — no TE in RepeatMasker", ctx.out, "ctx-out", hasBio ? { ...filter, kind: "bio" } : null, "all biological donors"],
+    ["Biological — in/near human TE", ctx.inTe, "ctx-in", hasBio ? { ...filter, kind: "bio" } : null, "all biological donors"],
+    ["Biological — virus / other", ctx.bioOther, "ctx-bio", bioOtherTarget, bioOtherTarget?.kind === "virus" ? kindName("virus").toLowerCase() : "all biological donors"],
+    ["Other / unclassified", ctx.other, "ctx-other", KINDS.includes("donor") ? { ...filter, kind: "donor" } : null, "other sequences"],
+    ["Lab vectors", ctx.vec, "ctx-vec", KINDS.includes("vector") ? { ...filter, kind: "vector" } : null, "lab vectors"],
+    ["Negative controls", ctx.ctrl, "ctx-ctrl", negKind ? { ...filter, kind: negKind } : null, "negative controls"],
   ].filter(([, n]) => n > 0);
   const leftPanel = h("div.stack-s.signal-panel",
     h("h3", "Repeat & biological context"),
@@ -570,7 +570,7 @@ function drawOverviewScatter(host, filter, rows) {
   attachMarks(svg, marks, { tipFor, pullOf: m => m.r * 0.4, ringOf: m => m.r + 4.5, clickChr: false });
 
   const kindsShown = unique(plotted.map(t => CONTIG.get(t.v.donor)?.kind ?? "donor"));
-  const intro = h("p.small.muted.sc-intro", `Each dot is one putative insertion — right = more independent supporting fragments, up = stronger per-sample significance (−log₁₀ E), dashed line = per-sample E = ${ALPHA} cutoff. Click any dot to inspect its reads.`);
+  const intro = h("p.small.muted.sc-intro", `Dots = insertions (x: fragments, y: −log₁₀ E, dashed: E=${ALPHA}). Click to inspect reads.`);
   const legend = h("div.legend.fb-legend",
     kindsShown.map(kind => h("span", kindDot(kind), kindName(kind))),
     h("span", "Dot size = samples"),
@@ -944,22 +944,23 @@ function drawOverviewHotspots(host, filter, rows) {
 
 function drawOverviewAge(host) {
   const ag = DOC?.ageing, cta = h("a.btn", { href: address("ageing") }, "Open Ageing tab →");
-  if (!ag) { host.append(h("div.age-ov", h("div.age-ov-head", h("p.small.muted", "Within-study age trends and single-cell ceilings live on the Ageing tab."), cta))); return; }
+  if (!ag) { host.append(h("div.age-ov", h("div.age-ov-head", h("p.small.muted", "Age trends and single-cell ceilings live on the Ageing tab."), cta))); return; }
   const { verdict: v, cal, kpis: k, bulkLane: bulk } = typeof ageNorm === "function" ? ageNorm(ag, "all") : { verdict: ag.verdict ?? {}, cal: ag.calibration ?? {}, kpis: ag.kpis ?? {}, bulkLane: ag.bulk_lane ?? {} };
   const [qaL, qaC] = (typeof QA_B !== "undefined" && QA_B[v.qa_status]) || ["Gathering power", "info"];
   const [qbL, qbC] = (typeof QB_B !== "undefined" && QB_B[v.qb_status]) || ["Gathering power", "info"];
   const tgt = Math.max(1, k.n_eff_70_target ?? 600), ne = k.n_eff_70 ?? 0;
-  const ruler = typeof ageRulerSvg === "function" ? ageRulerSvg(k, { plethal: "15" }, { mini: true, target: ag.power_curve?.target, width: Math.min(620, availW(host)) }) : h("p.muted.small", "Open Ageing tab for sufficiency ruler.");
+  const ruler = typeof ageRulerSvg === "function" ? ageRulerSvg(k, { plethal: "15" }, { mini: true, target: ag.power_curve?.target, width: Math.min(620, availW(host)) }) : h("p.muted.small", "Open Ageing tab for ruler.");
   const row = (t, r, ...m) => h("div.age-ov-row", h("div.age-check-top", bold(t), r), ...m);
+  const teCal = cal.germline_mei_recall != null ? `TE recall ${fixed(cal.germline_mei_recall * 100, 1)}%` : (cal.germline_mei_hits_total ?? 0) > 0 ? `MEI active (${number(cal.germline_mei_hits_total)} hits, no truth BED)` : "TE recall pending LR";
   host.append(h("div.age-ov",
     h("div.age-ov-head",
       h("div.age-ov-pills",
         h("div.vc-top", h("span", { class: `vc-pill ${qaC}` }, `Q-A: ${qaL}`), h("span.small", v.qa_headline || v.headline || qaL)),
         h("div.vc-top", h("span", { class: `vc-pill ${qbC}` }, `Q-B: ${qbL}`), h("span.small.muted", v.qb_headline || v.summary || qbL))), cta),
     h("div.age-ov-grid",
-      h("div.stack-s", h("h3", "Biological sufficiency preview (age-70 load)"), ruler, h("small.muted", "15% cell-loss sensitivity · Bulk WGS tracked separately in Section 3.")),
+      h("div.stack-s", h("h3", "Biological sufficiency preview (age-70 load)"), ruler, h("small.muted", "15% cell loss · Bulk WGS in Section 3.")),
       h("div.age-ov-stats",
-        row("Single-cell progress", h("span.num.small", `${fixed(ne, 1)} / ${number(tgt)} age-70`), h("div.ds-prog-track", { role: "progressbar", "aria-valuenow": String(Math.round(ne)), "aria-valuemax": String(tgt) }, h("i", { style: { width: `${clamp(ne / tgt * 100, 0, 100).toFixed(1)}%` } })), h("small.muted", `Clonal ${fixed(k.n_eff_70_clonal ?? 0, 1)} · HiFi ${fixed(k.n_eff_70_hifi ?? k.n_eff_70_direct_lr ?? 0, 1)} · Age 60+: ${fixed(k.n_eff_60plus ?? 0, 1)}`)),
-        row("Assay calibration", h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending"), h("small.muted", `Viral ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · ${cal.germline_mei_recall != null ? `Human TE recall ${fixed(cal.germline_mei_recall * 100, 1)}%` : "Human TE recall scoped to long reads"} · ${number(cal.neg_ctrl_raw_k ?? 0)} raw negative-control hits`)),
-        row("De novo signal & bulk lane", h("span.num.small", `${number(k.foreign_k ?? 0)} single-cell · ${number(bulk.foreign_k_tier12 ?? 0)} bulk`), h("small.muted", `${number(k.n_samples_aged ?? 0)} aged single-cell · ${number(bulk.n_samples_aged ?? 0)} aged bulk · ${plural(k.n_studies_paired ?? 0, "paired cohort")}`))))));
+        row("Single-cell progress", h("span.num.small", `${fixed(ne, 1)} / ${number(tgt)} age-70`), h("div.ds-prog-track", { role: "progressbar", "aria-valuenow": String(Math.round(ne)), "aria-valuemax": String(tgt) }, h("i", { style: { width: `${clamp(ne / tgt * 100, 0, 100).toFixed(1)}%` } })), h("small.muted", `Clonal ${fixed(k.n_eff_70_clonal ?? 0, 1)} · HiFi ${fixed(k.n_eff_70_hifi ?? k.n_eff_70_direct_lr ?? 0, 1)} · 60+: ${fixed(k.n_eff_60plus ?? 0, 1)}`)),
+        row("Assay calibration", h("span", { class: `dtag ${cal.passed ? "ok" : "warn"}` }, cal.passed ? "Passed ✓" : "Pending"), h("small.muted", `Viral ${cal.viral_pos_ctrl_ok ? "✓" : "pending"} · ${teCal} · ${number(cal.neg_ctrl_raw_k ?? 0)} neg-ctrl hits`)),
+        row("De novo & bulk lane", h("span.num.small", `${number(k.foreign_k ?? 0)} SC · ${number(bulk.foreign_k_tier12 ?? 0)} bulk`), h("small.muted", `${number(k.n_samples_aged ?? 0)} aged SC · ${number(bulk.n_samples_aged ?? 0)} aged bulk · ${plural(k.n_studies_paired ?? 0, "cohort")}`))))));
 }

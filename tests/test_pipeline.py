@@ -608,6 +608,64 @@ def test_reads_resumes_ena_fallback_when_fastq_partial_and_no_sra(tmp_path, monk
     assert ena_calls == [] and sra_calls == ["ACC1"]
 
 
+def test_maybe_archive_failure_records_status_and_warning(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import archive, pipeline
+
+    donor_fa = tmp_path / "d.fa"
+    recip_fa = tmp_path / "r.fa"
+    donor_fa.write_text(">d1\nACGT\n", encoding="utf-8")
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "fasta_lengths", lambda p: {"d1": 10_000})
+    monkeypatch.setattr(pipeline, "gate_usable", lambda: False)
+    ds = SimpleNamespace(
+        name="d", donor=donor_fa, recipient=recip_fa, donor_annotation=None,
+        donor_title="d", recipient_title="h", samples=[], donor_seed=0,
+        library="dna", donor_circular=False, cohort_target=0, dataset_title="",
+    )
+    settings = pipeline.Settings(
+        work=tmp_path / "w", out=tmp_path / "o", threads=4, memory_gb=16,
+        gate="off", archive_dir=tmp_path / "arch",
+    )
+    run = pipeline.Run(ds, settings, SimpleNamespace(memory_gb=16, jobs=[]), pool=None)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: False)
+    async def boom(*a, **kw):
+        raise RuntimeError("disk hiccup")
+    monkeypatch.setattr(archive, "ensure_mm2_index", boom)
+
+    async def _go():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        recip = SimpleNamespace(ready=fut, prefix=recip_fa)
+        smp = SimpleNamespace(name="SFAIL", accession="SFAIL", bytes=0)
+        return await run.maybe_archive(smp, (tmp_path / "1.fq", tmp_path / "2.fq"), recip, tmp_path / "sc", tmp_path / "q.json", 1.0)
+
+    assert asyncio.run(_go()) == []
+    assert run._archive_status["SFAIL"] == "failed"
+    assert any("SFAIL" in w and "archive failed" in w for w in run.warnings)
+
+
+def test_prune_stale_scratch_tmp_sweeps_orphan_feed_dirs(tmp_path):
+    from wallaby import pipeline
+
+    work = tmp_path / "w"
+    stale_feed = work / "feed" / "wallaby-feed-SRR1-abc"
+    stale_feed.mkdir(parents=True)
+    (stale_feed / "s0").mkdir()
+    fresh_feed = work / "feed" / "wallaby-feed-SRR2-xyz"
+    fresh_feed.mkdir(parents=True)
+    import os
+    old_t = __import__("time").time() - 600
+    os.utime(stale_feed, (old_t, old_t))
+
+    removed = pipeline.prune_stale_scratch_tmp(work, orphan_age_s=300.0)
+    assert removed == 1
+    assert not stale_feed.exists()
+    assert fresh_feed.exists()
+
+
+
 
 
 

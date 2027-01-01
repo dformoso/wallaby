@@ -8,6 +8,7 @@ Downloads are handled apart, by Space: they need no threads, but they fill the d
 order the samples are listed for as long as there is room, and their reads leave the disk as soon as they are scanned.
 """
 import asyncio
+import sys
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -26,9 +27,27 @@ def _parse_cgroup_kv(path):
     return out
 
 
+def _resolve_cgroup_dir(root="/sys/fs/cgroup"):
+    """Resolve the process's own cgroup v2 directory via /proc/self/cgroup, falling back to `root`."""
+    base = Path(root)
+    if root != "/sys/fs/cgroup":
+        return base
+    try:
+        for line in Path("/proc/self/cgroup").read_text(encoding="utf-8").splitlines():
+            if line.startswith("0::"):
+                rel = line[3:].strip().lstrip("/")
+                if rel:
+                    cand = base / rel
+                    if (cand / "memory.max").exists():
+                        return cand
+    except OSError:
+        pass
+    return base
+
+
 def read_cgroup_memory(root="/sys/fs/cgroup"):
     """Read live cgroup v2 non-reclaimable memory (anon + shmem), limit, and pressure events, or None if uncapped."""
-    base = Path(root)
+    base = _resolve_cgroup_dir(root)
     try:
         raw_max = (base / "memory.max").read_text(encoding="utf-8").strip()
     except OSError:
@@ -37,9 +56,11 @@ def read_cgroup_memory(root="/sys/fs/cgroup"):
         return None
     limit_gb = int(raw_max) / 1e9
     used_gb = None
+    anon_gb = None
     try:
         stat = _parse_cgroup_kv(base / "memory.stat")
         if "anon" in stat:
+            anon_gb = stat["anon"] / 1e9
             used_gb = (stat["anon"] + stat.get("shmem", 0)) / 1e9
     except OSError:
         pass
@@ -49,6 +70,7 @@ def read_cgroup_memory(root="/sys/fs/cgroup"):
             if not raw_cur.isdigit():
                 return None
             used_gb = int(raw_cur) / 1e9
+            anon_gb = used_gb
         except OSError:
             return None
     max_ev = high_ev = 0
@@ -58,7 +80,13 @@ def read_cgroup_memory(root="/sys/fs/cgroup"):
         high_ev = ev.get("high", 0)
     except OSError:
         pass
-    return {"limit_gb": limit_gb, "used_gb": used_gb, "max_events": max_ev, "high_events": high_ev}
+    return {
+        "limit_gb": limit_gb,
+        "used_gb": used_gb,
+        "anon_gb": anon_gb,
+        "max_events": max_ev,
+        "high_events": high_ev,
+    }
 
 
 class Budget:
@@ -82,9 +110,28 @@ class Budget:
         self._last_pressure = None
         self._pressure_until = 0.0
         self._solo_track = None
+        self._wait_logged = set()
+        self.wait_reasons = {}
 
     def effective_memory_gb(self, label, requested_gb):
-        return min(self.memory_gb, max(float(requested_gb), self._observed_gb.get(label, 0.0)))
+        obs = self._observed_gb.get(label, 0.0)
+        eff = min(self.memory_gb, max(float(requested_gb), obs))
+        if eff > float(requested_gb) + 0.5:
+            key = ("observed", label, round(eff, 1))
+            if key not in self._wait_logged:
+                self._wait_logged.add(key)
+                print(
+                    f"  scheduler: {label} memory raised {requested_gb:.1f} -> {eff:.1f} GB from observed solo peak",
+                    file=sys.stderr, flush=True,
+                )
+        return eff
+
+    def _log_wait_once(self, label, sample, reason, msg):
+        self.wait_reasons[sample or label] = reason
+        key = (reason, label, sample)
+        if key not in self._wait_logged:
+            self._wait_logged.add(key)
+            print(f"  scheduler: holding {sample or label} ({label}): {msg}", file=sys.stderr, flush=True)
 
     def _live_memory(self):
         if self.memory_probe is None:
@@ -98,12 +145,17 @@ class Budget:
         pressure = (int(live.get("max_events", 0)), int(live.get("high_events", 0)))
         if self._last_pressure is not None and (pressure[0] > self._last_pressure[0] or pressure[1] > self._last_pressure[1]):
             self._pressure_until = self.clock() + self.pressure_cooldown_s
+            print(
+                f"  scheduler: cgroup memory pressure event ({pressure}); pausing secondary admission for {self.pressure_cooldown_s:.0f}s",
+                file=sys.stderr, flush=True,
+            )
         self._last_pressure = pressure
         if self._solo_track is not None and len(self.active) == 1 and self.active[0][0] is self._solo_track[0]:
-            self._solo_track[3] = max(self._solo_track[3], float(live["used_gb"]))
+            anon = float(live.get("anon_gb", live["used_gb"]))
+            self._solo_track[3] = max(self._solo_track[3], anon)
         return live
 
-    def _can_start(self, entry, live=None):
+    def _can_start(self, entry, live=None, sample=""):
         _, label, least, _most, eff_mem = entry
         if self.free_threads < least or self.free_memory + EPSILON < eff_mem:
             return False
@@ -125,9 +177,17 @@ class Budget:
             return False
         if self.active and live is not None:
             if self.clock() < self._pressure_until:
+                self._log_wait_once(
+                    label, sample, "cgroup_pressure",
+                    f"memory pressure cooldown ({max(0.0, self._pressure_until - self.clock()):.0f}s left)",
+                )
                 return False
             ceiling_gb = max(0.0, float(live["limit_gb"]) - self.headroom_gb)
             if float(live["used_gb"]) + eff_mem > ceiling_gb + EPSILON:
+                self._log_wait_once(
+                    label, sample, "cgroup_headroom",
+                    f"live {live['used_gb']:.1f} + {eff_mem:.1f} > ceiling {ceiling_gb:.1f} GB",
+                )
                 return False
         return True
 
@@ -177,7 +237,7 @@ class Budget:
             try:
                 while True:
                     live = self._live_memory()
-                    if self._can_start(entry, live):
+                    if self._can_start(entry, live, sample=sample):
                         break
                     if live is not None and self.active:
                         try:
@@ -191,6 +251,8 @@ class Budget:
                 self.condition.notify_all()
                 raise
             self.queue.remove(entry)
+            self.wait_reasons.pop(sample or label, None)
+            self._wait_logged = {k for k in self._wait_logged if not (len(k) == 3 and k[1] == label and k[2] == sample)}
             granted = self._grant_threads(entry, live)
             act = (ticket, label, granted, eff_mem)
             self.active.append(act)
@@ -198,7 +260,8 @@ class Budget:
             self.free_memory = max(0.0, self.free_memory - eff_mem)
             if live is not None:
                 if len(self.active) == 1:
-                    self._solo_track = [ticket, label, float(live["used_gb"]), float(live["used_gb"])]
+                    anon = float(live.get("anon_gb", live["used_gb"]))
+                    self._solo_track = [ticket, label, anon, anon]
                 else:
                     self._solo_track = None
             self.condition.notify_all()  # the job behind it may fit in what is left
@@ -212,7 +275,8 @@ class Budget:
                 live_end = self._live_memory()
                 if self._solo_track is not None and self._solo_track[0] is ticket:
                     if live_end is not None:
-                        self._solo_track[3] = max(self._solo_track[3], float(live_end["used_gb"]))
+                        anon_end = float(live_end.get("anon_gb", live_end["used_gb"]))
+                        self._solo_track[3] = max(self._solo_track[3], anon_end)
                     delta = max(0.0, self._solo_track[3] - self._solo_track[2])
                     if delta > 0.5:
                         self._observed_gb[label] = max(self._observed_gb.get(label, 0.0) * 0.85, delta)

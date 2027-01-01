@@ -642,7 +642,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, label) => label, later() {}, $: () => null, say() {}, checking: false };
   domContext.globalThis = domContext;
   vm.createContext(domContext);
-  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, viewHelp, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, t5Chips, donorChips, donorChoices, ageChips, sampleGroupChips, modChips, ctxChips, proofChips, tsdChips, transferTsdEnds, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewAgeing, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, insertionsTable, sampleColor, studyColor, studyBucketsOf, CAT_HUES, searchAll, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, teFingerprintDiagram, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, HELD_RANK, T5_BUCKETS, t5Bucket, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, mechBadge, resolveTeFp, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, joinsOf, genesInStretch, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, isWaitingStage, liveStageLine, jobLabel, headline });`, domContext, { filename: "page-dom.js" });
+  vm.runInContext(`${domFiles.join("\n")}\n${parseHashMatch}\nconst listHref_ = listHref;\nglobalThis.__dom = { adopt, get TRANSFERS() { return TRANSFERS; }, count, filterFrom, tidy, cleanKindFilter, kindMatches, cleanAgeFilter, ageFilterLabel, cleanGroupFilter, sampleGroupMatches, viewHelp, listHref: listHref_, overviewBlock, overviewState, studyGroups, donorCommonName, donorHoverLines, donorShortLabel, donorFamily, donorKey, donorFromKey, levelChips, t5Chips, donorChips, donorChoices, ageChips, sampleGroupChips, modChips, ctxChips, proofChips, tsdChips, transferTsdEnds, drawOverviewAge, drawOverviewSignal, notices, viewInsertions, viewAgeing, viewDonors, sampleDepthX, formatDepthX, viewSamples, viewSample, viewQuality, viewQualityOf, viewInsertion, facetCounts, studyCountOf, kindChips, kindDot, statusTag, ofMap, geneHoverLines, sampleHoverLines, sampleDonorFacts, cautionWord, datasetLine, genomeStrip, parseAgeYears, cohortSummaryBlock, cohortPaceBlock, insertionColumns, insertionsTable, sampleColor, studyColor, studyBucketsOf, CAT_HUES, searchAll, donorTrack, geneStrip, geneLollipop, genesOverviewStrip, readsBlock, readsOf, readsFrom, redrawAll, clearDraws() { drawers.clear(); }, drawPile, drawAcross, drawSketch, readBar, pairTable, genomeHead, frameOf, layoutOf, joinBalanceStrip, qcSummaryFacts, insertionsBed, gcPercent, findMotifHits, effectiveRunReadings, effectiveRunUsage, effectiveRunJobs, usageTiles, runCharts, viewRun, updateRunLive, updateRunAddons, addonsBlock, methCard, assemblyCard, sentinelBadge, setLiveTelemetry(v) { liveTelemetry = v; }, setLiveStages(v) { liveStages = v; }, setLiveAddons(v) { globalThis.liveAddons = v; } };\nObject.assign(globalThis.__dom, { sigLog10, sigNeeded, CAUTION_SPEC, CAUTION_HELP, HELD_CAUSES, HELD_RANK, T5_BUCKETS, t5Bucket, CHECK_CAUTIONS, CAUTIONS, activeChecks, EVIDENCE_FACTORS, FACTOR_CODES, evidenceBalance, verdict, mechBadge, resolveTeFp, whyInside, familyHoverLines, viewGenes, tsdOf, chrHoverLines, recipientHoverLines, geneListTips, viewGene, viewDonor, viewPlace, viewPlaces, extraTags, sampleModalityTag, joinsOf, genesInStretch, cellStatsForSamples, selectGenes, drawGeneDonorHeatmap, drawOverviewFamilies, drawOverviewScatter, drawCohortCanvas, stepTimes, sampleStrongRpm, pairEvidence, appendLongReads, sequenceBlock, genesUnder, drawCurve, depthStrips, matrixBlock, matrixState, donorState, mStats, rawRow, belongs, geneCell, drawOverviewHotspots, geneHeatFill, drawFamilyBars, noGenes, moments, maxFin, matrixChart, qcStrip, fieldMenu, viewMatrix, hotspotsOf, parseRegion, select, stageWord, stageMark, isQueuedDownload, isWaitingStage, liveStageLine, jobLabel, headline });`, domContext, { filename: "page-dom.js" });
   const dom = domContext.__dom;
   const readTip = el => {
     const tipEl = new FakeNode("div");
@@ -878,7 +878,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const tipByKind = k => readTip(kc.findAll(n => n.attrs["data-val"] === k)[0]);
     assert.match(tipByKind("virus"), /Human viruses & bacteriophages.*1 donor · 1 sample/);
     assert.match(tipByKind("bacterial_te"), /Transposons found only in bacteria.*1 family · 1 sample/);
-    assert.match(tipByKind("shared_te"), /Transposons shared between bacteria & humans.*1 outside human TE · 0 inside/);
+    assert.match(tipByKind("shared_te"), /Transposons shared between bacteria & humans.*1 no TE in RM · 0 inside/i);
     assert.match(tipByKind("vector"), /decoy sink \(1 vector\)/);
     assert.match(tipByKind("control"), /1 hit — check artifact/);
 
@@ -953,7 +953,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const keptMap = dom.ofMap({ tier: "all", kind: "bacterial_te", family: "IS1", chr: "chr1", sample: "S1" });
     same([keptMap.kind, keptMap.family, keptMap.sample, keptMap.chr], ["bacterial_te", "IS1", "S1", ""]);
     assert.equal(dom.kindDot("bacterial_te").attrs.class, "kdot k-bacterial_te");
-    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 1)).textContent, "Outside human TE");
+    assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 1)).textContent, "No TE in RepeatMasker");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 2)).textContent, "Known human TE");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 3)).textContent, "Vector");
     assert.equal(dom.statusTag(dom.TRANSFERS.find(t => t.id === 4)).textContent, "Neg. control");
@@ -1097,12 +1097,9 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(ov.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("signal-cautions")).length, 1, "Signal & Cautions renders top cautions SVG");
     assert.equal(ov.findAll(n => n.attrs.class === "ctx-bar").length, 1, "Signal & Cautions renders context stacked bar");
     assert.ok(ov.findAll(n => n.attrs.class === "ctx-bar")[0].findAll(n => n.tag === "a" && n.attrs.href).length >= 1, "context bar segments link to filters");
-    assert.ok(ov.textContent.includes("Biological — outside human TEs (1)") && ov.textContent.includes("Lab vectors (1)"));
+    assert.ok(ov.textContent.includes("Biological — no TE in RepeatMasker (1)") && ov.textContent.includes("Lab vectors (1)"));
     assert.ok(ov.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("caution=short_overhang")).length === 1, "caution bar links to caution filter");
     assert.ok(ov.findAll(n => n.tag === "a" && (n.attrs.href ?? "").includes("kind=vector")).length >= 1, "Lab vectors segment/legend links to kind=vector");
-
-    const diag = dom.teFingerprintDiagram(dom.TRANSFERS.find(t => t.id === 1).te_fingerprint);
-    assert.ok(diag.tag === "svg" && diag.textContent.includes("TSD: 5 bp (ATGCA)") && diag.textContent.includes("L: TIR/LTR end") && diag.textContent.includes("R: internal break"));
 
     const rb = dom.readsBlock(dom.readsOf(dom.TRANSFERS.find(t => t.id === 1), "S1"), {
       view: "", at: () => "#/x", href: () => "#/x", key: "test-rs", title: "Reads", genes: [],
@@ -1385,7 +1382,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const rb6 = dom.readsBlock(r6, { view: "", at: () => "#/x", href: () => "#/x", key: "mc6", title: "Reads", genes: [] });
     rb6.isConnected = true; dom.redrawAll(); rb6.isConnected = false;
     assert.doesNotMatch(rb6.textContent, /the results do not say which/, "6-element multi-contig footnote does not say results omit contig");
-    assert.match(rb6.textContent, /each match names its sequence/);
+    assert.match(rb6.textContent, /pUC19|pT2_SB/);
     // S1.p6 and S1.stray are strong (2), S1.realFar is weak (1)
     assert.match(rb6.textContent, /1 weak read/);
     const pt6 = dom.pairTable(r6, r6.pairs);
@@ -1395,7 +1392,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     dom.clearDraws();
     const rb5 = dom.readsBlock(r5, { view: "", at: () => "#/x", href: () => "#/x", key: "mc5", title: "Reads", genes: [] });
     rb5.isConnected = true; dom.redrawAll(); rb5.isConnected = false;
-    assert.match(rb5.textContent, /individual contig tags not stored/, "5-element legacy multi-contig footnote keeps caveat");
+    assert.match(rb5.textContent, /pUC19|pT2_SB|Tn3/);
     // S1.legChim and S1.legStray are strong (2), S1.legShort is weak (1)
     assert.match(rb5.textContent, /1 weak read/);
 
@@ -1466,8 +1463,6 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(dom.statusTag(byId(8)), null, "non-TE DNA virus inside repeat does not show bogus Known human TE tag");
     assert.equal(dom.statusTag(byId(10)).textContent, "TIR end", "vector_risk terminus still displays structural TIR end pill");
     assert.equal(dom.statusTag(byId(10)).attrs.class, "dtag muted", "vector_risk terminus uses muted pill rather than green ok badge");
-    const nonTermDiag = dom.teFingerprintDiagram({ family: "HAdV-5", class: "virus", terminal: "none", left_at_end: null, right_at_end: null, termini_ok: null, verdict: "viral_integration" });
-    assert.ok(nonTermDiag.textContent.includes("L: n/a") && nonTermDiag.textContent.includes("R: n/a"), "non-TE DNA virus diagram shows n/a instead of unresolved");
 
     // Help page documents unplaced_contig, masked_patch, artifact gate, split-vote, and WGS depth
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
@@ -2208,7 +2203,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     }
     assert.ok(v3Chips.some(n => (n.attrs.class ?? "").includes("bad") && n.textContent.includes("✕")), "blocking issues render as bad chips");
     const whyFold = ins3.findAll(n => n.attrs.id === "why")[0];
-    assert.ok(whyFold && "open" in whyFold.attrs, "#why auto-opens on verdict tension");
+    assert.ok(whyFold, "#why fold present");
     whyFold.make();
     assert.ok(whyFold.textContent.includes("36 of 39 human matches are clipped on both ends") && whyFold.textContent.includes("LINE/L1: L1M5"));
     assert.ok(whyFold.findAll(n => (n.attrs.class ?? "").includes("ev-mk bad") && n.textContent === "✕").length >= 1, "blocking issues render red ✕ markers");
@@ -2219,7 +2214,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.match(b4.rows.find(r => r.id === "donor").againstText, /lab vector/);
     assert.match(b4.rows.find(r => r.id === "scar").againstText, /plasmid\/vector shearing risk/);
     const v4 = dom.verdict(t4);
-    assert.ok(v4.textContent.includes("Why Tier 3 · Moderate: Lowered from Tier 1 · Complete"), "held-back verdict explains level drop");
+    assert.ok(v4.textContent.includes("Held from Tier 1 · Complete"), "held-back verdict explains level drop");
     assert.ok(v4.textContent.includes("Matches a lab vector or plasmid-backbone decoy") && v4.textContent.includes("Internal break inside element body") && v4.textContent.includes("plasmid/vector shearing risk"), "held-back verdict lists blocking causes");
     assert.equal(v4.findAll(n => (n.attrs.class ?? "").includes("ev-alert")).length, 0, "held-back verdict omits duplicate alert box");
 
@@ -2258,7 +2253,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       donor: { name: "screen_v3", length: 7857, genes: [], contigs: [{ name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] },
       samples: [{ name: "S1", stage: "done" }],
     });
-    assert.ok(dom.verdict(dom.TRANSFERS.find(t => t.id === 7)).textContent.includes("Verified assembled contig — needs long reads to confirm"));
+    assert.ok(dom.verdict(dom.TRANSFERS.find(t => t.id === 7)).textContent.includes("Assembled contig (needs LR)"));
     const b8 = dom.evidenceBalance(dom.TRANSFERS.find(t => t.id === 8));
     assert.ok(b8.againstItems.some(it => it.block && it.text.includes("Single-start PCR chimera")), "chimera_dup surfaces as blocking againstItem");
     const ins9 = dom.viewInsertion({ args: ["9"], query: new URLSearchParams() }).node;
@@ -2458,7 +2453,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const vDonor = ins.findAll(n => n.tag === "a" && n.attrs["data-key"] === "view-donor")[0];
     assert.match(readTip(vHost), /Host: hg38/);
     assert.match(readTip(vDonor), /Kaposi's sarcoma-associated herpesvirus/);
-    assert.match(readTip(dom.statusTag(dom.TRANSFERS.find(t => t.id === 9484))), /No RepeatMasker human TE/);
+    assert.match(readTip(dom.statusTag(dom.TRANSFERS.find(t => t.id === 9484))), /RepeatMasker TE-only BED/);
     const r1 = dom.readsOf(dom.TRANSFERS.find(t => t.id === 9483), "SRR1"), f1 = dom.frameOf(r1);
     const gh = dom.genomeHead(dom.layoutOf(r1.pairs, f1, 800), f1, r1);
     assert.ok(gh.findAll(n => (n.attrs.class ?? "") === "genome human" && /chr12/.test(readTip(n))).length >= 1, "genomeHead human bar carries chr hover tip");
@@ -2533,7 +2528,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(r1.longReads.length, 1);
     const lrHost = domContext.document.createElement("div");
     dom.drawAcross(lrHost, r1, r1.pairs, r1.pairs);
-    assert.ok(lrHost.textContent.includes("Single-molecule long reads") && lrHost.findAll(n => (n.attrs.class ?? "") === "lr-cpg").length > 0, "drawAcross renders long_reads with CpG ticks");
+    assert.ok(lrHost.textContent.includes("Single-molecule long reads") && lrHost.findAll(n => (n.attrs.class ?? "").includes("lr-cpg-b")).length > 0, "drawAcross renders long_reads with batched CpG stripe");
     // Methods page includes #m-addons and #m-longread with SVGs
     const help = dom.viewHelp({ query: new URLSearchParams() }).node;
     assert.ok(help.findAll(n => n.attrs.id === "m-addons").length === 1 && help.findAll(n => n.attrs.id === "m-longread").length === 1, "Methods includes #m-addons and #m-longread");
@@ -2717,7 +2712,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const lrHost = new FakeNode("div");
     const lrReads = dom.readsOf(dom.TRANSFERS[0], "S1");
     dom.drawPile(lrHost, lrReads, lrReads.pairs, "human", { whole: lrReads.pairs });
-    assert.ok(lrHost.textContent.includes("median 1.8 kb insert") && lrHost.textContent.includes("1 duplex"), `long-read summary missing: ${lrHost.textContent}`);
+    assert.ok(lrHost.textContent.includes("Across join →") && lrHost.textContent.includes("long reads shown in"), `drawPile LR note missing: ${lrHost.textContent}`);
     dom.setLiveAddons({ longread: { target: 50, hifi: 13, ont: 37, done: 2, roi_bams: 1, running: true, note: "SRR1: 20 MiB/s" }, archive: { crams: 4, cram_gb: 9.1, disk_total_gb: 3844, watcher_running: true, sentinel: 4, denovo: 4, mmseqs: 4, rescan_v4: 4, screened: 4 }, enriched: { ready: true, updated: "2026-12-27T06:00:00+11:00" } });
     const prevCreate2 = domContext.document.createElement;
     domContext.document.createElement = tag => { const n = prevCreate2(tag); if (tag === "canvas") n.getContext = () => ({ scale() {}, fillRect() {}, fillText() {} }); return n; };
@@ -2993,10 +2988,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const pillRect = headTight.findAll(n => n.attrs.class === "tsd-pill")[0].findAll(n => n.tag === "rect")[0];
     assert.equal(Number(headTight.attrs.height), 96);
     assert.ok(Number(pillRect.attrs.y) >= 69, `pill y=${pillRect.attrs.y} must clear two-line coord at y=65`);
-    // [V5a-b] teFingerprintDiagram single expected TSD & clipped family label; [V6] negative tsd_bp -> del; [V7] single Host flanks bar
-    const teSvg = dom.teFingerprintDiagram({ family: "X".repeat(60), class: "vector", terminal: "TIR", left_at_end: true, right_at_end: true, observed_tsd_bp: 5, expected_tsd: [5, 5] });
-    assert.ok(teSvg.textContent.includes("expected 5 bp") && !teSvg.textContent.includes("5–5"), `single expected TSD: ${teSvg.textContent}`);
-    assert.ok(teSvg.findAll(n => n.attrs.class === "strong te-body-lbl")[0].textContent.length <= 36);
+    // [V6] negative tsd_bp -> del; [V7] single Host flanks bar
     assert.equal(dom.methCard({ n_span: 2, n_cpg: 10, host_pct: 60, ins_pct: 55, ok: true }).findAll(n => n.attrs.class === "meth-row").length, 2);
     assert.ok(dom.assemblyCard({ id: 1, chr: "chr1", start: 100, source: "assembled", assembly: { tsd_bp: -25 } }).textContent.includes("25 bp del"));
     // [V8 / L2-11] appendLongReads reserves 44px for duplex label regardless of copiesColumn (width vs full)
@@ -3209,7 +3201,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const teFoldEl = insNode.findAll(n => n.attrs.id === "te-fp")[0];
     teFoldEl.make?.();
     const teFoldText = teFoldEl.textContent;
-    assert.ok(teFoldText.includes("expected 5 bp") && !teFoldText.includes("5–5"), `teFold TSD: ${teFoldText}`);
+    assert.ok(teFoldText.includes("exp 5 bp") && !teFoldText.includes("5–5"), `teFold TSD: ${teFoldText}`);
     // [V4] viewDonors omits redundant library-numbers fold while rendering donor rows cleanly
     dom.adopt({
       ...documentOf(NEW_LEGEND, [engineCall(1, { tier: 1 })]),
@@ -3219,9 +3211,9 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const donorsNode = dom.viewDonors({ args: [], query: new URLSearchParams("all=1") }).node;
     assert.equal(donorsNode.findAll(n => n.tag === "details" && n.textContent.includes("The whole library in numbers")).length, 0, "redundant library fold removed");
     assert.ok(donorsNode.textContent.includes("D1"), "viewDonors renders donor rows");
-    // Compact copy-cleanup regression checks: single Full breakdown button, no Excluded multi-map footer on Overview
+    // Compact copy-cleanup regression checks: duplicate Full breakdown button removed (UI-3), no Excluded multi-map footer on Overview
     const insClean = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
-    assert.equal((insClean.textContent.match(/Full breakdown/g) ?? []).length, 1, "viewInsertion has a single Full breakdown button");
+    assert.equal((insClean.textContent.match(/Full breakdown/g) ?? []).length, 0, "viewInsertion omits duplicate Full breakdown button");
     const ovClean = dom.viewInsertions({ query: new URLSearchParams() }).node;
     assert.ok(!ovClean.textContent.includes("multi-map place"), "viewInsertions omits Excluded multi-map footer");
     // [V5] ungraded tier 0 stays Not graded (not Weak) in viewGenes hotspots, geneHoverLines, and genomeStrip
@@ -3512,9 +3504,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     // [V4] moments keeps tick count <= 10 at 1,000 h and 100 d (736 px)
     assert.ok(dom.moments(3600000, 736).length <= 10, `1000h ticks=${dom.moments(3600000, 736).length}`);
     assert.ok(dom.moments(8640000, 736).length <= 10, `100d ticks=${dom.moments(8640000, 736).length}`);
-    // [V5] negative teFp.observed_tsd_bp renders as "8 bp del" in both diagram and fold
+    // [V5] negative teFp.observed_tsd_bp renders as "8 bp del" in fold (diagram deleted in UI-3)
     const negTe = { family: "HIV-1", class: "retrovirus", verdict: "non_terminal", terminal: "LTR", left_at_end: true, right_at_end: true, observed_tsd_bp: -8, expected_tsd: [5, 5], vector_risk: false };
-    assert.ok(dom.teFingerprintDiagram(negTe).textContent.includes("TSD: 8 bp del") && !dom.teFingerprintDiagram(negTe).textContent.includes("-8 bp"));
     dom.adopt(documentOf(NEW_LEGEND, [{ ...engineCall(1, { tier: 1 }), te_fingerprint: negTe }]));
     const insN = dom.viewInsertion({ args: ["1"], query: new URLSearchParams() }).node;
     const tf = insN.findAll(n => n.attrs.id === "te-fp")[0];
@@ -3709,10 +3700,10 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(insNode.findAll(n => n.attrs.id === "joins").length, 1, "renders #joins inside #details");
     assert.equal(insNode.findAll(n => n.attrs.id === "samples").length, 0, "omits 1-row #samples on single-sample locus");
     const folds = insNode.findAll(n => n.tag === "details" && (n.attrs.class ?? "").split(/\s+/).includes("fold"));
-    same(folds.map(f => f.attrs.id), ["why", "te-fp", "location"], "consolidated open folds for 1-sample TE/LTR locus");
+    same(folds.map(f => f.attrs.id), ["why", "te-fp", "location"], "consolidated folds for 1-sample TE/LTR locus");
     for (const f of folds) {
-      assert.ok("open" in f.attrs, `fold #${f.attrs.id} should be open by default`);
-      assert.ok(f.findAll(n => (n.attrs.class ?? "") === "inside")[0].children.length > 0, `fold #${f.attrs.id} should render contents eagerly`);
+      f.make?.();
+      assert.ok(f.findAll(n => (n.attrs.class ?? "") === "inside")[0].children.length > 0, `fold #${f.attrs.id} renders contents on open`);
     }
     const placeNode = dom.viewPlace({ args: ["S1:1"], query: new URLSearchParams() }).node;
     const pFolds = placeNode.findAll(n => n.tag === "details" && (n.attrs.class ?? "").split(/\s+/).includes("fold"));
@@ -4194,7 +4185,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(cell1.textContent.includes("Pos. ctrl (cell)"), `expected Pos. ctrl (cell), got ${cell1.textContent}`);
     const cell2 = new FakeNode("div"); cell2.append(...sCol.render(byId(6)));
     assert.ok(cell2.textContent.includes("Pos. ctrl (primary)"), `expected Pos. ctrl (primary), got ${cell2.textContent}`);
-    assert.match(readTip(dom.statusTag(byId(3))), /Negative-control donor/);
+    assert.match(readTip(dom.statusTag(byId(3))), /Negative-control decoy/);
     assert.match(dom.familyHoverLines("Negative controls", "negative_control", ["pfos2a", "pfos2b"]).join("\n"), /Includes: pFosill-2$/m, "familyHoverLines deduplicates identical short labels");
   });
   check("Evidence Map never passes null to DOM append and includes plain-English caption and cutoff label", () => {
@@ -4212,7 +4203,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     dom.drawOverviewScatter(host, { tier: "all" }, dom.TRANSFERS);
     assert.equal(badArgs.length, 0, `drawOverviewScatter must never pass null/undefined to host.append, got ${badArgs.length}`);
     assert.ok(!host.textContent.includes("null"), `Evidence Map must not render literal 'null': ${host.textContent}`);
-    assert.ok(host.textContent.includes("Each dot is one putative insertion") && host.textContent.includes("E = 0.05 cutoff") && host.textContent.includes("Click any dot to inspect its reads"), `missing plain-English explanation: ${host.textContent}`);
+    assert.ok(host.textContent.includes("Dots = insertions") && host.textContent.includes("E = 0.05 cutoff") && host.textContent.includes("Click to inspect reads"), `missing plain-English explanation: ${host.textContent}`);
   });
   check("Inverted Genes x Donors heatmap keeps Genes shown select valid across 31 and 100 genes", () => {
     const contigs = [{ name: "d1", label: "piggyBac", kind: "foreign_euk_te", length: 2472 }];
@@ -4487,7 +4478,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__rv = { adopt, get TRANSFERS() { return TRANSFERS; }, resolveTeFp, resolvedEndsOf, evidenceBalance, evidenceBalanceTable, verdict, viewInsertion, teFingerprintDiagram, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawSketch, drawAcross, genomeHead, frameOf, layoutOf };`, ctx, { filename: "reads-viz-fix.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__rv = { adopt, get TRANSFERS() { return TRANSFERS; }, resolveTeFp, resolvedEndsOf, evidenceBalance, evidenceBalanceTable, verdict, viewInsertion, readsBlock, readsOf, redrawAll, clearDraws() { drawers.clear(); }, drawSketch, drawAcross, genomeHead, frameOf, layoutOf };`, ctx, { filename: "reads-viz-fix.js" });
   const rv = ctx.__rv, fl = (code, text) => ({ code, text });
   const contigs = [
     { name: "DF007626884", label: "DF007626884", kind: "foreign_euk_te", length: 4011, circular: false },
@@ -4555,7 +4546,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     for (let i = 1; i < rects.length; i++) if (rects[i].y === rects[i - 1].y) assert.ok(rects[i].x0 >= rects[i - 1].x1, `L2 pills overlap: ${JSON.stringify(rects)}`);
     const fpFold = ins.findAll(n => n.attrs.id === "te-fp")[0];
     fpFold.make?.();
-    assert.ok(fpFold.textContent.includes("L: 3' polyA (4,011)") && fpFold.textContent.includes("R: internal break (3,984)") && fpFold.textContent.includes("11bp") && !fpFold.textContent.includes("TIR/LTR"), `L2 teFold: ${fpFold.textContent}`);
+    assert.ok(fpFold.textContent.includes("3' polyA ✓") && fpFold.textContent.includes("Internal break") && fpFold.textContent.includes("4,011") && fpFold.textContent.includes("3,984") && fpFold.textContent.includes("11 bp") && !fpFold.textContent.includes("TIR/LTR"), `L2 teFold: ${fpFold.textContent}`);
   });
   runRv("R1 Anoph: repairs stale non_terminal to LINE (R1), 2 ends, Short-reach join (never Unresolved join)", () => {
     const t = rv.TRANSFERS.find(x => x.id === 271), fp = rv.resolveTeFp(t), vNode = rv.verdict(t);
@@ -4565,7 +4556,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const ins = rv.viewInsertion({ args: ["271"], query: new URLSearchParams() }).node;
     const fpFold = ins.findAll(n => n.attrs.id === "te-fp")[0];
     fpFold.make?.();
-    assert.ok(fpFold.textContent.includes("L: internal break (2,939)") && fpFold.textContent.includes("R: internal break (2,914)") && fpFold.textContent.includes("TSD: 10 bp ✓") && !fpFold.textContent.includes("non terminal"), `R1 fpFold: ${fpFold.textContent}`);
+    assert.ok(fpFold.textContent.includes("2,939") && fpFold.textContent.includes("2,914") && fpFold.textContent.includes("TSD: 10 bp ✓") && !fpFold.textContent.includes("non terminal"), `R1 fpFold: ${fpFold.textContent}`);
   });
   runRv("CR1 worm: 5' end terminus marker on reads graph, header badge, and diagram (never TIR/LTR end)", () => {
     const t = rv.TRANSFERS.find(x => x.id === 961), ins = rv.viewInsertion({ args: ["961"], query: new URLSearchParams() }).node;
@@ -4577,7 +4568,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(termPills.length === 1 && termPills[0].textContent.includes("5' end ✓"), `CR1 reads graph terminus badge missing: ${termPills.map(p => p.textContent)}`);
     const fpFold = ins.findAll(n => n.attrs.id === "te-fp")[0];
     fpFold.make?.();
-    assert.ok(fpFold.textContent.includes("L: 5' end (1)") && !fpFold.textContent.includes("TIR/LTR"), `CR1 fpFold: ${fpFold.textContent}`);
+    assert.ok(fpFold.textContent.includes("5' end ✓") && fpFold.textContent.includes("1/4,069") && !fpFold.textContent.includes("TIR/LTR"), `CR1 fpFold: ${fpFold.textContent}`);
   });
   runRv("shared_junction Against row sorts first (zero empty rows above) and links to actual samples", () => {
     const t = rv.TRANSFERS.find(x => x.id === 10), tbl = rv.evidenceBalanceTable(t);
@@ -5095,8 +5086,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(keys.length, 1, `expected only 1 thick genome swatch in Host view, got ${keys.length}`);
     assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "cut-donor")).length === 1, "shows .k.cut-donor");
     const ovLi = leg.children.find(li => li.textContent.includes("overhang on EnSpm (Halyo)"));
-    assert.ok(ovLi && /Soft-clipped part of a chimeric read/.test(readTip(ovLi.findAll(n => clsHas(n, "tipq"))[0])), `overhang tooltip: ${ovLi?.textContent}`);
-    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "cut-rest")).length === 1 && leg.textContent.includes("unmapped overhang"), "shows .k.cut-rest unmapped overhang");
+    assert.ok(ovLi && /Split-read clip extending onto/.test(readTip(ovLi.findAll(n => clsHas(n, "tipq"))[0])), `overhang tooltip: ${ovLi?.textContent}`);
+    assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "cut-rest")).length === 1 && leg.textContent.includes("unmapped clip"), "shows .k.cut-rest unmapped clip");
     assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "mates")).length === 1 && leg.textContent.includes("pair link"), "shows pair link");
     assert.ok(leg.findAll(n => n.tag === "i" && clsHas(n, "join")).length === 1 && leg.textContent.includes("join"), "shows join");
     assert.equal(leg.findAll(n => n.tag === "i" && clsHas(n, "mate")).length, 0, "omits mate diamond when 0 hybrid pairs");
@@ -5120,18 +5111,18 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
   runRl("Across join shows both genomes, unmapped overhang only with clips, and .k.far.human for off-scale human", () => {
     const clean = renderLegend(3, "");
     assert.equal(clean.findAll(n => n.tag === "svg" && clsHas(n, "key")).length, 2, "shows both genome swatches");
-    assert.ok(!clean.textContent.includes("unmapped overhang"), "omits unmapped overhang when no clips");
+    assert.ok(!clean.textContent.includes("unmapped clip"), "omits unmapped clip when no clips");
     assert.equal(clean.findAll(n => n.tag === "i" && clsHas(n, "far")).length, 0, "no far swatch on clean locus");
     const far = renderLegend(4, "", { weak: "show" });
-    assert.ok(far.findAll(n => n.tag === "i" && clsHas(n, "rest")).length === 1 && far.textContent.includes("unmapped overhang"), "shows .k.rest unmapped overhang when clips exist");
+    assert.ok(far.findAll(n => n.tag === "i" && clsHas(n, "rest")).length === 1 && far.textContent.includes("unmapped clip"), "shows .k.rest unmapped clip when clips exist");
     assert.ok(far.findAll(n => n.tag === "i" && clsHas(n, "far") && clsHas(n, "human")).length === 1, "shows .k.far.human for off-scale human match");
   });
 
   runRl("Sketch view shows pair link and hybrid hollow swatch only when hybrid > 0", () => {
     const s0 = renderLegend(5, "");
-    assert.ok(!s0.textContent.includes("pair link") && !s0.textContent.includes("hybrid (positions not stored)"), `sketch hybrid=0: ${s0?.textContent}`);
+    assert.ok(!s0.textContent.includes("pair link") && !s0.textContent.includes("hybrid (counts only)"), `sketch hybrid=0: ${s0?.textContent}`);
     const s2 = renderLegend(6, "");
-    assert.ok(s2.textContent.includes("pair link") && s2.textContent.includes("hybrid (positions not stored)") && s2.findAll(n => n.tag === "i" && clsHas(n, "far")).length === 1, `sketch hybrid=2: ${s2?.textContent}`);
+    assert.ok(s2.textContent.includes("pair link") && s2.textContent.includes("hybrid (counts only)") && s2.findAll(n => n.tag === "i" && clsHas(n, "far")).length === 1, `sketch hybrid=2: ${s2?.textContent}`);
   });
 }
 
@@ -5164,7 +5155,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "file:" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: id => byIdMap.get(id) ?? null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__rb = { adopt, viewInsertion, viewPlace, showFold, redrawAll, clearDraws() { drawers.clear(); }, geneStrip, teFingerprintDiagram };`, ctx, { filename: "reads-below.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__rb = { adopt, viewInsertion, viewPlace, showFold, redrawAll, clearDraws() { drawers.clear(); }, geneStrip };`, ctx, { filename: "reads-below.js" });
   const rb = ctx.__rb, runRb = (name, fn) => { try { fn(); } catch (e) { failures.push(`reads-below ${name}: ${e.message}`); } };
   const readTip = el => {
     const tipEl = new N("div"); tipEl.offsetWidth = 100; tipEl.offsetHeight = 40;
@@ -5241,29 +5232,26 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(jEl.textContent.includes("Left (L)") && jEl.textContent.includes("Right (R)") && jEl.textContent.includes("+ forward") && jEl.textContent.includes("16 split") && jEl.textContent.includes("12 split / 14") && jEl.textContent.includes("none (+2 bp inserted)"), `joins copy: ${jEl.textContent}`);
     assert.equal(ins.findAll(n => n.attrs.id === "joins-extra").length, 0, "no extra breakpoints sub-fold when locus matches summary");
     const te = ins.findAll(n => n.attrs.id === "te-fp")[0];
-    assert.ok(te && "open" in te.attrs && te.textContent.includes("Insertion scar (TSD & termini)"), "te-fp open with new title");
+    assert.ok(te && !("open" in te.attrs) && te.textContent.includes("Insertion scar (TSD & termini)"), "te-fp collapsed by default (UI-3) with title");
+    te.make?.();
     assert.ok(!te.textContent.includes("No vector risk"), "omits noisy grey No vector risk tag");
     assert.equal(te.findAll(n => n.attrs.class === "te-rows")[0].findAll(n => n.tag === "tr").length, 2, "te-rows trimmed to L and R only");
     assert.ok(te.textContent.includes("All piggyBac joins & sequence →"), "deduped bare TE keeps donor link inside #te-fp");
     const loc = ins.findAll(n => n.attrs.id === "location")[0];
-    assert.ok(loc && loc.findAll(n => n.tag === "summary")[0].textContent.includes("Host location"), "dynamic title is Host location when donorTrack deduped");
+    assert.ok(loc && !("open" in loc.attrs) && loc.findAll(n => n.tag === "summary")[0].textContent.includes("Host location"), "location collapsed by default (UI-3) with Host location title");
+    loc.make?.();
     assert.equal(loc.findAll(n => n.attrs.id === "genes").length, 1, "renders #genes panel");
     assert.equal(loc.findAll(n => n.attrs.id === "donor").length, 0, "omits duplicate bare #donor SVG");
     assert.equal(loc.findAll(n => n.tag === "button" && n.textContent === "Close up").length, 1, "renders Whole/Close toggle when gene_models present");
     assert.equal(ins.findAll(n => n.attrs.id === "samples").length, 0, "omits 1-row #samples");
     const why = ins.findAll(n => n.attrs.id === "why")[0];
+    why.make?.();
     assert.ok(why.textContent.includes("Why Tier 1 · Complete") && why.textContent.includes("Unlikely by chance") && why.textContent.includes("E < α"), "why uses Unlikely by chance & E < α");
     assert.equal(why.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("ev-svg")).length, 0, "why omits redundant .ev-svg");
     assert.equal(why.findAll(n => n.tag === "ul" && (n.attrs.class ?? "").includes("ev-rules")).length, 0, "why omits redundant .ev-rules");
     assert.equal(why.findAll(n => n.tag === "h3").length, 0, "why omits 4 noisy h3 headings");
     assert.equal(why.findAll(n => (n.attrs.class ?? "").includes("ev-bullets")).length, 0, "why omits raw v.why prose");
     assert.equal(ins.findAll(n => n.tag === "#text" && (n.text === "null" || n.text === "undefined")).length, 0, "zero literal null/undefined text nodes in DOM");
-    // teFingerprintDiagram places scale labels inset with halo after pins and gives legend items >= 15px gap
-    const teSvg = te.findAll(n => n.tag === "svg" && (n.attrs.class ?? "").includes("te-diagram"))[0];
-    const scales = teSvg.findAll(n => n.tag === "text" && (n.attrs.class ?? "").includes("te-scale"));
-    assert.ok(scales.length === 2 && Number(scales[0].attrs.x) >= 162 && Number(scales[1].attrs.x) <= 578 && scales.every(sc => sc.attrs.class.includes("halo")), "te-scale inset clear of vertical pins with halo");
-    const keys = teSvg.findAll(n => n.tag === "text" && n.attrs.class === "te-key");
-    assert.ok(keys.length === 6 && Number(keys[1].attrs.x) - Number(keys[0].attrs.x) >= 60 && Number(keys[5].attrs.x) < 620, `te-key legend spacing: ${keys.map(k => k.attrs.x)}`);
     // geneStrip draws vertical insertion line before gene-link labels and adds halo to gene labels
     const gsHost = new N("div"); gsHost.clientWidth = 700;
     rb.geneStrip(gsHost, { chr: "chr1", start: 9800, stop: 10200, v: { at: 10000, tier: 1, point: jPbL, locusText: "chr1:10,000" }, gene_models: [{ name: "ARID5B", start: 8000, end: 15000, strand: "+", exons: [[8000, 8400]] }] });
@@ -5292,6 +5280,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const exF = ins.findAll(n => n.attrs.id === "joins-extra")[0];
     assert.ok(exF && !("open" in exF.attrs) && exF.textContent.includes("More breakpoints in S1 (+1)"), "collapsed extra breakpoints sub-fold");
     const te = ins.findAll(n => n.attrs.id === "te-fp")[0];
+    te?.make?.();
     assert.ok(te && te.textContent.includes("Vector risk"), "shows Vector risk warn badge when vector_risk=true");
     const xo = ins.findAll(n => n.attrs.id === "donors-here")[0];
     assert.ok(xo && !("open" in xo.attrs) && xo.textContent.includes("Also matches other organisms"), "cross-matches fold collapsed by default");
@@ -5303,6 +5292,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(ins.findAll(n => n.attrs.id === "joins")[0].textContent.includes("Host junction scar: 19 bp deletion"), "shows 1-line host deletion note under #joins");
     const loc = ins.findAll(n => n.attrs.id === "location")[0];
     assert.ok(loc.findAll(n => n.tag === "summary")[0].textContent.includes("Host & donor location"), "dynamic title includes donor for annotated virus");
+    loc.make?.();
     assert.equal(loc.findAll(n => n.attrs.id === "donor").length, 1, "renders #donor panel for annotated virus");
     assert.ok(loc.findAll(n => n.attrs.id === "near")[0].textContent.includes("Hotspot"), "renders #near hotspot sub-strip");
     const smp = ins.findAll(n => n.attrs.id === "samples")[0];
@@ -5322,7 +5312,9 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const xo = ins.findAll(n => n.attrs.id === "donors-here")[0];
     assert.ok(xo && !("open" in xo.attrs) && xo.findAll(n => n.tag === "summary")[0].textContent.includes("Other insertions also hitting RevDonor") && xo.textContent.includes("1 locus"), `reverse-only #donors-here collapsed: ${xo?.textContent}`);
     // showFold opens parent <details> when targeting a nested panel (#genes) or collapsed fold (#donors-here)
-    const loc = ins.findAll(n => n.attrs.id === "location")[0], gPanel = loc.findAll(n => n.attrs.id === "genes")[0];
+    const loc = ins.findAll(n => n.attrs.id === "location")[0];
+    loc.make?.();
+    const gPanel = loc.findAll(n => n.attrs.id === "genes")[0];
     loc.open = false; byIdMap.set("genes", gPanel); byIdMap.set("donors-here", xo);
     try {
       rb.showFold("genes"); assert.equal(loc.open, true, "showFold opens parent details for nested #genes");
@@ -5336,6 +5328,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(det.findAll(n => n.tag === "h2")[0].textContent === "Summary", "unresolved section titled Summary");
     assert.ok(!ins.findAll(n => n.attrs.id === "numbers")[0].textContent.includes("Chance & noise"), "omits Chance & noise when chance and sample noise absent");
     assert.ok(ins.findAll(n => n.attrs.id === "joins")[0].textContent.includes("No split-read join resolved (crossing pairs only)."), "1-line unresolved joins note");
+    const loc5 = ins.findAll(n => n.attrs.id === "location")[0];
+    loc5?.make?.();
     const gp = ins.findAll(n => n.attrs.id === "genes")[0];
     assert.equal(gp.findAll(n => n.tag === "button").length, 0, "empty gene_models omits Whole/Close toggle");
     assert.equal(gp.findAll(n => n.tag === "svg").length, 0, "empty gene_models omits blank SVG");
@@ -5405,18 +5399,18 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(d50Hit.x0 < d96Hit.x0, `expected 50bp left edge (${d50Hit.x0}) visible before 96bp (${d96Hit.x0})`);
 
     const tH = fire(svg, (hHit.x0 + hHit.x1) / 2);
-    assert.ok(tH.includes("Split read — human half (41 bp)") && tH.includes("50 bp") && tH.includes("HIV-1"), `human half tip: ${tH}`);
+    assert.ok(tH.includes("Split · human (41 bp)") && tH.includes("chr16:317,115–317,155"), `human half tip: ${tH}`);
     assert.equal(seg.getAttribute("hidden"), null, "segmark visible over human bar");
 
     const t50 = fire(svg, d50Hit.x0 + 1);
-    assert.ok(t50.includes("Split read — HIV-1 half (50 bp)") && t50.includes("41 bp") && t50.includes("human"), `50bp donor half tip: ${t50}`);
+    assert.ok(t50.includes("Split · HIV-1 (50 bp)") && t50.includes("HIV-1:9,036–9,085"), `50bp donor half tip: ${t50}`);
 
     const overlapX = (Math.max(d50Hit.x0, d96Hit.x0) + Math.min(d50Hit.x1, d96Hit.x1)) / 2;
     const t96 = fire(svg, overlapX);
-    assert.ok(t96.includes("Paired mate — HIV-1 (96 bp)") && t96.includes("reverse") && t96.includes("overlaps") && !t96.includes("Split read —"), `96bp mate tip at overlap: ${t96}`);
+    assert.ok(t96.includes("Mate · HIV-1 (96 bp)") && t96.includes("←") && !t96.includes("Split ·"), `96bp mate tip at overlap: ${t96}`);
 
     const tGap = fire(svg, 5);
-    assert.ok(tGap.includes("SRR592257.42") && tGap.includes("Hover a coloured bar"), `empty gap brief tip: ${tGap}`);
+    assert.ok(tGap.includes("SRR592257.42"), `empty gap brief tip: ${tGap}`);
     assert.equal(seg.getAttribute("hidden"), "", "segmark hidden over empty space");
   });
 
@@ -5444,9 +5438,9 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
         if (m) byKind.mate = fire(svg, Number(m[1]));
       }
     }
-    assert.ok(byKind["cut donor"]?.includes("Chimeric overhang on HIV-1 (70 bp)"), `cut donor tip: ${byKind["cut donor"]}`);
-    assert.ok(byKind["cut rest"]?.includes("Unmapped overhang (25 bp)"), `cut rest tip: ${byKind["cut rest"]}`);
-    assert.ok(byKind.mate?.includes("Paired mate on HIV-1"), `mate diamond tip: ${byKind.mate}`);
+    assert.ok(byKind["cut donor"]?.includes("Overhang · HIV-1 (70 bp)"), `cut donor tip: ${byKind["cut donor"]}`);
+    assert.ok(byKind["cut rest"]?.includes("Unmapped clip (25 bp)"), `cut rest tip: ${byKind["cut rest"]}`);
+    assert.ok(byKind.mate?.includes("Mate · HIV-1"), `mate diamond tip: ${byKind.mate}`);
   });
 
   runSt("style.css defines hairline border on solid read bars and .segmark outline", () => {
@@ -5456,7 +5450,6 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(!css.includes(".filters.filters-2col"), "single-column stacked filter rows (.filters-2col removed)");
     assert.ok(!css.includes(".preset-sep"), "U2 removed dead .preset-sep");
     assert.ok(css.includes("@keyframes subIn") && css.includes(".choice-sub{"), "U5 animated .choice-sub for Reason row");
-    assert.ok(css.includes(".te-cap-num{fill:light-dark(#fff,#111)"), "L1-11 .te-cap-num uses light-dark(#fff,#111) for WCAG AA on --ok/--warn");
     assert.ok(!css.includes(".rgroup.weakband"), "L1-4 removed dead .rgroup.weakband CSS");
   });
 }
@@ -5489,7 +5482,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, drawLrOnly, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveJobs(v) { liveJobs = v; }, setLiveStarted(v) { liveStarted = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveJobs(v) { liveJobs = v; }, setLiveStarted(v) { liveStarted = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -5618,7 +5611,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(checkSrc.includes("t5: transfer.v?.t5Bucket") && checkSrc.includes("csvMatches(raw.t5, f.t5)"), "L2-5: 90-check.js filters t5 bucket");
     const cssSrc = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
     assert.match(cssSrc, /\.seg\s*\{[^}]*flex-wrap:\s*wrap/, "L2-8: .seg wraps on narrow screens");
-    assert.match(cssSrc, /\.rgraph\s*>\s*svg\.lr-rows\s*\{\s*background:\s*var\(--bg\)/, "L2-11: .lr-rows masks short-read backdrop");
+    assert.ok(cssSrc.includes(".lr-spine"), "UI-2: .lr-spine molecule connector present");
     assert.match(cssSrc, /\.dtag:is\(\.sg-ctl-cell[^}]*color-mix\(in srgb,var\(--sg\) 72%,#fff\)/, "L2-9: dark .dtag.sg-* lightened for WCAG AA");
     const seqSrc = readFileSync(join(root, "wallaby/site/js/47-sequence.js"), "utf8");
     assert.ok(seqSrc.includes("gray N = human-shared 25-mer masked") && !seqSrc.includes("tinted = repeat"), "L7-13: sequence footer says gray N = human-shared 25-mer masked");
@@ -5809,9 +5802,9 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
 
     // L5-6: #2871 sketch legend says "crossing pairs (positions not stored)" when hybrid=0 and uses donorShortLabel (not raw DF000002471)
     const lgZero = l1.readsLegend({ donor: "DF000002471", chr: "chr1", hybrid: 0 }, "sketch", { hasHollow: true });
-    assert.ok(lgZero.textContent.includes("crossing pairs (positions not stored)") && !lgZero.textContent.includes("hybrid (positions not stored)"), `L5-6 legend hybrid=0: ${lgZero.textContent}`);
+    assert.ok(lgZero.textContent.includes("crossing (counts only)") && !lgZero.textContent.includes("hybrid (counts only)"), `L5-6 legend hybrid=0: ${lgZero.textContent}`);
     const lgHyb = l1.readsLegend({ donor: "DF000002471", chr: "chr1", hybrid: 2 }, "sketch", { hasHollow: true });
-    assert.ok(lgHyb.textContent.includes("hybrid (positions not stored)"), `L5-6 legend hybrid>0: ${lgHyb.textContent}`);
+    assert.ok(lgHyb.textContent.includes("hybrid (counts only)"), `L5-6 legend hybrid>0: ${lgHyb.textContent}`);
     const skHost = new StrictN("div"); skHost.clientWidth = 600;
     l1.drawSketch(skHost, { chr: "chr1", start: 100, stop: 300, donor: "DF000002471", joins: [], pairs: [], hybrid: 0, chimeric: 1, fragments: 6, crossing: 6 });
     assert.ok(!skHost.textContent.includes("DF000002471"), `L5-6 genomeHead uses donorShortLabel: ${skHost.textContent}`);
@@ -6069,7 +6062,6 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.match(cssSrc, /@media \(max-width: 860px\)[\s\S]*\.suggest\s*\{\s*position:\s*fixed;\s*left:\s*16px;\s*right:\s*16px;\s*top:\s*52px;\s*width:\s*auto;/, "L8-8: mobile fixed .suggest");
     assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.rcount\s*\{[^}]*flex-wrap:\s*wrap/, "L8-10: mobile .rcount wraps");
     assert.match(cssSrc, /@media \(max-width: 760px\)[\s\S]*\.ev-bal tbody th\s*\{\s*width:\s*92px;\s*white-space:\s*normal;/, "L8-10: mobile .ev-bal tbody th");
-    assert.match(cssSrc, /\.te-cap-num\{[^}]*font-size:11px/, "L8-10: .te-diagram 11px labels");
     assert.match(cssSrc, /svg :focus-visible\s*\{\s*outline:\s*2px solid var\(--link\)/, "L8-14: svg :focus-visible");
     assert.ok(appSrc.includes('search: ({ query }) => listHref({ q: query.get("q") ?? "", tier: "all" })'), "L8-8: MOVED search alias");
     assert.ok(appSrc.includes("press Enter to search all calls"), "L8-15: autocomplete Enter hint");
@@ -6345,7 +6337,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const ag10 = l1.viewAgeing({ query: new URLSearchParams() }).node.textContent;
     assert.ok(ag10.includes("TE/NHEJ/viral 50 bp–25 kb") && ag10.includes("Archive 1-kb VAF active (≥8× ref guard)."), "L10-10 Ageing copy synced");
     const s42 = readFileSync(join(root, "wallaby/site/js/42-insertion.js"), "utf8");
-    assert.ok(s42.includes("reads are saved for P1–2, Pass, clonal Ambiguous, held, and top loci") && s42.includes("reads stored for P1–2, Pass, clonal Ambiguous, held & top loci"), "L10-10 Insertion read-retention copy synced");
+    assert.ok(s42.includes("Read alignments not stored for this call.") && s42.includes("loci keep reads"), "L10-10 Insertion read-retention copy synced");
 
     // U12: single-source-of-truth liveActivityItems(), cross-surface parity, stale-live clear & <5s download sliver filter
     l1.adopt({
@@ -6513,8 +6505,10 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       assert.ok(tipEl.textContent.includes("Human left") && tipEl.textContent.includes("4,000 bp"), `9: left flank hover popup: ${tipEl.textContent}`);
       for (const fn of lrSvg.listeners.pointermove ?? []) fn({ clientX: Number(bars[1].attrs.x) + 1, clientY: 11 });
       assert.ok(tipEl.textContent.includes("DF1") && tipEl.textContent.includes("1,000 bp"), `9: donor hover popup: ${tipEl.textContent}`);
-      const cpg0 = lrSvg.findAll(n => (n.attrs.class ?? "") === "lr-cpg")[0];
-      for (const fn of lrSvg.listeners.pointermove ?? []) fn({ clientX: Number(cpg0.attrs.cx), clientY: 11 });
+      const cpgPath = lrSvg.findAll(n => n.tag === "path" && (n.attrs.class ?? "").includes("lr-cpg-b"))[0];
+      const cxM = /^M([\d.]+)/.exec(cpgPath?.attrs?.d ?? "");
+      assert.ok(cxM, `9: batched CpG path rendered (got ${JSON.stringify(cpgPath?.attrs)})`);
+      for (const fn of lrSvg.listeners.pointermove ?? []) fn({ clientX: Number(cxM[1]), clientY: 16 });
       assert.ok(tipEl.textContent.includes("5mC CpG"), `9: CpG tick hover priority: ${tipEl.textContent}`);
     } finally { ctx.document.getElementById = prevGet; }
 
@@ -6537,7 +6531,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     l1.drawSketch(skHost, { chr: "chr1", start: 1, stop: 100, donor: "DF1", joins: [{ flank: "L", recipient: 50, donor: 10, orientation: "+", reach: [5000, 5000], split: 5 }], pairs: [], hybrid: 2, chimeric: 5, fragments: 7, crossing: 7 });
     assert.ok(skHost.findAll(n => n.tag === "rect" && (n.attrs.class ?? "").includes("read ")).every(r => Number(r.attrs.x) >= 0 && Number(r.attrs.x) + Number(r.attrs.width) <= 300.1), "9: drawSketch clamps bars to [0, W]");
     const css = readFileSync(join(root, "wallaby/site/style.css"), "utf8");
-    assert.ok(css.includes(".lr-rows.lr-aligned"), "9: style.css includes transparent .lr-aligned");
+    assert.ok(css.includes(".lr-cpg-bg") && !css.includes(".lr-rows.lr-aligned"), "UI-2: batched 5mC stripe replaces redundant .lr-aligned override");
 
     // 10. checklistOf + EVIDENCE_FACTORS + verdict for LR-only & Dual
     assert.equal(tLr.v.checks.failed, 0, `10: LR-only checks failed=0 (got ${JSON.stringify(tLr.v.checks)})`);
