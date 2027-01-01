@@ -1118,7 +1118,7 @@ class Run:
                     break
         mei_truth_path = str(mei_truth_path) if mei_truth_path else None
         cpg_tag = cpg_path.stat().st_size if cpg_path.exists() else 0
-        mmseqs_tag = mmseqs_base.with_suffix(".dbtype").stat().st_size if mmseqs_path else 0
+        mmseqs_tag = mmseqs_base.stat().st_size if (mmseqs_path and mmseqs_base.exists()) else 0
         mei_tag = Path(mei_truth_path).stat().st_size if (mei_truth_path and Path(mei_truth_path).exists()) else 0
         prescreen_tag = (Path(donor_fa_path).name, Path(donor_fa_path).stat().st_size) if donor_fa_path else None
         source_id = sample.accession or file_key(*sample.fastq)

@@ -1045,9 +1045,17 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
             return donor
         if key in named:
             return named[key]
+        bare = key
         for pfx in _ADDON_PREFIXES:
-            if key.startswith(pfx) and key[len(pfx):] in named:
-                return named[key[len(pfx):]]
+            if bare.startswith(pfx):
+                bare = bare[len(pfx):]
+                break
+        if bare == key and bare.startswith("SENTINEL_") and "|" in bare:
+            bare = bare.split("|", 1)[1]
+        if bare in named:
+            return named[bare]
+        if bare != key or named:
+            return bare
         return donor
 
     joined = _label((point or {}).get("donor_chrom") or transfer.get("virus"))
@@ -1612,11 +1620,13 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=True, min_split=2)
         meth = transfer.get("meth") or {}
         n_lr_span = int(meth.get("n_span", 0) or 0)
-        has_lr_span = n_lr_span >= 2
+        is_single_junc = (meth.get("junction_type") == "single_junction")
+        has_lr_span = (n_lr_span >= 2) and not is_single_junc
         # Upgraded 6-gate Single-Molecule Verified (allows NHEJ/viral/zero-TSD + CpG-poor bacterial MGEs)
         lr_local_d = meth.get("local_depth")
         lr_is_low_vaf = (lr_local_d is not None and lr_local_d >= 12 and (n_lr_span / lr_local_d) < 0.20)
         lr_flank_ok = int(meth.get("min_flank", 0) or 0) >= 500 and int(meth.get("min_mapq", 0) or 0) >= 30
+        lr_1end_rep = bool(n_lr_span >= 2 and lr_flank_ok and is_single_junc)
         lr_plat_ok = (meth.get("platform") == "hifi") or int(meth.get("n_duplex", 0) or 0) >= 1
         ck_norm = canonical_kind(contig_kind, (contig or {}).get("info"))
         host_delta = meth.get("host_delta")
@@ -1628,8 +1638,9 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         lr_bact_5mc_ok = True if ck_norm != "bacterial_mge" or not meth.get("modbase_available") else (meth.get("ok") is not False)
         single_mol_base = bool(
             n_lr_span == 1 and lr_plat_ok and lr_flank_ok and lr_is_low_vaf
-            and lr_tsd_ok and lr_bact_5mc_ok and meth.get("junction_type") != "single_junction"
+            and lr_tsd_ok and lr_bact_5mc_ok and not is_single_junc
         )
+        lr_p2_ok = single_mol_base or lr_1end_rep
         # Generalized masked-patch sandwich & molecule-deduped clipped_mates_any
         masked = is_masked_patch(transfer["joins"], transfer["start"], transfer["stop"], transfer["discordant"])
         gen_masked = has_gen_masked_patch(transfer["joins"], transfer["start"], transfer["stop"], ep,
@@ -1692,7 +1703,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         ev_grade, ev_sub, proof_gap = ev_grade_of(
             point, bp_fr, bp_sp, ep, both_flanks_2, calling,
             canonical_scar=canonical_scar, is_assembled=is_assembled, contig_unverified=contig_unverified,
-            lr_rep=has_lr_span, lr_1mol=single_mol_base,
+            lr_rep=has_lr_span, lr_1mol=lr_p2_ok,
             mol_clip_frac=mol_clip_frac, gen_masked_patch=bool(masked or gen_masked),
             clipped_mates_any=clipped_mates_any, te_internal_fragment=te_internal,
             left_right_gap=left_right_gap,
@@ -1712,7 +1723,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             and ((has_dm and max_dm < dm_lim) or (not has_dm and dspan > 1))
         )
         # Sample-local donor_weak_only & unified smooth binomial donor_absent
-        weak_exempt = bool(both_flanks_2 or canonical_scar or has_lr_span)
+        weak_exempt = bool(both_flanks_2 or canonical_scar or has_lr_span or lr_1end_rep)
         donor_weak_only, weak_unverified, _ = _donor_weak_info(members, win_contig, strong, screen_weak=screen_weak, ep=ep, exempt=weak_exempt)
         if weak_unverified and not donor_weak_only:
             transfer["weak_unverified"] = True
@@ -1720,7 +1731,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             transfer["clipped_unverified"] = True
         control = _donor_absent_v4(members, win_contig, strong, calling)
         single_mol_blind = bool(
-            single_mol_base
+            lr_p2_ok
             and not (transfer.get("is_vector") or numt_paralog or long_mh_cap or kitome_hits or short_n_donor)
         )
         single_mol_verified = bool(single_mol_blind and not transfer.get("is_control"))

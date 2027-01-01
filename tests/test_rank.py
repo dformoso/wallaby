@@ -1505,5 +1505,31 @@ def test_lr_1mol_short_donor_within_chance_and_prefix_alias_labels():
     assert canon_loc["breakpoints"][0]["donor_chrom"] == "K03455.1" and canon_loc["breakpoints"][0]["donor"] == 554
 
 
+def test_single_junction_2read_capped_at_p2_and_explain_strips_prefixes():
+    from wallaby.rank import explain
+    contigs = [{"name": "NC_003977.2", "label": "Hepatitis B virus", "kind": "virus", "length": 3182, "genes": [], "info": {}}]
+    bp = {**point(5000, 2, donor=100, split=2, flank="L"), "donor_chrom": "NC_003977.2", "reach": [800, 484]}
+    loc = locus("O1", 1, [bp], chr="chr1", start=4950, stop=5050, fragments=2, unique=2, split=2, discordant=0,
+                viruses={"NC_003977.2": 2}, source="longread", donor=[100, 583],
+                meth={"n_span": 2, "platform": "ont", "min_flank": 800, "min_mapq": 60, "local_depth": 20, "junction_type": "single_junction"})
+    tr = transfer([loc], chr="chr1", start=4950, stop=5050, virus="NC_003977.2", discordant=0, split=2, source="longread",
+                  breakpoint=bp, joins=[bp], meth=loc["meth"])
+    ranked = rank_transfers([tr], [loc], CALLING, 1, "screen_v5", contigs=contigs)[0]
+    assert ranked["ev_grade"] == "P2" and ranked["disposition"] == "pass" and ranked["by_sample"][0]["tier"] == 2
+
+    # Unlisted VIRAL| / SENTINEL_*| accessions show bare accession instead of multi-kingdom dataset title
+    why_v = explain(
+        {**ranked, "virus": "VIRAL|NC_019931.1", "breakpoint": {**bp, "donor_chrom": "VIRAL|NC_019931.1"}, "both_flanks": False, "n_samples": 1, "resolved": True},
+        1, "screen_v5", labels={"NC_003977.2": "Hepatitis B virus"},
+    )
+    assert any("NC_019931.1" in line and "screen_v5" not in line for line in why_v)
+    why_s = explain(
+        {**ranked, "virus": "SENTINEL_rat|NC_001665.2", "breakpoint": {**bp, "donor_chrom": "SENTINEL_rat|NC_001665.2"}, "both_flanks": False, "n_samples": 1, "resolved": True},
+        1, "screen_v5", labels={"NC_003977.2": "Hepatitis B virus"},
+    )
+    assert any("NC_001665.2" in line and "screen_v5" not in line for line in why_s)
+
+
+
 
 

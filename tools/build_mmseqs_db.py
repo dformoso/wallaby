@@ -676,7 +676,7 @@ def main(argv=None):
             stats["screen_v4_addon"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(v4_fa, out_fh, "V4ADDON|", seen)))
             stats["screen_v4_addon"]["file"] = v4_fa.name
         stats["sentinel"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(sent_fa, out_fh, "", seen)))
-        stats["human_chrM"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(human_gz, out_fh, "HUMAN_SELF|", seen, gz=True, keep_only={"chrM"})))
+        stats["human_chrM"] = dict(zip(("records", "bases"), _copy_fasta_prefixed(human_gz, out_fh, "HUMAN_SELF|", seen, gz=True, keep_only={"chrM", "chrUn_GL000220v1", "chr22_KI270733v1_random", "chrUn_KI270744v1"})))
         rmsk_bed_p = Path(args.rmsk_bed)
         if not rmsk_bed_p.is_absolute():
             rmsk_bed_p = ROOT / rmsk_bed_p
