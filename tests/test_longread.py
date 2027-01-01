@@ -484,7 +484,7 @@ def test_l7_4_longread_mmseqs_reverse_qstart_sets_minus_strand_and_swaps_donor_b
             out.write(r)
     pysam.index(str(bam_p))
 
-    def fake_cls(calls, mmseqs_db, threads=4):
+    def fake_cls(calls, mmseqs_db, threads=4, platform=None):
         for c in calls:
             c["classification"] = {
                 "target": "V5|NC_001526.4|HPV16", "pident": 99.0, "alnlen": 500,
@@ -942,6 +942,109 @@ def test_lr_softclip_circular_hbv_and_complex_sa_and_normalize(tmp_path, monkeyp
     with pysam.AlignmentFile(str(roi), "rb") as chk:
         qnames = {r.query_name for r in chk.fetch(until_eof=True)}
     assert {"hbv_1012s", "sa_del", "hbv_unm"} <= qnames
+
+
+@pytest.mark.skipif(not (shutil.which("samtools") and shutil.which("minimap2")), reason="samtools/minimap2 not installed")
+def test_lr_ont_divergent_hbv_homopolymer_and_cigar_paf(tmp_path, monkeypatch):
+    """Real-data ONT regression: ~10% diverged circular HBV soft-clip with T*12 near pos 31,
+    ~10% diverged unmapped HBV (meanQ ~14), minimap2 -c base-level PAF, and ONT min_pident=75."""
+    import random
+    pysam = pytest.importorskip("pysam")
+    from wallaby import longread
+
+    rng = random.Random(101)
+    bases = "ACGT"
+
+    def mutate(seq, sub_rate=0.07, indel_rate=0.02):
+        out = []
+        for b in seq:
+            r = rng.random()
+            if r < indel_rate * 0.5:
+                continue  # deletion
+            if r < indel_rate:
+                out.append(rng.choice(bases))  # insertion
+            if rng.random() < sub_rate:
+                out.append(rng.choice([x for x in bases if x != b]))
+            else:
+                out.append(b)
+        return "".join(out)
+
+    host_chr1 = "".join(rng.choices(bases, k=8_000))
+    hbv_genome = "".join(rng.choices(bases, k=3_182))
+    donor_fa = tmp_path / "donors.fa"
+    donor_fa.write_text(f">NC_003977.2\n{hbv_genome}\n", encoding="utf-8")
+
+    # ~10% diverged circular HBV clip + embedded T*12 run at pos 31 (like SRR24181842.3724132)
+    raw_clip = mutate(hbv_genome[2752:3182] + hbv_genome[0:480])
+    lead = "".join(rng.choices(bases, k=31))
+    tail = "".join(rng.choices(bases, k=59))
+    hbv_clip = (lead + ("T" * 12) + raw_clip + tail)[:1012]
+    assert len(hbv_clip) == 1012
+    sc_read_seq = host_chr1[1000:3500] + hbv_clip
+    unm_hbv_seq = "".join(rng.choices(bases, k=25)) + mutate(hbv_genome[1800:2400]) + "".join(rng.choices(bases, k=25))
+
+    bam_p = tmp_path / "lr_ont_div.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 20_000}]}
+    with pysam.AlignmentFile(str(bam_p), "wb", header=header) as out:
+        r_sc = pysam.AlignedSegment(out.header)
+        r_sc.query_name = "hbv_div_1012s"
+        r_sc.reference_id = 0
+        r_sc.reference_start = 1000
+        r_sc.flag = 0
+        r_sc.mapping_quality = 60
+        r_sc.cigar = [(0, 2500), (4, 1012)]
+        r_sc.query_sequence = sc_read_seq
+        r_sc.query_qualities = pysam.qualitystring_to_array("?" * len(sc_read_seq))
+        out.write(r_sc)
+
+        r_unm = pysam.AlignedSegment(out.header)
+        r_unm.query_name = "hbv_div_unm"
+        r_unm.flag = 4
+        r_unm.query_sequence = unm_hbv_seq
+        r_unm.query_qualities = pysam.qualitystring_to_array("/" * len(unm_hbv_seq))
+        out.write(r_unm)
+    pysam.index(str(bam_p))
+
+    fake_db = tmp_path / "wallaby_nt_v2"
+    fake_db.with_suffix(".dbtype").write_bytes(b"ok")
+    orig_which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: "/opt/env/bin/mmseqs" if name == "mmseqs" else orig_which(name))
+
+    def fake_mmseqs(cmd, **kw):
+        from pathlib import Path as _P
+        tsv = _P(cmd[4])
+        # Circular ONT HBV HSPs at 77.8% and 89.6% (exact real SRR24181842.3724132 identity range)
+        tsv.write_text(
+            "\n".join([
+                "lr_0\tVIRAL|NC_003977.2\t77.8\t442\t1e-110\t340\t54\t488\t1012\t2781\t3182",
+                "lr_0\tVIRAL|NC_003977.2\t89.6\t510\t1e-150\t480\t491\t987\t1012\t3\t505",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(longread.subprocess, "run", fake_mmseqs)
+    res = longread.call_insertions_from_bam(
+        bam_p, sample="S_HBV_DIV", platform="ont", donor_fa=str(donor_fa), mmseqs_db=str(fake_db), threads=2
+    )
+    assert res["summary"]["donor_screen_unmapped"] == 1
+    assert "hbv_div_unm" in res.get("donor_unmapped_qnames", [])
+    assert len(res["standalone_loci"]) == 1
+    assert res["standalone_loci"][0]["viruses"] == {"NC_003977.2": 1}
+    assert res["calls"][0]["mode"] == "soft_clip"
+    # HiFi / default strict min_pident=85.0 still rejects a single 78% hit
+    def fake_mmseqs_78(cmd, **kw):
+        from pathlib import Path as _P
+        _P(cmd[4]).write_text("lr_0\tVIRAL|NC_003977.2\t78.0\t500\t1e-90\t280\t1\t500\t600\t1\t500\n", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    monkeypatch.setattr(longread.subprocess, "run", fake_mmseqs_78)
+    c_hifi = [{"_ins_seq": unm_hbv_seq, "meth": {"n_span": 1}, "local_depth": 20}]
+    longread._classify_lr_inserts(c_hifi, str(fake_db), threads=2, platform="hifi")
+    assert "classification" not in c_hifi[0]
+    c_ont = [{"_ins_seq": unm_hbv_seq, "meth": {"n_span": 1}, "local_depth": 20}]
+    longread._classify_lr_inserts(c_ont, str(fake_db), threads=2, platform="ont")
+    assert c_ont[0]["classification"]["target"] == "VIRAL|NC_003977.2"
+
 
 
 

@@ -65,10 +65,11 @@ def _is_low_complexity(
     if n < 12:
         return n > 0 and len(set(clean)) <= 1
     run = 1
+    eff_hp = max_homopolymer if n < 100 else max(max_homopolymer, min(25, n // 6))
     for i in range(1, n):
         if clean[i] == clean[i - 1]:
             run += 1
-            if run >= max_homopolymer:
+            if run >= eff_hp:
                 return True
         else:
             run = 1

@@ -508,4 +508,20 @@ def test_parse_mmseqs_tsv_circular_merge_and_disjoint_human_veto(tmp_path):
     assert "chim_overlap" not in hits
 
 
+def test_is_low_complexity_length_aware_homopolymer():
+    # Short-read stub (<100 bp) still rejects T*8 homopolymer
+    assert _is_low_complexity("ACGTACGTTTTTTTTTACGTACGTACG") is True
+    # High-complexity >=150 bp sequence with a single T*12 (like real ONT HBV clip) passes
+    complex_body = (
+        "ACGTTAGCGCTTAGCTAGGCTAGCATGGCCAATTGCTAGCGATCGTACGT"
+        "GGATCCAGTCATGCTACGTAGCTTCCGATAGCAATGGCTACCTGACGTTA"
+        "TCAGTCGATGCAGCTTACGGTCAATGCTAGTCACGATGGATCCTAGCATG"
+        "CAGTAGCTAGTCCTAGACGTTACGTAGCATGGCTAGTCGATCAATGCTAG"
+    )
+    assert _is_low_complexity(complex_body[:31] + ("T" * 12) + complex_body[31:]) is False
+    # >=150 bp sequence with >=25 bp homopolymer is still rejected
+    assert _is_low_complexity(complex_body[:31] + ("A" * 26) + complex_body[31:]) is True
+
+
+
 

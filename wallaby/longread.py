@@ -682,8 +682,9 @@ def _find_complex_sa_gaps(rec, min_insert_bp=50, min_flank_bp=200, min_mapq=20):
 def _screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="ont", threads=4):
     """Pre-screens soft-clip, non-collinear SA, and unmapped LR candidates against `donor_fa` using minimap2.
 
-    Merges non-overlapping query spans per `(qname, target)` so circularly split viral hits combine
-    across the origin; accepts candidates with >=80 merged match bases (each HSP >=60 bp, >=80% id).
+    Uses `-c` for true base-level PAF match counts and merges non-overlapping query spans per
+    `(qname, target)` so circularly split viral hits combine across the origin; accepts candidates
+    with >=80 merged match bases (each HSP >=60 bp, >=78% id for HiFi / >=70% id for ONT).
     """
     from . import denovo
 
@@ -695,10 +696,11 @@ def _screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="ont", thre
     if mm2_bin is None:
         return set(), {}
     is_hifi = str(platform or "").strip().lower() == "hifi"
+    min_id = 0.78 if is_hifi else 0.70
     cmd = (
-        [mm2_bin, "-x", "map-hifi", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
+        [mm2_bin, "-x", "map-hifi", "-c", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
         if is_hifi
-        else [mm2_bin, "-x", "map-ont", "-k", "13", "-w", "5", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
+        else [mm2_bin, "-x", "map-ont", "-k", "13", "-w", "5", "-c", "--secondary=no", "-t", str(max(1, threads)), str(donor_p), str(cand_p)]
     )
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     grouped = defaultdict(list)
@@ -713,7 +715,7 @@ def _screen_lr_candidates_against_donors(cand_fa, donor_fa, platform="ont", thre
                 nmatch, alnlen = int(cols[9]), int(cols[10])
             except ValueError:
                 continue
-            if alnlen < 60 or (nmatch / alnlen) < 0.80:
+            if alnlen < 60 or (nmatch / alnlen) < min_id:
                 continue
             grouped[(qname, tname)].append((min(qstart, qend), max(qstart, qend), nmatch, alnlen))
         _, err = proc.communicate(timeout=1800)
@@ -907,7 +909,7 @@ def _mmseqs_split_mem(split_memory_limit=None):
     return "10G"
 
 
-def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None):
+def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None, platform=None):
     """Optional MMseqs2 easy-search classification of inserted long-read sequences against `wallaby_nt_v2`."""
     import tempfile
     from . import denovo
@@ -963,8 +965,9 @@ def _classify_lr_inserts(calls, mmseqs_db, threads=4, split_memory_limit=None):
             msg = f"mmseqs easy-search OS error on {db_p}: {exc}"
             print(f"wallaby.longread: {msg}", file=sys.stderr, flush=True)
             raise RuntimeError(msg) from exc
+        min_pident = 75.0 if str(platform or "").strip().lower() == "ont" else 85.0
         hits = denovo.parse_mmseqs_tsv(
-            tsv, min_pident=85.0, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0, min_qcov=0.50
+            tsv, min_pident=min_pident, min_alnlen=50, min_bits=75.0, max_evalue=1e-10, human_margin=25.0, min_qcov=0.50
         )
         h_te_som = g_mei = 0
         for i, c in enumerate(calls):
@@ -1410,7 +1413,7 @@ def call_insertions_from_bam(
         except Exception:
             pass
     mmseqs_active = bool(mmseqs_db and (Path(mmseqs_db).exists() or Path(f"{mmseqs_db}.dbtype").exists()))
-    cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+    cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads, platform=platform) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
     for idx, entry in enumerate(calls, 1):
         ins_seq = entry.pop("_ins_seq", "")
         left_tail = entry.pop("_left_tail", "")
