@@ -818,6 +818,14 @@ class Run:
         """Paths of the mates, downloading or unpacking them when needed. For an SRA file that is streamed through the scan: the file, as fetch.Streamed."""
         folder = self.reads_folder(sample, scratch)
         if sample.accession:
+            if (
+                folder.exists()
+                and not (folder / f"{sample.accession}.sra").exists()
+                and (any(folder.glob("*.fastq.gz")) or any(folder.glob("*.fastq.gz.aria2")))
+            ):
+                ena_files = self.files.get(sample.accession) or await fetch.file_report(sample.accession)
+                if ena_files:
+                    return await self._download_ena_fallback(sample, folder, ena_files, size)
             expected_b = (
                 self.sra.get(sample.accession)
                 or sum(sz for _, _, sz in (self.files.get(sample.accession) or ()))

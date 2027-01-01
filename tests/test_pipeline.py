@@ -533,6 +533,81 @@ def test_stage_preserves_since_within_stage(monkeypatch):
     assert run.status["S1"]["since"] == 210.0
 
 
+def test_reads_resumes_ena_fallback_when_fastq_partial_and_no_sra(tmp_path, monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from wallaby import fetch, pipeline
+
+    def _make_run(reads_root):
+        run = object.__new__(pipeline.Run)
+        run.settings = SimpleNamespace(reads=reads_root, threads=4)
+        run.dataset = SimpleNamespace(name="ds")
+        run.sra = {"ACC1": 1000}
+        run.files = {}
+        run.streaming = True
+        run.downloads = asyncio.Semaphore(1)
+        run.status = {}
+        run.begun = 0.0
+        run._set_job_pct = lambda *a, **kw: None
+        @asynccontextmanager
+        async def _noop(*a, **kw):
+            yield
+        run.budget = SimpleNamespace(track=_noop)
+        return run
+
+    ena_calls = []
+    sra_calls = []
+
+    async def fake_ena_fb(sample, folder, ena_files, size):
+        ena_calls.append((sample.accession, ena_files))
+        return ("ena_ok",)
+
+    async def fake_file_report(acc):
+        return [("https://ena/R1.fastq.gz", "", 100), ("https://ena/R2.fastq.gz", "", 100)]
+
+    async def fake_download_sra(acc, folder, validate=False):
+        sra_calls.append(acc)
+        return folder / f"{acc}.sra"
+
+    monkeypatch.setattr(fetch, "file_report", fake_file_report)
+    monkeypatch.setattr(fetch, "download_sra", fake_download_sra)
+
+    sample = SimpleNamespace(name="ACC1", accession="ACC1", fastq=(), bytes=1000)
+
+    # 1. Partial .fastq.gz.aria2 + NO .sra -> MUST resume ENA fallback (never redownload .sra)
+    r1 = tmp_path / "case1"
+    f1 = r1 / "ds" / "ACC1"
+    f1.mkdir(parents=True)
+    (f1 / "ACC1_1.fastq.gz").write_bytes(b"part")
+    (f1 / "ACC1_1.fastq.gz.aria2").write_bytes(b"ctrl")
+    run1 = _make_run(r1)
+    monkeypatch.setattr(run1, "_download_ena_fallback", fake_ena_fb)
+    out1 = asyncio.run(run1.reads(sample, tmp_path / "s1", 1.0))
+    assert out1 == ("ena_ok",) and len(ena_calls) == 1 and sra_calls == []
+
+    # 2. .sra present alongside .fastq.gz.aria2 -> MUST NOT trigger ENA fallback
+    ena_calls.clear()
+    r2 = tmp_path / "case2"
+    f2 = r2 / "ds" / "ACC1"
+    f2.mkdir(parents=True)
+    (f2 / "ACC1.sra").write_bytes(b"sra")
+    (f2 / "ACC1_1.fastq.gz.aria2").write_bytes(b"ctrl")
+    run2 = _make_run(r2)
+    monkeypatch.setattr(run2, "_download_ena_fallback", fake_ena_fb)
+    asyncio.run(run2.reads(sample, tmp_path / "s2", 1.0))
+    assert ena_calls == [] and sra_calls == ["ACC1"]
+
+    # 3. Empty folder -> MUST NOT trigger ENA fallback
+    sra_calls.clear()
+    r3 = tmp_path / "case3"
+    (r3 / "ds" / "ACC1").mkdir(parents=True)
+    run3 = _make_run(r3)
+    monkeypatch.setattr(run3, "_download_ena_fallback", fake_ena_fb)
+    asyncio.run(run3.reads(sample, tmp_path / "s3", 1.0))
+    assert ena_calls == [] and sra_calls == ["ACC1"]
+
+
 
 
 
