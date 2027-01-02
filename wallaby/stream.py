@@ -188,6 +188,9 @@ def drain(fifo, stop):
         os.close(descriptor)
 
 
+_FATAL_DECODE_CODES = frozenset((-11, -6, -7, -9, 134, 135, 137, 139))
+
+
 class Feed:
     """One SRA file on its way through two named pipes. Make it with `await Feed.open(sra, folder)`, give the pipes (`feed.mates`) to the reader,
     call `await feed.start(threads)`, and when the reader is done `await feed.finish()`, or `await feed.abort()` when anything went wrong."""
@@ -294,12 +297,12 @@ class Feed:
                     return
                 if not process.returncode:
                     break
-                if attempt + 1 < SLICE_RETRIES:
+                if attempt + 1 < SLICE_RETRIES and process.returncode not in _FATAL_DECODE_CODES:
                     await asyncio.sleep(SLICE_RETRY_BACKOFF[min(attempt, len(SLICE_RETRY_BACKOFF) - 1)])
                     continue
                 raw = (error or said).decode(errors="replace")
                 detail = raw if len(raw) <= 750 else f"{raw[:500]} ... {raw[-250:]}"
-                raise StageError(f"fastq-dump failed on spots {first:,} to {(last or self.spots):,} of {self.accession}:\n{detail}")
+                raise StageError(f"fastq-dump failed on spots {first:,} to {(last or self.spots):,} of {self.accession} (exit code {process.returncode}):\n{detail}")
             self.read += sum(int(each) for each in READ.findall(said + error))
             self.written += sum(int(each) for each in WRITTEN.findall(said + error))
             files = {1: None, 2: None}

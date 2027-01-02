@@ -199,7 +199,8 @@ async def run(command, folder):
                       file=sys.stderr, flush=True)
                 await asyncio.sleep(wait_s)
                 continue
-            raise RuntimeError(f"{command[0]} failed (exit {process.returncode}): {output.decode(errors='replace')[-600:]}")
+            exhausted = f" after {attempt + 1} attempts" if attempt else ""
+            raise RuntimeError(f"{command[0]} failed (exit {process.returncode}){exhausted}: {output.decode(errors='replace')[-600:]}")
         return
 
 

@@ -12,7 +12,7 @@ from pathlib import Path
 import math
 import re
 
-from .ageing import _ADDON_PREFIXES, CH_DRIVER_GENES, NUMT_GENE_RE, _lookup_contig as _ageing_lookup_contig, biological_donor_id, canonical_kind
+from .ageing import CH_DRIVER_GENES, NUMT_GENE_RE, _lookup_contig as _ageing_lookup_contig, biological_donor_id, canonical_kind, strip_donor_prefix
 from .clonality import binom_sf
 from .evidence import KINDS
 from .loci import UNIQUE, best_join, dedup_sample_counts, is_lr_single_junction, molecule_key, pool_breakpoints, read_part, read_row
@@ -979,10 +979,7 @@ def explain(transfer, total, donor, noise=None, labels=None, calling=None, check
         if key in named:
             return named[key]
         bare = key
-        for pfx in _ADDON_PREFIXES:
-            if bare.startswith(pfx):
-                bare = bare[len(pfx):]
-                break
+        bare = strip_donor_prefix(bare)
         if bare == key and bare.startswith("SENTINEL_") and "|" in bare:
             bare = bare.split("|", 1)[1]
         if bare in named:
@@ -1142,7 +1139,6 @@ def warn(transfer, members, calling=None, control=(), contig_kind="", both_flank
     return flags
 
 
-_ADDON_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
 _MASKED_N_RE = re.compile(r"(\d[\d,]*)\s+bases?\b.*\bmasked\s*\(N\)", re.IGNORECASE)
 _SHORT_N_CACHE = None
 

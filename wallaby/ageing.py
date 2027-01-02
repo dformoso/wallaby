@@ -101,7 +101,17 @@ _PD_DONOR_RE = re.compile(r"\bPD\s+donor\s*-?\s*(\d+)\b", re.IGNORECASE)
 _CTRL_DONOR_RE = re.compile(r"\b(CTRL-\d+)\b", re.IGNORECASE)
 
 
-_ADDON_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
+DONOR_PREFIXES = ("V5|", "VIRAL|", "DFAM_EUK|", "V3|", "V4ADDON|")
+_ADDON_PREFIXES = DONOR_PREFIXES
+
+
+def strip_donor_prefix(name):
+    """Strips a leading MMseqs2/add-on kingdom prefix (e.g. `V5|`, `VIRAL|`, `DFAM_EUK|`)."""
+    s = str(name or "")
+    for pfx in DONOR_PREFIXES:
+        if s.startswith(pfx):
+            return s[len(pfx):]
+    return s
 
 
 def _lookup_contig(by_contig, name):
@@ -111,11 +121,9 @@ def _lookup_contig(by_contig, name):
     hit = by_contig.get(name)
     raw = name
     if hit is None:
-        for pfx in _ADDON_PREFIXES:
-            if name.startswith(pfx):
-                raw = name[len(pfx):]
-                hit = by_contig.get(raw)
-                break
+        raw = strip_donor_prefix(name)
+        if raw != name:
+            hit = by_contig.get(raw)
     if hit is not None and (hit.get("kind") or (hit.get("info") or {}).get("sub_kind")):
         return hit
     fb_kind = ""

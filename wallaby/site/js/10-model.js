@@ -875,10 +875,10 @@ function buildContigs(doc) {
   if (listed.length !== 1) {
     const mk = (nm, lb, k, D, A, r) => ({ name: nm, label: lb, kind: k, length: r?.length ?? 0, circular: Boolean(r?.circular), info: { ...(r?.info ?? {}), Description: r?.info?.Description || D, ...(A ? { Accession: A } : {}) } });
     const synth = nm => {
-      if (nm === "assembled_unknown") return mk(nm, "Unclassified contig", "donor", "Ref-free assembled contig with no database hit");
-      if (nm.startsWith("V5|") || nm.startsWith("V3|")) { const id = nm.slice(3), r = lib.get(id) ?? scr.get(id); return mk(nm, r?.label ? `${r.label} (assembled)` : id, r?.kind ?? "donor", `Ref-free assembled contig (MMseqs2 screen_${nm[1] === "5" ? "v5" : "v3"})`, "", r); }
-      for (const [pf, k, d] of [["VIRAL|", "virus", "Ref-free assembled contig (MMseqs2 viral RefSeq)"], ["DFAM_EUK|", "foreign_euk_te", "Dfam 4.0 non-mammalian eukaryotic TE (MMseqs2)"], ["V4ADDON|", "donor", "Ref-free assembled contig (MMseqs2 add-on library)"]]) if (nm.startsWith(pf)) { const id = nm.slice(pf.length); return mk(nm, id, k, d, id); }
-      if (nm.startsWith("SENTINEL_")) { const br = nm.indexOf("|"), bk = br > 9 ? nm.slice(9, br) : "sentinel", ac = br >= 0 ? nm.slice(br + 1) : nm; return mk(nm, `${bk}: ${ac}`, /fungi|parasite|protozoa|diet|vector/.test(bk) ? "euk_microbe_diet" : "negative_control", `Ref-free assembled contig (MMseqs2 ${bk} sentinel)`, ac); }
+      if (nm === "assembled_unknown") return mk(nm, "Unclassified contig", "donor", "Unclassified sequence (no database hit)");
+      if (nm.startsWith("V5|") || nm.startsWith("V3|")) { const id = nm.slice(3), r = lib.get(id) ?? scr.get(id); return mk(nm, r?.label ? `${r.label} (assembled)` : id, r?.kind ?? "donor", `MMseqs2 match (screen_${nm[1] === "5" ? "v5" : "v3"})`, "", r); }
+      for (const [pf, k, d] of [["VIRAL|", "virus", "MMseqs2 match (viral RefSeq)"], ["DFAM_EUK|", "foreign_euk_te", "Dfam 4.0 non-mammalian eukaryotic TE (MMseqs2)"], ["V4ADDON|", "donor", "MMseqs2 match (add-on library)"]]) if (nm.startsWith(pf)) { const id = nm.slice(pf.length); return mk(nm, id, k, d, id); }
+      if (nm.startsWith("SENTINEL_")) { const br = nm.indexOf("|"), bk = br > 9 ? nm.slice(9, br) : "sentinel", ac = br >= 0 ? nm.slice(br + 1) : nm; return mk(nm, `${bk}: ${ac}`, /fungi|parasite|protozoa|diet|vector|enterobacterales|mucosal_gut|kitome/.test(bk) ? "euk_microbe_diet" : "negative_control", `MMseqs2 match (${bk} sentinel)`, ac); }
       return mk(nm, nm, "donor", "Add-on library donor sequence", nm);
     };
     for (const t of doc.transfers ?? []) {

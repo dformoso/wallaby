@@ -848,48 +848,97 @@ def test_l4_is_lr_sra_failure_predicate():
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3: Disk quota exceeded")) is False
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed on spots 1 to 10: fq: the reference sequences could not be fetched")) is False
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed to resolve column 'READ'")) is True
+    # Loop 7: errItem / killed / downstream SIGPIPE must not suppress real crash or corruption signatures
+    assert pipeline._is_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-11, 0, 0)): errItem")) is True
+    assert pipeline._is_sra_failure(RuntimeError("fastq-dump failed on spots 1 to 10: errItem: failed to resolve column 'READ'")) is True
+    assert pipeline._is_sra_failure(RuntimeError("fastq-dump failed on spots 1 to 10: errItem: SIGNAL - Segmentation fault")) is True
+    assert pipeline._is_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-11, 0, 0)): child was killed")) is True
+    assert pipeline._is_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (1, 141, 0)): corrupt archive")) is True
+    assert pipeline._is_sra_failure(RuntimeError("fastq-dump failed on spots 1 to 10 of SRR1 (exit code -11):\n")) is True
+    assert pipeline._is_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-9, 0)): Killed")) is False
+    # Loop 7: _is_transient_scan_error parses (rc1, rc2, rc3) and (rc2, rc3) OOM/SIGKILL codes
+    for oom_msg in (
+        "Long-read alignment pipeline failed (codes (-9, 0, 0)): fq: Killed",
+        "Long-read alignment pipeline failed (codes (0, -9, 0)): mm2: Killed",
+        "Long-read alignment pipeline failed (codes (0, 137, 0)): mm2: Killed",
+        "Long-read alignment pipeline failed (codes (0, 0, -9)): sort: Killed",
+        "Long-read alignment pipeline failed (codes (137, 0, 0))",
+        "Long-read alignment pipeline failed (codes (-9, 0)): Killed",
+    ):
+        assert pipeline._is_transient_scan_error(RuntimeError(oom_msg)) is True, oom_msg
+    # Loop 7: exhausted aria2c multi-attempt error must not amplify in outer _download_with_retry
+    assert pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 1) after 8 attempts: drop")) is False
+    assert pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 1): single")) is True
 
 
-def test_l6_2_process_longread_preserves_reads_on_exception(tmp_path, monkeypatch):
+def test_l7_process_longread_read_cleanup_and_disk_hold(tmp_path, monkeypatch):
     import asyncio
     from types import SimpleNamespace
     from wallaby import fetch, pipeline
     from wallaby.datasets import Dataset, Sample
     from wallaby.scheduler import Budget
 
-    sra_dir = tmp_path / "reads" / "S_LR"
-    sra_dir.mkdir(parents=True)
-    sra_file = sra_dir / "SRR123.sra"
-    sra_file.write_bytes(b"valid-100gb-sra")
+    def _run_case(err, *, disk_gb=150.0, size_b=120_000_000_000, keep=False):
+        case = tmp_path / f"case_{abs(hash((str(err), disk_gb, keep)))}"
+        sra_dir = case / "reads" / "test_l7" / "S_LR"
+        sra_dir.mkdir(parents=True)
+        sra_file = sra_dir / "SRR123.sra"
+        sra_file.write_bytes(b"valid-100gb-sra")
+        held = []
 
-    async def _no_bytes(_acc):
-        return len(b"valid-100gb-sra")
+        async def _no_bytes(_acc):
+            return size_b
 
-    async def _no_prefetch(*_a, **_kw):
-        return None
+        async def _no_prefetch(*_a, **_kw):
+            return None
 
-    monkeypatch.setattr(fetch, "sra_bytes", _no_bytes)
-    monkeypatch.setattr(fetch, "sra_complete", lambda *_a, **_kw: True)
-    monkeypatch.setattr("wallaby.longread.ensure_minimap2_index", lambda *_a, **_kw: None)
-    monkeypatch.setattr("wallaby.longread.align_long_reads", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("minimap2 failed (exit 1)")))
+        monkeypatch.setattr(fetch, "sra_bytes", _no_bytes)
+        monkeypatch.setattr(fetch, "sra_complete", lambda *_a, **_kw: True)
+        monkeypatch.setattr("wallaby.longread.ensure_minimap2_index", lambda *_a, **_kw: None)
+        monkeypatch.setattr("wallaby.longread.align_long_reads", lambda *_a, **_kw: (_ for _ in ()).throw(err))
+        monkeypatch.setattr(pipeline, "SCAN_RETRY_ATTEMPTS", 1)
 
-    donor = tmp_path / "donor.fa"
-    donor.write_text(">d\nACGT\n", encoding="utf-8")
-    recip_fa = tmp_path / "recip.fa"
-    recip_fa.write_text(">chr1\n" + "A" * 1000 + "\n", encoding="utf-8")
-    sample = Sample("S_LR", accession="SRR123", fastq=(), modality="ont", bytes=len(b"valid-100gb-sra"))
-    ds = Dataset("test_l6_2", donor, recip_fa, (sample,))
-    settings = pipeline.Settings(threads=4, memory_gb=8, work=tmp_path / "work", out=tmp_path / "out", reads=tmp_path / "reads", reuse=False)
-    run = pipeline.Run(ds, settings, Budget(4, 8))
-    monkeypatch.setattr(run, "_prefetch_csra_refs", _no_prefetch)
-    loop = asyncio.new_event_loop()
-    ready = loop.create_future()
-    ready.set_result(None)
-    loop.close()
-    recip = SimpleNamespace(folder=tmp_path / "rec", prefix=recip_fa, ready=ready)
-    with pytest.raises(RuntimeError, match="minimap2 failed"):
-        asyncio.run(run.process_longread(0, sample, recip, tmp_path / "work" / "S_LR"))
-    assert sra_file.exists(), "process_longread must preserve .sra on non-corruption alignment failure"
+        donor = case / "donor.fa"
+        donor.write_text(">d\nACGT\n", encoding="utf-8")
+        recip_fa = case / "recip.fa"
+        recip_fa.write_text(">chr1\n" + "A" * 1000 + "\n", encoding="utf-8")
+        sample = Sample("S_LR", accession="SRR123", fastq=(), modality="ont", bytes=size_b)
+        ds = Dataset("test_l7", donor, recip_fa, (sample,))
+        settings = pipeline.Settings(
+            threads=4, memory_gb=8, disk_gb=disk_gb, work=case / "work",
+            out=case / "out", reads=case / "reads", reuse=False, keep=keep,
+        )
+        run = pipeline.Run(ds, settings, Budget(4, 8))
+        orig_hold = run.space.hold
+
+        from contextlib import asynccontextmanager
+        @asynccontextmanager
+        async def _spy_hold(turn, gb):
+            held.append(gb)
+            async with orig_hold(turn, gb) as got:
+                yield got
+
+        monkeypatch.setattr(run.space, "hold", _spy_hold)
+        monkeypatch.setattr(run, "_prefetch_csra_refs", _no_prefetch)
+        loop = asyncio.new_event_loop()
+        ready = loop.create_future()
+        ready.set_result(None)
+        loop.close()
+        recip = SimpleNamespace(folder=case / "rec", prefix=recip_fa, ready=ready)
+        with pytest.raises(type(err)):
+            asyncio.run(run.process_longread(0, sample, recip, case / "work" / "S_LR"))
+        return sra_file.exists(), held
+
+    # Transient OOM preserves .sra AND reserves full raw_gb (no 0.6 * disk_gb pre-clamp)
+    exists_oom, held_oom = _run_case(RuntimeError("Long-read alignment pipeline failed (codes (0, -9, 0)): Killed"))
+    assert exists_oom is True
+    assert held_oom == [120.0]
+
+    # Permanent non-transient failure deletes .sra when keep=False, preserves when keep=True
+    exists_perm, _ = _run_case(RuntimeError("minimap2 failed (exit 1)"))
+    assert exists_perm is False
+    exists_keep, _ = _run_case(RuntimeError("minimap2 failed (exit 1)"), keep=True)
+    assert exists_keep is True
 
 
 def test_l5_prune_preserves_resumable_legacy_sra(tmp_path):

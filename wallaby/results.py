@@ -18,7 +18,7 @@ from .loci import Calling, best_join, best_lr_meth, dedup_sample_counts, merge_s
 import math
 from collections import Counter
 
-from .ageing import canonical_kind, compute_ageing
+from .ageing import canonical_kind, compute_ageing, strip_donor_prefix
 from .pack import pack
 from .rank import LABELS, TIER_SCHEMA, chromosome_order, clipped_counts, clipped_mol_counts, donor_junctions, gene_table, hotspots, legend, locus_max_dmatch, rank_transfers, resolved
 from .significance import chain_reach, log10_chains
@@ -749,9 +749,6 @@ def _filter_adapter_loci_and_transfers(document, adapter_names, calling):
     return dropped_transfers, len(dropped_locus_keys)
 
 
-_LR_TARGET_PREFIXES = ("V5|", "DFAM_EUK|", "V3|", "V4ADDON|", "VIRAL|")
-
-
 def _lr_entries(val):
     """Long-read sidecar value -> list of entries (merged sidecars store `{key: [entries]}`, older ones `{key: entry}`)."""
     if isinstance(val, dict):
@@ -763,11 +760,7 @@ def _lr_entries(val):
 
 def _lr_donor_name(name, aliases=None):
     raw = str(name or "")
-    stripped = raw
-    for pfx in _LR_TARGET_PREFIXES:
-        if stripped.startswith(pfx):
-            stripped = stripped[len(pfx):]
-            break
+    stripped = strip_donor_prefix(raw)
     if aliases:
         return aliases.get(raw) or aliases.get(stripped) or stripped
     return stripped
@@ -934,20 +927,15 @@ def _merge_donor_depth(depth, aliases):
     return {**depth, "contigs": [merged[k] for k in order]}
 
 
-_ALIAS_STRIP_PREFIXES = ("V5|", "VIRAL|", "DFAM_EUK|", "V3|", "V4ADDON|")
-
-
 def _alias_resolve(name, aliases, offsets=None):
     """Resolves `name` (or its kingdom-prefixed suffix) through `aliases`, returning `(canon, offset, matched)`."""
     if not name or not aliases:
         return name, 0, False
     if name in aliases:
         return aliases[name], (offsets or {}).get(name, 0), True
-    for pfx in _ALIAS_STRIP_PREFIXES:
-        if name.startswith(pfx):
-            raw = name[len(pfx):]
-            if raw in aliases:
-                return aliases[raw], (offsets or {}).get(raw, 0), True
+    raw = strip_donor_prefix(name)
+    if raw != name and raw in aliases:
+        return aliases[raw], (offsets or {}).get(raw, 0), True
     return name, 0, False
 
 
@@ -1373,10 +1361,11 @@ class _AliasesFoundProxy:
 
 
 class _SavedRepeats:
-    """Preserves existing `human_repeat` annotations on a document when `rerank()` is called without a RepeatMasker table."""
+    """Preserves existing `human_repeat` and `te_bed_only` annotations when `rerank()` runs without a RepeatMasker table."""
 
     def __init__(self, transfers):
         self.by_site = {}
+        self.te_bed_only = any(each.get("te_bed_only") for each in transfers)
         for each in transfers:
             hit = each.get("human_repeat")
             if not hit:

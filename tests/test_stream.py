@@ -92,6 +92,35 @@ def test_a_slice_that_fails_stops_the_stream_and_the_reader_is_told(tools):
     assert not feed.folder.exists() and not feed._processes  # nothing is left: no files, no decoders
 
 
+def test_fatal_slice_signal_fails_fast_with_exit_code(tools, monkeypatch):
+    sra = fake_sra.make_sra(tools / "reads", ACCESSION, spots=200)
+    real_exec = asyncio.create_subprocess_exec
+    calls = {"n": 0}
+
+    class _CrashProc:
+        returncode = -11
+
+        async def communicate(self):
+            return b"", b""
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    async def crash_exec(*cmd, **kwargs):
+        if cmd and cmd[0] == "fastq-dump":
+            calls["n"] += 1
+            return _CrashProc()
+        return await real_exec(*cmd, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", crash_exec)
+    feed, _texts, outcome = asyncio.run(stream_all(sra, tools, threads=1))
+    assert calls["n"] == 1
+    assert isinstance(outcome, StageError) and "exit code -11" in str(outcome)
+
+
 def test_transient_slice_failure_recovers_on_retry(tools, monkeypatch):
     sra = fake_sra.make_sra(tools / "reads", ACCESSION, spots=1000, singles=[7, 500, 501])
     real_exec = asyncio.create_subprocess_exec

@@ -108,3 +108,18 @@ def test_rank_demotes_shared_te_inside_human_repeat_and_keeps_outside():
     assert ctrl_call.get("is_control") is True
     assert any(f["code"] == "negative_control" for f in ctrl_call["flags"])
     assert ctrl_call["rank"] > bact_call["rank"] and ctrl_call["rank"] > out_call["rank"]
+
+
+def test_saved_repeats_preserves_te_bed_only():
+    from wallaby.results import _SavedRepeats
+
+    te_only = Repeats({"chr1": [(1000, 1500, "LINE/L1:L1HS")]})
+    contigs = [{"name": "is1_1", "label": "IS1", "kind": "bacterial_te", "length": 768}]
+    t1, l1 = _make_transfer(1, "is1_1", 15000)
+    first = rank_transfers([t1], [l1], Calling(), total=1, donor="panel", contigs=contigs, repeats=te_only)
+    assert first[0].get("outside_known_human_te") is True and first[0].get("te_bed_only") is True
+
+    saved = _SavedRepeats(first)
+    assert saved.te_bed_only is True
+    second = rank_transfers([t1], [l1], Calling(), total=1, donor="panel", contigs=contigs, repeats=saved)
+    assert second[0].get("outside_known_human_te") is True and second[0].get("te_bed_only") is True

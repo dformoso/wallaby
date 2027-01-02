@@ -1198,31 +1198,62 @@ def test_l3_find_sa_events_both_no_early_break_regression():
 
 
 def test_l6_link_paired_soft_clips_merges_hbv_split():
-    """L6-3: opposing R+L non-HUMAN_SELF| soft_clip calls sharing (read_name, chrom) within 25 kb merge onto the higher-bitscore donor."""
-    from wallaby import longread
+    """L6-3 / Loop 7: opposing R+L non-HUMAN_SELF| soft_clip calls merge without losing n_span, donor coords, or falsely flagging TSD."""
+    from wallaby import longread, loci
 
     c_r = {
         "chr": "chr5", "pos": 38040168, "ins_len": 1897, "mode": "soft_clip",
-        "meth": {"clip_side": "R", "n_span": 1},
-        "long_reads": [["SRR24181843.11602675/1", 4320]],
+        "meth": {"clip_side": "R", "n_span": 1, "min_flank": 700, "junction_type": "single_junction"},
+        "long_reads": [["SRR24181843.11602675/1", 4320, None, None, None, 0, ""]],
         "lr_read_ids": ["SRR24181843.11602675/1"],
-        "classification": {"target": "V5|NC_003977.2", "bits": 167.0},
+        "classification": {"target": "V5|NC_003977.2", "bits": 167.0, "tstart": 213, "tend": 1800, "qstart": 1, "qend": 1897},
     }
     c_l = {
         "chr": "chr5", "pos": 38041461, "ins_len": 1143, "mode": "soft_clip",
-        "meth": {"clip_side": "L", "n_span": 1},
-        "long_reads": [["SRR24181843.11602675/1", 4320]],
+        "meth": {"clip_side": "L", "n_span": 1, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [["SRR24181843.11602675/1", 4320, None, None, None, 0, ""]],
         "lr_read_ids": ["SRR24181843.11602675/1"],
-        "classification": {"target": "V5|NC_028129.1", "bits": 449.0},
+        "classification": {"target": "V5|NC_028129.1", "bits": 449.0, "tstart": 32, "tend": 589, "qstart": 1, "qend": 1143},
     }
     merged = longread._link_paired_soft_clips([c_r, c_l])
     assert len(merged) == 1
     assert merged[0]["classification"]["target"] == "V5|NC_028129.1"
-    assert merged[0]["_paired_sc"] == {"pos": 38040168, "side": "R", "ins_len": 1897}
+    assert merged[0]["_paired_sc"]["pos"] == 38040168
+    assert merged[0]["_paired_sc"]["side"] == "R"
+    assert merged[0]["_paired_sc"]["ins_len"] == 1897
+    assert merged[0]["_paired_sc"]["min_flank"] == 700
+    assert merged[0]["_paired_sc"]["classification"]["target"] == "V5|NC_003977.2"
     assert merged[0]["host_delta"] == 1293
+    assert merged[0]["observed_tsd_bp"] == 0
+    assert merged[0]["meth"]["junction_type"] == "paired_soft_clip"
+    assert loci.is_lr_single_junction(merged[0]["meth"]) is False
     # HUMAN_SELF| must never merge with a viral clip
     c_human = {**c_r, "classification": {"target": "HUMAN_SELF|AluY", "bits": 900.0}}
     assert len(longread._link_paired_soft_clips([c_human, c_l])) == 2
+    # A 1-read cluster with slightly higher bitscore must NOT delete a 10-read cluster
+    ids_10 = [f"r{k}" for k in range(1, 11)]
+    c_1 = {
+        "chr": "chr1", "pos": 1000, "ins_len": 500, "mode": "soft_clip",
+        "meth": {"clip_side": "R", "n_span": 1, "n_duplex": 0, "n_simplex_q20": 1, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [["r1", 2000, None, None, None, 1, ""]],
+        "lr_read_ids": ["r1"],
+        "classification": {"target": "V5|NC_003977.2", "bits": 400.0},
+    }
+    c_10 = {
+        "chr": "chr1", "pos": 15000, "ins_len": 500, "mode": "soft_clip",
+        "meth": {"clip_side": "L", "n_span": 10, "n_duplex": 0, "n_simplex_q20": 10, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [[rid, 2000, None, None, None, 0, ""] for rid in ids_10],
+        "lr_read_ids": ids_10,
+        "classification": {"target": "V5|NC_028129.1", "bits": 390.0},
+    }
+    m10 = longread._link_paired_soft_clips([c_1, c_10])
+    assert len(m10) == 1
+    assert m10[0]["pos"] == 15000
+    assert m10[0]["meth"]["n_span"] == 10
+    assert len(m10[0]["lr_read_ids"]) == 10
+    assert len(m10[0]["long_reads"]) == 10
+    assert m10[0]["observed_tsd_bp"] == 0
+    assert m10[0]["meth"]["junction_type"] == "paired_soft_clip"
 
 
 

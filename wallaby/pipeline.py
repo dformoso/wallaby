@@ -83,6 +83,8 @@ def _is_transient_download_error(error):
         return True
     if isinstance(error, RuntimeError):
         text = str(error)
+        if re.search(r"aria2c failed \(exit \d+\) after \d+ attempts:", text):
+            return False
         match = re.search(r"aria2c failed \(exit (\d+)\)", text)
         if match and int(match.group(1)) in fetch.ARIA_TRANSIENT_CODES:
             return True
@@ -91,19 +93,38 @@ def _is_transient_download_error(error):
     return False
 
 
+_LR_CODES_RE = re.compile(r"Long-read alignment pipeline failed \(codes \(?(-?\d+),\s*(-?\d+)(?:,\s*(-?\d+))?\)?\)")
+_BROKEN_PIPE_CODES = (-13, 141)
+
+
+def _parse_lr_pipeline_codes(text):
+    """Extracts the `(rc1, rc2, rc3)` or `(rc2, rc3)` exit-code tuple from a long-read pipeline error message."""
+    m = _LR_CODES_RE.search(text or "")
+    if not m:
+        return None
+    return tuple(int(g) for g in m.groups() if g is not None)
+
+
 def _is_transient_scan_error(error):
     """Whether a scan error looks like a transient OOM / SIGKILL / pipe-death that may succeed on retry."""
     if isinstance(error, MemoryError):
         return True
     text = failure_text(error)
+    codes = _parse_lr_pipeline_codes(text)
+    if codes and any(rc in (-9, 137) for rc in codes):
+        return True
     return any(marker in text for marker in ("exit code -9", "exit code 137", "reader of the pipes stopped", "Cannot allocate memory"))
 
 
 _SRA_CRASH_CODES = (-11, 139, -6, 134, -7, 135)
-_NON_SRA_FAILURE_RE = re.compile(
-    r"\b(?:no space left on device|disk quota exceeded|enospc|cannot allocate memory|killed|terminated"
+_HARD_NON_SRA_RE = re.compile(
+    r"\b(?:no space left on device|disk quota exceeded|enospc|cannot allocate memory"
     r"|reference sequences could not be fetched|connection reset|timed out|timeout|permission denied"
-    r"|failed to call external services|erritem|could not resolve host|network is unreachable)\b",
+    r"|failed to call external services|could not resolve host|network is unreachable)\b",
+    re.I,
+)
+_NON_SRA_FAILURE_RE = re.compile(
+    r"(?:" + _HARD_NON_SRA_RE.pattern + r"|\b(?:killed|terminated)\b)",
     re.I,
 )
 _SRA_CORRUPTION_RE = re.compile(
@@ -129,15 +150,25 @@ def _is_sra_failure(error):
     if isinstance(error, (InterruptedError, MemoryError)):
         return False
     text = failure_text(error)
-    if _is_non_sra_failure(text):
+    if _HARD_NON_SRA_RE.search(text):
         return False
-    m = re.search(r"Long-read alignment pipeline failed \(codes \(?(-?\d+),\s*(-?\d+),\s*(-?\d+)\)?\)", text)
-    if m:
-        rc1, rc2, rc3 = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    codes = _parse_lr_pipeline_codes(text)
+    if codes is not None:
+        if len(codes) == 2:
+            return False
+        rc1, rc2, rc3 = codes
         if rc1 in _SRA_CRASH_CODES:
             return True
-        if rc1 in (0, -9, 137, -13, 141, -15, 143) or rc2 != 0 or rc3 != 0:
+        if rc1 in (0, -9, 137, -13, 141, -15, 143):
             return False
+        if rc2 not in (0, *_BROKEN_PIPE_CODES) or rc3 not in (0, *_BROKEN_PIPE_CODES):
+            return False
+    else:
+        mc = re.search(r"\bexit code (-?\d+)\b", text)
+        if mc and int(mc.group(1)) in _SRA_CRASH_CODES:
+            return True
+    if _is_non_sra_failure(text):
+        return False
     return bool(_SRA_CORRUPTION_RE.search(text))
 
 
@@ -1220,7 +1251,7 @@ class Run:
         if not base_bytes and sample.fastq:
             base_bytes = sum(Path(p).stat().st_size for p in sample.fastq if Path(p).exists())
         raw_gb = (base_bytes / 1e9) if base_bytes else float(UNKNOWN_GB)
-        size = min(max(20.0, float(settings.disk_gb) * 0.6), raw_gb)
+        size = raw_gb
         self.stage(name, "waiting", note="waiting for disk")
         tmp_dir = scratch / "longread"
         folder = self.reads_folder(sample, scratch)
@@ -1382,11 +1413,20 @@ class Run:
                         self.stage(name, "waiting", note=f"retrying long-read ({lr_attempt + 1}/{SCAN_RETRY_ATTEMPTS})")
                         await asyncio.sleep(retry_wait)
                 elapsed = round(time.monotonic() - t0, 2)
-        except Exception:
+        except Exception as error:
             if not worker_active.is_set():
                 shutil.rmtree(tmp_dir, ignore_errors=True)
-            # Preserve downloaded 100+ GB raw reads on failure for safe retry/resume;
-            # reads are deleted only upon normal completion (or explicit .sra corruption fallback).
+            # Keep raw reads on transient/resumable failures; delete on permanent non-transient errors
+            # so failing 100+ GB long-read samples do not leak disk across retry rounds.
+            err_text = failure_text(error)
+            resumable = (
+                isinstance(error, InterruptedError)
+                or _is_transient_download_error(error)
+                or _is_transient_scan_error(error)
+                or bool(re.search(r"reference sequences could not be fetched|connection reset|timed out|timeout", err_text, re.I))
+            )
+            if not resumable:
+                self.delete_reads(sample, scratch)
             raise
         except BaseException:
             # A run that is stopped/cancelled keeps its downloaded reads to resume from later.
