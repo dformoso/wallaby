@@ -291,15 +291,86 @@ def _terminate_procs(procs):
                 pass
 
 
-def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads=8, sort_mem="256M", on_progress=None, cancelled=None):
-    """Aligns HiFi or ONT reads to `recipient_ref` while preserving `MM`/`ML`/`dx`, coordinate-sorted & indexed."""
+def _stage_fastq_for_parabricks(input_path, stage_path, platform="ont", threads=8, cancelled=None):
+    """Converts `.sra` or BAM/CRAM inputs to a bgzipped FASTQ file under `/work` for Parabricks.
+
+    Returns `(staged_path, created_bool, copy_comment_bool)`. Existing `.fq`/`.fastq`/`.gz` files
+    are passed through directly without copying.
+    """
+    inp = str(input_path)
+    low = inp.lower()
+    is_bam = low.endswith((".bam", ".ubam", ".cram", ".sam"))
+    is_sra = low.endswith(".sra")
+    if not is_bam and not is_sra:
+        return Path(input_path), False, False
+    stage_p = Path(stage_path)
+    stage_p.parent.mkdir(parents=True, exist_ok=True)
+    stage_p.unlink(missing_ok=True)
+    tags = "MM,ML,Mm,Ml,dx" if platform == "ont" else "MM,ML,Mm,Ml"
+    if is_bam:
+        fq_cmd = ["samtools", "fastq", "-@", str(max(1, min(8, int(threads)))), "-T", tags, inp]
+        copy_comment = True
+    else:
+        fq_cmd = ["fastq-dump", "--stdout", "--skip-technical", "--defline-seq", "@$ac.$si/$ri", "--defline-qual", "+", inp]
+        copy_comment = False
+    zip_cmd = ["bgzip", "-@", str(max(1, min(8, int(threads)))), "-l", "1", "-c"]
+    sess = {"start_new_session": True} if os.name != "nt" else {}
+    with open(stage_p, "wb") as out_fh:
+        p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sess)
+        p2 = subprocess.Popen(zip_cmd, stdin=p1.stdout, stdout=out_fh, stderr=subprocess.PIPE, **sess)
+        p1.stdout.close()
+        try:
+            while p1.poll() is None or p2.poll() is None:
+                if cancelled is not None and cancelled.is_set():
+                    _terminate_procs([p1, p2])
+                    stage_p.unlink(missing_ok=True)
+                    raise InterruptedError("Parabricks FASTQ staging cancelled")
+                time.sleep(0.2)
+            rc1 = p1.wait()
+            rc2 = p2.wait()
+            if rc1 or rc2:
+                err1 = (p1.stderr.read() if p1.stderr else b"").decode("utf-8", errors="replace")[-300:]
+                err2 = (p2.stderr.read() if p2.stderr else b"").decode("utf-8", errors="replace")[-300:]
+                stage_p.unlink(missing_ok=True)
+                raise RuntimeError(f"FASTQ staging failed (codes {rc1}, {rc2}): {err1} {err2}".strip())
+        except BaseException:
+            _terminate_procs([p1, p2])
+            raise
+        finally:
+            for st in (p1.stderr, p2.stderr):
+                if st is not None:
+                    st.close()
+    if not stage_p.exists() or stage_p.stat().st_size <= 0:
+        raise RuntimeError(f"FASTQ staging produced empty file: {stage_p}")
+    return stage_p, True, copy_comment
+
+
+def align_long_reads(
+    input_path,
+    recipient_ref,
+    out_bam,
+    platform="ont",
+    threads=8,
+    sort_mem="256M",
+    on_progress=None,
+    cancelled=None,
+    *,
+    sample=None,
+    raw_bytes=0,
+    work_dir=None,
+):
+    """Aligns HiFi or ONT reads to `recipient_ref` while preserving `MM`/`ML`/`dx`, coordinate-sorted & indexed.
+
+    For large ONT runs (and HiFi only when overflow is explicitly enabled), tries an exclusive
+    GPU Parabricks `minimap2` sibling container first and falls back cleanly to CPU `minimap2`.
+    """
     if cancelled is not None and cancelled.is_set():
         raise InterruptedError("Long-read alignment cancelled")
-    target_ref = ensure_minimap2_index(recipient_ref, platform=platform, threads=threads)
-    fq_cmd, mm_cmd = build_align_cmd(input_path, target_ref, platform=platform, threads=threads)
     out_bam = str(out_bam)
     out_p = Path(out_bam)
-    sort_cmd = ["samtools", "sort", "-@", str(max(1, min(4, threads))), "-m", str(sort_mem), "-T", f"{out_bam}.tmp", "-o", out_bam, "-"]
+    inp_p = Path(input_path)
+    is_sra = str(input_path).lower().endswith(".sra")
+    total_spots = _sra_spot_count(inp_p) if (is_sra and on_progress is not None) else 0
     best_pct = 0.0
 
     def emit(pct, note):
@@ -311,12 +382,78 @@ def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads
             except Exception:
                 pass
 
+    plat = str(platform or "").strip().lower()
+    if plat in ("ont", "hifi"):
+        from . import parabricks
+
+        task = "minimap2-ont" if plat == "ont" else "minimap2-hifi"
+        eff_work = Path(work_dir) if work_dir else out_p.resolve().parent
+        eff_bytes = int(raw_bytes or 0) or (inp_p.stat().st_size if inp_p.exists() else 0)
+        eff_sample = sample or out_p.parent.name or "sample"
+        gpu_lease = parabricks.try_acquire_gpu(
+            task, sample=eff_sample, work_dir=eff_work, raw_bytes=eff_bytes, ref_fa=recipient_ref,
+        )
+        if gpu_lease is not None:
+            pb_stage = out_p.parent / "pb_in.fq.gz"
+            pb_tmp = out_p.parent / "pb_tmp"
+            created_stage = False
+            try:
+                target_ref = ensure_minimap2_index(recipient_ref, platform=plat, threads=threads)
+                emit(0.0, f"staging FASTQ for GPU ({plat})")
+                staged_fq, created_stage, copy_comment = _stage_fastq_for_parabricks(
+                    input_path, pb_stage, platform=plat, threads=min(8, threads), cancelled=cancelled,
+                )
+
+                def _pb_prog(pct, note):
+                    if pct is not None:
+                        emit(10.0 + 0.85 * pct, note)
+                    else:
+                        emit(best_pct, note)
+
+                emit(10.0, f"GPU minimap2 ({plat})")
+                parabricks.run_minimap2(
+                    gpu_lease,
+                    ref_fa=recipient_ref,
+                    index_path=target_ref,
+                    in_fq=staged_fq,
+                    out_bam=out_p,
+                    tmp_dir=pb_tmp,
+                    platform=plat,
+                    sample=eff_sample,
+                    copy_comment=copy_comment,
+                    threads=min(16, max(4, int(threads))),
+                    mem_gb=24.0,
+                    total_reads=total_spots,
+                    on_progress=_pb_prog,
+                    cancelled=cancelled,
+                )
+                emit(97.0, "indexing BAM")
+                if not Path(f"{out_bam}.bai").exists():
+                    subprocess.run(["samtools", "index", "-@", str(max(1, min(4, int(threads)))), out_bam], check=True)
+                emit(100.0, "alignment complete (GPU)")
+                return out_p
+            except InterruptedError:
+                raise
+            except Exception as err:
+                print(
+                    f"  {eff_sample}: GPU Parabricks minimap2 ({plat}) failed ({err}); falling back to CPU minimap2",
+                    file=sys.stderr, flush=True,
+                )
+                out_p.unlink(missing_ok=True)
+                Path(f"{out_bam}.bai").unlink(missing_ok=True)
+            finally:
+                gpu_lease.release()
+                if created_stage:
+                    pb_stage.unlink(missing_ok=True)
+                shutil.rmtree(pb_tmp, ignore_errors=True)
+
+    target_ref = ensure_minimap2_index(recipient_ref, platform=platform, threads=threads)
+    fq_cmd, mm_cmd = build_align_cmd(input_path, target_ref, platform=platform, threads=threads)
+    sort_cmd = ["samtools", "sort", "-@", str(max(1, min(4, threads))), "-m", str(sort_mem), "-T", f"{out_bam}.tmp", "-o", out_bam, "-"]
+
     emit(0.0, f"minimap2 ({platform})")
-    inp_p = Path(input_path)
     inp_size = inp_p.stat().st_size if (on_progress is not None and inp_p.exists()) else 0
     inp_real = os.path.realpath(inp_p) if on_progress is not None else ""
-    is_sra = str(input_path).lower().endswith(".sra")
-    total_spots = _sra_spot_count(inp_p) if (is_sra and on_progress is not None) else 0
 
     sess = {"start_new_session": True} if os.name != "nt" else {}
     p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", **sess) if fq_cmd is not None else None

@@ -1227,6 +1227,40 @@ def build_archive_commands(
     return base, True
 
 
+def _build_collate_filter_commands(
+    in_bam, stats_path, q_mode, tmp_depth, sam_t, sort_mem, sort_prefix, recipient_prefix, tmp_cram, tmp_crai,
+    *, collate_prefix, fused=None,
+):
+    """Builds the queryname-collate -> WRA filter -> sorted CRAM 3.1 + index chain for a pre-aligned BAM."""
+    if fused is None:
+        fused = samtools_supports_fused_cram_index()
+    base = [
+        ["samtools", "collate", "-@", max(2, sam_t), "-u", "-O", in_bam, collate_prefix],
+        ["samtools", "view", "-@", 2, "-h", "-"],
+        [sys.executable, "-m", "wallaby.archive", "_filter", "--stats", stats_path, "--q-mode", q_mode, "--depth-out", tmp_depth],
+    ]
+    if fused:
+        base.append([
+            "samtools", "sort", "-@", sam_t, "-m", sort_mem, "-T", sort_prefix,
+            "-O", f"cram,version={CRAM_VERSION},level={CRAM_LEVEL}",
+            "--reference", recipient_prefix,
+            "--write-index",
+            "-o", f"{tmp_cram}##idx##{tmp_crai}",
+            "-",
+        ])
+        return base, False
+    base.extend([
+        ["samtools", "sort", "-@", sam_t, "-m", sort_mem, "-T", sort_prefix, "-u", "-"],
+        [
+            "samtools", "view", "-@", sam_t, "-C", "-T", recipient_prefix,
+            "--output-fmt-option", f"version={CRAM_VERSION}",
+            "--output-fmt-option", f"level={CRAM_LEVEL}",
+            "-o", tmp_cram, "-",
+        ],
+    ])
+    return base, True
+
+
 async def archive_sample(
     name,
     raw_source,
@@ -1251,7 +1285,7 @@ async def archive_sample(
 ):
     """Stream raw reads through fastp -> minimap2 -> WRA filter -> sorted CRAM 3.1 + index."""
     from contextlib import nullcontext
-    from . import fetch, stream
+    from . import fetch, parabricks, stream
     from .pipeline import FIRST, NO_TRIM, TRIM, read_quality, told
 
     archive_dir = Path(archive_dir)
@@ -1311,157 +1345,309 @@ async def archive_sample(
             else max(arch_least, settings.threads - 4 if settings.threads >= 12 else settings.threads)
         )
         arch_mem = budget.memory_gb if budget.memory_gb <= 20 else min(16, budget.memory_gb)
-        async with budget.reserve(
-            "human-align", name, least=arch_least, most=arch_most, memory_gb=arch_mem
-        ) as granted:
-            fastp_t = 3 if granted >= 12 else 2
-            sam_t = 4 if granted >= 16 else 2
-            mm2_t = min(14, max(4, granted - 4)) if very_low_mem else max(4, granted - fastp_t - sam_t)
-            mm2_k = "150M" if compact_mem else "250M"
-            sort_mem = "256M"
+        aligner_used = "minimap2-sr"
+        chain_stages = []
+        need_index = False
+        gpu_done = False
+
+        # Compute raw source byte size for the load-aware GPU switcher
+        est_bytes = int(source_bytes or 0)
+        if not est_bytes:
             if isinstance(raw_source, fetch.Streamed):
-                emit(0.0, "reading SRA index", stage="human_align")
-                feed_dir = (tmp / "feed") if compact_mem else stream.slices_folder(work_dir)
-                feed_dir.mkdir(parents=True, exist_ok=True)
-                archive_feed = await stream.Feed.open(raw_source.sra, feed_dir)
-            feed_finished = False
-            arch_ticker = None
+                try:
+                    est_bytes = raw_source.sra.stat().st_size
+                except OSError:
+                    est_bytes = 0
+            else:
+                est_bytes = sum(Path(p).stat().st_size for p in raw_source if Path(p).is_file())
+
+        gpu_lease = parabricks.try_acquire_gpu(
+            "fq2bam", sample=name, work_dir=work_dir, raw_bytes=est_bytes, ref_fa=recipient_prefix,
+        )
+        if gpu_lease is not None:
+            pb_r1 = tmp / "pb_r1.fq.gz"
+            pb_r2 = tmp / "pb_r2.fq.gz"
+            pb_bam = tmp / "pb_out.bam"
+            pb_tmp = tmp / "pb_tmp"
+            gpu_feed = None
+            gpu_feed_finished = False
             try:
-                if archive_feed is not None:
-                    emit(0.5, f"decoding first of {len(archive_feed.ranges)} slices", stage="human_align")
-                    max_dec = 4 if granted <= 16 else 6
-                    first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
-                    if trim:
-                        if auto_trim is not None:
-                            resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
-                        else:
-                            emit(1.0, "probing 5' clip")
-                            resolved_trim = await detect_clip_async(
-                                first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
+                pb_least = min(4, settings.threads)
+                pb_most = max(pb_least, min(8, settings.threads))
+                async with budget.reserve("human-align", name, least=pb_least, most=pb_most, memory_gb=min(18, budget.memory_gb)) as granted:
+                    sam_t = 4 if granted >= 6 else 2
+                    fastp_t = max(2, min(6, granted))
+                    if isinstance(raw_source, fetch.Streamed):
+                        emit(0.0, "reading SRA index (GPU)", stage="human_align")
+                        feed_dir = (tmp / "feed") if compact_mem else stream.slices_folder(work_dir)
+                        feed_dir.mkdir(parents=True, exist_ok=True)
+                        gpu_feed = await stream.Feed.open(raw_source.sra, feed_dir)
+                        emit(0.5, f"decoding first of {len(gpu_feed.ranges)} slices (GPU)", stage="human_align")
+                        first_files = await gpu_feed.start(max(2, min(6, granted)))
+                        if trim:
+                            if auto_trim is not None:
+                                resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                            else:
+                                emit(1.0, "probing 5' clip (GPU)")
+                                resolved_trim = await detect_clip_async(first_files[0], first_files[1], mm2_index, threads=min(4, granted))
+                        trim_front_args = trim_front_flags(resolved_trim)
+                        first_report = scan_dir / "fastp.json"
+                        if trim and not first_report.exists():
+                            first_report = tmp / "first_fastp.json"
+                            await run_chain(
+                                [[
+                                    "fastp", "-i", first_files[0], "-I", first_files[1],
+                                    "--reads_to_process", FIRST, "--thread", 2,
+                                    "--json", first_report, "--html", "/dev/null", *TRIM,
+                                ]],
+                                tmp / "first.log",
+                                f"archive first look at {name}",
                             )
-                    trim_front_args = trim_front_flags(resolved_trim)
-                    first_report = scan_dir / "fastp.json"
-                    if trim and not first_report.exists():
-                        first_report = tmp / "first_fastp.json"
-                        await run_chain(
-                            [[
-                                "fastp", "-i", first_files[0], "-I", first_files[1],
-                                "--reads_to_process", FIRST, "--thread", 2,
-                                "--json", first_report, "--html", "/dev/null", *TRIM,
-                            ]],
-                            tmp / "first.log",
-                            f"archive first look at {name}",
-                        )
-                    extra = told(first_report, first_files[0]) if trim and first_report.exists() else []
-                    kept_trim = [each for each in slim if each != "--detect_adapter_for_pe"]
-                    fastp_cmd = [
-                        "fastp", "-i", archive_feed.mates[0], "-I", archive_feed.mates[1],
-                        "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
-                        "--json", "/dev/null", "--html", "/dev/null", *extra, *trim_front_args, *kept_trim,
-                    ]
-                else:
-                    emit(0.0, "starting alignment", stage="human_align")
-                    r1, r2 = raw_source
-                    if trim:
-                        if auto_trim is not None:
-                            resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
-                        else:
-                            emit(5.0, "probing 5' clip", stage="human_align")
-                            resolved_trim = await detect_clip_async(
-                                r1, r2, mm2_index, threads=min(4, mm2_t)
-                            )
-                    trim_front_args = trim_front_flags(resolved_trim)
-                    fastp_cmd = [
-                        "fastp", "-i", r1, "-I", r2,
-                        "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
-                        "--json", "/dev/null", "--html", "/dev/null", *trim_front_args, *slim,
-                    ]
-                    emit(15.0, "aligning & filtering")
+                        extra = told(first_report, first_files[0]) if trim and first_report.exists() else []
+                        kept_trim = [each for each in slim if each != "--detect_adapter_for_pe"]
+                        stage_fastp = [
+                            "fastp", "-i", gpu_feed.mates[0], "-I", gpu_feed.mates[1],
+                            "-o", pb_r1, "-O", pb_r2, "-z", "1",
+                            "--thread", fastp_t, "--dont_eval_duplication",
+                            "--json", "/dev/null", "--html", "/dev/null", *extra, *trim_front_args, *kept_trim,
+                        ]
+                    else:
+                        r1, r2 = raw_source
+                        if trim:
+                            if auto_trim is not None:
+                                resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                            else:
+                                emit(2.0, "probing 5' clip (GPU)", stage="human_align")
+                                resolved_trim = await detect_clip_async(r1, r2, mm2_index, threads=min(4, granted))
+                        trim_front_args = trim_front_flags(resolved_trim)
+                        stage_fastp = [
+                            "fastp", "-i", r1, "-I", r2,
+                            "-o", pb_r1, "-O", pb_r2, "-z", "1",
+                            "--thread", fastp_t, "--dont_eval_duplication",
+                            "--json", "/dev/null", "--html", "/dev/null", *trim_front_args, *slim,
+                        ]
+                    emit(5.0, "staging trimmed reads for GPU", stage="human_align")
+                    stage_res = await run_chain([stage_fastp], tmp / "pb_stage.log", f"GPU stage fastp of {name}") or []
+                    chain_stages.extend(stage_res)
+                    if gpu_feed is not None:
+                        await gpu_feed.finish()
+                        gpu_feed_finished = True
 
-                commands, need_index = build_archive_commands(
-                    fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth,
-                    sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
-                    mm2_k=mm2_k, sort_mem=sort_mem,
+                    loop = asyncio.get_running_loop()
+
+                    def _pb_prog(pct, note):
+                        def _upd():
+                            if pct is not None:
+                                emit(20.0 + 0.52 * pct, note, stage="human_align")
+                            else:
+                                emit(max(best_pct, 22.0), note, stage="human_align")
+                        loop.call_soon_threadsafe(_upd)
+
+                    emit(20.0, "GPU fq2bam (BWA-MEM)", stage="human_align")
+                    await asyncio.to_thread(
+                        parabricks.run_fq2bam,
+                        gpu_lease,
+                        ref_fa=recipient_prefix,
+                        r1_fq=pb_r1,
+                        r2_fq=pb_r2,
+                        out_bam=pb_bam,
+                        tmp_dir=pb_tmp,
+                        sample=name,
+                        threads=min(16, max(4, settings.threads)),
+                        mem_gb=22.0,
+                        on_progress=_pb_prog,
+                    )
+                    # Free staging files and GPU lock immediately before CPU collate/CRAM compress
+                    pb_r1.unlink(missing_ok=True)
+                    pb_r2.unlink(missing_ok=True)
+                    shutil.rmtree(pb_tmp, ignore_errors=True)
+                    gpu_lease.release()
+
+                    emit(75.0, "filtering & compressing CRAM", stage="human_align")
+                    col_cmds, need_index = _build_collate_filter_commands(
+                        pb_bam, stats_path, q_mode, tmp_depth,
+                        sam_t, "256M", tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
+                        collate_prefix=tmp / "collate",
+                    )
+                    col_res = await run_chain(col_cmds, log_path, f"human-align filter of {name}") or []
+                    chain_stages.extend(col_res)
+                    pb_bam.unlink(missing_ok=True)
+                    aligner_used = "parabricks-fq2bam"
+                    gpu_done = True
+            except BaseException as exc:
+                if gpu_feed is not None and not gpu_feed_finished:
+                    with __import__("contextlib").suppress(Exception):
+                        await gpu_feed.abort()
+                    gpu_feed_finished = True
+                if not isinstance(exc, Exception):
+                    raise
+                print(
+                    f"  {name}: GPU fq2bam failed ({exc}); falling back to CPU minimap2",
+                    file=sys.stderr, flush=True,
                 )
-                if on_progress is not None or on_stage is not None:
-                    r1_real = r2_real = ""
-                    in_bytes = 0
-                    if archive_feed is None:
-                        r1_p, r2_p = Path(raw_source[0]), Path(raw_source[1])
-                        r1_real, r2_real = os.path.realpath(r1_p), os.path.realpath(r2_p)
-                        in_bytes = sum(p.stat().st_size for p in (r1_p, r2_p) if p.is_file())
-
-                    def _fq_pos():
-                        best = 0
-                        try:
-                            for ent in Path("/proc").iterdir():
-                                if not ent.name.isdigit():
-                                    continue
-                                try:
-                                    if b"fastp" not in (ent / "cmdline").read_bytes():
-                                        continue
-                                    cur = 0
-                                    for fd in (ent / "fd").iterdir():
-                                        try:
-                                            tgt = os.path.realpath(os.readlink(fd))
-                                            if tgt == r1_real or tgt == r2_real:
-                                                for ln in (ent / "fdinfo" / fd.name).read_text(encoding="utf-8", errors="ignore").splitlines():
-                                                    if ln.startswith("pos:"):
-                                                        cur += int(ln.split()[1])
-                                                        break
-                                        except (OSError, ValueError, IndexError):
-                                            pass
-                                    if cur > best:
-                                        best = cur
-                                except OSError:
-                                    pass
-                        except OSError:
-                            pass
-                        return best
-
-                    async def _arch_tick():
-                        while True:
-                            if stats_path.exists():
-                                if archive_feed is not None:
-                                    emit(best_pct, "sorting & compressing CRAM", stage="human_align")
-                                else:
-                                    cram_gb = (tmp_cram.stat().st_size / 1e9) if tmp_cram.exists() else 0.0
-                                    note = f"sorting & compressing CRAM ({cram_gb:.1f} GB)" if cram_gb >= 0.1 else "sorting & compressing CRAM"
-                                    emit(88.0, note, stage="human_align")
-                            elif archive_feed is not None:
-                                consumed, decoded, raw_total = archive_feed.counts()
-                                total = max(1, raw_total)
-                                p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
-                                note = (
-                                    f"{consumed} of {total} slices aligned to hg38"
-                                    if consumed > 0
-                                    else f"0 of {total} slices ({decoded} decoded)"
-                                )
-                                emit(p, note, stage="human_align")
-                            elif in_bytes > 0:
-                                pos = _fq_pos()
-                                if pos > 0:
-                                    frac = min(1.0, pos / in_bytes)
-                                    emit(15.0 + 70.0 * frac, f"{pos / 1e9:.1f}/{in_bytes / 1e9:.1f} GB aligned to hg38", stage="human_align")
-                            await asyncio.sleep(5)
-
-                    arch_ticker = asyncio.create_task(_arch_tick())
-                chain_stages = await run_chain(commands, log_path, f"human-align of {name}") or []
-                if archive_feed is not None:
-                    await archive_feed.finish()
-                    feed_finished = True
-            except BaseException:
-                if archive_feed is not None and not feed_finished:
-                    await archive_feed.abort()
-                    feed_finished = True
-                raise
+                for p in (pb_r1, pb_r2, pb_bam, stats_path, tmp_cram, tmp_crai, tmp_depth):
+                    p.unlink(missing_ok=True)
+                shutil.rmtree(pb_tmp, ignore_errors=True)
+                chain_stages = []
+                cur_stage = "human_align"
+                best_pct = 0.0
             finally:
-                if arch_ticker is not None:
-                    arch_ticker.cancel()
-                    try:
-                        await arch_ticker
-                    except asyncio.CancelledError:
-                        pass
+                gpu_lease.release()
+                if gpu_feed is not None:
+                    gpu_feed.close()
+
+        if not gpu_done:
+            async with budget.reserve(
+                "human-align", name, least=arch_least, most=arch_most, memory_gb=arch_mem
+            ) as granted:
+                fastp_t = 3 if granted >= 12 else 2
+                sam_t = 4 if granted >= 16 else 2
+                mm2_t = min(14, max(4, granted - 4)) if very_low_mem else max(4, granted - fastp_t - sam_t)
+                mm2_k = "150M" if compact_mem else "250M"
+                sort_mem = "256M"
+                if isinstance(raw_source, fetch.Streamed):
+                    emit(0.0, "reading SRA index", stage="human_align")
+                    feed_dir = (tmp / "feed") if compact_mem else stream.slices_folder(work_dir)
+                    feed_dir.mkdir(parents=True, exist_ok=True)
+                    archive_feed = await stream.Feed.open(raw_source.sra, feed_dir)
+                feed_finished = False
+                arch_ticker = None
+                try:
+                    if archive_feed is not None:
+                        emit(0.5, f"decoding first of {len(archive_feed.ranges)} slices", stage="human_align")
+                        max_dec = 4 if granted <= 16 else 6
+                        first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
+                        if trim:
+                            if auto_trim is not None:
+                                resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                            else:
+                                emit(1.0, "probing 5' clip")
+                                resolved_trim = await detect_clip_async(
+                                    first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
+                                )
+                        trim_front_args = trim_front_flags(resolved_trim)
+                        first_report = scan_dir / "fastp.json"
+                        if trim and not first_report.exists():
+                            first_report = tmp / "first_fastp.json"
+                            await run_chain(
+                                [[
+                                    "fastp", "-i", first_files[0], "-I", first_files[1],
+                                    "--reads_to_process", FIRST, "--thread", 2,
+                                    "--json", first_report, "--html", "/dev/null", *TRIM,
+                                ]],
+                                tmp / "first.log",
+                                f"archive first look at {name}",
+                            )
+                        extra = told(first_report, first_files[0]) if trim and first_report.exists() else []
+                        kept_trim = [each for each in slim if each != "--detect_adapter_for_pe"]
+                        fastp_cmd = [
+                            "fastp", "-i", archive_feed.mates[0], "-I", archive_feed.mates[1],
+                            "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
+                            "--json", "/dev/null", "--html", "/dev/null", *extra, *trim_front_args, *kept_trim,
+                        ]
+                    else:
+                        emit(0.0, "starting alignment", stage="human_align")
+                        r1, r2 = raw_source
+                        if trim:
+                            if auto_trim is not None:
+                                resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                            else:
+                                emit(5.0, "probing 5' clip", stage="human_align")
+                                resolved_trim = await detect_clip_async(
+                                    r1, r2, mm2_index, threads=min(4, mm2_t)
+                                )
+                        trim_front_args = trim_front_flags(resolved_trim)
+                        fastp_cmd = [
+                            "fastp", "-i", r1, "-I", r2,
+                            "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
+                            "--json", "/dev/null", "--html", "/dev/null", *trim_front_args, *slim,
+                        ]
+                        emit(15.0, "aligning & filtering")
+
+                    commands, need_index = build_archive_commands(
+                        fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth,
+                        sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
+                        mm2_k=mm2_k, sort_mem=sort_mem,
+                    )
+                    if on_progress is not None or on_stage is not None:
+                        r1_real = r2_real = ""
+                        in_bytes = 0
+                        if archive_feed is None:
+                            r1_p, r2_p = Path(raw_source[0]), Path(raw_source[1])
+                            r1_real, r2_real = os.path.realpath(r1_p), os.path.realpath(r2_p)
+                            in_bytes = sum(p.stat().st_size for p in (r1_p, r2_p) if p.is_file())
+
+                        def _fq_pos():
+                            best = 0
+                            try:
+                                for ent in Path("/proc").iterdir():
+                                    if not ent.name.isdigit():
+                                        continue
+                                    try:
+                                        if b"fastp" not in (ent / "cmdline").read_bytes():
+                                            continue
+                                        cur = 0
+                                        for fd in (ent / "fd").iterdir():
+                                            try:
+                                                tgt = os.path.realpath(os.readlink(fd))
+                                                if tgt == r1_real or tgt == r2_real:
+                                                    for ln in (ent / "fdinfo" / fd.name).read_text(encoding="utf-8", errors="ignore").splitlines():
+                                                        if ln.startswith("pos:"):
+                                                            cur += int(ln.split()[1])
+                                                            break
+                                            except (OSError, ValueError, IndexError):
+                                                pass
+                                        if cur > best:
+                                            best = cur
+                                    except OSError:
+                                        pass
+                            except OSError:
+                                pass
+                            return best
+
+                        async def _arch_tick():
+                            while True:
+                                if stats_path.exists():
+                                    if archive_feed is not None:
+                                        emit(best_pct, "sorting & compressing CRAM", stage="human_align")
+                                    else:
+                                        cram_gb = (tmp_cram.stat().st_size / 1e9) if tmp_cram.exists() else 0.0
+                                        note = f"sorting & compressing CRAM ({cram_gb:.1f} GB)" if cram_gb >= 0.1 else "sorting & compressing CRAM"
+                                        emit(88.0, note, stage="human_align")
+                                elif archive_feed is not None:
+                                    consumed, decoded, raw_total = archive_feed.counts()
+                                    total = max(1, raw_total)
+                                    p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
+                                    note = (
+                                        f"{consumed} of {total} slices aligned to hg38"
+                                        if consumed > 0
+                                        else f"0 of {total} slices ({decoded} decoded)"
+                                    )
+                                    emit(p, note, stage="human_align")
+                                elif in_bytes > 0:
+                                    pos = _fq_pos()
+                                    if pos > 0:
+                                        frac = min(1.0, pos / in_bytes)
+                                        emit(15.0 + 70.0 * frac, f"{pos / 1e9:.1f}/{in_bytes / 1e9:.1f} GB aligned to hg38", stage="human_align")
+                                await asyncio.sleep(5)
+
+                        arch_ticker = asyncio.create_task(_arch_tick())
+                    chain_stages = await run_chain(commands, log_path, f"human-align of {name}") or []
+                    if archive_feed is not None:
+                        await archive_feed.finish()
+                        feed_finished = True
+                except BaseException:
+                    if archive_feed is not None and not feed_finished:
+                        await archive_feed.abort()
+                        feed_finished = True
+                    raise
+                finally:
+                    if arch_ticker is not None:
+                        arch_ticker.cancel()
+                        try:
+                            await arch_ticker
+                        except asyncio.CancelledError:
+                            pass
 
         track_ctx = budget.track("save-cram", name, threads=sam_t) if hasattr(budget, "track") else nullcontext()
         async with track_ctx:
@@ -1515,6 +1701,7 @@ async def archive_sample(
                 "source_bytes": src_bytes,
                 "compression_ratio": ratio,
                 "q_mode": q_mode,
+                "aligner": aligner_used,
                 "auto_trim_front": [resolved_trim[0], resolved_trim[1]],
                 "rules": {
                     "clip_bp": CLIP_BP,
@@ -1543,6 +1730,7 @@ async def archive_sample(
                 "kept_pairs": filter_stats["kept_pairs"],
                 "kept_fraction": filter_stats["kept_fraction"],
                 "q_mode": q_mode,
+                "aligner": aligner_used,
             }
             profile_rows = [s.summary() for s in chain_stages if hasattr(s, "summary")]
             if profile_rows:

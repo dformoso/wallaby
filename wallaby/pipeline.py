@@ -736,14 +736,18 @@ class Run:
             if self.budget.memory_gb > 24:
                 self.heavy_sem = None
                 self.gate_sem = asyncio.Semaphore(1)
-                self.archive_sem = asyncio.Semaphore(2 if self.budget.memory_gb >= 40 else 1)
+                from . import parabricks
+                allow_two = self.budget.memory_gb >= 40 or (self.budget.memory_gb >= 36 and parabricks.parabricks_available())
+                self.archive_sem = asyncio.Semaphore(2 if allow_two else 1)
             else:
                 self.heavy_sem = asyncio.Semaphore(1)
                 self.archive_sem = self.heavy_sem
                 self.gate_sem = self.heavy_sem
         else:
             self.heavy_sem = None
-            self.archive_sem = asyncio.Semaphore(2 if self.budget.memory_gb >= 40 else 1)
+            from . import parabricks
+            allow_two = self.budget.memory_gb >= 40 or (self.budget.memory_gb >= 36 and parabricks.parabricks_available())
+            self.archive_sem = asyncio.Semaphore(2 if allow_two else 1)
             self.gate_sem = None
         self._mm2_lock = asyncio.Lock()
         self.lookups = asyncio.Semaphore(8)  # questions to the archive at once
@@ -1390,6 +1394,7 @@ class Run:
                                 longread.align_long_reads, raw_path, recipient.prefix, tmp_bam,
                                 platform=sample.modality, threads=threads, sort_mem="256M",
                                 on_progress=_on_lr_align, cancelled=cancelled,
+                                sample=name, raw_bytes=base_bytes, work_dir=self.settings.work,
                             )
                             phase = "call"
                             self.stage(name, "evidence", note="single-molecule + clip/SA + MMseqs2", pct=0.0)
@@ -1689,6 +1694,8 @@ class Run:
         self.on_change = on_change
         dataset, settings = self.dataset, self.settings
         self.check_inputs()
+        from . import parabricks
+        parabricks.prune_orphan_workers()
         archive.prune_stale_archive_tmp(settings.work)
         prune_stale_scratch_tmp(settings.work, dataset.name)
         cache = settings.work / "indexes"

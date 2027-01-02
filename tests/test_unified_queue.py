@@ -137,7 +137,7 @@ def test_process_longread_and_assemble_propagate_summary_and_meth(tmp_path, monk
     monkeypatch.setattr(fetch, "fetch_longread", fake_fetch_lr)
     monkeypatch.setattr(stream, "stats", _no_csra_stats)
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda ref, platform="hifi", threads=4: str(ref))
-    def fake_hifi_align(inp, ref, out_bam, platform="hifi", threads=4, sort_mem="256M", on_progress=None, cancelled=None):
+    def fake_hifi_align(inp, ref, out_bam, platform="hifi", threads=4, sort_mem="256M", on_progress=None, cancelled=None, **_kw):
         if on_progress is not None:
             on_progress(42.0, "6.50M / 15.48M reads (hifi)")
         Path(out_bam).write_bytes(b"bam")
@@ -375,7 +375,7 @@ def test_process_longread_falls_back_to_ena_on_sra_failure(tmp_path, monkeypatch
         p.write_bytes(b"good_fq")
         return p
 
-    def fake_align(inp, ref, out_bam, platform="ont", threads=4, sort_mem="256M", on_progress=None, cancelled=None):
+    def fake_align(inp, ref, out_bam, platform="ont", threads=4, sort_mem="256M", on_progress=None, cancelled=None, **_kw):
         inputs.append(Path(inp).name)
         if Path(inp).suffix == ".sra":
             raise RuntimeError("Long-read alignment pipeline failed (codes (-11, 0, 0)): SIGNAL - Segmentation fault")
@@ -579,7 +579,7 @@ def test_h1_longread_1x_disk_skips_complete_sra_download_and_prunes_scratch_tmp(
         return await run.process_longread(0, sample, recip_obj, scratch)
 
     res = asyncio.run(_go())
-    assert held_sizes == [50.0], f"expected 1.0x disk reservation (50.0 GB), got {held_sizes}"
+    assert held_sizes == [150.0], f"expected 3.0x disk reservation capped at 0.85*disk_gb (150.0 GB), got {held_sizes}"
     assert dl_called == []
     assert not any(j.get("job") == "download" for j in budget.jobs), f"unexpected download job tracked: {budget.jobs}"
     assert res["longread_summary"]["n_q20_reads"] == 10

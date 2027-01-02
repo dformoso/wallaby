@@ -492,9 +492,11 @@ GPU_AUTO_TABLE_MIN = 1 << 20  # auto-enable GPU k-mer gate when hash table has >
 def maybe_gpu_gate(donor):
     """Returns (GpuGate, Lock) when GPU gating is enabled and available, else (None, None).
 
-    Raises GateError when `WALLABY_GPU_GATE=on` is explicitly forced and CUDA/CuPy is unusable.
+    Defaults to `off` (CPU Numba is ~1.5x faster on screen_v5 and leaves all 16 GB VRAM free
+    for Parabricks alignment). Set `WALLABY_GPU_GATE=on` (fails loud if unusable) or `auto`
+    to re-enable CuPy gating.
     """
-    mode = os.environ.get("WALLABY_GPU_GATE", "auto").strip().lower()
+    mode = os.environ.get("WALLABY_GPU_GATE", "off").strip().lower()
     if mode in ("0", "off", "false", "no"):
         return None, None
     force = mode in ("1", "on", "true", "yes")

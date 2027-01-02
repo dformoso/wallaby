@@ -3,6 +3,11 @@
 #   docker compose -f compose.yaml -f compose.gpu.yaml run --rm engine doctor
 services:
   engine:
+    environment:
+      WALLABY_PARABRICKS: ${WALLABY_PARABRICKS:-auto}
+      WALLABY_GPU_GATE: ${WALLABY_GPU_GATE:-off}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     deploy:
       resources:
         reservations:
