@@ -1031,6 +1031,16 @@ def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_fra
     return result[0], result[1]
 
 
+async def detect_clip_async(r1, r2, mm2_index, *, threads=4):
+    """Cancel-safe async wrapper around `detect_uniform_5p_clip()` that stops minimap2 on task cancellation."""
+    ev = threading.Event()
+    try:
+        return await asyncio.to_thread(detect_uniform_5p_clip, r1, r2, mm2_index, threads=threads, cancelled=ev)
+    except BaseException:
+        ev.set()
+        raise
+
+
 def detect_uniform_5p_clip(
     r1, r2, mm2_index, *, max_pairs=20_000, threads=4, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2,
     cancelled=None,
@@ -1244,7 +1254,7 @@ async def archive_sample(
             file=sys.stderr,
             flush=True,
         )
-        return None
+        return {"skipped": "low_disk", "free_gb": round(avail, 1), "floor_gb": float(floor_gb)}
 
     work_dir = Path(work_dir)
     scan_dir = Path(scan_dir)
@@ -1315,8 +1325,8 @@ async def archive_sample(
                             resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
                         else:
                             emit(1.0, "probing 5' clip")
-                            resolved_trim = await asyncio.to_thread(
-                                detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
+                            resolved_trim = await detect_clip_async(
+                                first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
                             )
                     trim_front_args = trim_front_flags(resolved_trim)
                     first_report = scan_dir / "fastp.json"
@@ -1346,8 +1356,8 @@ async def archive_sample(
                             resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
                         else:
                             emit(5.0, "probing 5' clip", stage="human_align")
-                            resolved_trim = await asyncio.to_thread(
-                                detect_uniform_5p_clip, r1, r2, mm2_index, threads=min(4, mm2_t)
+                            resolved_trim = await detect_clip_async(
+                                r1, r2, mm2_index, threads=min(4, mm2_t)
                             )
                     trim_front_args = trim_front_flags(resolved_trim)
                     fastp_cmd = [

@@ -1206,6 +1206,7 @@ def assemble(found):
         locus["significant"] = locus["log10_e"] < math.log10(found.calling.alpha)
     transfers = merge_samples(loci, found.calling)
     by_key = {each["key"]: each for each in loci}
+    lr_aliases = _load_donor_aliases()
     for transfer in transfers:
         members = [by_key[key] for key in transfer["loci"]]
         transfer["genes"] = ", ".join(dict.fromkeys(gene for each in members for gene in each.get("genes", "").split(", ") if gene))
@@ -1215,7 +1216,7 @@ def assemble(found):
             transfer["breakpoint_genes"] = point.get("genes", "")
         transfer["gene_models"] = found.genes.models(transfer["chr"], transfer["start"], transfer["stop"]) if found.genes else []
         if "meth" not in transfer:
-            best_meth = best_lr_meth(members)
+            best_meth = best_lr_meth(members, target_donor=transfer.get("virus"), aliases=lr_aliases)
             if best_meth:
                 transfer["meth"] = best_meth
     labels = {each["name"]: each["label"] for each in contigs}
@@ -1246,7 +1247,6 @@ def assemble(found):
     if lr_from_results:
         by_locus_asm = {each["key"]: each for each in loci}
         lr_by_chr_asm = _lr_index(lr_from_results)
-        lr_aliases = _load_donor_aliases()
         for tr in transfers:
             if "meth" in tr:
                 continue
@@ -1422,61 +1422,52 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 seen_lr.add(lr_sig)
             new_loci.append(loc)
         if new_loci:
-            from .loci import best_join, dedup_sample_counts, pool_breakpoints
+            from .loci import aggregate_transfer, donor_canon, locus_donors
+            aliases_extra = _load_donor_aliases()
             by_loc_all = {each.get("key"): each for each in loci}
             tr_by_chr = {}
             for tr in transfers:
                 tr_by_chr.setdefault(tr.get("chr"), []).append(tr)
-            rank_conf = {"low": 0, "medium": 1, "high": 2}
             standalone = []
             for loc in new_loci:
+                loc_donors = locus_donors(loc, aliases_extra)
+
+                def _donor_ok(tr):
+                    if not loc_donors:
+                        return True
+                    tr_donors = {
+                        donor_canon(d, aliases_extra)
+                        for d in (tr.get("virus"), *(tr.get("viruses") or {}))
+                        if d
+                    }
+                    return not tr_donors or bool(loc_donors & tr_donors)
+
                 hit_tr = next(
                     (tr for tr in tr_by_chr.get(loc.get("chr"), ())
                      if loc["start"] <= tr["stop"] + calling.merge_gap
-                     and loc["stop"] >= tr["start"] - calling.merge_gap),
+                     and loc["stop"] >= tr["start"] - calling.merge_gap
+                     and _donor_ok(tr)),
                     None,
                 )
                 if hit_tr is None:
                     standalone.append(loc)
                     continue
-                hit_tr["start"] = min(hit_tr["start"], loc["start"])
-                hit_tr["stop"] = max(hit_tr["stop"], loc["stop"])
                 hit_tr["loci"].append(loc["key"])
                 members = [by_loc_all[k] for k in hit_tr["loci"] if k in by_loc_all]
-                by_s = {}
-                for m in members:
-                    by_s.setdefault(m["sample"], []).append(m)
-                sc = [dedup_sample_counts(sl, saved_dedup=hit_tr.get("detail_dedup")) for sl in by_s.values()]
-                joins = pool_breakpoints(members, calling.tolerance)
-                vir = Counter()
-                for m in members:
-                    vir.update(m.get("viruses", {}))
-                hit_tr["samples"] = sorted(by_s)
-                hit_tr["n_samples"] = len(by_s)
-                hit_tr["reads"] = sum(c["reads"] for c in sc)
-                hit_tr["split"] = sum(c["split"] for c in sc)
-                hit_tr["discordant"] = sum(c["discordant"] for c in sc)
-                hit_tr["score"] = sum(m.get("score", 0.0) for m in members)
-                hit_tr["confidence"] = max((m.get("confidence", "low") for m in members), key=rank_conf.get)
-                hit_tr["donor"] = [min(m["donor"][0] for m in members), max(m["donor"][1] for m in members)]
-                hit_tr["viruses"] = dict(vir.most_common())
-                if not hit_tr.get("virus") and vir:
-                    hit_tr["virus"] = vir.most_common(1)[0][0]
-                hit_tr["breakpoint"] = best_join(joins, calling)
-                hit_tr["joins"] = joins[:4]
+                agg = aggregate_transfer(
+                    members, calling, saved_dedup=hit_tr.get("detail_dedup"),
+                    aliases=aliases_extra, keep_virus=hit_tr.get("virus") or None,
+                )
+                hit_tr.update(agg)
+                if "counted_pairs_exact" not in agg:
+                    hit_tr.pop("counted_pairs_exact", None)
+                if "source" not in agg:
+                    hit_tr.pop("source", None)
                 if any(m.get("genes") for m in members):
                     hit_tr["genes"] = _union_genes(members)
                 if not hit_tr.get("where"):
                     hit_tr["where"] = next((m.get("where") for m in members if m.get("where")), "")
                 hit_tr["breakpoint_genes"] = (hit_tr["breakpoint"].get("genes") or "") if hit_tr["breakpoint"] else ""
-                if all("counted_pairs_exact" in m for m in members):
-                    hit_tr["counted_pairs_exact"] = max(0, sum(m["counted_pairs_exact"] for m in members) - sum(c["dup_dc"] for c in sc))
-                else:
-                    hit_tr.pop("counted_pairs_exact", None)
-                if members and all(m.get("source") == "longread" for m in members):
-                    hit_tr["source"] = "longread"
-                else:
-                    hit_tr.pop("source", None)
             if standalone:
                 added_transfers = merge_samples(standalone, calling)
                 for tr in added_transfers:
@@ -1508,8 +1499,11 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             if hit:
                 _attach_lr_hit(tr, hit, loc_by_key)
                 continue
-            # No verified match: purge stale (possibly cross-sample) evidence, keeping only the transfer's own LR loci.
-            own_meth = best_lr_meth([m for m in members if m.get("source") == "longread"])
+            # No verified match: purge stale (possibly cross-sample/cross-donor) evidence, keeping only matching LR loci.
+            own_meth = best_lr_meth(
+                [m for m in members if m.get("source") == "longread"],
+                target_donor=tr.get("virus"), aliases=lr_aliases,
+            )
             if own_meth:
                 tr["meth"] = own_meth
             else:

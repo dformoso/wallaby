@@ -528,7 +528,7 @@ const lrSummary = (loci, fbMeth = null) => {
     byS.set(sn, [Math.max(prev[0], sp), Math.max(prev[1], dx), Math.max(prev[2], sq)]);
     for (const lr of l.long_reads ?? []) seenIds.add(lr[0]);
   }
-  const vals = [...byS.values()], n = Math.max(sum(vals, x => x[0]), m.n_span ?? 0);
+  const vals = [...byS.values()], n = Math.max(sum(vals, x => x[0]), seenIds.size, m.n_span ?? 0);
   const dL = rows.map(x => x[2]).filter(x => x != null), depthMin = dL.length ? Math.min(...dL) : null, depthMax = dL.length ? Math.max(...dL) : null;
   return { n, loci: ls.length, stored: seenIds.size, mixedTypes: kinds.size > 1, lrSplit, nDuplex: sum(vals, x => x[1]), nSimplexQ20: sum(vals, x => x[2]), depth: depthMax, depthMin, depthMax, anyDepthIssue: rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd < rn)), rows, m };
 };

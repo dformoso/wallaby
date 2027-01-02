@@ -1021,6 +1021,8 @@ def _link_paired_soft_clips(calls, max_gap=25000):
                 win_tgt = _normalize_lr_target((win.get("classification") or {}).get("target"))
                 lose_tgt = _normalize_lr_target(lose_hit.get("target"))
                 same_donor = bool(win_tgt) and win_tgt == lose_tgt
+                if not same_donor:
+                    continue
                 win["_paired_sc"] = {
                     "pos": int(lose["pos"]),
                     "side": lose_m.get("clip_side"),
@@ -1041,15 +1043,10 @@ def _link_paired_soft_clips(calls, max_gap=25000):
                     win["long_reads"] = list(seen_lr.values())
                 if win_ids:
                     win["lr_read_ids"] = win_ids
-                    new_span = len(win_ids)
-                    win_m["n_span"] = new_span
-                    if len(seen_lr) == new_span:
-                        n_dx = sum(1 for r in seen_lr.values() if len(r) > 5 and r[5])
-                    else:
-                        n_dx = max(int(win_m.get("n_duplex") or 0), int(lose_m.get("n_duplex") or 0))
-                    win_m["n_duplex"] = n_dx
-                    win_m["n_simplex_q20"] = max(0, new_span - n_dx)
-                if win_m.get("junction_type") == "single_junction" and win_n_span >= 2 and lose_n_span >= 2 and same_donor:
+                # Keep win_m["n_span"] (and n_duplex/n_simplex_q20) anchored to win's own breakpoint site
+                # so n_span stays aligned with local_depth/ref_span/alt_span and bps[0]["reads"].
+                win_m["n_span"] = win_n_span
+                if win_m.get("junction_type") == "single_junction" and win_n_span >= 2 and lose_n_span >= 2:
                     win_m["junction_type"] = "paired_soft_clip"
                 win["host_delta"] = abs(int(win["pos"]) - int(lose["pos"]))
                 win["observed_tsd_bp"] = 0
@@ -1664,6 +1661,7 @@ def call_insertions_from_bam(
             orient = "+" if (q_fwd == (d_start <= d_end)) else "-"
             d_left, d_right = (d_start, d_end) if q_fwd else (d_end, d_start)
             n_sp = entry["meth"]["n_span"]
+            n_mol = max(n_sp, len(entry.get("lr_read_ids") or ())) if paired_sc else n_sp
             reach = [entry["meth"]["min_flank"], entry["ins_len"]]
             mode = entry.get("mode")
             if mode == "soft_clip" and paired_sc:
@@ -1727,19 +1725,19 @@ def call_insertions_from_bam(
                 "chr": entry["chr"],
                 "start": max(1, min(left_rec, right_rec) - 50),
                 "stop": max(left_rec, right_rec) + 50,
-                "reads": n_sp,
-                "pairs": n_sp,
-                "fragments": n_sp,
+                "reads": n_mol,
+                "pairs": n_mol,
+                "fragments": n_mol,
                 "types": ["longread"],
-                "kinds": {"longread": n_sp},
-                "split": n_sp,
+                "kinds": {"longread": n_mol},
+                "split": n_mol,
                 "discordant": 0,
                 "shared": 0,
-                "unique": n_sp,
-                "viruses": {tgt: n_sp},
+                "unique": n_mol,
+                "viruses": {tgt: n_mol},
                 "donor": [min(d_start, d_end), max(d_start, d_end)],
-                "score": float(5 * n_sp),
-                "confidence": "high" if n_sp >= 2 else "medium",
+                "score": float(5 * n_mol),
+                "confidence": "high" if n_mol >= 2 else "medium",
                 "observed_tsd_bp": observed_tsd_bp,
                 "breakpoints": bps,
                 "detail": [],

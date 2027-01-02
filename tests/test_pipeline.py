@@ -1070,6 +1070,82 @@ def test_l4_resume_resolves_expected_sra_size(tmp_path, monkeypatch):
     assert res["archive_status"] == "skipped"
 
 
+def test_l10_low_disk_skip_warns_keeps_reads_and_budget_spike_guard(tmp_path, monkeypatch):
+    """L10-S2/S4/S6: low-disk archive skip records warning & keeps raw reads; Budget ignores 1-off solo spike."""
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import archive, pipeline
+    from wallaby.scheduler import Budget
+
+    recip_fa = tmp_path / "hg38.fa"
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    folder = tmp_path / "reads" / "S_LD"
+    folder.mkdir(parents=True)
+    r1 = folder / "S_LD_1.fastq.gz"
+    r2 = folder / "S_LD_2.fastq.gz"
+    r1.write_bytes(b"fq1")
+    r2.write_bytes(b"fq2")
+    sample = SimpleNamespace(name="S_LD", accession="", fastq=(str(r1), str(r2)), bytes=6, modality="bulk")
+    ds = SimpleNamespace(
+        name="ds", samples=[sample], reads=None, donor=str(recip_fa), recipient=str(recip_fa),
+        donor_annotation=None, donor_title="d", recipient_title="h", donor_seed=0,
+        library="dna", donor_circular=False, cohort_target=0, dataset_title="",
+    )
+    settings = pipeline.Settings(
+        work=tmp_path / "work", out=tmp_path / "out", threads=4, memory_gb=16,
+        gate="off", archive_dir=tmp_path / "arch", keep=False,
+    )
+    run = pipeline.Run(ds, settings, SimpleNamespace(memory_gb=16, jobs=[]), pool=None)
+    monkeypatch.setattr(run, "reads_folder", lambda s, sc: folder)
+    monkeypatch.setattr(archive, "already_archived_async", lambda *a, **kw: asyncio.sleep(0, result=False))
+    monkeypatch.setattr(archive, "ensure_mm2_index", lambda *a, **kw: asyncio.sleep(0, result=tmp_path / "mmi"))
+    monkeypatch.setattr(
+        archive, "archive_sample",
+        lambda *a, **kw: asyncio.sleep(0, result={"skipped": "low_disk", "free_gb": 12.3, "floor_gb": 150.0}),
+    )
+
+    async def _go():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        await run.maybe_archive(sample, (r1, r2), SimpleNamespace(prefix=recip_fa, ready=fut), tmp_path / "scratch", None, 0.01)
+
+    asyncio.run(_go())
+    assert run._archive_status["S_LD"] == "skipped_low_disk"
+    assert any("low disk" in w for w in run.warnings)
+    assert r1.exists() and r2.exists()
+
+    # Budget._observed_gb ignores a single transient unreserved solo spike, confirms after 2 consecutive runs
+    cur = {"v": 0.0}
+    b = Budget(32, 42, memory_probe=lambda: {"used_gb": cur["v"], "anon_gb": cur["v"], "limit_gb": 44.0, "max_events": 0, "high_events": 0})
+
+    async def _spike_run(peak):
+        cur["v"] = 0.0
+        async with b.reserve("human-align", "S1", least=4, most=16, memory_gb=16.0):
+            cur["v"] = peak
+
+    asyncio.run(_spike_run(24.0))
+    assert b.effective_memory_gb("human-align", 16.0) == 16.0
+    # A normal solo run clears the pending spike
+    asyncio.run(_spike_run(14.0))
+    assert b.effective_memory_gb("human-align", 16.0) == 16.0
+    # Two consecutive >16 GB solo spikes (24 GB, 22 GB) confirm min(24, 22) = 22 GB
+    asyncio.run(_spike_run(24.0))
+    assert b.effective_memory_gb("human-align", 16.0) == 16.0
+    asyncio.run(_spike_run(22.0))
+    assert b.effective_memory_gb("human-align", 16.0) == 22.0
+
+    # Also verify file_key() includes st_mtime_ns for equal-size DB/BED rebuilds (L10-S6)
+    import os
+    db = tmp_path / "wallaby_nt_v2.fa"
+    db.write_bytes(b"ACGTACGT")
+    k1 = pipeline.file_key(db)
+    db.write_bytes(b"NCGTACGT")  # identical byte size, N-masked
+    os.utime(db, ns=(db.stat().st_atime_ns, k1[0][2] + 1_000_000))
+    k2 = pipeline.file_key(db)
+    assert k1 != k2
+
+
+
 
 
 

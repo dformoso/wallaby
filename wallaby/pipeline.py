@@ -492,8 +492,8 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
         try:
             first_files = await feed.start(granted) if feed else mates  # the files that fastp looks at first
             if settings.trim and mm2_index:
-                auto_trim = await asyncio.to_thread(
-                    archive.detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, max(1, granted // 2))
+                auto_trim = await archive.detect_clip_async(
+                    first_files[0], first_files[1], mm2_index, threads=min(4, max(1, granted // 2))
                 )
             trim_front = archive.trim_front_flags(auto_trim)
             if gate:
@@ -1032,6 +1032,15 @@ class Run:
                 if summary is None:
                     self._record_archive_status(name, "ok" if await archive.already_archived_async(archive_dir, name) else "skipped")
                     return []
+                if isinstance(summary, dict) and summary.get("skipped") == "low_disk":
+                    self._record_archive_status(name, "skipped_low_disk")
+                    msg = (
+                        f"{name}: CRAM archive skipped (low disk: {summary['free_gb']:.1f} GB free "
+                        f"< {summary['floor_gb']:.0f} GB floor); raw reads kept"
+                    )
+                    self.warnings.append(msg)
+                    print(f"  WARNING {msg}", file=sys.stderr, flush=True)
+                    return []
                 self._record_archive_status(name, "ok")
                 prof = summary.get("profile") or [] if isinstance(summary, dict) else []
                 if prof:
@@ -1173,8 +1182,8 @@ class Run:
                 scan_meta = finished(scratch / "scan", key)
                 detected_trim = tuple(scan_meta["auto_trim"]) if (scan_meta and scan_meta.get("auto_trim") is not None) else None
                 await self.maybe_archive(sample, raw_source, recipient, scratch, found[1], size, auto_trim=detected_trim)
-            if getattr(self, "_archive_status", {}).get(name) != "failed":
-                self.delete_reads(sample, scratch)  # failed archive keeps raw reads; a stopped run also keeps them
+            if getattr(self, "_archive_status", {}).get(name) not in ("failed", "skipped_low_disk"):
+                self.delete_reads(sample, scratch)  # failed or low-disk skipped archive keeps raw reads; a stopped run also keeps them
         return (*found, size)
 
     def delete_reads(self, sample, scratch):
@@ -1247,12 +1256,11 @@ class Run:
                     mei_truth_path = str(cand)
                     break
         mei_truth_path = str(mei_truth_path) if mei_truth_path else None
-        cpg_tag = cpg_path.stat().st_size if cpg_path.exists() else 0
-        mmseqs_tag = mmseqs_base.stat().st_size if (mmseqs_path and mmseqs_base.exists()) else 0
-        mei_tag = Path(mei_truth_path).stat().st_size if (mei_truth_path and Path(mei_truth_path).exists()) else 0
-        prescreen_tag = (Path(donor_fa_path).name, Path(donor_fa_path).stat().st_size) if donor_fa_path else None
         source_id = sample.accession or file_key(*sample.fastq)
-        lr_key = digest("longread", SCHEMA, source_id, recipient.folder.name, sample.modality, cpg_tag, mmseqs_tag, mei_tag, prescreen_tag)
+        lr_key = digest(
+            "longread", SCHEMA, source_id, recipient.folder.name, sample.modality,
+            *(file_key(p) if p and Path(p).exists() else None for p in (cpg_path, mmseqs_base if mmseqs_path else None, mei_truth_path, donor_fa_path)),
+        )
         earlier = finished(scratch / "result", lr_key) if settings.reuse else None
         if earlier:
             self.delete_reads(sample, scratch)
@@ -1290,13 +1298,16 @@ class Run:
                     else:
                         raw_path = None
                     if raw_path is None:
-                        if fetch.sra_complete(sample.accession, folder, expected=base_bytes):
-                            raw_path = folder / f"{sample.accession}.sra"
+                        sra_cand = folder / f"{sample.accession}.sra"
+                        if fetch.sra_complete(sample.accession, folder, expected=sra_len) or (
+                            sra_len == 0 and fetch.file_complete(sra_cand, unlink_sparse=False)
+                        ):
+                            raw_path = sra_cand
                         else:
                             expected_b = base_bytes or int(raw_gb * 1e9)
                             raw_path = await self._download_with_retry(
                                 sample, folder, expected_b,
-                                lambda: fetch.fetch_longread(sample.accession, folder, connections=8),
+                                lambda: fetch.fetch_longread(sample.accession, folder, connections=8, expected=sra_len),
                                 size,
                             )
                 else:
@@ -1583,7 +1594,7 @@ class Run:
         arch_status = getattr(self, "_archive_status", {}).pop(name, None)
         if arch_status is not None:
             result["archive_status"] = arch_status
-        if arch_status != "failed":
+        if arch_status not in ("failed", "skipped_low_disk"):
             (scratch / "result").mkdir(parents=True, exist_ok=True)
             finish(scratch / "result", keys["evidence"], result=result)
             self.delete_reads(sample, scratch)

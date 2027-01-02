@@ -338,3 +338,34 @@ def test_slices_folder_falls_back_when_shm_too_small(tmp_path, monkeypatch):
     monkeypatch.setattr(stream.shutil, "disk_usage", _boom)
     assert stream.slices_folder(tmp_path) == tmp_path / "feed"
 
+
+def test_l10_stats_stops_subprocess_on_cancel(tmp_path, monkeypatch):
+    """L10-S3: cancelling stream.stats() calls stop_processes([process]) before re-raising."""
+    stopped = []
+
+    class _FakeProc:
+        returncode = None
+
+        async def communicate(self):
+            await asyncio.sleep(5.0)
+            return b"", b""
+
+    proc = _FakeProc()
+
+    async def _fake_exec(*_a, **_kw):
+        return proc
+
+    monkeypatch.setattr(stream.asyncio, "create_subprocess_exec", _fake_exec)
+    monkeypatch.setattr(stream, "stop_processes", lambda procs: stopped.extend(procs))
+
+    async def _cancel():
+        t = asyncio.create_task(stream.stats(tmp_path / "x.sra"))
+        await asyncio.sleep(0.02)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+
+    asyncio.run(_cancel())
+    assert stopped == [proc]
+
+

@@ -651,5 +651,35 @@ def test_l2_fetch_file_blank_md5_completeness_and_lr_paired_guard(tmp_path, monk
         asyncio.run(fetch.fetch_longread("SRR_P", tmp_path / "lr_p"))
 
 
+def test_l10_fetch_longread_reuses_local_sra_before_ena_and_avoids_dup_head(tmp_path, monkeypatch):
+    """L10-S1 / L10-A3: complete non-sparse local .sra wins over ENA fallback when sra_bytes()==0, with <=1 HEAD call."""
+    d = tmp_path / "lr_local"
+    d.mkdir()
+    sra = d / "SRR123.sra"
+    sra.write_bytes(b"X" * 4096)
+    heads = []
+
+    async def zero_sra(_acc):
+        heads.append(_acc)
+        return 0
+
+    async def fail_ena(_acc):
+        raise AssertionError("file_report_any must not be called when complete local .sra exists")
+
+    async def fail_fetch(*_a, **_kw):
+        raise AssertionError("fetch_file must not be called when complete local .sra exists")
+
+    monkeypatch.setattr(fetch, "sra_bytes", zero_sra)
+    monkeypatch.setattr(fetch, "file_report_any", fail_ena)
+    monkeypatch.setattr(fetch, "fetch_file", fail_fetch)
+    assert asyncio.run(fetch.fetch_longread("SRR123", d)) == sra
+    assert heads == ["SRR123"]
+    # Explicit expected=0 skips HEAD entirely
+    heads.clear()
+    assert asyncio.run(fetch.fetch_longread("SRR123", d, expected=0)) == sra
+    assert heads == []
+
+
+
 
 

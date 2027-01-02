@@ -107,6 +107,7 @@ class Budget:
         self.pressure_cooldown_s = float(pressure_cooldown_s)
         self.pressure_poll_s = float(pressure_poll_s)
         self._observed_gb = {}
+        self._pending_gb = {}
         self._last_pressure = None
         self._pressure_until = 0.0
         self._solo_track = None
@@ -261,7 +262,7 @@ class Budget:
             if live is not None:
                 if len(self.active) == 1:
                     anon = float(live.get("anon_gb", live["used_gb"]))
-                    self._solo_track = [ticket, label, anon, anon]
+                    self._solo_track = [ticket, label, anon, anon, float(memory_gb)]
                 else:
                     self._solo_track = None
             self.condition.notify_all()  # the job behind it may fit in what is left
@@ -278,7 +279,17 @@ class Budget:
                         anon_end = float(live_end.get("anon_gb", live_end["used_gb"]))
                         self._solo_track[3] = max(self._solo_track[3], anon_end)
                     delta = max(0.0, self._solo_track[3] - self._solo_track[2])
-                    if delta > 0.5:
+                    req_gb = self._solo_track[4]
+                    if delta > req_gb:
+                        prev_spike = self._pending_gb.get(label)
+                        if prev_spike is not None:
+                            confirmed = min(prev_spike, delta)
+                            self._observed_gb[label] = max(self._observed_gb.get(label, 0.0) * 0.85, confirmed)
+                            self._pending_gb.pop(label, None)
+                        else:
+                            self._pending_gb[label] = delta
+                    elif delta > 0.5:
+                        self._pending_gb.pop(label, None)
                         self._observed_gb[label] = max(self._observed_gb.get(label, 0.0) * 0.85, delta)
                     self._solo_track = None
                 self.active.remove(act)

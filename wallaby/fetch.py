@@ -348,7 +348,7 @@ def select_single_ena_file(files, accession):
     return files[0]
 
 
-async def fetch_longread(accession, folder, connections=8):
+async def fetch_longread(accession, folder, connections=8, expected=None):
     """Downloads a long-read run (preferring NCBI S3 .sra, else ENA BAM/CRAM or FASTQ, else prefetch)."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -356,14 +356,16 @@ async def fetch_longread(accession, folder, connections=8):
     aria2_path = folder / f"{accession}.sra.aria2"
     if sra_path.exists() and sra_path.stat().st_size == 0 and not aria2_path.exists():
         sra_path.unlink(missing_ok=True)
-    if await sra_bytes(accession) > 0:
-        return await download_sra(accession, folder, validate=False)
+    if expected is None:
+        expected = await sra_bytes(accession)
+    if expected > 0:
+        return await download_sra(accession, folder, validate=False, expected=expected)
+    if file_complete(sra_path, unlink_sparse=False):
+        return sra_path
     single = select_single_ena_file(await file_report_any(accession), accession)
     if single is not None:
         url, md5, size = single
         return await fetch_file(url, md5, size, folder, max(1, connections))
-    if file_complete(sra_path, unlink_sparse=False):
-        return sra_path
     await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
     for cand in (folder / accession / f"{accession}.sra", folder / f"{accession}.sra"):
         if cand.exists() and cand.stat().st_size > 0:
@@ -540,14 +542,15 @@ def sra_complete(accession, folder, expected=None):
     return file_complete(Path(folder) / f"{accession}.sra", expected=expected)
 
 
-async def download_sra(accession, folder, validate=True):
+async def download_sra(accession, folder, validate=True, expected=None):
     """The SRA file of a run in NCBI's open copy, fetched in 32 pieces into `folder`, and its path. A file that is there whole is not fetched
     again, which is how a download that was cut off, or made ahead of the run, is carried on. `validate` also reads all of it once with
     vdb-validate, which takes about 100 seconds a gigabyte: a scan that converts it (wallaby.stream) checks every block as it reads it instead."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     sra = folder / f"{accession}.sra"
-    expected = await sra_bytes(accession)
+    if expected is None:
+        expected = await sra_bytes(accession)
     if not sra_complete(accession, folder, expected=expected) and not (expected == 0 and file_complete(sra, unlink_sparse=False)):
         await run(["aria2c", "-x", "8", "-s", "32", "-k", "8M", "--disable-ipv6=true", "--file-allocation=none", "--auto-file-renaming=false", "--allow-overwrite=true",
                    "--continue=true", "--max-tries=10", "--retry-wait=5", "--timeout=60", "--connect-timeout=30", "--console-log-level=warn",

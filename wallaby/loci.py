@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from itertools import groupby
 from statistics import median
 
+from .ageing import strip_donor_prefix
 from .clonality import diversity_and_strand
 from .evidence import KINDS
 
@@ -494,12 +495,102 @@ def lr_meth_rank(meth, n_span=None):
     return (tier, int((meth.get("n_duplex") or 0) > 0), span)
 
 
-def best_lr_meth(members):
-    """Picks the strongest representative LR `meth` dict across `members` (dual-end > single_junction > sa_complex)."""
-    cands = [m["meth"] for m in members if isinstance(m.get("meth"), dict) and m["meth"]]
+def donor_canon(name, aliases=None):
+    """Canonical prefix-stripped, alias-resolved donor identifier for cross-donor matching."""
+    raw = str(name or "")
+    if not raw:
+        return ""
+    stripped = strip_donor_prefix(raw)
+    if aliases:
+        return aliases.get(raw) or aliases.get(stripped) or stripped
+    return stripped
+
+
+def locus_donors(locus, aliases=None):
+    """Set of canonical donor identifiers associated with a locus (from `viruses` and `breakpoints`)."""
+    out = set()
+    for name in (locus.get("viruses") or {}):
+        c = donor_canon(name, aliases)
+        if c:
+            out.add(c)
+    for bp in (locus.get("breakpoints") or ()):
+        c = donor_canon(bp.get("donor_chrom"), aliases)
+        if c:
+            out.add(c)
+    return out
+
+
+def best_lr_meth(members, target_donor=None, aliases=None):
+    """Picks the strongest representative LR `meth` dict across `members` (dual-end > single_junction > sa_complex).
+
+    When `target_donor` is supplied, restricts candidates to LR loci whose donor matches `target_donor`
+    (prefix-stripped and alias-resolved) so an unrelated LR locus at the same host window never leaks `meth`.
+    """
+    want = donor_canon(target_donor, aliases) if target_donor else ""
+    cands = []
+    for m in members:
+        meth = m.get("meth")
+        if not (isinstance(meth, dict) and meth):
+            continue
+        if want and want not in locus_donors(m, aliases):
+            continue
+        cands.append(meth)
     if not cands:
         return None
     return dict(max(cands, key=lr_meth_rank))
+
+
+def aggregate_transfer(members, calling=Calling(), saved_dedup=None, aliases=None, keep_virus=None):
+    """Aggregates transfer-level fields from `members` (shared by `merge_samples()` and `results.rerank()`)."""
+    joins = pool_breakpoints(members, calling.tolerance)
+    viruses = Counter()
+    for locus in members:
+        viruses.update(locus.get("viruses", {}))
+    by_samp = {}
+    for locus in members:
+        by_samp.setdefault(locus["sample"], []).append(locus)
+    s_counts = [dedup_sample_counts(sl, saved_dedup=saved_dedup) for sl in by_samp.values()]
+    dup_dc = sum(c["dup_dc"] for c in s_counts)
+    donor_by_chrom = {}
+    for locus in members:
+        ds = locus.get("donor_spans")
+        if isinstance(ds, dict):
+            for dc, sp in ds.items():
+                if isinstance(sp, (list, tuple)) and len(sp) == 2:
+                    prev = donor_by_chrom.get(dc)
+                    donor_by_chrom[dc] = [min(prev[0], sp[0]), max(prev[1], sp[1])] if prev else [sp[0], sp[1]]
+        elif locus.get("viruses") and isinstance(locus.get("donor"), (list, tuple)) and len(locus["donor"]) == 2:
+            dc = next(iter(locus["viruses"]))
+            sp = locus["donor"]
+            prev = donor_by_chrom.get(dc)
+            donor_by_chrom[dc] = [min(prev[0], sp[0]), max(prev[1], sp[1])] if prev else [sp[0], sp[1]]
+    top_v = keep_virus or (viruses.most_common(1)[0][0] if viruses else "")
+    tr_donor = donor_by_chrom.get(top_v) or [min(locus["donor"][0] for locus in members), max(locus["donor"][1] for locus in members)]
+    rank = {"low": 0, "medium": 1, "high": 2}
+    item = {
+        "virus": top_v, "viruses": dict(viruses.most_common()),
+        "start": min(locus["start"] for locus in members),
+        "stop": max(locus["stop"] for locus in members),
+        "samples": sorted(by_samp),
+        "n_samples": len(by_samp),
+        "loci": [locus["key"] for locus in members],
+        "reads": sum(c["reads"] for c in s_counts),
+        "split": sum(c["split"] for c in s_counts),
+        "discordant": sum(c["discordant"] for c in s_counts),
+        "score": sum(locus.get("score", 0.0) for locus in members),
+        "confidence": max((locus.get("confidence", "low") for locus in members), key=rank.get),
+        "donor": tr_donor,
+        "breakpoint": best_join(joins, calling),
+        "joins": joins[:4],
+    }
+    if all("counted_pairs_exact" in locus for locus in members):
+        item["counted_pairs_exact"] = max(0, sum(locus["counted_pairs_exact"] for locus in members) - dup_dc)
+    if members and all(locus.get("source") == "longread" for locus in members):
+        item["source"] = "longread"
+    best_meth = best_lr_meth(members, target_donor=top_v, aliases=aliases)
+    if best_meth:
+        item["meth"] = best_meth
+    return item
 
 
 def merge_samples(loci, calling=Calling()):
@@ -526,54 +617,12 @@ def merge_samples(loci, calling=Calling()):
         if current:
             transfers.append(current)
     merged = []
-    rank = {"low": 0, "medium": 1, "high": 2}
     for each in transfers:
-        members = each["loci"]
-        joins = pool_breakpoints(members, calling.tolerance)
-        viruses = Counter()
-        for locus in members:
-            viruses.update(locus.get("viruses", {}))
-        by_samp = {}
-        for locus in members:
-            by_samp.setdefault(locus["sample"], []).append(locus)
-        s_counts = [dedup_sample_counts(sl) for sl in by_samp.values()]
-        dup_dc = sum(c["dup_dc"] for c in s_counts)
-        donor_by_chrom = {}
-        for locus in members:
-            ds = locus.get("donor_spans")
-            if isinstance(ds, dict):
-                for dc, sp in ds.items():
-                    if isinstance(sp, (list, tuple)) and len(sp) == 2:
-                        prev = donor_by_chrom.get(dc)
-                        donor_by_chrom[dc] = [min(prev[0], sp[0]), max(prev[1], sp[1])] if prev else [sp[0], sp[1]]
-            elif locus.get("viruses") and isinstance(locus.get("donor"), (list, tuple)) and len(locus["donor"]) == 2:
-                dc = next(iter(locus["viruses"]))
-                sp = locus["donor"]
-                prev = donor_by_chrom.get(dc)
-                donor_by_chrom[dc] = [min(prev[0], sp[0]), max(prev[1], sp[1])] if prev else [sp[0], sp[1]]
-        top_v = viruses.most_common(1)[0][0] if viruses else ""
-        tr_donor = donor_by_chrom.get(top_v) or [min(locus["donor"][0] for locus in members), max(locus["donor"][1] for locus in members)]
-        item = {
-            "virus": top_v, "viruses": dict(viruses.most_common()),
-            "chr": each["chr"], "start": each["start"], "stop": each["stop"],
-            "samples": sorted(by_samp),
-            "loci": [locus["key"] for locus in members],
-            "reads": sum(c["reads"] for c in s_counts),
-            "split": sum(c["split"] for c in s_counts),
-            "discordant": sum(c["discordant"] for c in s_counts),
-            "score": sum(locus["score"] for locus in members),
-            "confidence": max((locus["confidence"] for locus in members), key=rank.get),
-            "donor": tr_donor,
-            "breakpoint": best_join(joins, calling),
-            "joins": joins[:4],
-        }
-        if all("counted_pairs_exact" in locus for locus in members):
-            item["counted_pairs_exact"] = max(0, sum(locus["counted_pairs_exact"] for locus in members) - dup_dc)
-        if members and all(locus.get("source") == "longread" for locus in members):
-            item["source"] = "longread"
-        best_meth = best_lr_meth(members)
-        if best_meth:
-            item["meth"] = best_meth
+        item = aggregate_transfer(each["loci"], calling)
+        item["chr"] = each["chr"]
+        item["start"] = each["start"]
+        item["stop"] = each["stop"]
+        item.pop("n_samples", None)
         merged.append(item)
     merged.sort(key=lambda each: (-each["score"], each["chr"], each["start"]))
     for number, each in enumerate(merged, 1):

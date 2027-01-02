@@ -68,9 +68,14 @@ async def stats(sra):
     """(spots, bases, references) of an SRA file, from what it says of itself: `sra-stat --quick` reads only its metadata. `references` are the
     sequences it was stored against, [(name, url)], when it needs them from a server: a file of reads that were aligned (cSRA) holds only how they
     differ from the reference, which is needed to read them back. An empty list for a file of plain reads."""
+    sess = {"start_new_session": True} if os.name != "nt" else {}
     process = await asyncio.create_subprocess_exec("sra-stat", "--xml", "--quick", str(sra), stdout=asyncio.subprocess.PIPE,
-                                                   stderr=asyncio.subprocess.PIPE)
-    out, error = await process.communicate()
+                                                   stderr=asyncio.subprocess.PIPE, **sess)
+    try:
+        out, error = await process.communicate()
+    except BaseException:
+        stop_processes([process])
+        raise
     tag = re.search(rb"<Run\b[^>]*>", out)
     numbers = [re.search(rb'\b%s="(\d+)"' % name, tag[0]) if tag else None for name in (b"spot_count", b"base_count")]
     if process.returncode or not all(numbers) or not int(numbers[0][1]):

@@ -54,8 +54,8 @@ def test_fetch_longread_prefers_sra_then_ena(tmp_path, monkeypatch):
     async def fake_sra_bytes(acc):
         return 1234 if acc == "SRR_SRA" else 0
 
-    async def fake_download_sra(acc, folder, validate=True):
-        calls.append(("download_sra", acc, validate))
+    async def fake_download_sra(acc, folder, validate=True, expected=None):
+        calls.append(("download_sra", acc, validate, expected))
         p = folder / f"{acc}.sra"
         p.write_bytes(b"x")
         return p
@@ -76,7 +76,7 @@ def test_fetch_longread_prefers_sra_then_ena(tmp_path, monkeypatch):
 
     r1 = asyncio.run(fetch.fetch_longread("SRR_SRA", tmp_path / "a"))
     assert r1.name == "SRR_SRA.sra"
-    assert calls[0] == ("download_sra", "SRR_SRA", False)
+    assert calls[0] == ("download_sra", "SRR_SRA", False, 1234)
 
     r2 = asyncio.run(fetch.fetch_longread("SRR_ENA", tmp_path / "b"))
     assert r2.name == "reads.fastq.gz"
@@ -127,7 +127,7 @@ def test_process_longread_and_assemble_propagate_summary_and_meth(tmp_path, monk
     async def fake_sra_bytes(_acc):
         return 1_000_000_000
 
-    async def fake_fetch_lr(acc, folder, connections=8):
+    async def fake_fetch_lr(acc, folder, connections=8, expected=None):
         p = Path(folder) / f"{acc}.sra"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"sra")
@@ -361,7 +361,7 @@ def test_process_longread_falls_back_to_ena_on_sra_failure(tmp_path, monkeypatch
     async def fake_sra_bytes(_a):
         return 1_000_000
 
-    async def fake_fetch_lr(acc, folder, connections=8):
+    async def fake_fetch_lr(acc, folder, connections=8, expected=None):
         p = Path(folder) / f"{acc}.sra"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"bad_sra")
@@ -428,7 +428,7 @@ def test_l9_2_process_longread_sidecar_mei_truth_and_cancel_preserves_reads(tmp_
     async def fake_sra_bytes(_a):
         return 1000
 
-    async def fake_fetch_lr(acc, folder, connections=8):
+    async def fake_fetch_lr(acc, folder, connections=8, expected=None):
         p = Path(folder) / f"{acc}.sra"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"VALUABLE_107GB_SRA")

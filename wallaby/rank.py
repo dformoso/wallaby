@@ -15,7 +15,7 @@ import re
 from .ageing import CH_DRIVER_GENES, NUMT_GENE_RE, _lookup_contig as _ageing_lookup_contig, biological_donor_id, canonical_kind, strip_donor_prefix
 from .clonality import binom_sf
 from .evidence import KINDS
-from .loci import UNIQUE, best_join, dedup_sample_counts, is_lr_single_junction, molecule_key, pool_breakpoints, read_part, read_row
+from .loci import UNIQUE, best_join, dedup_sample_counts, donor_canon, is_lr_single_junction, locus_donors, molecule_key, pool_breakpoints, read_part, read_row
 from .report import plural
 from .sentinel import annotate_contamination
 from .significance import describe as chance_words, log10_cohort, log10_joint
@@ -886,10 +886,15 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         )
         if sample_hopped:
             row["index_hop_veto"] = True
-        sample_lr_rep = bool(lr_rep and (single_sample or any(locus.get("source") == "longread" for locus in sample_loci)))
-        sample_lr_1mol = bool(lr_1mol and not sample_hopped and (single_sample or any(locus.get("source") == "longread" for locus in sample_loci)))
-        sample_bf2 = has_both_flanks(points, sample_start, sample_stop, min_split=2)
         s_contig = default_donor or (contig or {}).get("name") or (point or {}).get("donor_chrom") or ""
+        s_donor_c = donor_canon(s_contig)
+        s_has_matched_lr = any(
+            locus.get("source") == "longread" and (not s_donor_c or s_donor_c in locus_donors(locus))
+            for locus in sample_loci
+        )
+        sample_lr_rep = bool(lr_rep and (single_sample or s_has_matched_lr))
+        sample_lr_1mol = bool(lr_1mol and not sample_hopped and (single_sample or s_has_matched_lr))
+        sample_bf2 = has_both_flanks(points, sample_start, sample_stop, min_split=2)
         sample_fp = fingerprint_transfer({"virus": s_contig, "breakpoint": point, "joins": points}, contig) if (contig and sample_bf2) else None
         sample_canon = has_canonical_scar(points, sample_start, sample_stop, contig=contig, fp=sample_fp, min_split=2) if sample_bf2 else False
         sample_masked = is_masked_patch(points, sample_start, sample_stop, row["discordant"])
@@ -1522,7 +1527,15 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         both_flanks_2 = has_both_flanks(transfer["joins"], transfer["start"], transfer["stop"], min_split=2)
         canonical_scar = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, min_split=2)
         canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=True, min_split=2)
-        meth = transfer.get("meth") or {}
+        raw_meth = transfer.get("meth") or {}
+        win_c = donor_canon(win_contig)
+        lr_members = [m for m in members if m.get("source") == "longread"]
+        if raw_meth and raw_meth.get("target") and win_c and donor_canon(raw_meth.get("target")) != win_c:
+            meth = {}
+        elif raw_meth and lr_members and not raw_meth.get("lr_sample") and win_c and not any(win_c in locus_donors(m) for m in lr_members):
+            meth = {}
+        else:
+            meth = raw_meth
         n_lr_span = int(meth.get("n_span", 0) or 0)
         host_delta = meth.get("host_delta")
         is_single_junc = is_lr_single_junction(meth)

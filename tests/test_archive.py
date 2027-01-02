@@ -1034,6 +1034,47 @@ def test_l4_archive_sample_aborts_feed_on_early_error(tmp_path, monkeypatch):
     assert events == ["open", "start", "abort", "close"]
 
 
+def test_l10_low_disk_archive_skip_and_detect_clip_cancel(tmp_path, monkeypatch):
+    """L10-S2/S3: low-disk skip returns structured dict; detect_clip_async sets cancelled on task cancel."""
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+    from wallaby import archive
+    recip = tmp_path / "hg38.fa"
+    recip.write_text(">chr1\nACGT\n", encoding="utf-8")
+    monkeypatch.setattr(archive, "_free_gb", lambda _p: 10.0)
+    res = asyncio.run(archive.archive_sample(
+        "S_LOW", (recip, recip), recip, tmp_path / "mmi",
+        tmp_path / "arch", tmp_path / "work", tmp_path / "scan",
+        None, SimpleNamespace(memory_gb=16, jobs=[]), SimpleNamespace(threads=4, memory_gb=16),
+        trim=False, floor_gb=150.0, check_existing=False,
+    ))
+    assert res == {"skipped": "low_disk", "free_gb": 10.0, "floor_gb": 150.0}
+
+    seen = []
+
+    def slow_probe(r1, r2, mmi, *, threads=4, cancelled=None):
+        seen.append(cancelled)
+        cancelled.wait(timeout=5.0)
+        return (0, 0)
+
+    monkeypatch.setattr(archive, "detect_uniform_5p_clip", slow_probe)
+
+    async def _cancel_probe():
+        t = asyncio.create_task(archive.detect_clip_async(recip, recip, tmp_path / "mmi", threads=2))
+        for _ in range(50):
+            if seen:
+                break
+            await asyncio.sleep(0.01)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+
+    asyncio.run(_cancel_probe())
+    assert seen and isinstance(seen[0], threading.Event) and seen[0].is_set()
+
+
+
 
 
 

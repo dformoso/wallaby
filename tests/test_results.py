@@ -1081,6 +1081,68 @@ def test_l9_assemble_persists_archive_dir():
     assert out["run"]["archive_dir"] == "/mnt/d/wallaby_archive"
 
 
+def test_l10_cross_donor_lr_meth_blocked_and_rerank_keeps_donors_separate():
+    """L10-A1 (P0) + L10-3 (P1): unrelated LR locus never leaks `meth` or escalates SR transfer; rerank splits donors."""
+    from wallaby.loci import Calling, best_lr_meth, merge_samples
+    from wallaby.rank import rank_transfers
+    from wallaby import results as results_mod
+
+    sr_loc = {
+        "key": "SR1:1", "sample": "SR1", "chr": "chr8", "start": 1000, "stop": 1200,
+        "reads": 3, "pairs": 3, "fragments": 3, "split": 2, "discordant": 1, "shared": 0, "unique": 3,
+        "viruses": {"NC_001806.2": 3}, "donor": [100, 200], "score": 10.0, "confidence": "high",
+        "breakpoints": [{
+            "recipient": 1100, "flank": "L", "orientation": "+", "donor_chrom": "NC_001806.2", "donor": 100,
+            "reads": 2, "split": 2, "clipped": 0, "fragments": 2, "microhomology": 0, "reach": [100, 20],
+        }],
+        "detail": [],
+    }
+    lr_loc = {
+        "key": "LR1:lr1", "sample": "LR1", "source": "longread", "chr": "chr8", "start": 1050, "stop": 1150,
+        "reads": 2, "pairs": 2, "fragments": 2, "split": 2, "discordant": 0, "shared": 0, "unique": 2,
+        "viruses": {"VIRAL|NC_001407.1": 2}, "donor": [50, 500], "score": 10.0, "confidence": "high",
+        "breakpoints": [{
+            "recipient": 1100, "flank": "L", "orientation": "+", "donor_chrom": "VIRAL|NC_001407.1", "donor": 50,
+            "reads": 2, "split": 2, "clipped": 0, "fragments": 2, "microhomology": 0, "reach": [600, 450],
+        }],
+        "meth": {"n_span": 2, "n_duplex": 0, "min_flank": 600, "min_mapq": 60, "platform": "hifi"},
+        "long_reads": [], "detail": [],
+    }
+    assert best_lr_meth([sr_loc, lr_loc], target_donor="NC_001806.2") is None
+    assert best_lr_meth([sr_loc, lr_loc], target_donor="NC_001407.1")["n_span"] == 2
+    merged = merge_samples([sr_loc, lr_loc], Calling())
+    assert "meth" not in merged[0]
+
+    # Even if a stale transfer dict already carries cross-donor `meth`, rank_transfers must not promote it
+    merged[0]["meth"] = dict(lr_loc["meth"])
+    rank_transfers(
+        merged, [sr_loc, lr_loc], Calling(), 2, "D",
+        noise=None, labels={}, contigs=[
+            {"name": "NC_001806.2", "length": 150000, "label": "HSV-1", "kind": "virus"},
+            {"name": "NC_001407.1", "length": 35000, "label": "AdV", "kind": "virus"},
+        ],
+    )
+    assert merged[0]["ev_grade"] != "P1"
+
+    # rerank(extra_loci=...) must NOT merge an incompatible-donor LR locus onto an existing transfer
+    doc = {
+        "version": 1,
+        "meta": {"calling": {}},
+        "donor": {"name": "D", "contigs": [
+            {"name": "NC_001806.2", "length": 150000, "label": "HSV-1", "kind": "virus"},
+            {"name": "NC_001407.1", "length": 35000, "label": "AdV", "kind": "virus"},
+        ]},
+        "recipient": {"name": "H"},
+        "samples": [{"name": "SR1", "modality": "bulk"}, {"name": "LR1", "modality": "hifi"}],
+        "loci": [sr_loc],
+        "transfers": merge_samples([sr_loc], Calling()),
+    }
+    out = results_mod.rerank(doc, extra_loci=[lr_loc])
+    assert len(out["transfers"]) == 2
+    assert {t["virus"] for t in out["transfers"]} == {"NC_001806.2", "VIRAL|NC_001407.1"}
+
+
+
 
 
 

@@ -404,8 +404,8 @@ const EVIDENCE_FACTORS = [
   },
   { id: "longread", label: "Long-read confirmation", codes: [], eval(_, v, c) {
     if (!c.dual) return null;
-    const m = c.lr, pr = m.lr_sample && !v.samples.includes(m.lr_sample) ? ` · paired ${m.lr_sample}` : "";
-    return evOut([`${m.platform ? m.platform.toUpperCase() : "LR"}: ${plural(m.n_span ?? 0, "spanning read")}${m.min_flank != null ? ` (≥${number(m.min_flank)} bp)` : ""}${pr} · ${lr5mC(m)}`], m.ok === false && !m.cgi_masked ? ["5mC discordant"] : []);
+    const m = c.lr, n = lrSummary(v.loci, m).n, pr = m.lr_sample && !v.samples.includes(m.lr_sample) ? ` · paired ${m.lr_sample}` : "";
+    return evOut([`${m.platform ? m.platform.toUpperCase() : "LR"}: ${plural(n, "spanning read")}${m.min_flank != null ? ` (≥${number(m.min_flank)} bp)` : ""}${pr} · ${lr5mC(m)}`], m.ok === false && !m.cgi_masked ? ["5mC discordant"] : []);
   } },
 ];
 const FACTOR_CODES = new Set(EVIDENCE_FACTORS.flatMap(f => f.codes));
