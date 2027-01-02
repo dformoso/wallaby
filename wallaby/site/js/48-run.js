@@ -140,21 +140,18 @@ function effectiveRunJobs(readings) {
   const baseOff = finite(RUN.started) && se != null ? +(RUN.started - se).toFixed(1) : off;
   const nowT = readings.length ? readings.at(-1).t : null;
   const sameRun = !(typeof liveStarted !== "undefined" && finite(liveStarted) && finite(RUN.started) && Math.abs(liveStarted - RUN.started) > 5);
-  const base = [];
+  const base = [], clampJob = (j, o) => { const s = (j.start ?? 0) + o, e = (j.end ?? 0) + o; if (e <= 0) return null; const start = Math.max(0, s); return { ...j, start, end: nowT != null ? Math.min(nowT, Math.max(start, e)) : Math.max(start, e) }; };
   for (const j of RUN.jobs ?? []) {
-    const s = (j.start ?? 0) + baseOff, e = (j.end ?? 0) + baseOff;
-    if (e <= 0) continue;
-    const start = Math.max(0, s), end = nowT != null ? Math.min(nowT, Math.max(start, e)) : Math.max(start, e);
-    const c = { ...j, start, end };
+    const c = clampJob(j, baseOff);
+    if (!c) continue;
     if (hasLive) { delete c.live; if (!sameRun) c._old = true; }
     base.push(c);
   }
   if (hasLive && liveJobs.length) {
     for (const j of liveJobs) {
-      const s = (j.start ?? 0) + off, e = (j.end ?? 0) + off;
-      if (e <= 0) continue;
-      const start = Math.max(0, s), end = nowT != null ? Math.min(nowT, Math.max(start, e)) : Math.max(start, e);
-      const c = { ...j, start, end, live: Boolean(j.live) };
+      const c = clampJob(j, off);
+      if (!c) continue;
+      c.live = Boolean(j.live);
       if (!sameRun) { base.push(c); continue; }
       const m = base.findLast(x => !x._old && x.sample === c.sample && jobKind(x) === jobKind(c) && Math.abs(x.start - c.start) <= 5);
       if (m) Object.assign(m, c); else base.push(c);

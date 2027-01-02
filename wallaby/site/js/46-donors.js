@@ -8,15 +8,7 @@ const donorAskFrom = query => ({ q: query.get("q") ?? "", kind: KINDS.includes(q
 const isFound = contig => READS.has(contig.name) || byDonor.has(contig.name);
 function donorKindBar(ask, at, countOf, tipOf, { list = null, clearFam = false } = {}) {
   if (KINDS.length < 2) return null;
-  const item = (lbl, kind) => {
-    const n = countOf(kind), cur = ask.kind === kind, tip = tipOf?.(kind);
-    const inside = [kind ? kindDot(kind) : null, h("span.l", lbl), " ", h("span.n", number(n))];
-    const props = { class: !n && !cur ? "chip zero" : "chip", "data-key": `kind-${kind}` };
-    const el = !n && !cur
-      ? h("span", { ...props, tabindex: tip ? "0" : undefined, title: tip ? undefined : "None under these conditions" }, inside)
-      : h("a", { ...props, href: at(clearFam ? { kind, family: "" } : { kind }), "aria-current": cur ? "true" : undefined, ...(list ? { "data-count": n, "data-list": list } : {}) }, inside);
-    return tip ? tipOn(el, tip) : el;
-  };
+  const item = (lbl, kind) => chip(lbl, { key: `kind-${kind}`, val: kind, mark: kind ? kindDot(kind) : null, count: countOf(kind), current: ask.kind === kind, href: at(clearFam ? { kind, family: "" } : { kind }), tip: tipOf?.(kind), ...(list ? { list } : {}) });
   return choiceRow("Category", "Category", "", item("Any", ""), KINDS.map(kind => item(kindName(kind), kind)));
 }
 function selectDonors({ q = "", kind = "", family = "", all = false } = {}) {

@@ -269,9 +269,9 @@ def test_heavy_sem_shared_at_33gb_and_sra_crash_detection(tmp_path, monkeypatch)
         assert run_hi.gate_sem is not run_hi.archive_sem
 
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump.3.4.1 fatal: SIGNAL - Segmentation fault"))
-    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3"))
+    assert not pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3"))
     assert pipeline._is_sra_stream_crash(RuntimeError("failed to resolve column 'READ' idx '4'"))
-    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed on spots 213,916,060 to 214,293,336"))
+    assert not pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed on spots 213,916,060 to 214,293,336"))
     assert not pipeline._is_sra_stream_crash(RuntimeError("unrelated error"))
 
 
@@ -378,7 +378,7 @@ def test_process_longread_falls_back_to_ena_on_sra_failure(tmp_path, monkeypatch
     def fake_align(inp, ref, out_bam, platform="ont", threads=4, sort_mem="256M", on_progress=None, cancelled=None):
         inputs.append(Path(inp).name)
         if Path(inp).suffix == ".sra":
-            raise RuntimeError("Long-read alignment pipeline failed (codes 1, 0, 0)")
+            raise RuntimeError("Long-read alignment pipeline failed (codes (-11, 0, 0)): SIGNAL - Segmentation fault")
         Path(out_bam).write_bytes(b"bam")
 
     monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)

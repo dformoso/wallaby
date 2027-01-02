@@ -314,6 +314,12 @@ def test_l5_attach_lr_hit_never_pollutes_sr_locus():
     _attach_lr_hit(tr2, hit, {"SR2:1": sr_only_loc})
     assert "long_reads" not in sr_only_loc
     assert tr2["meth"]["lr_sample"] == "LR1"
+    # L6-1: Paired donor LR sample B must NEVER leak long_reads onto LR sample A's locus
+    lr_a = {"key": "A:lr1", "sample": "A", "source": "longread", "chr": "chr5", "start": 100, "stop": 200}
+    tr3 = {"id": 2001, "chr": "chr5", "start": 100, "stop": 200, "samples": ["A"], "loci": ["A:lr1"]}
+    hit_b = {"lr_sample": "B", "meth": {"n_span": 1}, "long_reads": [["B.read1", 10000]]}
+    _attach_lr_hit(tr3, hit_b, {"A:lr1": lr_a})
+    assert "long_reads" not in lr_a, "L6-1: paired LR sample B must not write long_reads onto A's locus"
 
 
 def test_round3_rerank_c4_c5_c6():
@@ -873,7 +879,7 @@ def test_l4_4_and_u8_keep_reads_atomic_io_fetch_and_source_of(tmp_path, monkeypa
     assert asyncio.run(run_obj.source_of(SimpleNamespace(accession="S1"))) == "sra"
     assert run_obj._source == "sra"
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed to resolve column 'READ' idx '4'")) is True
-    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump exit code 3")) is True
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump exit code 3")) is False
 
 
 def test_apply_cohort_plan_drops_stale_queued_rows():

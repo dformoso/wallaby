@@ -267,6 +267,20 @@ def test_round9_dedup_sample_counts_requires_unique_and_nonzero_kind():
     lc = {"chr": "chr1", "start": 100, "stop": 200, "sample": "S1", "key": "S1:c", "reads": 1, "fragments": 1, "split": 0, "discordant": 1, "detail": [[1, "x", [], [], 3]]}
     ld = {"chr": "chr1", "start": 250, "stop": 350, "sample": "S1", "key": "S1:d", "reads": 1, "fragments": 1, "split": 1, "discordant": 0, "detail": [[1, "x", [], [], 3]]}
     assert dedup_sample_counts([lc, ld])["split"] == 1
+    # L6-2: LR full lr_read_ids dedup beyond [:10] preview, bounded by LR sums, and SR saved_dedup still applies
+    ids23 = [f"r{i}" for i in range(23)]
+    lr1 = {"key": "M:lr1", "sample": "M", "source": "longread", "reads": 23, "fragments": 23, "split": 23, "discordant": 0, "unique": 23,
+           "long_reads": [[rid] for rid in ids23[:10]], "lr_read_ids": ids23}
+    lr2 = {"key": "M:lr2", "sample": "M", "source": "longread", "reads": 19, "fragments": 19, "split": 19, "discordant": 0, "unique": 19,
+           "long_reads": [[rid] for rid in ids23[:10]], "lr_read_ids": ids23[:19]}
+    c_lr = dedup_sample_counts([lr1, lr2])
+    assert c_lr["reads"] == 23 and c_lr["fragments"] == 23 and c_lr["split"] == 23 and c_lr["unique"] == 23
+    sr1 = {"key": "M:sr1", "sample": "M", "reads": 10, "fragments": 8, "split": 2, "discordant": 6, "unique": 8}
+    sr2 = {"key": "M:sr2", "sample": "M", "reads": 7, "fragments": 5, "split": 1, "discordant": 4, "unique": 5}
+    lr_a = {"key": "M:lra", "sample": "M", "source": "longread", "reads": 2, "fragments": 2, "split": 2, "discordant": 0, "unique": 2, "lr_read_ids": ["lrx", "lry"]}
+    lr_b = {"key": "M:lrb", "sample": "M", "source": "longread", "reads": 2, "fragments": 2, "split": 2, "discordant": 0, "unique": 2, "lr_read_ids": ["lrx", "lry"]}
+    c_mix = dedup_sample_counts([sr1, sr2, lr_a, lr_b], saved_dedup={"M": {"loci": ["M:sr1", "M:sr2"], "dup": [1, 0, 1, 1, 1]}})
+    assert c_mix["reads"] == 18 and c_mix["fragments"] == 14 and c_mix["discordant"] == 9 and c_mix["split"] == 5
 
 
 def test_l7_3_summarise_persists_max_dmatch_by_chrom_on_multi_contig_locus():

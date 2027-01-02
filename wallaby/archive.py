@@ -1301,7 +1301,7 @@ async def archive_sample(
         ) as granted:
             fastp_t = 3 if granted >= 12 else 2
             sam_t = 4 if granted >= 16 else 2
-            mm2_t = min(14, max(4, granted - 4)) if very_low_mem else max(4, granted)
+            mm2_t = min(14, max(4, granted - 4)) if very_low_mem else max(4, granted - fastp_t - sam_t)
             mm2_k = "150M" if compact_mem else "250M"
             sort_mem = "256M"
             if isinstance(raw_source, fetch.Streamed):
@@ -1314,7 +1314,7 @@ async def archive_sample(
             try:
                 if archive_feed is not None:
                     emit(0.5, f"decoding first of {len(archive_feed.ranges)} slices", stage="human_align")
-                    max_dec = 6
+                    max_dec = 4 if granted <= 16 else 6
                     first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
                     if trim:
                         if auto_trim is not None:
@@ -1374,7 +1374,7 @@ async def archive_sample(
                             while True:
                                 consumed, decoded, raw_total = archive_feed.counts()
                                 total = max(1, raw_total)
-                                if consumed >= total or stats_path.exists():
+                                if stats_path.exists():
                                     emit(25.0, "sorting & compressing CRAM", stage="saving")
                                 else:
                                     p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
@@ -1514,6 +1514,9 @@ async def archive_sample(
                 "quality": quality,
             }
             write_json(paths["json"], sidecar, indent=2)
+            if not already_archived(archive_dir, name):
+                paths["json"].unlink(missing_ok=True)
+                raise RuntimeError(f"{name}: archived CRAM failed post-copy integrity check (size, gzip CRC, or samtools quickcheck)")
 
             summary = {
                 "sample": name,

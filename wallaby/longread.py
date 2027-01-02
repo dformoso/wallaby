@@ -952,6 +952,80 @@ def _normalize_lr_target(tgt):
     return s
 
 
+def _link_paired_soft_clips(calls, max_gap=25000):
+    """Links opposing R+L non-HUMAN_SELF| soft_clip calls sharing a (read_name, chrom) within `max_gap` bp.
+
+    Prevents a single doubly soft-clipped read (e.g. donor—host—donor) from splitting into two separate
+    P4 single-junction transfers under sibling donor accessions. Unifies onto the higher-bitscore hit
+    and records the paired junction on `entry["_paired_sc"]` so both breakpoints emit together.
+    """
+    sc_idx = [
+        i for i, e in enumerate(calls)
+        if e.get("mode") == "soft_clip"
+        and (e.get("meth") or {}).get("clip_side") in ("R", "L")
+        and not str((e.get("classification") or {}).get("target") or "").startswith("HUMAN_SELF|")
+    ]
+    if len(sc_idx) < 2:
+        return calls
+    by_rc = defaultdict(list)
+    for i in sc_idx:
+        e = calls[i]
+        ids = e.get("lr_read_ids") or [r[0] for r in e.get("long_reads") or () if r and r[0]]
+        for rid in ids:
+            if rid:
+                by_rc[(rid, e.get("chr"))].append(i)
+    merged_into = {}
+
+    def _root(x):
+        while x in merged_into:
+            x = merged_into[x]
+        return x
+
+    def _score(e):
+        h = e.get("classification") or {}
+        has_cls = 1 if h.get("target") else 0
+        return (has_cls, float(h.get("bits") or 0.0), int(e.get("ins_len") or 0))
+
+    for (_rid, _chrom), idxs in by_rc.items():
+        if len(idxs) < 2:
+            continue
+        uniq = sorted({_root(i) for i in idxs})
+        for a_pos in range(len(uniq)):
+            i = _root(uniq[a_pos])
+            if i in merged_into:
+                continue
+            for b_pos in range(a_pos + 1, len(uniq)):
+                j = _root(uniq[b_pos])
+                if j == i or j in merged_into:
+                    continue
+                ei, ej = calls[i], calls[j]
+                if ei.get("_paired_sc") or ej.get("_paired_sc"):
+                    continue
+                si, sj = (ei.get("meth") or {}).get("clip_side"), (ej.get("meth") or {}).get("clip_side")
+                if si == sj:
+                    continue
+                if abs(int(ei["pos"]) - int(ej["pos"])) > max_gap:
+                    continue
+                wi, li = (i, j) if _score(ei) >= _score(ej) else (j, i)
+                win, lose = calls[wi], calls[li]
+                win["_paired_sc"] = {
+                    "pos": int(lose["pos"]),
+                    "side": (lose.get("meth") or {}).get("clip_side"),
+                    "ins_len": int(lose.get("ins_len") or 0),
+                }
+                win_ids = list(dict.fromkeys([
+                    *(win.get("lr_read_ids") or [r[0] for r in win.get("long_reads") or () if r and r[0]]),
+                    *(lose.get("lr_read_ids") or [r[0] for r in lose.get("long_reads") or () if r and r[0]]),
+                ]))
+                if win_ids:
+                    win["lr_read_ids"] = win_ids
+                win["host_delta"] = abs(int(win["pos"]) - int(lose["pos"]))
+                win["observed_tsd_bp"] = win["host_delta"]
+                merged_into[li] = wi
+                i = wi
+    return [e for idx, e in enumerate(calls) if idx not in merged_into]
+
+
 def _mmseqs_split_mem(split_memory_limit=None):
     """Picks a cgroup-safe `--split-memory-limit` for `mmseqs easy-search`.
 
@@ -1463,6 +1537,7 @@ def call_insertions_from_bam(
                 if rep_item.get("mate_chr") and rep_item["mate_chr"] != chrom:
                     meth["mate_chrom"] = rep_item["mate_chr"]
                     meth["mate_pos"] = rep_item.get("mate_pos")
+            all_read_ids = list(dict.fromkeys(it["name"] for it in items if it.get("name")))
             long_reads = [
                 [
                     it["name"],
@@ -1481,7 +1556,7 @@ def call_insertions_from_bam(
                 "ins_len": med_ins_len, "stdev_pos": stdev_pos, "stdev_len": stdev_len,
                 "mode": rep_item["mode"],
                 "host_delta": med_delta, "observed_tsd_bp": med_delta,
-                "meth": meth, "long_reads": long_reads,
+                "meth": meth, "long_reads": long_reads, "lr_read_ids": all_read_ids,
                 "_ins_seq": rep_item["ins_seq"],
                 "_left_tail": rep_item["left_tail"],
                 "_right_head": rep_item["right_head"],
@@ -1505,6 +1580,7 @@ def call_insertions_from_bam(
         raise RuntimeError("long-read calling cancelled")
     mmseqs_active = bool(mmseqs_db and (Path(mmseqs_db).exists() or Path(f"{mmseqs_db}.dbtype").exists()))
     cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads, platform=platform, cancelled=cancelled) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
+    calls = _link_paired_soft_clips(calls)
     n_human_self_calls = 0
     n_unclassified_calls = 0
     persisted_calls = []
@@ -1512,6 +1588,7 @@ def call_insertions_from_bam(
         ins_seq = entry.pop("_ins_seq", "")
         left_tail = entry.pop("_left_tail", "")
         right_head = entry.pop("_right_head", "")
+        paired_sc = entry.pop("_paired_sc", None)
         hit = entry.get("classification")
         host_delta = int(entry.get("host_delta", 0))
         left_rec = max(1, int(entry["pos"]) - 1)
@@ -1524,7 +1601,13 @@ def call_insertions_from_bam(
                     right_rec = max(1, left_rec - host_delta + 1)
                 elif tsd_side == "L":
                     left_rec = right_rec + host_delta - 1
-        observed_tsd_bp = (left_rec - right_rec + 1) if entry.get("mode") not in ("soft_clip",) else 0
+        if paired_sc:
+            p1, p2 = int(entry["pos"]), int(paired_sc["pos"])
+            left_rec, right_rec = min(p1, p2), max(p1, p2)
+            host_delta = right_rec - left_rec
+            observed_tsd_bp = host_delta
+        else:
+            observed_tsd_bp = (left_rec - right_rec + 1) if entry.get("mode") not in ("soft_clip",) else 0
         entry["host_delta"] = host_delta
         entry["observed_tsd_bp"] = observed_tsd_bp
         entry["meth"]["host_delta"] = host_delta
@@ -1546,7 +1629,24 @@ def call_insertions_from_bam(
             n_sp = entry["meth"]["n_span"]
             reach = [entry["meth"]["min_flank"], entry["ins_len"]]
             mode = entry.get("mode")
-            if mode == "soft_clip":
+            if mode == "soft_clip" and paired_sc:
+                clip_side = entry["meth"].get("clip_side") or "L"
+                p_side = paired_sc.get("side") or ("R" if clip_side == "L" else "L")
+                bps = [
+                    {
+                        "recipient": int(entry["pos"]), "flank": clip_side, "orientation": orient,
+                        "donor_chrom": tgt, "donor": d_left if clip_side == "L" else d_right,
+                        "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "fragments": n_sp, "microhomology": 0, "reach": reach,
+                    },
+                    {
+                        "recipient": int(paired_sc["pos"]), "flank": p_side, "orientation": orient,
+                        "donor_chrom": tgt, "donor": d_left if p_side == "L" else d_right,
+                        "reads": n_sp, "split": n_sp, "clipped": 0,
+                        "fragments": n_sp, "microhomology": 0, "reach": [entry["meth"]["min_flank"], int(paired_sc.get("ins_len") or 0)],
+                    },
+                ]
+            elif mode == "soft_clip":
                 clip_side = entry["meth"].get("clip_side") or "L"
                 bps = [{
                     "recipient": int(entry["pos"]), "flank": clip_side, "orientation": orient,
@@ -1600,6 +1700,7 @@ def call_insertions_from_bam(
                 "source": "longread",
                 "meth": entry["meth"],
                 "long_reads": entry["long_reads"],
+                **({"lr_read_ids": entry["lr_read_ids"]} if entry.get("lr_read_ids") else {}),
             })
 
     # by_transfer is built only after classification: with MMseqs2 active, HUMAN_SELF| and unclassified inserts never

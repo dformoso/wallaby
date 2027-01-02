@@ -449,7 +449,7 @@ function liveJobTipLines(name, stageLine) {
 const addonsOf = () => (typeof liveAddons !== "undefined" && liveAddons) || META.addons;
 function transferProofs(t) {
   const out = [];
-  if ((t.meth?.n_span ?? 0) > 0 || (t.v?.loci ?? []).some(l => l.long_reads?.length)) out.push("longread");
+  if (hasLrCall(t)) out.push("longread");
   if (t.meth?.ok === true) out.push("meth_ok");
   if (t.source === "assembled") out.push("assembled");
   return out;

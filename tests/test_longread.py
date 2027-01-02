@@ -1197,6 +1197,34 @@ def test_l3_find_sa_events_both_no_early_break_regression():
     assert any(e[5] == "sa_complex" and e[9] == "deletion" and e[4] == -500 for e in evs3)
 
 
+def test_l6_link_paired_soft_clips_merges_hbv_split():
+    """L6-3: opposing R+L non-HUMAN_SELF| soft_clip calls sharing (read_name, chrom) within 25 kb merge onto the higher-bitscore donor."""
+    from wallaby import longread
+
+    c_r = {
+        "chr": "chr5", "pos": 38040168, "ins_len": 1897, "mode": "soft_clip",
+        "meth": {"clip_side": "R", "n_span": 1},
+        "long_reads": [["SRR24181843.11602675/1", 4320]],
+        "lr_read_ids": ["SRR24181843.11602675/1"],
+        "classification": {"target": "V5|NC_003977.2", "bits": 167.0},
+    }
+    c_l = {
+        "chr": "chr5", "pos": 38041461, "ins_len": 1143, "mode": "soft_clip",
+        "meth": {"clip_side": "L", "n_span": 1},
+        "long_reads": [["SRR24181843.11602675/1", 4320]],
+        "lr_read_ids": ["SRR24181843.11602675/1"],
+        "classification": {"target": "V5|NC_028129.1", "bits": 449.0},
+    }
+    merged = longread._link_paired_soft_clips([c_r, c_l])
+    assert len(merged) == 1
+    assert merged[0]["classification"]["target"] == "V5|NC_028129.1"
+    assert merged[0]["_paired_sc"] == {"pos": 38040168, "side": "R", "ins_len": 1897}
+    assert merged[0]["host_delta"] == 1293
+    # HUMAN_SELF| must never merge with a viral clip
+    c_human = {**c_r, "classification": {"target": "HUMAN_SELF|AluY", "bits": 900.0}}
+    assert len(longread._link_paired_soft_clips([c_human, c_l])) == 2
+
+
 
 
 

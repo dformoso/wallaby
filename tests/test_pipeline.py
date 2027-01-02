@@ -539,6 +539,8 @@ def test_reads_resumes_ena_fallback_when_fastq_partial_and_no_sra(tmp_path, monk
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
     from wallaby import fetch, pipeline
+    from wallaby.datasets import Dataset, Sample
+    from wallaby.scheduler import Budget
 
     def _make_run(reads_root):
         run = object.__new__(pipeline.Run)
@@ -808,12 +810,21 @@ def test_l4_failed_archive_does_not_stamp_done_and_retries_on_resume(tmp_path, m
 def test_l4_is_lr_sra_failure_predicate():
     from wallaby import pipeline
 
-    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (3, 0, 0)): err")) is True
     assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-11, 0, 0)): SIGSEGV")) is True
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-11, 1, 0)): mm2: ERROR: premature EOF")) is True
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (139, 1, 0)): segfault")) is True
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (3, 0, 0)): failed to resolve column 'READ'")) is True
     assert pipeline._is_lr_sra_failure(RuntimeError("fastq-dump failed on spots 1 to 10: SIGNAL - Segmentation fault")) is True
     assert pipeline._is_lr_sra_failure(InterruptedError("Long-read alignment cancelled")) is False
-    # L5-1: all 12 non-SRA failure cases must return False so valid .sra files are never deleted
+    # L5-1 + L6-1: generic fastq-dump exit-3, network, ref-fetch, permission, timeout, OOM, disk-full, and downstream errors must return False
     for msg in (
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): err",
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): fq: the reference sequences could not be fetched",
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): connection reset by peer",
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): timeout while reading",
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): Permission denied",
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): errItem",
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): Failed to call external services",
         "Long-read alignment pipeline failed (codes (-9, 0, 0)): Killed",
         "Long-read alignment pipeline failed (codes (137, 0, 0)): Killed",
         "Long-read alignment pipeline failed (codes (-15, 0, 0)): Terminated",
@@ -828,13 +839,57 @@ def test_l4_is_lr_sra_failure_predicate():
         "Long-read alignment pipeline failed (codes (1, -13, 1)): err",
         "fastq-dump quit with error code 3: No space left on device",
         "fastq-dump quit with error code 3: Disk quota exceeded",
+        "fastq-dump failed on spots 1 to 10: connection reset by peer",
         "Long-read alignment pipeline failed (codes (3, 0, 0)): Cannot allocate memory",
         "the reference sequences could not be fetched",
     ):
         assert pipeline._is_lr_sra_failure(RuntimeError(msg)) is False, msg
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3: No space left on device")) is False
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3: Disk quota exceeded")) is False
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed on spots 1 to 10: fq: the reference sequences could not be fetched")) is False
     assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed to resolve column 'READ'")) is True
+
+
+def test_l6_2_process_longread_preserves_reads_on_exception(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import fetch, pipeline
+    from wallaby.datasets import Dataset, Sample
+    from wallaby.scheduler import Budget
+
+    sra_dir = tmp_path / "reads" / "S_LR"
+    sra_dir.mkdir(parents=True)
+    sra_file = sra_dir / "SRR123.sra"
+    sra_file.write_bytes(b"valid-100gb-sra")
+
+    async def _no_bytes(_acc):
+        return len(b"valid-100gb-sra")
+
+    async def _no_prefetch(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(fetch, "sra_bytes", _no_bytes)
+    monkeypatch.setattr(fetch, "sra_complete", lambda *_a, **_kw: True)
+    monkeypatch.setattr("wallaby.longread.ensure_minimap2_index", lambda *_a, **_kw: None)
+    monkeypatch.setattr("wallaby.longread.align_long_reads", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("minimap2 failed (exit 1)")))
+
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">d\nACGT\n", encoding="utf-8")
+    recip_fa = tmp_path / "recip.fa"
+    recip_fa.write_text(">chr1\n" + "A" * 1000 + "\n", encoding="utf-8")
+    sample = Sample("S_LR", accession="SRR123", fastq=(), modality="ont", bytes=len(b"valid-100gb-sra"))
+    ds = Dataset("test_l6_2", donor, recip_fa, (sample,))
+    settings = pipeline.Settings(threads=4, memory_gb=8, work=tmp_path / "work", out=tmp_path / "out", reads=tmp_path / "reads", reuse=False)
+    run = pipeline.Run(ds, settings, Budget(4, 8))
+    monkeypatch.setattr(run, "_prefetch_csra_refs", _no_prefetch)
+    loop = asyncio.new_event_loop()
+    ready = loop.create_future()
+    ready.set_result(None)
+    loop.close()
+    recip = SimpleNamespace(folder=tmp_path / "rec", prefix=recip_fa, ready=ready)
+    with pytest.raises(RuntimeError, match="minimap2 failed"):
+        asyncio.run(run.process_longread(0, sample, recip, tmp_path / "work" / "S_LR"))
+    assert sra_file.exists(), "process_longread must preserve .sra on non-corruption alignment failure"
 
 
 def test_l5_prune_preserves_resumable_legacy_sra(tmp_path):
@@ -863,6 +918,8 @@ def test_l4_download_ticker_uses_max_expected_denom(tmp_path, monkeypatch):
     import asyncio
     from types import SimpleNamespace
     from wallaby import fetch, pipeline
+    from wallaby.datasets import Dataset, Sample
+    from wallaby.scheduler import Budget
 
     recip_fa = tmp_path / "hg38.fa"
     recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")

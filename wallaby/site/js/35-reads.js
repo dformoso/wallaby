@@ -103,7 +103,7 @@ function readsFrom(loci, { best = null, donor, meth = null } = {}) {
   const names = unique(loci.flatMap(l => Object.keys(l.viruses ?? {}))), mainDonor = donor ?? donorOfLocus(loci[0] ?? {});
   const bothF = x => (x[2]?.[1] ?? 0) > (x[2]?.[0] ?? 0) && (x[4]?.[1] ?? 0) > (x[4]?.[0] ?? 0);
   const seenLr = new Set(), allLr = [];
-  for (const l of loci) if (isLrLoc(l) || meth?.lr_sample) for (const lr of l.long_reads ?? []) if (!seenLr.has(lr[0])) { seenLr.add(lr[0]); allLr.push(lr); }
+  for (const l of loci) if (isLrLoc(l) || (meth?.lr_sample && l.sample === meth.lr_sample)) for (const lr of l.long_reads ?? []) if (!seenLr.has(lr[0])) { seenLr.add(lr[0]); allLr.push(lr); }
   allLr.sort((a, b) => Number(bothF(b)) - Number(bothF(a)));
   const lrS = lrSummary(loci, meth);
   const repMeth = lrS.m && Object.keys(lrS.m).length ? lrS.m : null;

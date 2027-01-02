@@ -336,7 +336,7 @@ function methCard(meth, tr = null) {
   const dFlag = lrT.anyDepthIssue
     ? (lrT.depthMax == null ? " · depth unverified" : lrT.loci > 1 ? " · depth < n_span on ≥1 locus" : ` · depth ${number(lrT.depthMax)} < n_span (${number(lrT.n)})`)
     : (lrT.depthMin != null && lrT.depthMax != null && lrT.depthMin !== lrT.depthMax ? ` · ${number(lrT.depthMin)}–${number(lrT.depthMax)}× depth` : lrT.depthMax != null ? ` · ${number(lrT.depthMax)}× depth` : "");
-  const tag = meth.cgi_masked ? ["CGI-masked", "muted", "Overlaps CpG island (normally unmethylated)"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : ["Insufficient CpG", "muted"];
+  const tag = meth.cgi_masked ? ["CGI-masked", "muted", "Overlaps CpG island (normally unmethylated)"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : meth.modbase_available === false && !(meth.n_cpg > 0) ? ["No MM/ML", "muted", "This long-read run lacks MM/ML base-modification tags"] : ["Insufficient CpG", "muted"];
   const tagEl = h("small", { class: `dtag ${tag[1]}`, ...(tag[2] ? { tabindex: "0" } : {}) }, tag[0]);
   const bar = (lbl, pct, cls) => h("div.meth-row", h("span.meth-lbl", lbl), h("span.meth-track", { "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span.meth-val", pct != null ? `${fixed(pct, 1)}%` : "n/a"));
   const spTxt = lrT.loci > 1 ? `${number(lrT.n)} spanning${lrT.stored ? ` (${number(lrT.stored)} stored)` : ""} across ${lrT.loci} LR loci` : `${number(lrT.n)} spanning${lrT.stored ? ` (${number(lrT.stored)} stored)` : ""}`;

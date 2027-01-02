@@ -394,20 +394,29 @@ def dedup_sample_counts(sample_loci, saved_dedup=None):
     totals["dup_dc"] = 0
     totals["dup"] = (0, 0, 0, 0, 0)
     with_det = [l for l in sample_loci if l.get("detail")]
-    lr_with_ids = [l for l in sample_loci if l.get("source") == "longread" and l.get("long_reads")]
-    dup_lr = 0
+    lr_loci = [l for l in sample_loci if l.get("source") == "longread"]
+    lr_with_ids = [l for l in lr_loci if l.get("lr_read_ids") or l.get("long_reads")]
+    lr_dup = (0, 0, 0, 0, 0)
     if len(lr_with_ids) >= 2:
         seen_lr = set()
+        raw_dup_lr = 0
         for l in lr_with_ids:
-            ids = {row[0] for row in l["long_reads"] if row and row[0]}
-            dup_lr += len(ids & seen_lr)
+            ids = set(l["lr_read_ids"]) if l.get("lr_read_ids") else {row[0] for row in l.get("long_reads") or () if row and row[0]}
+            raw_dup_lr += len(ids & seen_lr)
             seen_lr |= ids
-        if dup_lr:
-            for key in ("reads", "fragments", "split", "unique"):
-                totals[key] = max(0, totals[key] - dup_lr)
-            totals["dup"] = (dup_lr, dup_lr, 0, 0, dup_lr)
+        if raw_dup_lr:
+            lr_sums = {k: sum(l.get(k, l.get("reads", 0) if k == "fragments" else 0) for l in lr_loci) for k in ("reads", "fragments", "split", "unique")}
+            dup_lr_r = min(raw_dup_lr, lr_sums["reads"], lr_sums["fragments"])
+            dup_lr_s = min(raw_dup_lr, lr_sums["split"])
+            dup_lr_u = min(raw_dup_lr, lr_sums["unique"])
+            totals["reads"] = max(0, totals["reads"] - dup_lr_r)
+            totals["fragments"] = max(0, totals["fragments"] - dup_lr_r)
+            totals["split"] = max(0, totals["split"] - dup_lr_s)
+            totals["unique"] = max(0, totals["unique"] - dup_lr_u)
+            lr_dup = (dup_lr_r, dup_lr_s, 0, 0, dup_lr_u)
+            totals["dup"] = lr_dup
     if len(with_det) < 2:
-        if saved_dedup and sample_loci and not dup_lr:
+        if saved_dedup and sample_loci:
             sname = sample_loci[0].get("sample")
             entry = saved_dedup.get(sname) if isinstance(saved_dedup, dict) else None
             if isinstance(entry, dict):
@@ -420,7 +429,7 @@ def dedup_sample_counts(sample_loci, saved_dedup=None):
                         totals[key] = max(0, totals[key] - d_val)
                     totals["dup_d"] = dup_d
                     totals["dup_dc"] = dup_dc
-                    totals["dup"] = (dup_r, dup_s, dup_d, dup_dc, dup_u)
+                    totals["dup"] = (dup_r + lr_dup[0], dup_s + lr_dup[1], dup_d, dup_dc, dup_u + lr_dup[4])
         return totals
     seen_r, seen_s, seen_d, seen_dc, seen_u = set(), set(), set(), set(), set()
     dup_r = dup_s = dup_d = dup_dc = dup_u = 0
@@ -459,7 +468,7 @@ def dedup_sample_counts(sample_loci, saved_dedup=None):
         totals[key] = max(0, totals[key] - dup)
     totals["dup_d"] = dup_d
     totals["dup_dc"] = dup_dc
-    totals["dup"] = (dup_r + dup_lr, dup_s + dup_lr, dup_d, dup_dc, dup_u + dup_lr)
+    totals["dup"] = (dup_r + lr_dup[0], dup_s + lr_dup[1], dup_d, dup_dc, dup_u + lr_dup[4])
     return totals
 
 

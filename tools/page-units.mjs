@@ -5482,7 +5482,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, qcReport, qcTable, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, sampleHoverLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, lrSummary, isLrSingleJunc, lrP1Lbl, readsOf, readsFrom, readsBlock, drawAcross, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveJobs(v) { liveJobs = v; }, setLiveStarted(v) { liveStarted = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, qcReport, qcTable, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, sampleHoverLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, lrSummary, isLrSingleJunc, lrP1Lbl, transferProofs, extraTags, methCard, readsOf, readsFrom, readsBlock, drawAcross, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveJobs(v) { liveJobs = v; }, setLiveStarted(v) { liveStarted = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -6034,6 +6034,8 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.ok(qoLr.textContent.includes("Screened donor RPM") && qoLr.textContent.includes("All donor reads") && qoLr.textContent.includes("Total reads") && qoLr.textContent.includes("2 total"), `L7-12 viewQualityOf LR: ${qoLr.textContent.slice(0, 450)}`);
     const kb = l1.donorKindBar({ kind: "" }, x => `#${x.kind}`, k => (k === "virus" ? 1 : 0), k => `tip ${k}`);
     assert.ok(kb.findAll(n => n.tag === "span" && (n.attrs.class ?? "").includes("zero") && n.attrs.tabindex === "0").length >= 1, "L7-13 zero donorKindBar chip has tabindex=0");
+    const kbAct = l1.donorKindBar({ kind: "virus" }, x => `#${x.kind}`, k => (k === "virus" ? 2 : 1), k => `tip ${k}`);
+    assert.ok(kbAct.findAll(n => n.tag === "a" && n.attrs["data-val"] === "virus").length === 1, "L6: donorKindBar emits data-val on active chip");
     assert.ok(l1.geneHoverLines("MYC").some(l => l.includes("P2 · Pass")), `L7-13 geneHoverLines uses V4 evTag: ${l1.geneHoverLines("MYC")}`);
     const vg7 = l1.viewGene({ args: ["MYC"], query: new URLSearchParams() }).node;
     assert.ok(vg7.textContent.includes("band 8q24.21"), `L7-13 viewGene band prefix: ${vg7.textContent.slice(0, 200)}`);
@@ -6521,9 +6523,11 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     same(ths, ["Read ID", "Length", "Left Host", "Insert", "Right Host", "Strand", "Chemistry", "5mC"], "9: longReadTable columns");
     assert.ok(rbTbl.textContent.includes("LR.1") && rbTbl.textContent.includes("ONT duplex"), "9: longReadTable row contents");
 
-    // Paired lr_sample header note on dual read viewer
+    // Paired lr_sample header note on dual read viewer (real backend attaches paired LR reads to source=="longread" loci, never onto SR loci)
     const dualHost = new StrictN("div");
-    l1.drawAcross(dualHost, l1.readsOf(tDual, "S_SR1"), l1.readsOf(tDual, "S_SR1").pairs);
+    const dualSrView = l1.readsOf(tDual, "S_SR1");
+    assert.equal(dualSrView.longReads.length, 0, "L6-3: readsOf(tDual, S_SR1) must not leak non-LR S_SR1:1.long_reads");
+    l1.drawAcross(dualHost, { ...dualSrView, longReads: [lrTuple], longReadsTotal: 1 }, dualSrView.pairs);
     assert.ok(dualHost.textContent.includes("from paired HIFI S_LR2"), `9: paired lr_sample header note: ${dualHost.textContent}`);
 
     // drawSketch clamps bars inside [0, W]
@@ -6644,6 +6648,15 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     assert.equal(rSrOnly.longReads.length, 0, "L5-2: stale non-LR long_reads dropped on SR-only sample");
     assert.equal(rLrSrc.meth?.n_span, 23, "L5-2: LR sample keeps its own meth");
     assert.equal(rLrSrc.longReads.length, 1, "L5-2: LR sample keeps its own long_reads");
+    // L6 UI regressions: transferProofs, readsFrom paired lr_sample guard, modbase_available=false copy
+    const staleSrTr = { meth: null, source: null, v: { loci: [{ sample: "SR1", source: null, long_reads: [["LR.1"]] }] } };
+    same(l1.transferProofs(staleSrTr), [], "L6: transferProofs excludes stale non-LR long_reads");
+    const pairedStale = l1.readsFrom([{ sample: "SR1", source: null, long_reads: [["LR.1"]] }], { meth: { lr_sample: "LR2", n_span: 2 } });
+    assert.equal(pairedStale.longReads.length, 0, "L6: readsFrom ignores stale SR long_reads when meth.lr_sample != l.sample");
+    const noModTr = { meth: { n_span: 2, n_cpg: 0, modbase_available: false }, v: { donor: "hpv18", loci: [], flagCodes: [] } };
+    assert.equal(l1.extraTags(noModTr).length, 0, "L6: extraTags skips 5mC ? when modbase_available === false");
+    const mc = l1.methCard({ n_span: 2, n_cpg: 0, modbase_available: false });
+    assert.match(mc.textContent, /No MM\/ML/, "L6: methCard shows No MM/ML when modbase_available === false");
   });
 }
 

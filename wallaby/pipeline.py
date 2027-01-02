@@ -99,33 +99,33 @@ def _is_transient_scan_error(error):
     return any(marker in text for marker in ("exit code -9", "exit code 137", "reader of the pipes stopped", "Cannot allocate memory"))
 
 
+_SRA_CRASH_CODES = (-11, 139, -6, 134, -7, 135)
 _NON_SRA_FAILURE_RE = re.compile(
-    r"\b(?:no space left on device|disk quota exceeded|enospc|cannot allocate memory|killed|terminated)\b",
+    r"\b(?:no space left on device|disk quota exceeded|enospc|cannot allocate memory|killed|terminated"
+    r"|reference sequences could not be fetched|connection reset|timed out|timeout|permission denied"
+    r"|failed to call external services|erritem|could not resolve host|network is unreachable)\b",
+    re.I,
+)
+_SRA_CORRUPTION_RE = re.compile(
+    r"(?:SIGNAL\s*-\s*Segmentation fault|failed to resolve column|column\s+'READ'"
+    r"|\b(?:corrupt(?:ed|ion)?|truncated|crc(?:\s+error)?|checksum\s+(?:mismatch|fail(?:ed|ure)?)"
+    r"|invalid\s+(?:sra|vdb|archive|format)|bad\s+header)\b)",
     re.I,
 )
 
 
 def _is_non_sra_failure(text):
-    """True for disk-full, quota, OOM, or termination errors that are never .sra corruption."""
+    """True for disk-full, quota, OOM, termination, network, permission, or ref-fetch errors (never .sra corruption)."""
     return bool(text and _NON_SRA_FAILURE_RE.search(text))
 
 
-def _is_sra_stream_crash(error):
-    """Whether a scan/alignment error indicates a fastq-dump segfault or VDB/.sra corruption."""
-    text = failure_text(error)
-    if _is_non_sra_failure(text):
-        return False
-    return (
-        "SIGNAL - Segmentation fault" in text
-        or "failed to resolve column" in text
-        or "column 'READ'" in text
-        or "fastq-dump failed on spots" in text
-        or bool(re.search(r"fastq-dump[^\n]*(?:quit with error code|exit(?:\s+code)?)\s*[13]\b", text, re.I))
-    )
+def _is_sra_failure(error):
+    """Positive-signature check for genuine fastq-dump crash or VDB/.sra corruption.
 
-
-def _is_lr_sra_failure(error):
-    """Whether a long-read alignment error indicates fastq-dump/VDB/.sra failure (not cancel, OOM, disk-full, or downstream failure)."""
+    Only returns True for fatal crash signals (SIGSEGV/SIGABRT/SIGBUS) on fastq-dump itself
+    regardless of downstream exit codes, or explicit corruption/VDB markers after excluding
+    disk-full, OOM, cancellation, network, timeout, permission, and cSRA ref-fetch errors.
+    """
     if isinstance(error, (InterruptedError, MemoryError)):
         return False
     text = failure_text(error)
@@ -134,10 +134,15 @@ def _is_lr_sra_failure(error):
     m = re.search(r"Long-read alignment pipeline failed \(codes \(?(-?\d+),\s*(-?\d+),\s*(-?\d+)\)?\)", text)
     if m:
         rc1, rc2, rc3 = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if rc2 != 0 or rc3 != 0 or rc1 in (0, -9, 137, -13, 141, -15, 143):
+        if rc1 in _SRA_CRASH_CODES:
+            return True
+        if rc1 in (0, -9, 137, -13, 141, -15, 143) or rc2 != 0 or rc3 != 0:
             return False
-        return True
-    return _is_sra_stream_crash(error)
+    return bool(_SRA_CORRUPTION_RE.search(text))
+
+
+_is_sra_stream_crash = _is_sra_failure
+_is_lr_sra_failure = _is_sra_failure
 
 
 def _progress_pct(note):
@@ -434,7 +439,7 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
     mem_gb = scan_memory_gb(gate=gate, donor_bases=donor_bases)
     from contextlib import nullcontext
     gate_lock = gate_sem if (gate and gate_sem is not None) else nullcontext()
-    auto_trim = (0, 0)
+    auto_trim = None
     async with gate_lock, budget.reserve("scan", name, least=min(4 if gate else 8, settings.scan_threads), most=settings.scan_threads,
                                          memory_gb=min(mem_gb, budget.memory_gb)) as granted:
         if on_start is not None:
@@ -482,7 +487,7 @@ async def scan(name, mates, donor, budget, settings, folder, key, gate=False, fe
     if not gate:
         check_scan_log(folder / "scan.log", name)
     profile = [each.summary() for each in stages]
-    finish(folder, key, stages=profile, gate=gate, auto_trim=list(auto_trim))
+    finish(folder, key, stages=profile, gate=gate, auto_trim=(list(auto_trim) if auto_trim is not None else None))
     return folder / "donor_hits.bam", folder / ("gate.json" if gate else "fastp.json"), profile
 
 
@@ -1119,7 +1124,7 @@ class Run:
                     await asyncio.sleep(retry_wait)
             if self.settings.archive_dir:
                 scan_meta = finished(scratch / "scan", key)
-                detected_trim = tuple(scan_meta["auto_trim"]) if (scan_meta and "auto_trim" in scan_meta and mm2_index) else None
+                detected_trim = tuple(scan_meta["auto_trim"]) if (scan_meta and scan_meta.get("auto_trim") is not None) else None
                 await self.maybe_archive(sample, raw_source, recipient, scratch, found[1], size, auto_trim=detected_trim)
             if getattr(self, "_archive_status", {}).get(name) != "failed":
                 self.delete_reads(sample, scratch)  # failed archive keeps raw reads; a stopped run also keeps them
@@ -1258,6 +1263,7 @@ class Run:
                 lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
                 t0 = time.monotonic()
                 ena_lr_fallback = False
+                lr_attempt = 0
 
                 def _run_guarded(fn, *args, **kwargs):
                     worker_active.set()
@@ -1269,7 +1275,9 @@ class Run:
                             shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 while True:
+                    lr_attempt += 1
                     phase = "align"
+                    retry_wait = None
                     try:
                         await self._prefetch_csra_refs(name, raw_path)
                         loop = asyncio.get_running_loop()
@@ -1355,13 +1363,30 @@ class Run:
                                     sample, folder, ena_files, raw_gb, size,
                                     before_download=_cleanup_sra_before_ena,
                                 )
+                                lr_attempt = 0
                                 continue
-                        raise
+                        err_text = failure_text(error)
+                        is_transient_lr = _is_transient_scan_error(error) or bool(
+                            re.search(r"reference sequences could not be fetched|connection reset|timed out|timeout", err_text, re.I)
+                        )
+                        if lr_attempt < SCAN_RETRY_ATTEMPTS and not cancelled.is_set() and is_transient_lr:
+                            retry_wait = SCAN_RETRY_WAIT_S * lr_attempt
+                            print(f"  {name}: transient long-read {phase} error ({err_text[:160]}); "
+                                  f"keeping reads and retrying ({lr_attempt + 1}/{SCAN_RETRY_ATTEMPTS}) in {retry_wait:.0f}s",
+                                  file=sys.stderr, flush=True)
+                        else:
+                            raise
+                    if retry_wait is not None:
+                        shutil.rmtree(tmp_dir, ignore_errors=True)
+                        tmp_dir.mkdir(parents=True, exist_ok=True)
+                        self.stage(name, "waiting", note=f"retrying long-read ({lr_attempt + 1}/{SCAN_RETRY_ATTEMPTS})")
+                        await asyncio.sleep(retry_wait)
                 elapsed = round(time.monotonic() - t0, 2)
         except Exception:
             if not worker_active.is_set():
                 shutil.rmtree(tmp_dir, ignore_errors=True)
-            self.delete_reads(sample, scratch)
+            # Preserve downloaded 100+ GB raw reads on failure for safe retry/resume;
+            # reads are deleted only upon normal completion (or explicit .sra corruption fallback).
             raise
         except BaseException:
             # A run that is stopped/cancelled keeps its downloaded reads to resume from later.
@@ -1469,7 +1494,7 @@ class Run:
                     exp_sra = await fetch.sra_bytes(sample.accession)
                 raw_source = self._existing_raw_source(sample.accession, folder, expected_sra=exp_sra)
                 if raw_source is not None:
-                    detected_trim = tuple(scanned["auto_trim"]) if "auto_trim" in scanned else None
+                    detected_trim = tuple(scanned["auto_trim"]) if scanned.get("auto_trim") is not None else None
                     await self.maybe_archive(sample, raw_source, recipient, scratch, report, size, auto_trim=detected_trim)
                 else:
                     self._record_archive_status(name, "skipped")

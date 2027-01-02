@@ -376,6 +376,7 @@ def test_l5_2_multichunk_header_depth_parity_and_l5_3_5_archive_controls(tmp_pat
     monkeypatch.setattr(archive, "detect_uniform_5p_clip", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not re-probe")))
     monkeypatch.setattr(archive, "run_chain", fake_run_chain)
     monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: archive.archive_paths(d, n)["json"].exists())
     r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
     r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
     r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
@@ -421,6 +422,7 @@ def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path,
     monkeypatch.setattr(archive, "detect_uniform_5p_clip", lambda *a, **k: (0, 0))
     monkeypatch.setattr(archive, "run_chain", fake_run_chain_fq)
     monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: False)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: archive.archive_paths(d, n)["json"].exists())
     r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
     r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
     r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
@@ -504,6 +506,7 @@ def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path,
     monkeypatch.setattr(stream.Feed, "open", staticmethod(fake_open))
     monkeypatch.setattr(archive, "run_chain", fake_run_chain_sra)
     monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: archive.archive_paths(d, n)["json"].exists())
     monkeypatch.setattr(asyncio, "sleep", fast_sleep)
     sra_f = tmp_path / "S_SRA.sra"
     sra_f.write_bytes(b"SRA")
@@ -524,7 +527,7 @@ def test_u9b_archive_on_progress_checkpoints_and_streamed_ticker(tmp_path: Path,
     assert ("human_align", 1.0, "probing 5' clip") in seen_sra
     assert any(st == "human_align" and "0 of 20 slices (12 decoded)" in n and p == round(99.0 * 3.0 / 20, 1) for st, p, n in seen_sra), seen_sra
     assert any(st == "human_align" and "1 of 20 slices aligned to hg38" in n and p == round(99.0 * 4.25 / 20, 1) for st, p, n in seen_sra), seen_sra
-    assert any(st == "saving" and p == 25.0 and "sorting" in n for st, p, n in seen_sra), seen_sra
+    assert not any(st == "saving" and p == 25.0 for st, p, _n in seen_sra), "L6-5: streamed SRA must not flip to saving before stats_path exists"
     assert ("saving", 90.0, "writing CRAM & depth to archive") in seen_sra
     assert ("saving", 100.0, "saved CRAM") in seen_sra
 
@@ -602,6 +605,7 @@ def test_l6_1_low_mem_archive_caps_and_prune_stale_archive_tmp(tmp_path: Path, m
     monkeypatch.setattr(stream.Feed, "open", staticmethod(fake_open))
     monkeypatch.setattr(archive, "run_chain", fake_run_chain)
     monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: archive.archive_paths(d, n)["json"].exists())
 
     asyncio.run(archive.archive_sample(
         "S_LOW", fetch.Streamed(sra_f), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
@@ -646,6 +650,7 @@ def test_option2c_high_mem_caps_arch_most_to_24_and_leaves_scan_threads(tmp_path
 
     monkeypatch.setattr(archive, "run_chain", fake_run_chain)
     monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: archive.archive_paths(d, n)["json"].exists())
     r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
     r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
     r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
@@ -660,7 +665,8 @@ def test_option2c_high_mem_caps_arch_most_to_24_and_leaves_scan_threads(tmp_path
     assert seen["memory_gb"] == 16
     mm2_cmd = seen["commands"][1]
     sort_cmd = seen["commands"][3]
-    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 28
+    # L6-5: mm2_t subtracts fastp_t (3) + sam_t (4) from granted (28) -> 21
+    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 21
     assert mm2_cmd[mm2_cmd.index("-K") + 1] == "150M"
     assert sort_cmd[sort_cmd.index("-m") + 1] == "256M"
 
@@ -731,6 +737,7 @@ def test_compact_mem_stays_active_at_43gb_with_disk_feed(tmp_path: Path, monkeyp
     monkeypatch.setattr(stream.Feed, "open", staticmethod(fake_open))
     monkeypatch.setattr(archive, "run_chain", fake_run_chain)
     monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: archive.archive_paths(d, n)["json"].exists())
 
     stages = []
     asyncio.run(archive.archive_sample(
@@ -742,10 +749,47 @@ def test_compact_mem_stays_active_at_43gb_with_disk_feed(tmp_path: Path, monkeyp
     assert ("human_align", 0.0, "reading SRA index") in stages
     assert ("human_align", 0.5, "decoding first of 1 slices") in stages
     mm2_cmd = seen["commands"][1]
-    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 28
+    assert int(mm2_cmd[mm2_cmd.index("-t") + 1]) == 21
     assert mm2_cmd[mm2_cmd.index("-K") + 1] == "150M"
     assert seen["memory_gb"] == 16
     assert str(seen["feed_folder"]).startswith(str(work_root / "archive_tmp" / "S43" / "feed"))
+
+
+def test_l6_4_archive_post_copy_integrity_failure_removes_sidecar(tmp_path: Path, monkeypatch):
+    import asyncio
+    import json
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from wallaby import archive
+
+    class FakeBudget:
+        memory_gb = 32
+
+        @asynccontextmanager
+        async def reserve(self, kind, name, *, least=1, most=1, memory_gb=1):
+            yield 16
+
+    async def fake_run_chain(commands, log_path, label):
+        st_idx = commands[2].index("--stats") + 1
+        Path(commands[2][st_idx]).write_text(json.dumps({"total_pairs": 10, "kept_pairs": 1, "kept_fraction": 0.1}), encoding="utf-8")
+        c_p, i_p = str(commands[-1][commands[-1].index("-o") + 1]).split("##idx##", 1)
+        Path(c_p).write_bytes(b"CORRUPT_CRAM")
+        Path(i_p).write_bytes(b"CRAI")
+
+    monkeypatch.setattr(archive, "run_chain", fake_run_chain)
+    monkeypatch.setattr(archive, "samtools_supports_fused_cram_index", lambda: True)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: False)
+    r1, r2 = tmp_path / "r1.fq", tmp_path / "r2.fq"
+    r1.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    r2.write_text("@a\nACGT\n+\nFFFF\n", encoding="utf-8")
+    arch_dir = tmp_path / "arch_bad"
+    with pytest.raises(RuntimeError, match="post-copy integrity check"):
+        asyncio.run(archive.archive_sample(
+            "S_BAD", (r1, r2), tmp_path / "hg38.fa", tmp_path / "hg38.sr.mmi",
+            arch_dir, tmp_path / "work_bad", tmp_path / "scan_bad", None,
+            FakeBudget(), SimpleNamespace(threads=16), trim=True, floor_gb=0.0, auto_trim=(0, 0),
+        ))
+    assert not (arch_dir / "S_BAD.wra.json").exists(), "bad sidecar must be removed when post-copy check fails"
 
 
 def test_option2d_fused_cached_depth_kernel_exact_parity_and_retry_safety(tmp_path: Path):

@@ -92,6 +92,7 @@ function viewGenes(route) {
   root.append(subtabs("Location views", [[ANNOTATED ? "Genes & Hotspots" : "Hotspots", address("genes", askOf(filter)), true], ["Along the Chromosomes", address("genome", askOf(filter)), false]]),
     pageHead(ANNOTATED ? "Genes hit" : "Hotspots", ANNOTATED ? `${HOST()} genes hit by ${levelled(filter)}` : "2+ sample clusters (unannotated)", levelMenu(filter, at)));
   if (ANNOTATED || all) root.append(mapFilters(filter, at, ANNOTATED ? "genes" : "hotspots"));
+  const sCol = { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples };
   if (ANNOTATED) {
     const rows = select(filter);
     const whereCounts = new Map();
@@ -106,7 +107,7 @@ function viewGenes(route) {
     root.append(!genes.length ? noGenes(filter, at) : sortableTable([
       { key: "gene", label: "Gene", render: row => tipOn(h("a.main", { href: geneHref(row.gene, askOf(filter)) }, row.gene), () => geneHoverLines(row.gene)), value: row => row.gene },
       { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, gene: row.gene }), value: row => row.rows.length },
-      { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
+      sCol,
       ...(MULTI ? [{ key: "donors", label: "Donors", wrap: true, render: row => donorNameList(row.donorIds, 3), value: row => row.donors.join() }] : []),
       { key: "best", label: "Best", render: row => bestEvCell(row.rows, row.best), value: row => bestEvVal(row.rows, row.best) },
       { key: "place", label: "Place", render: row => `${row.rows[0].v.locusText}${row.rows.length > 1 ? ` and ${number(row.rows.length - 1)} more` : ""}`, value: row => row.rows[0].v.position },
@@ -116,7 +117,7 @@ function viewGenes(route) {
     !spots.length ? h("p", { "data-list": "hotspots", "data-rows": 0 }, all ? ["None here. At all levels: ", tally({ tier: "all" }, n => plural(n, "hotspot"), { list: "hotspots", at }), "."]
       : ["None in this run. ", !TRANSFERS.length ? null : tally(count(filter) ? filter : { tier: "all" }, n => `Show ${plural(n, "insertion")}`)]) : sortableTable([
       { key: "area", label: "Stretch", render: row => h("a.main", { href: listHref({ ...filter, region: row.area }) }, region(row.spot.chr, row.spot.start, row.spot.stop)), value: row => genomePosition(row.spot.chr, row.spot.start) ?? 0 },
-      { key: "samples", label: "Samples", numeric: true, render: row => number(row.samples), value: row => row.samples },
+      sCol,
       { key: "found", label: "Calls", numeric: true, render: row => tallyLink(row.rows.length, { ...filter, region: row.area }), value: row => row.rows.length },
       { key: "span", label: "Length", numeric: true, render: row => distance(row.spot.stop - row.spot.start), value: row => row.spot.stop - row.spot.start },
       { key: "genes", label: "Genes", wrap: true, render: row => (unique(row.rows.flatMap(transfer => transfer.v.genes)).length ? geneListTips(unique(row.rows.flatMap(transfer => transfer.v.genes)), 5, filter) : ANNOTATED ? "none" : "–"), value: row => row.spot.genes ?? "" },

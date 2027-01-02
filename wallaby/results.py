@@ -863,7 +863,7 @@ def _attach_lr_hit(tr, hit, by_locus):
     if hit.get("long_reads") and tr.get("loci"):
         lr_sample = hit.get("lr_sample")
         members = [by_locus[k] for k in tr["loci"] if k in by_locus and by_locus[k].get("source") == "longread"]
-        targets = [m for m in members if lr_sample and m.get("sample") == lr_sample] or members
+        targets = [m for m in members if m.get("sample") == lr_sample] if lr_sample else members
         if targets and not targets[0].get("long_reads"):
             targets[0]["long_reads"] = list(hit["long_reads"])[:10]
 
