@@ -490,3 +490,29 @@ def test_l8_6_and_l8_17_telemetry_lock_and_corrupt_sidecar_resilience(tmp_path):
     assert res["samples_sentinel"] == 1 and res["rescan_v4_loci"] == 1
 
 
+def test_spawn_daemon_windows_flags_omit_detached_process(tmp_path, monkeypatch):
+    seen = {}
+
+    class DummyProc:
+        pid = 12345
+
+    def fake_popen(cmd, **kwargs):
+        seen["cmd"] = cmd
+        seen["kwargs"] = kwargs
+        return DummyProc()
+
+    monkeypatch.setattr(wc.os, "name", "nt")
+    monkeypatch.setattr(wc.subprocess, "Popen", fake_popen)
+    bridge = wc.SystemBridge(tmp_path)
+    pid = bridge.spawn_daemon(["-NoProfile", "-File", "tools\\keep-going.ps1", "-Run"])
+    assert pid == 12345
+    flags = seen["kwargs"]["creationflags"]
+    create_new_group = getattr(wc.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+    create_no_window = getattr(wc.subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    detached = getattr(wc.subprocess, "DETACHED_PROCESS", 0x8)
+    assert flags & create_new_group
+    assert flags & create_no_window
+    assert not (flags & detached)
+
+
+

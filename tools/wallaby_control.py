@@ -230,9 +230,9 @@ class SystemBridge:
             "stderr": subprocess.DEVNULL,
         }
         if os.name == "nt":
+            # Do NOT combine DETACHED_PROCESS with CREATE_NO_WINDOW: Windows PowerShell 5.1 exits immediately with rc 0.
             base_flags = (
                 getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
-                | getattr(subprocess, "DETACHED_PROCESS", 0x8)
                 | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             )
             breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
