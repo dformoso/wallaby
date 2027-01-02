@@ -73,11 +73,11 @@ function verdictWhy(t) {
   const f = v.point?.fragments ?? v.chimeric, sp = v.point?.split ?? v.chimeric, p = v.counted ?? v.hybrid, fp = resolveTeFp(t), both = `Both ends (${number(f)} frags, ${plural(p, "pair")})`;
   if (V4_SCHEMA) {
     const gLbl = lrP1Lbl(t, v) ?? EV_DEF[v.evSub]?.[0] ?? EV_DEF[v.evGrade]?.[0] ?? v.evGrade;
-    const hasScar = Boolean(t.canonical_scar || /^canonical_/.test(fp?.verdict ?? "")), lr = lrMeta(t, v);
+    const hasScar = Boolean(t.canonical_scar || /^canonical_/.test(fp?.verdict ?? "")), lr = lrMeta(t, v), lrT = lrTotals(t, v);
     if (v.disp === "pass") {
       const scarTxt = `TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`} ✓`;
-      const w = v.evGrade === "P1" ? (lr.n_span >= 2 && !isLrSingleJunc(lr) ? `${number(lr.n_span)} spanning long reads${lr.platform ? ` (${lr.platform.toUpperCase()})` : ""}${hasScar ? ` + ${scarTxt}` : ""}` : `${both} + ${v.evSub === "P1b" ? "clean end-joining (NHEJ) ✓" : hasScar ? scarTxt : "both resolved ends"}`)
-        : v.evGrade === "P2" ? (lr.n_span === 1 ? "1-mol HiFi/duplex read" : t.both_flanks ? both : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")})`)
+      const w = v.evGrade === "P1" ? (lrT.n >= 2 && !isLrSingleJunc(lr) ? `${number(lrT.n)} spanning long reads${lr.platform ? ` (${lr.platform.toUpperCase()})` : ""}${hasScar ? ` + ${scarTxt}` : ""}` : `${both} + ${v.evSub === "P1b" ? "clean end-joining (NHEJ) ✓" : hasScar ? scarTxt : "both resolved ends"}`)
+        : v.evGrade === "P2" ? (lrT.n === 1 ? "1-mol HiFi/duplex read" : t.both_flanks ? both : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")})`)
           : t.source === "assembled" ? "Verified assembled contig" : !v.checks.resolved ? `Pairs only (${number(p)} spanning)` : `${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")}`;
       return `${gLbl} — ${w}`;
     }
@@ -86,8 +86,8 @@ function verdictWhy(t) {
     return `${rs.length ? listOf(rs, 4) : (DISP_DEF[v.disp]?.[1] ?? v.disp)}${eNote}${v.proofGap ? ` (${proofGapText(v.proofGap)})` : ""}${v.evGrade && v.evGrade !== "P4" ? ` · physical grade ${gLbl}` : ""}`;
   }
   const t5 = {
-    1: () => (t.meth?.n_span >= 2 ? `${number(t.meth.n_span)} spanning LR` : t.both_flanks ? `${both} + scar ✓` : `1 end (${number(f)} frags, ${plural(p, "pair")})`),
-    2: () => (t.meth?.n_span === 1 ? "1-mol HiFi/duplex LR" : t.source === "assembled" && !(t.meth?.n_span >= 2) ? "Assembled contig (needs LR)" : !v.checks.resolved ? `Pairs only (${number(p)})` : t.both_flanks ? `${both} — needs scar or ≥2 LR` : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")})`),
+    1: () => { const lrN = lrTotals(t, v).n; return lrN >= 2 ? `${number(lrN)} spanning LR` : t.both_flanks ? `${both} + scar ✓` : `1 end (${number(f)} frags, ${plural(p, "pair")})`; },
+    2: () => (lrTotals(t, v).n === 1 ? "1-mol HiFi/duplex LR" : t.source === "assembled" && !(lrTotals(t, v).n >= 2) ? "Assembled contig (needs LR)" : !v.checks.resolved ? `Pairs only (${number(p)})` : t.both_flanks ? `${both} — needs scar or ≥2 LR` : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")})`),
     3: () => (v.held > 0 ? `Held from ${tierInfo(v.held).label}` : t.source === "assembled" ? "Assembled contig (caps at T3)" : !v.checks.resolved ? `Pairs only (${number(p)})` : `${number(f)} frags, ${number(sp)} split, ${number(p)} pairs (needs ≥${number(hi)} frags)`),
     4: () => (!v.significant ? `Within chance (E ≥ ${ALPHA})` : `Low support (${number(f)} frags, ${plural(p, "pair")}; needs ≥${number(lo)})`),
   };
@@ -379,7 +379,8 @@ function viewInsertion(route) {
   if (!tr) return notFound("There is no such insertion", `These results have no insertion with the locus ID ${route.args[0] ?? ""}.`, h("a", { href: listHref({}) }, "All putative insertions"), "insertions");
   const v = tr.v, sL = donorShortLabel(v.donor, 40), root = h("div.stack"), q = route.query;
   const keeps = r => v.loci.some(l => l.sample === r.sample && (l.detail?.length || (isLrLoc(l) && l.long_reads?.length)));
-  const sm = v.samples.includes(q.get("sample")) ? q.get("sample") : (v.rows.find(keeps) ?? v.rows[0])?.sample ?? v.samples[0] ?? "";
+  const sf = hasSampleFilter(lastList.filter) ? lastList.filter : null, mHit = r => !sf || samplePassesFilter(r.sample, sf);
+  const sm = v.samples.includes(q.get("sample")) ? q.get("sample") : (v.rows.find(r => mHit(r) && keeps(r)) ?? v.rows.find(mHit) ?? v.rows.find(keeps) ?? v.rows[0])?.sample ?? v.samples[0] ?? "";
   const vw = READ_VIEWS.some(([n]) => n === q.get("view")) ? q.get("view") : "", at = m => insertionHref(tr, { sample: q.get("sample"), view: vw, copies: q.get("copies"), weak: q.get("weak"), ...m });
   lastInsertion = tr.id;
   const tag = readsStatusTag(tr), exT = extraTags(tr), sDx = sm ? formatDepthX(sm) : "";
@@ -390,8 +391,10 @@ function viewInsertion(route) {
   if (META.note) root.append(notice("warn", h("p", META.note)));
 
   const reads = readsOf(tr, sm), sev = v.rows.length > 1;
-  const choice = sev ? menu("Sample", v.rows.map(r => ({ text: `${r.sample}: ${plural(r.fragments, "fragment")}${keeps(r) ? "" : ", counts only"}`, href: at({ sample: r.sample }), current: r.sample === sm })), { key: "reads-sample" }) : null;
-  root.append(readsBlock(reads, { view: vw, at: n => at({ view: n }), href: at, copies: q.get("copies") === "1", weak: q.get("weak") ?? "", key: `${tr.id} ${sm}`, title: sev ? "The reads in" : ["The reads in ", hTip(sm, () => sampleHoverLines(sm)), sDx ? ` (${sDx})` : ""], choice, genes: tr.gene_models ?? [] }));
+  const ordRows = sf ? [...v.rows.filter(mHit), ...v.rows.filter(r => !mHit(r))] : v.rows;
+  const mLbl = s_ => MOD_INFO[SAMPLE_MOD.get(s_) ?? "bulk"]?.[0] ?? "Bulk WGS";
+  const choice = sev ? menu("Sample", ordRows.map(r => ({ text: `${r.sample} · ${mLbl(r.sample)} · ${plural(r.fragments, "frag")}${keeps(r) ? "" : ", counts only"}`, href: at({ sample: r.sample }), current: r.sample === sm })), { key: "reads-sample" }) : null;
+  root.append(readsBlock(reads, { view: vw, at: n => at({ view: n }), href: at, copies: q.get("copies") === "1", weak: q.get("weak") ?? "", key: `${tr.id} ${sm}`, title: sev ? `Reads in sample (${number(v.rows.length)} share locus)` : ["The reads in ", hTip(sm, () => sampleHoverLines(sm)), sDx ? ` (${sDx})` : ""], choice, genes: tr.gene_models ?? [] }));
 
   const { left: l, right: r } = joinsOf(tr), cg = CONTIG.get(v.donor), fwd = v.donors.filter(([n]) => n !== v.donor);
   const fp = resolveTeFp(tr), sT = Boolean(fp && fp.terminal !== "none");

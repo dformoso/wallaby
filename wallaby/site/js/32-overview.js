@@ -556,7 +556,7 @@ function drawOverviewScatter(host, filter, rows) {
       t.human_repeat?.inside ? "Known human TE site" : t.outside_known_human_te ? repeatContextLabel(t) : "",
       (tv === "canonical_transposition" || tv === "canonical_te_insertion") ? "TSD + TIR matched" : t.te_fingerprint?.termini_ok && !t.te_fingerprint?.vector_risk ? "TIR/LTR end matched" : "",
       t.source === "assembled" ? "Ref-free assembled" : "",
-      (() => { const m = lrMeta(t); return m.n_span ? `${m.n_span} long read${m.n_span === 1 ? "" : "s"}${m.cgi_masked ? " · CpG-island-masked" : m.ok === true ? " · 5mC ✓" : m.ok === false ? " · 5mC ✕" : ""}` : ""; })(),
+      (() => { const m = lrMeta(t), ln = lrSummary(t.v.loci, m).n; return ln ? `${ln} long read${ln === 1 ? "" : "s"}${m.cgi_masked ? " · CpG-island-masked" : m.ok === true ? " · 5mC ✓" : m.ok === false ? " · 5mC ✕" : ""}` : ""; })(),
     ].filter(Boolean).join(" · ");
     const reasons = V4_SCHEMA && t.v.disp !== "pass" && t.v.dispReasons?.length ? t.v.dispReasons.map(r => REASON_LABEL[r] ?? r).join(" · ") : "";
     return [

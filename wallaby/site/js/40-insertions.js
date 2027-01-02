@@ -78,12 +78,14 @@ function studyBucketsOf(t) {
   for (const s of unique(t.v.samples)) { const k = BY_SAMPLE.get(s)?.study || ""; (g.get(k) ?? g.set(k, []).get(k)).push(s); }
   return [...g].map(([study, samples]) => ({ study, samples })).sort((a, b) => (!a.study - !b.study) || (b.samples.length - a.samples.length) || (a.study === p ? -1 : b.study === p ? 1 : 0) || a.study.localeCompare(b.study));
 }
-function insertionColumns(fx = {}) {
+function insertionColumns(fx = {}, f = null) {
   const showSt = !fx.sample && !fx.study && SAMPLES.length > 1 && SAMPLES.some(s => s.study), pad = n => `~${String(1e6 - n).padStart(7, "0")}`;
+  const sf = hasSampleFilter(f) ? f : null, leadSample = v => (sf ? v.samples.find(s => samplePassesFilter(s, sf)) : null) ?? v.samples[0];
+  const rowLink = t => { const pick = sf ? t.v.samples.find(s => samplePassesFilter(s, sf)) : ""; return insertionHref(t, pick ? { sample: pick } : {}); };
   return [
     fx.sample ? (SAMPLES.length > 1 ? { key: "sample", label: "Also in", render: ({ v }) => (v.nsamples > 1 ? plural(v.nsamples - 1, "more sample") : "–"), value: ({ v }) => v.nsamples } : null)
-      : { key: "sample", label: "Sample", cellStyle: ({ v }) => { if (SAMPLES.length < 2 || !v.samples[0]) return null; const bar = v.nsamples > 1 ? sampleBar(v.samples) : ""; return { "--sc": sampleColor(v.samples[0]), ...(bar ? { "--sc-bar": bar, "--sc-a": "8%" } : {}) }; }, render: t => {
-        const { v } = t, sn = v.samples[0], st = studyCountOf(t), dx = sn ? formatDepthX(sn) : "";
+      : { key: "sample", label: "Sample", cellStyle: ({ v }) => { const sn = leadSample(v); if (SAMPLES.length < 2 || !sn) return null; const bar = v.nsamples > 1 ? sampleBar(v.samples) : ""; return { "--sc": sampleColor(sn), ...(bar ? { "--sc-bar": bar, "--sc-a": "8%" } : {}) }; }, render: t => {
+        const { v } = t, sn = leadSample(v), st = studyCountOf(t), dx = sn ? formatDepthX(sn) : "";
         const top = h("div.s-top", sn ? tipOn(h("span", breakable(sn)), () => sampleHoverLines(sn)) : "–", dx ? h("span.s-dx", dx) : null);
         const more = v.nsamples > 1 ? tipOn(h("span.s-more", { tabindex: "0" }, scDots(unique(v.samples).slice(0, 5).map(sampleColor)), `+${v.nsamples - 1} more`), () => {
           const bs = studyBucketsOf(t), ns = bs.filter(b => b.study).length || 1;
@@ -106,7 +108,7 @@ function insertionColumns(fx = {}) {
     ...(ANNOTATED ? [{ key: "gene", label: "Gene", render: geneCell, value: ({ v }) => v.genes[0] ?? `~${v.nearest}` }] : []),
     ...(MULTI && !fx.donor?.length ? [{ key: "donor", label: "Donor", render: t => { const { v } = t, st = statusTag(t), ex = extraTags(t); return [kindDot(CONTIG.get(v.donor)?.kind), tipOn(h("span", donorShortLabel(v.donor)), () => donorHoverLines(v.donor)), st || ex.length ? h("span.d-tags", st, ex) : null]; }, value: ({ v }) => donorLabel(v.donor) }] : []),
     { key: "evidence", label: "Evidence", render: ({ v }) => (V4_SCHEMA ? evidenceV4(v) : evidence(v.tier, v.flagCodes.slice(0, 2).map(cautionWord).join(", ") + (v.flagCodes.length > 2 ? `, ${v.flagCodes.length - 2} more` : ""))), value: ({ v }) => (V4_SCHEMA ? (DISP_ORDER.indexOf(v.disp) * 10 + (EV_RANK[v.evGrade] || 9)) * 1e7 - v.fragments : (v.tier || 9) * 1e7 - v.fragments) },
-    { key: "reads", label: "", render: t => h("span.row-acts", h("a.see", { href: insertionHref(t), "aria-label": `Reads for #${t.id}` }, "Reads"), h("button.copy-locus", { title: `Copy ${igvLocus(t)}`, "aria-label": `Copy ${igvLocus(t)}`, onclick: ev => { ev.stopPropagation(); copyText(igvLocus(t), "Locus copied"); } }, icon("copy"))) },
+    { key: "reads", label: "", render: t => h("span.row-acts", h("a.see", { href: rowLink(t), "aria-label": `Reads for #${t.id}` }, "Reads"), h("button.copy-locus", { title: `Copy ${igvLocus(t)}`, "aria-label": `Copy ${igvLocus(t)}`, onclick: ev => { ev.stopPropagation(); copyText(igvLocus(t), "Locus copied"); } }, icon("copy"))) },
   ].filter(Boolean);
 }
 function geneCell(t) {
@@ -119,10 +121,11 @@ function geneCell(t) {
 let lastList = { filter: {}, href: "" };
 // Filtered insertions table (`fixed`: conditions implied by current page)
 function insertionsTable(filter, { at = listHref, fixed = {}, limit = 100 } = {}) {
-  const found = select(filter), rows = watch.names.length ? [...found.filter(watch.has), ...found.filter(transfer => !watch.has(transfer))] : found;
-  lastList = { filter: tidy(filter), href: at(filter) };
-  if (!rows.length) { shownOrder.set("insertions", []); return h("div", { "data-list": "insertions", "data-rows": 0 }, noInsertions(filter, { at, fixed })); }
-  return sortableTable(insertionColumns(fixed), rows, { id: "insertions", list: "insertions", limit, rowHref: insertionHref, class: "cards", label: `Putative insertions, ${tierWords(filter)}`, pin: watch.names.length ? watch.has : null });
+  const f = tidy(filter), found = select(f), rows = watch.names.length ? [...found.filter(watch.has), ...found.filter(transfer => !watch.has(transfer))] : found;
+  const sf = hasSampleFilter(f) ? f : null, rowLink = t => { const pick = sf ? t.v.samples.find(s => samplePassesFilter(s, sf)) : ""; return insertionHref(t, pick ? { sample: pick } : {}); };
+  lastList = { filter: f, href: at(f) };
+  if (!rows.length) { shownOrder.set("insertions", []); return h("div", { "data-list": "insertions", "data-rows": 0 }, noInsertions(f, { at, fixed })); }
+  return sortableTable(insertionColumns(fixed, f), rows, { id: "insertions", list: "insertions", limit, rowHref: rowLink, class: "cards", label: `Putative insertions, ${tierWords(f)}`, pin: watch.names.length ? watch.has : null });
 }
 // An empty list says why it is empty, and leads to what there is
 function noInsertions(filter, { at = listHref, fixed = {} } = {}) {

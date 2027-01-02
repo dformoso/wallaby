@@ -842,7 +842,7 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
                is_assembled=False, contig_unverified=False, lr_rep=False, lr_1mol=False,
                saved_dedup=None, was_clipped_mates=False, study_joins=None, sample_studies=None,
                sample_meta=None, chrom="", default_donor="", strong=None, screen_weak=None,
-               base_flags=None):
+               base_flags=None, aliases=None):
     """One row for each sample that has loci in a transfer, graded via V4 `ev_grade_of` + `eval_disp` + `legacy_tier`."""
     rows = {}
     for locus in members:
@@ -887,9 +887,9 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         if sample_hopped:
             row["index_hop_veto"] = True
         s_contig = default_donor or (contig or {}).get("name") or (point or {}).get("donor_chrom") or ""
-        s_donor_c = donor_canon(s_contig)
+        s_donor_c = donor_canon(s_contig, aliases=aliases)
         s_has_matched_lr = any(
-            locus.get("source") == "longread" and (not s_donor_c or s_donor_c in locus_donors(locus))
+            locus.get("source") == "longread" and (not s_donor_c or s_donor_c in locus_donors(locus, aliases=aliases))
             for locus in sample_loci
         )
         sample_lr_rep = bool(lr_rep and (single_sample or s_has_matched_lr))
@@ -1344,7 +1344,7 @@ def _cross_study_poly_set(transfers, sample_studies=None, sample_meta=None, tol=
 
 
 def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=None, contigs=None, sample_studies=None,
-                   repeats=None, sample_reports=None, sample_meta=None, screen_cells=None, n_done=None):
+                   repeats=None, sample_reports=None, sample_meta=None, screen_cells=None, n_done=None, aliases=None):
     """Adds V4 2-axis (`ev_grade`, `disposition`, `origin_tag`) plus guarded `tier` (`legacy_tier`), rank, why & flags."""
     strong = (noise or {}).get("strong")
     screen_weak = _build_screen_weak(sample_meta, screen_cells)
@@ -1528,11 +1528,11 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         canonical_scar = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, min_split=2)
         canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=True, min_split=2)
         raw_meth = transfer.get("meth") or {}
-        win_c = donor_canon(win_contig)
+        win_c = donor_canon(win_contig, aliases=aliases)
         lr_members = [m for m in members if m.get("source") == "longread"]
-        if raw_meth and raw_meth.get("target") and win_c and donor_canon(raw_meth.get("target")) != win_c:
+        if raw_meth and raw_meth.get("target") and win_c and donor_canon(raw_meth.get("target"), aliases=aliases) != win_c:
             meth = {}
-        elif raw_meth and lr_members and not raw_meth.get("lr_sample") and win_c and not any(win_c in locus_donors(m) for m in lr_members):
+        elif raw_meth and lr_members and not raw_meth.get("lr_sample") and win_c and not any(win_c in locus_donors(m, aliases=aliases) for m in lr_members):
             meth = {}
         else:
             meth = raw_meth
@@ -1692,6 +1692,7 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
             strong=strong,
             screen_weak=screen_weak,
             base_flags=shared_flags,
+            aliases=aliases,
         )
         index_hop_veto = bool(transfer["by_sample"]) and all(row.get("index_hop_veto") for row in transfer["by_sample"])
         if index_hop_veto:

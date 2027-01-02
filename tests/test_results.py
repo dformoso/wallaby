@@ -1142,6 +1142,48 @@ def test_l10_cross_donor_lr_meth_blocked_and_rerank_keeps_donors_separate():
     assert {t["virus"] for t in out["transfers"]} == {"NC_001806.2", "VIRAL|NC_001407.1"}
 
 
+def test_rerank_without_sidecar_purges_stale_cross_donor_meth():
+    from wallaby import results as results_mod
+    from wallaby.loci import Calling, merge_samples
+
+    sr_loc = {
+        "id": 1, "key": "SR1:1", "sample": "SR1", "chr": "chrM", "start": 100, "stop": 200,
+        "reads": 5, "pairs": 5, "fragments": 5, "split": 4, "discordant": 1, "shared": 0, "unique": 5,
+        "score": 10.0, "confidence": "high", "donor": [10, 200], "viruses": {"NC_006853.1": 5},
+        "types": ["split"], "kinds": {"split": 5},
+        "breakpoints": [{"recipient": 150, "donor": 50, "donor_chrom": "NC_006853.1", "flank": "L", "orientation": "+", "reads": 4, "split": 4, "clipped": 4, "fragments": 4, "microhomology": 0, "reach": [60, 60]}],
+        "detail": [],
+    }
+    lr_loc = {
+        "id": 2, "key": "LR1:lr2", "sample": "LR1", "source": "longread", "chr": "chrM", "start": 100, "stop": 200,
+        "reads": 2, "pairs": 2, "fragments": 2, "split": 2, "discordant": 0, "shared": 0, "unique": 2,
+        "score": 10.0, "confidence": "high", "donor": [10, 200], "viruses": {"NC_000845.1": 2},
+        "types": ["longread"], "kinds": {"longread": 2},
+        "breakpoints": [{"recipient": 150, "donor": 50, "donor_chrom": "NC_000845.1", "flank": "L", "orientation": "+", "reads": 2, "split": 2, "clipped": 0, "fragments": 2, "microhomology": 0, "reach": [600, 600]}],
+        "meth": {"n_span": 2, "n_simplex_q20": 2, "n_duplex": 0, "platform": "ont", "min_flank": 600, "min_mapq": 60, "target": "NC_000845.1"},
+        "detail": [],
+    }
+    tr = merge_samples([sr_loc], Calling())[0]
+    tr["loci"].append("LR1:lr2")
+    tr["samples"] = ["SR1", "LR1"]
+    tr["n_samples"] = 2
+    tr["meth"] = dict(lr_loc["meth"])  # stale cross-donor meth leaked onto NC_006853.1 transfer
+    doc = {
+        "version": 3,
+        "meta": {"calling": {}},
+        "donor": {"name": "D", "contigs": [
+            {"name": "NC_006853.1", "length": 16338, "label": "Cow mtDNA", "kind": "sentinel"},
+            {"name": "NC_000845.1", "length": 16613, "label": "Pig mtDNA", "kind": "sentinel"},
+        ]},
+        "recipient": {"name": "hg38"},
+        "samples": [{"name": "SR1", "modality": "bulk", "stage": "done"}, {"name": "LR1", "modality": "ont", "stage": "done"}],
+        "loci": [sr_loc, lr_loc],
+        "transfers": [tr],
+    }
+    out = results_mod.rerank(doc)  # longread_sidecar=None
+    assert "meth" not in out["transfers"][0]
+
+
 
 
 

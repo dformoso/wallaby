@@ -156,7 +156,7 @@ function checklistOf(t, v, words = false) {
   if (v.held) cautions.push(words ? { code: "held", text: heldText(v) } : { code: "held" });
   const rE = res ? resolvedEndsOf(v.joins, pt) : { left: null, right: null, count: 0 }, ends = rE.count === 2 ? rE : { left: pt, right: null };
   if (lr) {
-    const n = lr.n_span ?? v.fragments ?? 0, mf = lr.min_flank ?? 0, mq = lr.min_mapq ?? 0, obs = t.te_fingerprint?.observed_tsd_bp ?? observedTsdBp(t), sm = () => "Single-molecule span";
+    const n = lrSummary(v.loci, lr).n || (lr.n_span == null ? (v.fragments ?? 0) : 0), mf = lr.min_flank ?? 0, mq = lr.min_mapq ?? 0, obs = t.te_fingerprint?.observed_tsd_bp ?? observedTsdBp(t), sm = () => "Single-molecule span";
     put("joined", n >= SPLIT_MIN ? "pass" : "fail", () => plural(n, "spanning long read"));
     put("reach", mf >= 500 && mq >= 30 ? "pass" : "fail", () => (lr.min_flank != null ? `${number(mf)} bp · MAPQ ${number(mq)}` : "flank <500 bp or MAPQ <30"));
     for (const k of ["share", "pairs", "homology"]) put(k, "na", sm);
@@ -247,7 +247,7 @@ const EVIDENCE_FACTORS = [
     eval(t, v, c) {
       const a = [], f = [], p = v.point, { has: H, lrOnly, lr } = c;
       if (lrOnly) {
-        const n = lr.n_span ?? v.fragments ?? 0, mf = lr.min_flank, mq = lr.min_mapq;
+        const n = lrSummary(v.loci, lr).n || (lr.n_span == null ? (v.fragments ?? 0) : 0), mf = lr.min_flank, mq = lr.min_mapq;
         if (n >= 2) f.push(`Long-read span: ${number(n)} read(s)${lr.n_duplex ? ` (${number(lr.n_duplex)} duplex)` : ""}`);
         else if (n === 1 && (v.evGrade === "P2" || v.tier === 2)) f.push("1-mol HiFi/duplex read");
         if (mf != null && mf < 500) a.push(B(`Flank <500 bp (${number(mf)} bp)`));
@@ -271,9 +271,9 @@ const EVIDENCE_FACTORS = [
         const sh = v.fragments && v.chimeric / v.fragments >= SPLIT_SHARE ? ` · ${shareText(v.chimeric / v.fragments)} split` : "";
         f.push(`${plural(p.split, "split fragment")} across exact join${r}${sh}`);
       }
-      const lm = lrMeta(t, v);
-      if (lm.n_span >= 2) f.push(`Long-read span: ${number(lm.n_span)} uninterrupted read(s)${lm.n_duplex ? ` (${number(lm.n_duplex)} duplex)` : ""}`);
-      else if (lm.n_span === 1 && (v.evGrade === "P2" || v.tier === 2)) f.push("1-mol verified HiFi/duplex long read");
+      const lm = lrMeta(t, v), lmN = lrSummary(v.loci, lm).n;
+      if (lmN >= 2) f.push(`Long-read span: ${number(lmN)} uninterrupted read(s)${lm.n_duplex ? ` (${number(lm.n_duplex)} duplex)` : ""}`);
+      else if (lmN === 1 && (v.evGrade === "P2" || v.tier === 2)) f.push("1-mol verified HiFi/duplex long read");
       if (t.source === "assembled" && !H("contig_unverified")) f.push("Verified assembled contig (≥5 frags, 2 flanks, ≥0.90 consensus)");
       return evOut(f, a);
     },
@@ -283,7 +283,7 @@ const EVIDENCE_FACTORS = [
     codes: ["short_mates", "pairs_one_stretch", "clipped_mates", "duplicates", "chimera_dup"],
     eval(_, v, c) {
       if (c.lrOnly) {
-        const f = [], a = [], m = c.lr, n = m.n_span ?? v.fragments ?? 0;
+        const f = [], a = [], m = c.lr, n = lrSummary(v.loci, m).n || (m.n_span == null ? (v.fragments ?? 0) : 0);
         const ch = m.platform === "hifi" ? "HiFi" : m.n_duplex ? `${number(m.n_duplex)} duplex${m.n_simplex_q20 ? `+${number(m.n_simplex_q20)} Q20+` : ""}` : m.n_simplex_q20 ? `${number(m.n_simplex_q20)} ONT Q20+` : "";
         const dp = m.local_depth != null ? `, ${number(m.local_depth)}× depth${n ? ` (${fixed(n / Math.max(1, m.local_depth) * 100, 0)}% VAF)` : ""}` : "";
         const sp = [ch, m.min_flank != null ? `≥${number(m.min_flank)} bp` : "", m.min_mapq != null ? `MAPQ ≥${number(m.min_mapq)}` : ""].filter(Boolean).join(", ");

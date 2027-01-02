@@ -1053,7 +1053,7 @@ def test_l10_low_disk_archive_skip_and_detect_clip_cancel(tmp_path, monkeypatch)
 
     seen = []
 
-    def slow_probe(r1, r2, mmi, *, threads=4, cancelled=None):
+    def slow_probe(r1, r2, mmi, *, threads=4, cancelled=None, proc_box=None):
         seen.append(cancelled)
         cancelled.wait(timeout=5.0)
         return (0, 0)
@@ -1072,6 +1072,59 @@ def test_l10_low_disk_archive_skip_and_detect_clip_cancel(tmp_path, monkeypatch)
 
     asyncio.run(_cancel_probe())
     assert seen and isinstance(seen[0], threading.Event) and seen[0].is_set()
+
+
+def test_detect_clip_async_stops_proc_and_probe_respects_cancel(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    from wallaby import archive
+
+    # 1. probe_5p_clip_from_sam exits early when cancelled is set
+    ev = threading.Event()
+    consumed = []
+
+    def _infinite_sam():
+        for i in range(1000):
+            consumed.append(i)
+            if i == 5:
+                ev.set()
+            yield f"r{i}\t0\tchr1\t10\t60\t10S90M\t*\t0\t0\t" + ("A" * 100) + "\t*\n"
+
+    archive.probe_5p_clip_from_sam(_infinite_sam(), min_mapped=10, cancelled=ev)
+    assert len(consumed) < 20
+
+    # 2. detect_clip_async calls _stop_procs on captured Popen handle when cancelled
+    stopped = []
+    started = threading.Event()
+
+    class FakeProc:
+        pass
+
+    fp = FakeProc()
+
+    def fake_detect(r1, r2, mmi, *, threads=4, cancelled=None, proc_box=None):
+        proc_box.append(fp)
+        started.set()
+        cancelled.wait(timeout=5.0)
+        return (0, 0)
+
+    monkeypatch.setattr(archive, "detect_uniform_5p_clip", fake_detect)
+    monkeypatch.setattr(archive, "_stop_procs", lambda procs: stopped.extend(procs))
+    dummy = tmp_path / "x"
+    dummy.write_text("", encoding="utf-8")
+
+    async def _run():
+        t = asyncio.create_task(archive.detect_clip_async(dummy, dummy, dummy, threads=2))
+        for _ in range(50):
+            if started.is_set():
+                break
+            await asyncio.sleep(0.01)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+
+    asyncio.run(_run())
+    assert stopped == [fp]
 
 
 

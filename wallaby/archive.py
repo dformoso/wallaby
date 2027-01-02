@@ -988,7 +988,7 @@ async def ensure_mm2_index(recipient_prefix, budget, lock):
         return mmi
 
 
-def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2, max_trim_bp=40):
+def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2, max_trim_bp=40, cancelled=None):
     """Detect uniform 5' soft-clip prefixes `(m1, m2)` across primary mapped R1/R2 reads.
 
     Checks the true 5' end of each read (leading clip on `+` strand, trailing clip on `-` strand).
@@ -997,6 +997,8 @@ def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_fra
     """
     clips = {1: [], 2: []}
     for line in sam_stream:
+        if cancelled is not None and cancelled.is_set():
+            break
         if not line or line[0] == "@":
             continue
         cols = line.split("\t", 7)
@@ -1034,16 +1036,19 @@ def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_fra
 async def detect_clip_async(r1, r2, mm2_index, *, threads=4):
     """Cancel-safe async wrapper around `detect_uniform_5p_clip()` that stops minimap2 on task cancellation."""
     ev = threading.Event()
+    proc_box = []
     try:
-        return await asyncio.to_thread(detect_uniform_5p_clip, r1, r2, mm2_index, threads=threads, cancelled=ev)
+        return await asyncio.to_thread(detect_uniform_5p_clip, r1, r2, mm2_index, threads=threads, cancelled=ev, proc_box=proc_box)
     except BaseException:
         ev.set()
+        if proc_box:
+            _stop_procs(proc_box)
         raise
 
 
 def detect_uniform_5p_clip(
     r1, r2, mm2_index, *, max_pairs=20_000, threads=4, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2,
-    cancelled=None,
+    cancelled=None, proc_box=None,
 ):
     """Align up to `max_pairs` head read pairs with `minimap2 -x sr` and detect uniform 5' soft-clips."""
     if cancelled is not None and cancelled.is_set():
@@ -1066,6 +1071,11 @@ def detect_uniform_5p_clip(
         )
     except OSError as error:
         print(f"  warning: detect_uniform_5p_clip could not launch minimap2: {error}", file=sys.stderr, flush=True)
+        return 0, 0
+    if proc_box is not None:
+        proc_box.append(proc)
+    if cancelled is not None and cancelled.is_set():
+        _stop_procs([proc])
         return 0, 0
 
     def _feeder():
@@ -1123,6 +1133,7 @@ def detect_uniform_5p_clip(
             min_mapped=min_mapped,
             min_frac=min_frac,
             band_bp=band_bp,
+            cancelled=cancelled,
         )
     except OSError:
         m1, m2 = 0, 0

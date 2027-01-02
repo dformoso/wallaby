@@ -6658,6 +6658,50 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const mc = l1.methCard({ n_span: 2, n_cpg: 0, modbase_available: false });
     assert.match(mc.textContent, /No MM\/ML/, "L6: methCard shows No MM/ML when modbase_available === false");
   });
+
+  runL1("Filter-aware sample default, modality-labeled dropdown & unified lrSummary().n", () => {
+    const lr25 = [["r1", 9000, [0, 3000, "+"], [3000, 6000, "+", 0], [6000, 9000, "+"], 0, ""], ["r2", 9000, [0, 3000, "+"], [3000, 6000, "+", 0], [6000, 9000, "+"], 0, ""], ["r3", 9000, [0, 3000, "+"], [3000, 6000, "+", 0], [6000, 9000, "+"], 0, ""]];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [{
+        ...engineCall(2061, { tier: 2, rank: 1 }), virus: "hpv18", chr: "chr8", start: 1000, stop: 1200,
+        samples: ["S_BULK", "S_HIFI", "S_CLONE"], n_samples: 3, loci: ["S_BULK:1", "S_HIFI:lr1", "S_CLONE:2"],
+        fragments: 50, split: 50, discordant: 0, ev_grade: "P2", disposition: "pass",
+        meth: { n_span: 2, n_simplex_q20: 2, n_duplex: 0, platform: "hifi", min_flank: 600, min_mapq: 60 },
+        by_sample: [
+          { sample: "S_BULK", locus: "S_BULK:1", reads: 40, fragments: 40, split: 40, discordant: 0, tier: 2 },
+          { sample: "S_HIFI", locus: "S_HIFI:lr1", reads: 7, fragments: 7, split: 7, discordant: 0, tier: 2 },
+          { sample: "S_CLONE", locus: "S_CLONE:2", reads: 3, fragments: 3, split: 3, discordant: 0, tier: 2 },
+        ],
+      }]),
+      meta: { tier_schema: 6, annotated: false, finished: true },
+      donor: { name: "screen_v5", length: 8000, genes: [], contigs: [{ name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] },
+      samples: [
+        { name: "S_BULK", stage: "done", modality: "bulk" },
+        { name: "S_HIFI", stage: "done", modality: "hifi" },
+        { name: "S_CLONE", stage: "done", modality: "clonal" },
+      ],
+      loci: [
+        { key: "S_BULK:1", sample: "S_BULK", chr: "chr8", start: 1000, stop: 1200, pairs: 40, fragments: 40, split: 40, discordant: 0, shared: 0, reads: 40, viruses: { hpv18: 40 }, detail: [] },
+        { key: "S_HIFI:lr1", sample: "S_HIFI", source: "longread", chr: "chr8", start: 1000, stop: 1200, pairs: 7, fragments: 7, split: 7, discordant: 0, shared: 0, reads: 7, viruses: { hpv18: 7 }, meth: { n_span: 2, platform: "hifi" }, long_reads: lr25 },
+        { key: "S_CLONE:2", sample: "S_CLONE", chr: "chr8", start: 1000, stop: 1200, pairs: 3, fragments: 3, split: 3, discordant: 0, shared: 0, reads: 3, viruses: { hpv18: 3 }, detail: [] },
+      ],
+    });
+    const t2061 = l1.TRANSFERS[0];
+    // 1. Unified lrSummary().n (3 stored IDs > raw meth.n_span=2) in 13-checks.js junction factor
+    const jRow = l1.evidenceBalance(t2061).rows.find(r => r.id === "junction");
+    assert.ok(jRow?.forText.includes("Long-read span: 3 uninterrupted read(s)"), `13-checks junction must use lrSummary().n=3, got: ${jRow?.forText}`);
+    // 2. Overview table filtered to HiFi shows S_HIFI first and links with ?sample=S_HIFI
+    const tblHifi = l1.insertionsTable({ mod: "hifi" });
+    const rowHref = tblHifi.findAll(n => n.tag === "a" && n.textContent === "Reads")[0]?.attrs?.href ?? "";
+    assert.ok(rowHref.includes("sample=S_HIFI"), `HiFi-filtered Reads link must pass sample=S_HIFI, got: ${rowHref}`);
+    assert.ok(tblHifi.textContent.replaceAll("\u200b", "").includes("S_HIFI"), "HiFi-filtered table displays S_HIFI as lead sample");
+    // 3. viewInsertion respects lastList.filter (mod=hifi), labels heading with share count, and includes modality on dropdown options
+    const vi = l1.viewInsertion({ args: ["2061"], query: new URLSearchParams("") }).node;
+    assert.ok(vi.textContent.includes("Reads in sample (3 share locus)"), `Expected share-locus heading: ${vi.textContent.slice(0, 300)}`);
+    const opts = vi.findAll(n => n.tag === "option" && n.textContent.includes("frag")).map(o => o.textContent);
+    assert.ok(opts.length === 3 && opts[0].startsWith("S_HIFI · HiFi ·"), `Expected S_HIFI · HiFi first in dropdown, got: ${JSON.stringify(opts)}`);
+    assert.ok(opts.some(o => o.includes("· Bulk WGS ·")) && opts.some(o => o.includes("· Clonal ·")), `Expected modality labels on all dropdown options: ${JSON.stringify(opts)}`);
+  });
 }
 
 if (failures.length) { console.error(failures.join("\n")); process.exit(1); }

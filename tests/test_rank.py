@@ -1596,6 +1596,29 @@ def test_l2_sa_complex_capped_below_p1_and_proof_flags_bounded():
     assert _proof_flags(pt_28, 0, 0, CALLING)["near_overhang_28_34"] is True
 
 
+def test_rank_transfers_matches_aliased_lr_donor_with_aliases():
+    aliases = {"AC_000003.1": "NC_001734.1"}
+    contigs = [{"name": "NC_001734.1", "label": "HAdV-5 alias canon", "kind": "virus", "length": 35000, "genes": [], "info": {}}]
+    bp_sr = {**point(5000, 2, donor=100, split=2, flank="L"), "donor_chrom": "NC_001734.1", "reach": [70, 70]}
+    bp_lr = {**point(5000, 2, donor=100, split=2, flank="L"), "donor_chrom": "AC_000003.1", "reach": [800, 800]}
+    l_sr = locus("SR1", 1, [bp_sr], chr="chr1", start=4950, stop=5050, fragments=2, unique=2, split=2, discordant=0, viruses={"NC_001734.1": 2})
+    l_lr = locus(
+        "LR1", 2, [bp_lr], chr="chr1", start=4950, stop=5050, fragments=2, unique=2, split=2, discordant=0,
+        viruses={"AC_000003.1": 2}, source="longread", donor=[100, 900],
+        meth={"n_span": 2, "platform": "hifi", "min_flank": 800, "min_mapq": 60, "local_depth": 10},
+    )
+    tr = transfer([l_sr, l_lr], chr="chr1", start=4950, stop=5050, virus="NC_001734.1", discordant=0, split=4,
+                  breakpoint=bp_sr, joins=[bp_sr], meth=dict(l_lr["meth"]))
+    # Without aliases, aliased LR donor misses and downgrades below P1
+    r_no_alias = rank_transfers([dict(tr)], [l_sr, l_lr], CALLING, 2, "screen_v5", contigs=contigs)[0]
+    assert r_no_alias["ev_grade"] != "P1"
+    # With aliases, aliased LR donor matches canonical NC_001734.1 and grades P1
+    r_with_alias = rank_transfers([dict(tr)], [l_sr, l_lr], CALLING, 2, "screen_v5", contigs=contigs, aliases=aliases)[0]
+    assert r_with_alias["ev_grade"] == "P1"
+    by_s = {row["sample"]: row for row in r_with_alias["by_sample"]}
+    assert by_s["LR1"]["tier"] == 1
+
+
 
 
 

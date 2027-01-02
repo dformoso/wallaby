@@ -1259,7 +1259,8 @@ def assemble(found):
         annotate_transfer_vaf(transfers, found.archive_dir, loci=loci)
     rank_transfers(transfers, loci, found.calling, len(names), found.donor_name, noise, labels,
                    contigs=rank_contigs, sample_studies=sample_studies, repeats=found.repeats,
-                   sample_meta=assemble_sample_meta, n_done=len(results_map) or len(names))
+                   sample_meta=assemble_sample_meta, n_done=len(results_map) or len(names),
+                   aliases=lr_aliases)
     keep_reads(loci, transfers, samples=assemble_sample_meta)
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}
     insertions = {name: [each for each in transfers if name in each["samples"]] for name in names}
@@ -1463,6 +1464,8 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                     hit_tr.pop("counted_pairs_exact", None)
                 if "source" not in agg:
                     hit_tr.pop("source", None)
+                if "meth" not in agg:
+                    hit_tr.pop("meth", None)
                 if any(m.get("genes") for m in members):
                     hit_tr["genes"] = _union_genes(members)
                 if not hit_tr.get("where"):
@@ -1487,6 +1490,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             tr["source"] = "longread"
         else:
             tr.pop("source", None)
+    from .loci import donor_canon
     lr_meta = {each["name"]: each for each in samples if isinstance(each, dict) and each.get("name")}
     lr_aliases = _load_donor_aliases()
     lr_by_chr = _lr_index(longread_sidecar) if longread_sidecar is not None else None
@@ -1499,15 +1503,21 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             if hit:
                 _attach_lr_hit(tr, hit, loc_by_key)
                 continue
-            # No verified match: purge stale (possibly cross-sample/cross-donor) evidence, keeping only matching LR loci.
-            own_meth = best_lr_meth(
-                [m for m in members if m.get("source") == "longread"],
-                target_donor=tr.get("virus"), aliases=lr_aliases,
-            )
-            if own_meth:
-                tr["meth"] = own_meth
-            else:
-                tr.pop("meth", None)
+        else:
+            existing_meth = tr.get("meth") or {}
+            t_canon = donor_canon(tr.get("virus"), aliases=lr_aliases)
+            m_canon = donor_canon(existing_meth.get("target"), aliases=lr_aliases) if existing_meth.get("target") else ""
+            if existing_meth.get("lr_sample") and m_canon and t_canon and m_canon == t_canon:
+                continue
+        # No verified match: purge stale (possibly cross-sample/cross-donor) evidence, keeping only matching LR loci.
+        own_meth = best_lr_meth(
+            [m for m in members if m.get("source") == "longread"],
+            target_donor=tr.get("virus"), aliases=lr_aliases,
+        )
+        if own_meth:
+            tr["meth"] = own_meth
+        else:
+            tr.pop("meth", None)
     if hic_sidecar:
         hic_by_chr = _lr_index(hic_sidecar)
         for tr in transfers:
@@ -1566,7 +1576,7 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     rank_transfers(transfers, loci, calling, len(samples), donor.get("name", "donor"), noise, labels or None,
                    contigs=rank_contigs or None, sample_studies=sample_studies, repeats=effective_repeats,
                    sample_reports=sample_reports, sample_meta=sample_meta,
-                   screen_cells=screen_cells, n_done=n_done_samples)
+                   screen_cells=screen_cells, n_done=n_done_samples, aliases=aliases or lr_aliases)
     keep_reads(loci, transfers, samples=sample_meta)
 
     tables = {"genes": gene_table(transfers), "hotspots": hotspots(transfers), "donor_junctions": donor_junctions(transfers)}

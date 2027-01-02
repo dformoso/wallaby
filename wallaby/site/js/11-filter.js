@@ -162,6 +162,8 @@ const TESTS = {
   shared: f => (f.shared ? transfer => transfer.v.nsamples >= 2 : null),
   q: f => wordTest(f.q),
 };
+const samplePassesFilter = (n, f) => (!f?.sample || n === f.sample) && (!f?.group || sampleGroupMatches(SAMPLE_GROUP.get(n) ?? "", f.group)) && (!f?.age || ageMatches(SAMPLE_AGE.get(n) ?? null, f.age)) && (!f?.mod || modMatches(SAMPLE_MOD.get(n) ?? "bulk", f.mod)) && (!f?.ctx || ctxMatches(SAMPLE_CTX.get(n) ?? "other", f.ctx));
+const hasSampleFilter = f => Boolean(f && (f.sample || f.group || f.age || f.mod || f.ctx));
 // All words must match gene, donor, sample, locus, or ID
 function wordTest(text) {
   const words = text.toLowerCase().replaceAll(",", "").split(/\s+/).filter(Boolean);
