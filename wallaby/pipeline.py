@@ -111,6 +111,19 @@ def _is_sra_stream_crash(error):
     )
 
 
+def _is_lr_sra_failure(error):
+    """Whether a long-read alignment error indicates fastq-dump/VDB/.sra failure (not cancel, OOM, or downstream SIGPIPE)."""
+    if isinstance(error, (InterruptedError, MemoryError)):
+        return False
+    if _is_sra_stream_crash(error):
+        return True
+    m = re.search(r"Long-read alignment pipeline failed \(codes \(?(-?\d+),\s*(-?\d+),\s*(-?\d+)\)?\)", failure_text(error))
+    if not m:
+        return False
+    rc1, rc2, rc3 = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return rc1 != 0 and rc1 not in (-13, 141) and rc2 not in (-9, 137) and rc3 not in (-9, 137)
+
+
 def _progress_pct(note):
     """Extracts a 0..99.9% progress percentage from a stream/stage note like '120 of 500 slices decoded'."""
     if not note:
@@ -803,7 +816,7 @@ class Run:
             while True:
                 await asyncio.sleep(2.0)
                 done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                denom = max(ctrl_tot, expected_b)
                 if denom > 0:
                     pct = round(min(99.9, 100.0 * done_b / denom), 1)
                     self.stage(sample.name, "reading", note=f"{note_prefix}{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=pct)
@@ -813,7 +826,7 @@ class Run:
             try:
                 async with self.downloads, self.budget.track("download", sample.name, gb=round(size, 2)):
                     done_b, ctrl_tot = fetch.downloaded_bytes(folder)
-                    denom = ctrl_tot if ctrl_tot > 0 else expected_b
+                    denom = max(ctrl_tot, expected_b)
                     init_pct = round(min(99.9, 100.0 * done_b / denom), 1) if denom > 0 else 0.0
                     self.stage(sample.name, "reading", note=f"{note_prefix}{done_b / 1e9:.1f}/{denom / 1e9:.1f} GB", pct=init_pct)
                     self._set_job_pct(sample.name, "download", init_pct)
@@ -1302,7 +1315,7 @@ class Run:
                         if not isinstance(error, Exception):
                             cancelled.set()
                             raise
-                        if phase == "align" and not ena_lr_fallback and sample.accession and Path(raw_path).suffix.lower() == ".sra":
+                        if phase == "align" and not ena_lr_fallback and not cancelled.is_set() and _is_lr_sra_failure(error) and sample.accession and Path(raw_path).suffix.lower() == ".sra":
                             try:
                                 ena_files = await fetch.file_report_any(sample.accession)
                             except Exception:
@@ -1411,10 +1424,17 @@ class Run:
         keys = self.keys(sample, donor, recipient)
         earlier = finished(scratch / "result", keys["evidence"]) if settings.reuse else None
         if earlier:  # the whole sample was done by an earlier run with these very settings
-            self.delete_reads(sample, scratch)
-            await self.space.skip(index)
-            self.stage(name, "done", loci=len(earlier["result"]["loci"]), reused=True)
-            return earlier["result"]
+            earlier_res = earlier["result"]
+            retry_arch = bool(
+                settings.archive_dir
+                and earlier_res.get("archive_status") == "failed"
+                and not await archive.already_archived_async(settings.archive_dir, name)
+            )
+            if not retry_arch:
+                self.delete_reads(sample, scratch)
+                await self.space.skip(index)
+                self.stage(name, "done", loci=len(earlier_res["loci"]), reused=True)
+                return earlier_res
         if recipient.ready.done() and recipient.ready.exception():
             raise recipient.ready.exception()  # no point in fetching reads for a run that cannot finish
         scanned = finished(scratch / "scan", keys["scan"]) if settings.reuse else None
@@ -1426,7 +1446,10 @@ class Run:
             size = 0.0
             if settings.archive_dir and not await archive.already_archived_async(settings.archive_dir, name):
                 folder = self.reads_folder(sample, scratch)
-                raw_source = self._existing_raw_source(sample.accession, folder, expected_sra=self.sra.get(sample.accession))
+                exp_sra = self.sra.get(sample.accession)
+                if not exp_sra and sample.accession and (folder / f"{sample.accession}.sra").exists():
+                    exp_sra = await fetch.sra_bytes(sample.accession)
+                raw_source = self._existing_raw_source(sample.accession, folder, expected_sra=exp_sra)
                 if raw_source is not None:
                     detected_trim = tuple(scanned["auto_trim"]) if "auto_trim" in scanned else None
                     await self.maybe_archive(sample, raw_source, recipient, scratch, report, size, auto_trim=detected_trim)
@@ -1463,9 +1486,9 @@ class Run:
         arch_status = getattr(self, "_archive_status", {}).pop(name, None)
         if arch_status is not None:
             result["archive_status"] = arch_status
-        (scratch / "result").mkdir(parents=True, exist_ok=True)
-        finish(scratch / "result", keys["evidence"], result=result)
         if arch_status != "failed":
+            (scratch / "result").mkdir(parents=True, exist_ok=True)
+            finish(scratch / "result", keys["evidence"], result=result)
             self.delete_reads(sample, scratch)
         return result
 

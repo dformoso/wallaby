@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import zlib
 from pathlib import Path
 try:
     import fcntl
@@ -898,7 +899,7 @@ def _gzip_readable(path):
             while chunk := fh.read(65536):
                 total += len(chunk)
         return total > 0
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):
         return False
 
 
@@ -1302,87 +1303,90 @@ async def archive_sample(
                 feed_dir = (tmp / "feed") if compact_mem else stream.slices_folder(work_dir)
                 feed_dir.mkdir(parents=True, exist_ok=True)
                 archive_feed = await stream.Feed.open(raw_source.sra, feed_dir)
-                emit(0.5, f"decoding first of {len(archive_feed.ranges)} slices", stage="human_align")
-                max_dec = 6
-                first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
-                if trim:
-                    if auto_trim is not None:
-                        resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
-                    else:
-                        emit(1.0, "probing 5' clip")
-                        resolved_trim = await asyncio.to_thread(
-                            detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
-                        )
-                trim_front_args = trim_front_flags(resolved_trim)
-                first_report = scan_dir / "fastp.json"
-                if trim and not first_report.exists():
-                    first_report = tmp / "first_fastp.json"
-                    await run_chain(
-                        [[
-                            "fastp", "-i", first_files[0], "-I", first_files[1],
-                            "--reads_to_process", FIRST, "--thread", 2,
-                            "--json", first_report, "--html", "/dev/null", *TRIM,
-                        ]],
-                        tmp / "first.log",
-                        f"archive first look at {name}",
-                    )
-                extra = told(first_report, first_files[0]) if trim and first_report.exists() else []
-                kept_trim = [each for each in slim if each != "--detect_adapter_for_pe"]
-                fastp_cmd = [
-                    "fastp", "-i", archive_feed.mates[0], "-I", archive_feed.mates[1],
-                    "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
-                    "--json", "/dev/null", "--html", "/dev/null", *extra, *trim_front_args, *kept_trim,
-                ]
-            else:
-                emit(0.0, "starting alignment", stage="human_align")
-                r1, r2 = raw_source
-                if trim:
-                    if auto_trim is not None:
-                        resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
-                    else:
-                        emit(5.0, "probing 5' clip", stage="human_align")
-                        resolved_trim = await asyncio.to_thread(
-                            detect_uniform_5p_clip, r1, r2, mm2_index, threads=min(4, mm2_t)
-                        )
-                trim_front_args = trim_front_flags(resolved_trim)
-                fastp_cmd = [
-                    "fastp", "-i", r1, "-I", r2,
-                    "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
-                    "--json", "/dev/null", "--html", "/dev/null", *trim_front_args, *slim,
-                ]
-                emit(15.0, "aligning & filtering")
-
-            commands, need_index = build_archive_commands(
-                fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth,
-                sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
-                mm2_k=mm2_k, sort_mem=sort_mem,
-            )
+            feed_finished = False
             arch_ticker = None
-            if archive_feed is not None and (on_progress is not None or on_stage is not None):
-                async def _arch_tick():
-                    while True:
-                        consumed, decoded, raw_total = archive_feed.counts()
-                        total = max(1, raw_total)
-                        if consumed >= total or stats_path.exists():
-                            emit(25.0, "sorting & compressing CRAM", stage="saving")
-                        else:
-                            p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
-                            note = (
-                                f"{consumed} of {total} slices aligned to hg38"
-                                if consumed > 0
-                                else f"0 of {total} slices ({decoded} decoded)"
-                            )
-                            emit(p, note, stage="human_align")
-                        await asyncio.sleep(5)
-                arch_ticker = asyncio.create_task(_arch_tick())
-            chain_stages = []
             try:
+                if archive_feed is not None:
+                    emit(0.5, f"decoding first of {len(archive_feed.ranges)} slices", stage="human_align")
+                    max_dec = 6
+                    first_files = await archive_feed.start(max(2, min(max_dec, granted // 2)))
+                    if trim:
+                        if auto_trim is not None:
+                            resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                        else:
+                            emit(1.0, "probing 5' clip")
+                            resolved_trim = await asyncio.to_thread(
+                                detect_uniform_5p_clip, first_files[0], first_files[1], mm2_index, threads=min(4, mm2_t)
+                            )
+                    trim_front_args = trim_front_flags(resolved_trim)
+                    first_report = scan_dir / "fastp.json"
+                    if trim and not first_report.exists():
+                        first_report = tmp / "first_fastp.json"
+                        await run_chain(
+                            [[
+                                "fastp", "-i", first_files[0], "-I", first_files[1],
+                                "--reads_to_process", FIRST, "--thread", 2,
+                                "--json", first_report, "--html", "/dev/null", *TRIM,
+                            ]],
+                            tmp / "first.log",
+                            f"archive first look at {name}",
+                        )
+                    extra = told(first_report, first_files[0]) if trim and first_report.exists() else []
+                    kept_trim = [each for each in slim if each != "--detect_adapter_for_pe"]
+                    fastp_cmd = [
+                        "fastp", "-i", archive_feed.mates[0], "-I", archive_feed.mates[1],
+                        "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
+                        "--json", "/dev/null", "--html", "/dev/null", *extra, *trim_front_args, *kept_trim,
+                    ]
+                else:
+                    emit(0.0, "starting alignment", stage="human_align")
+                    r1, r2 = raw_source
+                    if trim:
+                        if auto_trim is not None:
+                            resolved_trim = (max(0, int(auto_trim[0])), max(0, int(auto_trim[1])))
+                        else:
+                            emit(5.0, "probing 5' clip", stage="human_align")
+                            resolved_trim = await asyncio.to_thread(
+                                detect_uniform_5p_clip, r1, r2, mm2_index, threads=min(4, mm2_t)
+                            )
+                    trim_front_args = trim_front_flags(resolved_trim)
+                    fastp_cmd = [
+                        "fastp", "-i", r1, "-I", r2,
+                        "--stdout", "--thread", fastp_t, "--dont_eval_duplication",
+                        "--json", "/dev/null", "--html", "/dev/null", *trim_front_args, *slim,
+                    ]
+                    emit(15.0, "aligning & filtering")
+
+                commands, need_index = build_archive_commands(
+                    fastp_cmd, mm2_t, mm2_index, stats_path, q_mode, tmp_depth,
+                    sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
+                    mm2_k=mm2_k, sort_mem=sort_mem,
+                )
+                if archive_feed is not None and (on_progress is not None or on_stage is not None):
+                    async def _arch_tick():
+                        while True:
+                            consumed, decoded, raw_total = archive_feed.counts()
+                            total = max(1, raw_total)
+                            if consumed >= total or stats_path.exists():
+                                emit(25.0, "sorting & compressing CRAM", stage="saving")
+                            else:
+                                p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
+                                note = (
+                                    f"{consumed} of {total} slices aligned to hg38"
+                                    if consumed > 0
+                                    else f"0 of {total} slices ({decoded} decoded)"
+                                )
+                                emit(p, note, stage="human_align")
+                            await asyncio.sleep(5)
+                    arch_ticker = asyncio.create_task(_arch_tick())
                 chain_stages = await run_chain(commands, log_path, f"human-align of {name}") or []
                 if archive_feed is not None:
                     await archive_feed.finish()
+                    feed_finished = True
             except BaseException:
-                if archive_feed is not None:
+                if archive_feed is not None and not feed_finished:
                     await archive_feed.abort()
+                    feed_finished = True
                 raise
             finally:
                 if arch_ticker is not None:

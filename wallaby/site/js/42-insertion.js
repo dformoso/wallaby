@@ -29,28 +29,8 @@ function readsStatusTag(tr) {
   return b;
 }
 
-const lrP1Lbl = (t, v) => v.evGrade === "P1" && lrMeta(t, v).n_span >= 2 && !(t.canonical_scar || /^canonical_/.test(resolveTeFp(t)?.verdict ?? "")) ? "P1 · Complete (≥2 long reads)" : null;
-function lrTotals(t, v = t?.v) {
-  const ls = (v?.loci ?? []).filter(l => l.meth?.n_span > 0 || l.long_reads?.length), m = lrMeta(t, v);
-  const lrSplit = sum((v?.loci ?? []).filter(l => l.source === "longread"), "split");
-  if (!ls.length) {
-    const n0 = m.n_span ?? 0, d0 = m.local_depth ?? null;
-    return { n: n0, loci: 0, stored: 0, lrSplit, nDuplex: m.n_duplex ?? 0, nSimplexQ20: m.n_simplex_q20 ?? 0, depth: d0, depthMin: d0, depthMax: d0, anyDepthIssue: n0 > 0 && (d0 == null || d0 <= n0), rows: [], m };
-  }
-  const rows = ls.map(l => [l.sample || "LR", l.meth?.n_span ?? l.long_reads?.length ?? 0, l.meth?.local_depth ?? null]);
-  const byS = new Map(), seenIds = new Set();
-  for (const l of ls) {
-    const sn = l.sample || "LR", sp = l.meth?.n_span ?? l.long_reads?.length ?? 0, dx = l.meth?.n_duplex ?? 0, sq = l.meth?.n_simplex_q20 ?? 0;
-    const prev = byS.get(sn) ?? [0, 0, 0];
-    byS.set(sn, [Math.max(prev[0], sp), Math.max(prev[1], dx), Math.max(prev[2], sq)]);
-    for (const lr of l.long_reads ?? []) seenIds.add(lr[0]);
-  }
-  const vals = [...byS.values()], n = Math.max(sum(vals, x => x[0]), m.n_span ?? 0);
-  const nDuplex = sum(vals, x => x[1]), nSimplexQ20 = sum(vals, x => x[2]);
-  const dL = rows.map(x => x[2]).filter(x => x != null), anyDepthIssue = rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd <= rn));
-  const depthMin = dL.length ? Math.min(...dL) : null, depthMax = dL.length ? Math.max(...dL) : null;
-  return { n, loci: ls.length, stored: seenIds.size, lrSplit, nDuplex, nSimplexQ20, depth: depthMax, depthMin, depthMax, anyDepthIssue, rows, m };
-}
+const lrP1Lbl = (t, v) => { const m = lrMeta(t, v); return v.evGrade === "P1" && m.n_span >= 2 && !isLrSingleJunc(m) && !(t.canonical_scar || /^canonical_/.test(resolveTeFp(t)?.verdict ?? "")) ? "P1 · Complete (≥2 long reads)" : null; };
+const lrTotals = (t, v = t?.v) => lrSummary(v?.loci, lrMeta(t, v));
 
 function verdict(t) {
   const v = t.v, { point: pt } = v, host = HOST(), lbl = donorShortLabel(pt?.donor_chrom ?? v.donor, 28), sp = spotText(t), wh = sp ? ` (${sp})` : "", say_ = [];
@@ -71,14 +51,14 @@ function verdict(t) {
     : [h("span.ev-chip.ok", "✓ No issues found"), neut?.id === "structure" && /Only one end/.test(neut.note) ? tipOn(h("span.ev-chip.neut", { tabindex: "0" }, "1 end only · neutral"), () => [neut.label, neut.note]) : null];
   const nDone = SAMPLES.filter(s => stageOf(s) === "done").length || SAMPLES.length, ec = (c, tx, tp) => { const n = h("span", { class: `ev-chip ${c}`, ...(tp ? { tabindex: "0" } : {}) }, tx); return tp ? tipOn(n, tp) : n; };
   const lrDepthFlag = lrT.n > 0 && lrT.anyDepthIssue;
-  const lrBadRow = lrT.rows.find(([, rn, rd]) => rn > 0 && (rd == null || rd <= rn));
-  const lrWarnTx = !lrBadRow ? (lrT.depth == null ? "⚠ LR depth unverified" : `⚠ LR depth ≤ n_span (${number(lrT.n)})`)
-    : lrBadRow[2] == null ? "⚠ LR depth unverified" : `⚠ LR depth ${number(lrBadRow[2])} ≤ n_span (${number(lrBadRow[1])})`;
+  const lrBadRow = lrT.rows.find(([, rn, rd]) => rn > 0 && (rd == null || rd < rn));
+  const lrWarnTx = !lrBadRow ? (lrT.depth == null ? "⚠ LR depth unverified" : `⚠ LR depth < n_span (${number(lrT.n)})`)
+    : lrBadRow[2] == null ? "⚠ LR depth unverified" : `⚠ LR depth ${number(lrBadRow[2])} < n_span (${number(lrBadRow[1])})`;
   const v4C = V4_SCHEMA ? [
     v.log10ECohort != null ? ec(v.cohSig ? "ok" : "neut", `Cohort E (N=${nDone}): ${v.log10ECohort < -3 ? `10⁻${superscript(Math.round(-v.log10ECohort))}` : Math.pow(10, v.log10ECohort).toPrecision(2)}`, `Cohort-wide Bonferroni E-value across ${plural(nDone, "tested sample")} (Ageing v2 FWER, not single-sample Pass; ${v.cohSig ? "<" : "≥"} α=${ALPHA})`) : null,
     v.originTag ? ec("neut", `Origin: ${ORIGIN_LABEL[v.originTag] ?? v.originTag}`, "Non-blocking donor origin / viral copy-number tag") : null,
     !lrO && lrT.loci > 1 ? ec("neut", `${number(lrT.n)} LR spanning (${lrT.stored ? `${number(lrT.stored)} stored · ` : ""}${lrT.loci} loci)`, () => lrT.rows.map(([s_, n_, d_]) => `${s_}: ${n_} span${d_ != null ? ` / ${d_}× depth` : " / depth?"}`)) : null,
-    lrDepthFlag ? ec("warn", lrWarnTx, () => ["Local long-read depth is unverified or ≤ n_span on at least one locus; VAF cannot separate somatic vs clonal/artifact.", ...lrT.rows.map(([s_, n_, d_]) => `${s_}: ${n_} span${d_ != null ? ` / ${d_}× depth` : " / unverified"}`)]) : null,
+    lrDepthFlag ? ec("warn", lrWarnTx, () => ["Local long-read depth is unverified or < n_span on at least one locus; VAF cannot separate somatic vs clonal/artifact.", ...lrT.rows.map(([s_, n_, d_]) => `${s_}: ${n_} span${d_ != null ? ` / ${d_}× depth` : " / unverified"}`)]) : null,
     t.clipped_unverified && !lrO ? ec("warn", "⚠ Clipped stats unverified (legacy)") : null,
     t.weak_unverified ? ec("warn", "⚠ Local weak-donor depth absent") : null,
   ].filter(Boolean) : [];
@@ -96,7 +76,7 @@ function verdictWhy(t) {
     const hasScar = Boolean(t.canonical_scar || /^canonical_/.test(fp?.verdict ?? "")), lr = lrMeta(t, v);
     if (v.disp === "pass") {
       const scarTxt = `TSD & ${fp?.terminal === "polyA" ? "5'/3' ends" : `${fp?.terminal || "outer"} ends`} ✓`;
-      const w = v.evGrade === "P1" ? (lr.n_span >= 2 ? `${number(lr.n_span)} spanning long reads${lr.platform ? ` (${lr.platform.toUpperCase()})` : ""}${hasScar ? ` + ${scarTxt}` : ""}` : `${both} + ${v.evSub === "P1b" ? "clean end-joining (NHEJ) ✓" : hasScar ? scarTxt : "both resolved ends"}`)
+      const w = v.evGrade === "P1" ? (lr.n_span >= 2 && !isLrSingleJunc(lr) ? `${number(lr.n_span)} spanning long reads${lr.platform ? ` (${lr.platform.toUpperCase()})` : ""}${hasScar ? ` + ${scarTxt}` : ""}` : `${both} + ${v.evSub === "P1b" ? "clean end-joining (NHEJ) ✓" : hasScar ? scarTxt : "both resolved ends"}`)
         : v.evGrade === "P2" ? (lr.n_span === 1 ? "1-mol HiFi/duplex read" : t.both_flanks ? both : `1 end (${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")})`)
           : t.source === "assembled" ? "Verified assembled contig" : !v.checks.resolved ? `Pairs only (${number(p)} spanning)` : `${number(f)} frags, ${number(sp)} split, ${plural(p, "pair")}`;
       return `${gLbl} — ${w}`;
@@ -352,9 +332,9 @@ const teWhy=(o,s_,t,j,l)=>[o===true?`At ${termLbl(t,j?.donor,l)} ✓`:o===false?
 
 function methCard(meth, tr = null) {
   if (!meth) return null;
-  const lrT = tr ? lrTotals(tr) : { n: meth.n_span ?? 0, loci: 1, stored: 0, nDuplex: meth.n_duplex ?? 0, nSimplexQ20: meth.n_simplex_q20 ?? 0, depth: meth.local_depth ?? null, depthMin: meth.local_depth ?? null, depthMax: meth.local_depth ?? null, anyDepthIssue: (meth.n_span ?? 0) > 0 && (meth.local_depth == null || meth.local_depth <= (meth.n_span ?? 0)), rows: [] };
+  const lrT = tr ? lrTotals(tr) : lrSummary([], meth);
   const dFlag = lrT.anyDepthIssue
-    ? (lrT.depthMax == null ? " · depth unverified" : lrT.loci > 1 ? " · depth ≤ n_span on ≥1 locus" : ` · depth ${number(lrT.depthMax)} ≤ n_span (${number(lrT.n)})`)
+    ? (lrT.depthMax == null ? " · depth unverified" : lrT.loci > 1 ? " · depth < n_span on ≥1 locus" : ` · depth ${number(lrT.depthMax)} < n_span (${number(lrT.n)})`)
     : (lrT.depthMin != null && lrT.depthMax != null && lrT.depthMin !== lrT.depthMax ? ` · ${number(lrT.depthMin)}–${number(lrT.depthMax)}× depth` : lrT.depthMax != null ? ` · ${number(lrT.depthMax)}× depth` : "");
   const tag = meth.cgi_masked ? ["CGI-masked", "muted", "Overlaps CpG island (normally unmethylated)"] : meth.ok === true ? ["Concordant (5mC ✓)", "ok"] : meth.ok === false ? ["Discordant (5mC ✕)", "warn"] : ["Insufficient CpG", "muted"];
   const tagEl = h("small", { class: `dtag ${tag[1]}`, ...(tag[2] ? { tabindex: "0" } : {}) }, tag[0]);

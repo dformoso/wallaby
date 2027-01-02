@@ -105,8 +105,9 @@ function readsFrom(loci, { best = null, donor, meth = null } = {}) {
   const seenLr = new Set(), allLr = [];
   for (const l of loci) for (const lr of l.long_reads ?? []) if (!seenLr.has(lr[0])) { seenLr.add(lr[0]); allLr.push(lr); }
   allLr.sort((a, b) => Number(bothF(b)) - Number(bothF(a)));
-  const repMeth = loci.find(l => l.meth)?.meth ?? meth ?? null;
-  const lrSpanTotal = repMeth?.n_span ?? allLr.length;
+  const lrS = lrSummary(loci, meth);
+  const repMeth = lrS.m && Object.keys(lrS.m).length ? lrS.m : null;
+  const lrSpanTotal = lrS.n || allLr.length;
   return { loci, pairs, joins, longReads: allLr, longReadsTotal: allLr.length, lrSpanTotal, meth: repMeth, best: near ?? joins[0] ?? null, chr, start, stop, donor: mainDonor, others: names.filter(n => n !== mainDonor), sample: loci[0]?.sample ?? "",
     crossing: sum(loci, "pairs"), fragments: sum(loci, "fragments"), chimeric: sum(loci, "split"), hybrid: sum(loci, "discordant"), shared: sum(loci, "shared"), kept: sum(loci, l => l.detail?.length ?? 0) };
 }

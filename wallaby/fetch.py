@@ -327,7 +327,7 @@ def parse_report_any(text, accession):
 
     bams = [e for e in _unpack("submitted_ftp", "submitted_md5", "submitted_bytes") if e[0].lower().endswith((".bam", ".cram"))]
     if bams:
-        return [bams[0]]
+        return bams
     fqs = _unpack("fastq_ftp", "fastq_md5", "fastq_bytes")
     return fqs
 

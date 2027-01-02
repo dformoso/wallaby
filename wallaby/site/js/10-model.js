@@ -503,7 +503,34 @@ function sampleDepthX(s) {
   return v >= 0.1 && v <= 1000 ? { x: v, exact: false } : null;
 }
 // Long-read evidence of a call: any LR span (hasLrCall), only LR loci (isLrOnly), or short reads confirmed by long reads (isDual)
-const lrMeta = (t, v = t?.v) => t?.meth ?? v?.loci?.find(l => l.meth)?.meth ?? {};
+const isLrNoncollinear = m => Boolean(m && (/^(deletion|duplication|inversion|translocation)$/.test(m.sv_type ?? "") || (m.sv_type && Math.abs(m.host_delta ?? 0) > 30)));
+const isLrSingleJunc = m => Boolean(m && (m.junction_type === "single_junction" || isLrNoncollinear(m)));
+const lrMethRank = (m, ns) => (isLrNoncollinear(m) ? 0 : m?.junction_type === "single_junction" ? 1 : 2) * 1e9 + ((m?.n_duplex ?? 0) > 0 ? 1e6 : 0) + (ns ?? m?.n_span ?? 0);
+const bestLrMeth = (loci, fb = null) => {
+  let best = null, br = -1;
+  for (const l of loci ?? []) if (l?.meth) { const r = lrMethRank(l.meth); if (r > br) { br = r; best = l.meth; } }
+  return best ?? fb;
+};
+const lrMeta = (t, v = t?.v) => t?.meth ?? bestLrMeth(v?.loci, {});
+const lrSummary = (loci, fbMeth = null) => {
+  const ls = (loci ?? []).filter(l => l.source === "longread" || l.meth?.n_span > 0), m = bestLrMeth(ls, fbMeth) ?? {};
+  const lrSplit = sum((loci ?? []).filter(l => l.source === "longread"), "split");
+  if (!ls.length) {
+    const n0 = m.n_span ?? 0, d0 = m.local_depth ?? null;
+    return { n: n0, loci: 0, stored: 0, lrSplit, nDuplex: m.n_duplex ?? 0, nSimplexQ20: m.n_simplex_q20 ?? 0, depth: d0, depthMin: d0, depthMax: d0, anyDepthIssue: n0 > 0 && (d0 == null || d0 < n0), rows: [], m };
+  }
+  const byS = new Map(), seenIds = new Set(), rows = [];
+  for (const l of ls) {
+    const sn = l.sample || "LR", sp = l.meth?.n_span ?? l.long_reads?.length ?? 0, dx = l.meth?.n_duplex ?? 0, sq = l.meth?.n_simplex_q20 ?? 0;
+    rows.push([sn, sp, l.meth?.local_depth ?? null]);
+    const prev = byS.get(sn) ?? [0, 0, 0];
+    byS.set(sn, [Math.max(prev[0], sp), Math.max(prev[1], dx), Math.max(prev[2], sq)]);
+    for (const lr of l.long_reads ?? []) seenIds.add(lr[0]);
+  }
+  const vals = [...byS.values()], n = Math.max(sum(vals, x => x[0]), m.n_span ?? 0);
+  const dL = rows.map(x => x[2]).filter(x => x != null), depthMin = dL.length ? Math.min(...dL) : null, depthMax = dL.length ? Math.max(...dL) : null;
+  return { n, loci: ls.length, stored: seenIds.size, lrSplit, nDuplex: sum(vals, x => x[1]), nSimplexQ20: sum(vals, x => x[2]), depth: depthMax, depthMin, depthMax, anyDepthIssue: rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd < rn)), rows, m };
+};
 const hasLrCall = (t, v = t?.v) => (lrMeta(t, v).n_span ?? 0) > 0 || (v?.loci ?? []).some(l => l.source === "longread" || l.long_reads?.length);
 const isLrOnly = (t, v = t?.v) => !(v?.hybrid ?? t?.discordant) && (t?.source === "longread" || (Boolean(v?.loci?.length) && v.loci.every(l => l.source === "longread")));
 const isDual = (t, v = t?.v) => hasLrCall(t, v) && !isLrOnly(t, v);

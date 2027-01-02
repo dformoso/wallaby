@@ -532,6 +532,11 @@ def test_l3_pair_break_clusters_max_cluster_size_deterministic():
     s1 = pair_break_clusters(l_clips, r_clips, min_reads=3, max_cluster_size=20)
     s2 = pair_break_clusters(list(reversed(l_clips)), list(reversed(r_clips)), min_reads=3, max_cluster_size=20)
     assert s1 == s2
+    assert len(s1) == 1
+    assert s1[0]["left_clips"] == 20 and s1[0]["right_clips"] == 20
+    assert s1[0]["left_raw_clips"] == 120 and s1[0]["right_raw_clips"] == 120
+    assert s1[0]["raw_total_clips"] == 240
+    assert s1[0]["cluster_capped"] is True
 
 
 

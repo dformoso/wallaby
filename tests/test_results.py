@@ -1009,6 +1009,42 @@ def test_l2_best_lr_meth_prefers_dual_end_regardless_of_order():
     assert is_lr_single_junction(m_dual["meth"]) is False
 
 
+def test_l4_rerank_strips_stale_copied_long_reads_from_sr_locus():
+    from wallaby import results as results_mod
+
+    sr_loc = {
+        "key": "SR1:1", "sample": "SR1", "chr": "chr5", "start": 100, "stop": 200,
+        "fragments": 2, "reads": 2, "split": 2, "discordant": 0, "shared": 0, "pairs": 2,
+        "long_reads": [["ONT1.1/1", 1000, [0, 300, "+"], [300, 700, "+"], [700, 1000, "+"], 0, ""]],
+        "viruses": {"D1": 2}, "breakpoints": [], "score": 1.0, "confidence": "medium", "detail": [],
+    }
+    lr_loc = {
+        "key": "ONT1:lr1", "sample": "ONT1", "source": "longread", "chr": "chr5", "start": 120, "stop": 180,
+        "fragments": 1, "reads": 1, "split": 1, "discordant": 0, "shared": 0, "pairs": 1,
+        "meth": {"n_span": 1, "local_depth": 39, "platform": "ont"},
+        "long_reads": [["ONT1.1/1", 1000, [0, 300, "+"], [300, 700, "+"], [700, 1000, "+"], 0, ""]],
+        "viruses": {"D1": 1}, "breakpoints": [], "score": 1.0, "confidence": "medium", "detail": [],
+    }
+    doc = {
+        "version": 1,
+        "calling": {},
+        "donor": {"title": "D", "contigs": [{"name": "D1", "length": 1000, "label": "D1"}]},
+        "recipient": {"title": "H"},
+        "samples": [{"name": "SR1", "modality": "bulk"}, {"name": "ONT1", "modality": "ont"}],
+        "loci": [sr_loc, lr_loc],
+        "transfers": [{
+            "id": 1, "chr": "chr5", "start": 100, "stop": 200, "samples": ["SR1", "ONT1"],
+            "loci": ["SR1:1", "ONT1:lr1"], "meth": dict(lr_loc["meth"]), "breakpoint": None,
+            "joins": [], "virus": "D1", "viruses": {"D1": 3},
+            "discordant": 0, "split": 3, "reads": 3, "fragments": 3, "shared": 0, "pairs": 3, "score": 2.0,
+        }],
+    }
+    out = results_mod.rerank(doc)
+    by_k = {loc["key"]: loc for loc in out["loci"]}
+    assert "long_reads" not in by_k["SR1:1"]
+    assert len(by_k["ONT1:lr1"]["long_reads"]) == 1
+
+
 
 
 

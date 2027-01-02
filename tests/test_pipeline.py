@@ -731,6 +731,175 @@ def test_l2_existing_raw_source_ena_fallback_and_no_delete_on_archive_failure(tm
     assert r1.exists() and r2.exists()
 
 
+def test_l4_failed_archive_does_not_stamp_done_and_retries_on_resume(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import archive, pipeline
+    from wallaby.pipeline import finish, finished
+
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    r1 = folder / "S1_1.fastq.gz"
+    r2 = folder / "S1_2.fastq.gz"
+    r1.write_bytes(b"r1")
+    r2.write_bytes(b"r2")
+    scratch = tmp_path / "scratch"
+    (scratch / "scan").mkdir(parents=True)
+    (scratch / "scan" / "donor_hits.bam").write_bytes(b"bam")
+    (scratch / "scan" / "fastp.json").write_text("{}", encoding="utf-8")
+    recip_fa = tmp_path / "hg38.fa"
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+
+    sample = SimpleNamespace(name="S1", accession="S1", fastq=(), bytes=12, modality="bulk")
+    ds = SimpleNamespace(
+        name="ds", samples=[sample], reads=None, donor=str(recip_fa), recipient=str(recip_fa),
+        donor_annotation=None, donor_title="d", recipient_title="h", donor_seed=0,
+        library="dna", donor_circular=False, cohort_target=0, dataset_title="",
+    )
+    settings = pipeline.Settings(
+        work=tmp_path / "work", out=tmp_path / "out", threads=4, memory_gb=16,
+        gate="off", archive_dir=tmp_path / "arch", reuse=True,
+    )
+    run = pipeline.Run(ds, settings, SimpleNamespace(memory_gb=16, jobs=[]), pool=None)
+    monkeypatch.setattr(run, "reads_folder", lambda s, sc: folder)
+    monkeypatch.setattr(run, "keys", lambda *a: {"scan": "k1", "recipient": "k2", "evidence": "k3"})
+    monkeypatch.setattr(pipeline, "flagstat", lambda h: asyncio.sleep(0, result={"primary": 0, "secondary": 0, "supplementary": 0, "singletons": 0, "paired": 0, "properly paired": 0}))
+    monkeypatch.setattr(pipeline, "check_pairing", lambda n, c: 0)
+    monkeypatch.setattr(pipeline, "read_quality", lambda r: {})
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: False)
+    finish(scratch / "scan", "k1", stages=[])
+
+    # 1. Failed archive must NOT stamp result/done.json and must preserve raw reads
+    attempts = []
+
+    async def fail_arch(smp, raw_source, *a, **kw):
+        attempts.append("fail")
+        run._record_archive_status(smp.name, "failed")
+        return []
+
+    monkeypatch.setattr(run, "maybe_archive", fail_arch)
+
+    async def _call():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        return await run.process(0, sample, SimpleNamespace(prefix=recip_fa), SimpleNamespace(ready=fut, prefix=recip_fa), scratch)
+
+    res1 = asyncio.run(_call())
+    assert res1["archive_status"] == "failed"
+    assert finished(scratch / "result", "k3") is None
+    assert r1.exists() and r2.exists()
+
+    # 2. Legacy pre-existing result/done.json with archive_status=="failed" must retry instead of deleting raw reads
+    (scratch / "result").mkdir(parents=True, exist_ok=True)
+    finish(scratch / "result", "k3", result=res1)
+
+    async def ok_arch(smp, raw_source, *a, **kw):
+        attempts.append("ok")
+        run._record_archive_status(smp.name, "ok")
+        return []
+
+    monkeypatch.setattr(run, "maybe_archive", ok_arch)
+    res2 = asyncio.run(_call())
+    assert attempts == ["fail", "ok"]
+    assert res2["archive_status"] == "ok"
+    assert finished(scratch / "result", "k3")["result"]["archive_status"] == "ok"
+
+
+def test_l4_is_lr_sra_failure_predicate():
+    from wallaby import pipeline
+
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (3, 0, 0)): err")) is True
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-11, 0, 0)): SIGSEGV")) is True
+    assert pipeline._is_lr_sra_failure(RuntimeError("fastq-dump failed on spots 1 to 10: SIGNAL - Segmentation fault")) is True
+    assert pipeline._is_lr_sra_failure(InterruptedError("Long-read alignment cancelled")) is False
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (0, -9, 0)): killed")) is False
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-13, -9, 0)): broken pipe")) is False
+    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (0, 0, 1)): no space")) is False
+    assert pipeline._is_lr_sra_failure(RuntimeError("the reference sequences could not be fetched")) is False
+
+
+def test_l4_download_ticker_uses_max_expected_denom(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import fetch, pipeline
+
+    recip_fa = tmp_path / "hg38.fa"
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    sample = SimpleNamespace(name="S_ENA", accession="ERR1", fastq=(), bytes=0, modality="bulk")
+    ds = SimpleNamespace(
+        name="ds", samples=[sample], reads=None, donor=str(recip_fa), recipient=str(recip_fa),
+        donor_annotation=None, donor_title="d", recipient_title="h", donor_seed=0,
+        library="dna", donor_circular=False, cohort_target=0, dataset_title="",
+    )
+    settings = pipeline.Settings(work=tmp_path / "work", out=tmp_path / "out", threads=4, memory_gb=16, gate="off")
+    run = pipeline.Run(ds, settings, SimpleNamespace(memory_gb=16, jobs=[], track=lambda *a, **kw: _NullAsyncCtx()), pool=None)
+    monkeypatch.setattr(fetch, "downloaded_bytes", lambda folder: (9_900_000_000, 10_000_000_000))
+    asyncio.run(run._download_with_retry(sample, tmp_path, 20_000_000_000, lambda: asyncio.sleep(0, result="ok"), 20.0))
+    assert run.status["S_ENA"]["pct"] == 49.5
+    assert "9.9/20.0 GB" in run.status["S_ENA"]["note"]
+
+
+class _NullAsyncCtx:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+
+def test_l4_resume_resolves_expected_sra_size(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import archive, fetch, pipeline
+    from wallaby.pipeline import finish
+
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    sra = folder / "SRR999.sra"
+    sra.write_bytes(b"short")
+    scratch = tmp_path / "scratch"
+    (scratch / "scan").mkdir(parents=True)
+    (scratch / "scan" / "donor_hits.bam").write_bytes(b"bam")
+    (scratch / "scan" / "fastp.json").write_text("{}", encoding="utf-8")
+    recip_fa = tmp_path / "hg38.fa"
+    recip_fa.write_text(">chr1\nACGT\n", encoding="utf-8")
+    sample = SimpleNamespace(name="SRR999", accession="SRR999", fastq=(), bytes=0, modality="bulk")
+    ds = SimpleNamespace(
+        name="ds", samples=[sample], reads=None, donor=str(recip_fa), recipient=str(recip_fa),
+        donor_annotation=None, donor_title="d", recipient_title="h", donor_seed=0,
+        library="dna", donor_circular=False, cohort_target=0, dataset_title="",
+    )
+    settings = pipeline.Settings(
+        work=tmp_path / "work", out=tmp_path / "out", threads=4, memory_gb=16,
+        gate="off", archive_dir=tmp_path / "arch", reuse=True,
+    )
+    run = pipeline.Run(ds, settings, SimpleNamespace(memory_gb=16, jobs=[]), pool=None)
+    monkeypatch.setattr(run, "reads_folder", lambda s, sc: folder)
+    monkeypatch.setattr(run, "keys", lambda *a: {"scan": "k1", "recipient": "k2", "evidence": "k3"})
+    monkeypatch.setattr(pipeline, "flagstat", lambda h: asyncio.sleep(0, result={"primary": 0, "secondary": 0, "supplementary": 0, "singletons": 0, "paired": 0, "properly paired": 0}))
+    monkeypatch.setattr(pipeline, "check_pairing", lambda n, c: 0)
+    monkeypatch.setattr(pipeline, "read_quality", lambda r: {})
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: False)
+    seen_expected = []
+
+    async def fake_sra_bytes(acc):
+        seen_expected.append(acc)
+        return 1000
+
+    monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
+    finish(scratch / "scan", "k1", stages=[])
+
+    async def _call():
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        return await run.process(0, sample, SimpleNamespace(prefix=recip_fa), SimpleNamespace(ready=fut, prefix=recip_fa), scratch)
+
+    res = asyncio.run(_call())
+    assert seen_expected == ["SRR999"]
+    assert res["archive_status"] == "skipped"
+
+
+
 
 
 

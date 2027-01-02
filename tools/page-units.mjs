@@ -5482,7 +5482,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     window: { devicePixelRatio: 1 }, devicePixelRatio: 1, localStorage: { getItem: () => null, setItem() {} }, location: { hash: "", protocol: "http:", pathname: "/lgt_ageing/out/" }, navigator: {}, history: {}, term: (_, l) => l, later() {}, $: () => null, say() {}, checking: false };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, qcReport, qcTable, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, sampleHoverLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, readsOf, readsFrom, readsBlock, drawAcross, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveJobs(v) { liveJobs = v; }, setLiveStarted(v) { liveStarted = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
+  vm.runInContext(`${files.join("\n")}\nglobalThis.__l1 = { h, s, sLine, sAxis, sRect, sText, sNum, pNote, sMuted, joinDot, sampleArms, depthCol, liveStageLine, liveActivityItems, effectiveRunJobs, runFacts, viewTitle, searchAll, without, watch, insertionsTable, listHead, noInsertions, EV_DEF, insertionsCsv, runSub, adopt, get TRANSFERS() { return TRANSFERS; }, get SAMPLES() { return SAMPLES; }, get CONTIGS() { return CONTIGS; }, qcStrip, qcReport, qcTable, geneStrip, depthStrips, depthOfDonor, viewMatrix, select, count, tidy, filterFrom, ofMap, noGenes, listHref, gradeChips, reasonChips, verdict, donorTrack, t5Bucket, t5Chips, T5_BUCKETS, HELD_RANK, DISP_ORDER, EV_ORDER, REASON_LABEL, dispTip, evTip, reasonTip, evidenceBalance, drawSketch, readsLegend, checklistOf, chip, choiceRow, levelMenu, drawCohortDonorMatrix, overviewState, bestEvVal, viewSample, viewSamples, viewQualityOf, viewGene, sentinelBlock, donorKindBar, ageSensCard, ROLE_L, GLOSSARY, shortDonorAge, liveSampleMeta, liveJobTipLines, sampleHoverLines, isLrSample, sampleModalityTag, sampleDonorFacts, isUnscreenedLr, rpmPair, addonsBlock, datasetLine, geneHoverLines, donorTable, genomeChart, stepTimes, sampleDepthX, formatDepthX, hasLrCall, isLrOnly, isDual, lrMeta, lrSummary, isLrSingleJunc, lrP1Lbl, readsOf, readsFrom, readsBlock, drawAcross, longReadTable, appendLongReads, viewInsertion, setLiveStages(v) { liveStages = v; }, setLiveJobs(v) { liveJobs = v; }, setLiveStarted(v) { liveStarted = v; }, setLiveAddons(v) { globalThis.liveAddons = v; }, setLiveControl(v) { liveControl = v; }, setLoc(p, h) { location.protocol = p; location.pathname = h; }, seriesStep, mechBadge, resolveTeFp, verdictWhy, drawGeneDonorHeatmap, viewAgeing, viewInsertions, viewDonor, viewRun, viewHelp, headline, cohortPaceBlock, runCharts, matrixState, matrixBlock, drawOverviewSignal, redrawAll, clearDraws() { drawers.clear(); } };`, ctx, { filename: "loop1.js" });
   const l1 = ctx.__l1;
   const runL1 = (name, fn) => { try { fn(); } catch (e) { failures.push(`loop1 (${name}): ${e.message}`); } };
 
@@ -6594,6 +6594,34 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
       { name: "LR2", stage: "done", modality: "hifi", sequenced: 1e6, donor_pairs: 10, viral_fraction: 1e-5, alone: 0 },
     ] });
     assert.equal(l1.qcReport().alone.median, 2100, "LR synthetic alone=0 excluded from SR alone median");
+    // L4: lrSummary/readsFrom ignores polluted SR long_reads, ranks meth, sums max-per-sample n_span, and allows depth == n_span
+    const mixedLoci = [
+      { sample: "SR_P", source: null, split: 9, meth: null, long_reads: [["ONT1.1/1", 1000, [0, 300, "+"], [300, 700, "+"], [700, 1000, "+"], 0, ""]] },
+      { sample: "ONT1", source: "longread", split: 1, meth: { n_span: 1, local_depth: 39, sv_type: "duplication", host_delta: 500 }, long_reads: [["ONT1.1/1", 1000, [0, 300, "+"], [300, 700, "+"], [700, 1000, "+"], 0, ""]] },
+    ];
+    const ls1 = l1.lrSummary(mixedLoci);
+    assert.equal(ls1.n, 1, "lrSummary excludes polluted SR locus");
+    assert.equal(ls1.loci, 1, "lrSummary counts only true LR loci");
+    assert.equal(ls1.anyDepthIssue, false, "lrSummary accepts local_depth >= n_span");
+    assert.equal(l1.readsFrom(mixedLoci).lrSpanTotal, 1, "readsFrom agrees with lrSummary on mixed SR+LR");
+    assert.equal(l1.lrSummary([{ sample: "H1", source: "longread", meth: { n_span: 10, local_depth: 10 } }]).anyDepthIssue, false, "100% clonal local_depth == n_span is valid");
+    assert.equal(l1.lrSummary([{ sample: "H1", source: "longread", meth: { n_span: 10, local_depth: 9 } }]).anyDepthIssue, true, "local_depth < n_span still warns");
+    const multiLr = [
+      { sample: "S1", source: "longread", meth: { n_span: 2, sv_type: "duplication" } },
+      { sample: "S2", source: "longread", meth: { n_span: 3 } },
+    ];
+    const rfMulti = l1.readsFrom(multiLr);
+    assert.equal(rfMulti.lrSpanTotal, 5, "readsFrom sums max-per-sample n_span across distinct LR samples");
+    assert.equal(rfMulti.meth.n_span, 3, "readsFrom selects best-ranked meth (dual-end over sa_complex)");
+    assert.equal(l1.isLrSingleJunc({ n_span: 2, sv_type: "duplication", host_delta: 16569 }), true, "non-collinear SV flagged");
+    assert.equal(l1.isLrSingleJunc({ n_span: 2, junction_type: "single_junction" }), true, "single_junction flagged");
+    assert.equal(l1.isLrSingleJunc({ n_span: 2, platform: "hifi" }), false, "dual-end LR allowed");
+    assert.equal(l1.lrP1Lbl({ meth: { n_span: 2, sv_type: "duplication", host_delta: 16569 } }, { evGrade: "P1", loci: [] }), null, "non-collinear SV not labeled P1 Complete (>=2 long reads)");
+    assert.equal(l1.lrP1Lbl({ meth: { n_span: 2, platform: "hifi" } }, { evGrade: "P1", loci: [] }), "P1 · Complete (≥2 long reads)", "dual-end LR P1 gets Complete label");
+    l1.adopt({ ...documentOf(NEW_LEGEND, [{ id: 901, chr: "chr1", start: 100, stop: 200, source: "longread", loci: ["LR1:1"], samples: ["LR1"], fragments: 1, reads: 1, split: 1, discordant: 0, shared: 0, pairs: 1, tier: 4, ev_grade: "P4", disposition: "sub_threshold", disp_reasons: [], flags: [], meth: { n_span: 1, platform: "hifi", min_flank: 6800, min_mapq: 60 }, breakpoints: [] }]), samples: [{ name: "LR1", stage: "done", modality: "hifi", sequenced: 1e6, donor_pairs: 1, viral_fraction: 1e-6, alone: 0 }], loci: [{ key: "LR1:1", sample: "LR1", source: "longread", chr: "chr1", start: 100, stop: 200, fragments: 1, reads: 1, split: 1, discordant: 0, shared: 0, pairs: 1, meth: { n_span: 1, platform: "hifi", min_flank: 6800, min_mapq: 60 }, viruses: { D: 1 } }] });
+    const bal1 = l1.evidenceBalance(l1.TRANSFERS[0]);
+    const lr1Chips = bal1.againstItems.filter(x => /Only 1 spanning long read/.test(x.text));
+    assert.equal(lr1Chips.length, 1, `single-read LR-only must not duplicate against-chip: ${JSON.stringify(lr1Chips)}`);
   });
 }
 

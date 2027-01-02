@@ -33,6 +33,20 @@ def test_parse_report_any_prefers_submitted_bam_then_fastq():
 
     assert fetch.parse_report_any(tsv_fq, "WRONG") == []
 
+    tsv_multi = (
+        "run_accession\tfastq_ftp\tfastq_md5\tfastq_bytes\tsubmitted_ftp\tsubmitted_md5\tsubmitted_bytes\n"
+        "SRR3\t\t\t\t"
+        "ftp.sra.ebi.ac.uk/SRR3_a.bam;ftp.sra.ebi.ac.uk/SRR3_b.bam\tm1;m2\t100;200\n"
+    )
+    multi = fetch.parse_report_any(tsv_multi, "SRR3")
+    assert multi == [
+        ("https://ftp.sra.ebi.ac.uk/SRR3_a.bam", "m1", 100),
+        ("https://ftp.sra.ebi.ac.uk/SRR3_b.bam", "m2", 200),
+    ]
+    import pytest
+    with pytest.raises(RuntimeError, match="expected a single long-read file"):
+        fetch.select_single_ena_file(multi, "SRR3")
+
 
 def test_fetch_longread_prefers_sra_then_ena(tmp_path, monkeypatch):
     calls = []
@@ -676,7 +690,7 @@ def test_l3_process_longread_rejects_multifile_ena_and_prefetches_csra_outside_s
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda *a, **kw: str(recip))
 
     def fail_align(*a, **kw):
-        raise RuntimeError("sra align exploded")
+        raise RuntimeError("fastq-dump failed on spots 1 to 100: SIGNAL - Segmentation fault")
 
     monkeypatch.setattr(longread, "align_long_reads", fail_align)
 

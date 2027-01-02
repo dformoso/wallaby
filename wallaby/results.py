@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 
 from .annotate import annotate
-from .loci import Calling, best_join, best_lr_meth, dedup_sample_counts, lr_meth_rank, merge_samples, pool_breakpoints
+from .loci import Calling, best_join, best_lr_meth, dedup_sample_counts, merge_samples, pool_breakpoints
 import math
 from collections import Counter
 
@@ -1221,14 +1221,6 @@ def assemble(found):
             best_meth = best_lr_meth(members)
             if best_meth:
                 transfer["meth"] = best_meth
-        if members and not members[0].get("long_reads"):
-            lr_src = max(
-                (m for m in members if m.get("long_reads")),
-                key=lambda m: lr_meth_rank(m.get("meth") or {}, len(m.get("long_reads") or ())),
-                default=None,
-            )
-            if lr_src:
-                members[0]["long_reads"] = list(lr_src["long_reads"])[:10]
     labels = {each["name"]: each["label"] for each in contigs}
     contig_genes = {}
     for g in donor_genes or []:
@@ -1569,6 +1561,14 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             for m in members:
                 if m.get("source") != "longread":
                     m.pop("long_reads", None)
+    else:
+        by_locus = {each["key"]: each for each in loci}
+        for tr in transfers:
+            members = [by_locus[k] for k in tr.get("loci") or () if k in by_locus]
+            if any(m.get("source") == "longread" for m in members):
+                for m in members:
+                    if m.get("source") != "longread":
+                        m.pop("long_reads", None)
     if hic_sidecar:
         hic_by_chr = _index_sidecar(hic_sidecar)
         for tr in transfers:

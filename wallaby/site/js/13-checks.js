@@ -250,7 +250,6 @@ const EVIDENCE_FACTORS = [
         const n = lr.n_span ?? v.fragments ?? 0, mf = lr.min_flank, mq = lr.min_mapq;
         if (n >= 2) f.push(`Long-read span: ${number(n)} read(s)${lr.n_duplex ? ` (${number(lr.n_duplex)} duplex)` : ""}`);
         else if (n === 1 && (v.evGrade === "P2" || v.tier === 2)) f.push("1-mol HiFi/duplex read");
-        else a.push("Only 1 spanning long read");
         if (mf != null && mf < 500) a.push(B(`Flank <500 bp (${number(mf)} bp)`));
         if (mq != null && mq < 30) a.push(B(`MAPQ <30 (${number(mq)})`));
         if (mf >= 500 && mq >= 30) f.push(`Flanks ≥${number(mf)} bp · MAPQ ≥${number(mq)}`);

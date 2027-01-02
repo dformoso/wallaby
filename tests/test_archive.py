@@ -918,5 +918,75 @@ def test_l2_nb_filter_qual_star_no_buffer_overflow():
     assert ret2 > 200 and ret2 <= big_out.shape[0]
 
 
+def test_l4_gzip_readable_catches_zlib_error(tmp_path):
+    import gzip
+    from wallaby import archive
+
+    gz_path = tmp_path / "sample.wra.depth.gz"
+    gz_path.write_bytes(gzip.compress(b"A" * 512))
+    assert archive._gzip_readable(gz_path) is True
+    raw = bytearray(gz_path.read_bytes())
+    raw[20] ^= 0xFF
+    corrupt_path = tmp_path / "corrupt.wra.depth.gz"
+    corrupt_path.write_bytes(bytes(raw))
+    assert archive._gzip_readable(corrupt_path) is False
+
+
+def test_l4_archive_sample_aborts_feed_on_early_error(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from wallaby import archive, fetch, stream
+
+    events = []
+
+    class FakeFeed:
+        ranges = [(1, 100)]
+        mates = (tmp_path / "R1.fq", tmp_path / "R2.fq")
+
+        async def start(self, threads):
+            events.append("start")
+            raise RuntimeError("early single-end failure")
+
+        async def finish(self):
+            events.append("finish")
+
+        async def abort(self):
+            events.append("abort")
+
+        def close(self):
+            events.append("close")
+
+    async def fake_open(sra, folder):
+        events.append("open")
+        return FakeFeed()
+
+    sra = tmp_path / "S1.sra"
+    sra.write_bytes(b"sra")
+    recip = tmp_path / "hg38.fa"
+    recip.write_text(">chr1\nACGT\n", encoding="utf-8")
+    (tmp_path / "hg38.fa.hifi.mmi").write_bytes(b"")
+    (tmp_path / "hg38.fa.mmi").write_bytes(b"idx")
+    class _NullCtx:
+        async def __aenter__(self):
+            return 4
+
+        async def __aexit__(self, *args):
+            return False
+
+    monkeypatch.setattr(stream.Feed, "open", fake_open)
+    monkeypatch.setattr(archive, "_free_gb", lambda p: 999.0)
+    monkeypatch.setattr(archive, "already_archived", lambda d, n: False)
+    budget = SimpleNamespace(memory_gb=16, jobs=[], reserve=lambda *a, **kw: _NullCtx())
+    settings = SimpleNamespace(threads=4, memory_gb=16)
+    with pytest.raises(RuntimeError, match="early single-end failure"):
+        asyncio.run(archive.archive_sample(
+            "S1", fetch.Streamed(sra), recip, tmp_path / "mmi",
+            tmp_path / "arch", tmp_path / "work", tmp_path / "scan",
+            None, budget, settings, trim=False, floor_gb=1.0,
+        ))
+    assert events == ["open", "start", "abort", "close"]
+
+
+
 
 
