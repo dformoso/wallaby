@@ -146,7 +146,7 @@ function donorTrack(host, o = {}) {
     taken[lane] = pR ? x0 + span + label : x0 + span;
     const top1 = geneTop + lane * 22, isLtr = gene.kind === "LTR", isIs = gene.kind === "IS", isPhage = gene.kind === "phage";
     const style = isLtr ? { fill: "var(--donor-soft)", stroke: "var(--donor)", "stroke-width": 1 } : isIs ? { fill: "color-mix(in srgb, var(--k-bact) 22%, var(--bg))", stroke: "var(--k-bact)", "stroke-width": 1 } : isPhage ? { fill: "color-mix(in srgb, var(--k-virus) 22%, var(--bg))", stroke: "var(--k-virus)", "stroke-width": 1 } : { fill: "var(--quiet)" };
-    const part = (a, b) => svg.append(s("rect", { x: x(a), y: top1, width: Math.max(2, x(b + 1) - x(a)), height: 18, rx: 4, ...style }));
+    const part = (a, b) => svg.append(sRect(x(a), top1, Math.max(2, x(b + 1) - x(a)), 18, { rx: 4, ...style }));
     if (pieces.length > 1) svg.append(sLine(x(pieces[0][1] + 1), top1 + 9, x(pieces.at(-1)[0]), top1 + 9, { stroke: "var(--ink-3)", "stroke-width": 1.2 }));
     pieces.forEach(([a, b]) => part(a, b));
     if (o.arrows && gene.strand && span > 16) { // the strand: a small arrowhead at the end that the gene reads towards
@@ -176,7 +176,7 @@ function donorTrack(host, o = {}) {
   if (o.stretch) {
     const { kind, from, to } = o.stretch, boxes = o.stretch.boxes ?? (kind === "wrap" ? [[from, length], [1, to]] : [[from, to]]);
     for (const [a, b] of boxes) {
-      behind.append(s("rect", { x: x(a), y: shadeTop - 4, width: Math.max(3, x(b + 1) - x(a)), height: y - shadeTop + 6, fill: "var(--donor)", "fill-opacity": kind === "rough" ? 0.07 : 0.15,
+      behind.append(sRect(x(a), shadeTop - 4, Math.max(3, x(b + 1) - x(a)), y - shadeTop + 6, { fill: "var(--donor)", "fill-opacity": kind === "rough" ? 0.07 : 0.15,
         stroke: kind === "rough" ? "var(--donor)" : "none", "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));
     }
   }
@@ -213,9 +213,9 @@ function drawGeneModel(parent, model, x, y, { low = -Infinity, high = Infinity, 
   const ex = exonCls ? { class: exonCls } : {};
   for (const [a, b] of model.exons ?? []) {
     if (b < low || a > high) continue;
-    parent.append(s("rect", { ...ex, x: x(inside(a)), y: y - 7, width: Math.max(2, x(inside(b)) - x(inside(a))), height: 14, rx: 2, fill: "var(--ink-2)" }));
+    parent.append(sRect(x(inside(a)), y - 7, Math.max(2, x(inside(b)) - x(inside(a))), 14, { ...ex, rx: 2, fill: "var(--ink-2)" }));
   }
-  if (!model.exons?.length) parent.append(s("rect", { ...ex, x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: 8, rx: 2, fill: "var(--ink-3)" }));
+  if (!model.exons?.length) parent.append(sRect(x0, y - 4, Math.max(2, x1 - x0), 8, { ...ex, rx: 2, fill: "var(--ink-3)" }));
   return { x0, x1, arrow };
 }
 

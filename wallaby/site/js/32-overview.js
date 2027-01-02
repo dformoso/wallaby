@@ -321,7 +321,7 @@ function drawHBarSvg(items, { width, cls, ariaLabel, lblCap, leftMin, leftMax, l
       sRect(0, y - 2, vw, rowH - 2, { rx: 4, fill: "transparent" }),
       s("text.fb-label", { x: left - 10, y: ty, "text-anchor": "end" }, short(it.label, lblCap)),
       sRect(left, y + 1, plotW, barH, { rx: 4, fill: "var(--tint)" }),
-      s("rect", { x: left, y: y + 1, width: barW, height: barH, rx: 4, fill: it.fill, ...(it.opacity != null ? { "fill-opacity": it.opacity } : {}) }),
+      sRect(left, y + 1, barW, barH, { rx: 4, fill: it.fill, ...(it.opacity != null ? { "fill-opacity": it.opacity } : {}) }),
       s("text.num.fb-val", { x: left + plotW + 10, y: ty }, it.valText));
     if (it.tip) tipOn(link, it.tip);
     svg.append(link);

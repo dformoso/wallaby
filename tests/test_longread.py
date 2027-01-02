@@ -1279,6 +1279,53 @@ def test_l6_link_paired_soft_clips_merges_hbv_split():
     assert loci.is_lr_single_junction(m2[0]["meth"]) is False
 
 
+def test_l9_paired_soft_clip_guards_and_opposing_cluster_split():
+    """L9: unclassified opposing clips and 1-read winning clips never promote to paired_soft_clip; opposing R+L <=200 bp stay split."""
+    from wallaby import longread, loci
+
+    # Case A: 1-read classified + 2-read unclassified sharing r1 must stay single_junction
+    c_1cls = {
+        "chr": "chr1", "pos": 1000, "ins_len": 500, "mode": "soft_clip",
+        "meth": {"clip_side": "R", "n_span": 1, "n_duplex": 0, "n_simplex_q20": 1, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [["r1", 2000, None, None, None, 0, ""]],
+        "lr_read_ids": ["r1"],
+        "classification": {"target": "V5|NC_003977.2", "bits": 350.0},
+    }
+    c_2uncls = {
+        "chr": "chr1", "pos": 1600, "ins_len": 500, "mode": "soft_clip",
+        "meth": {"clip_side": "L", "n_span": 2, "n_duplex": 0, "n_simplex_q20": 2, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [["r1", 2000, None, None, None, 0, ""], ["r2", 2000, None, None, None, 0, ""]],
+        "lr_read_ids": ["r1", "r2"],
+        "classification": None,
+    }
+    m_a = longread._link_paired_soft_clips([c_1cls, c_2uncls])
+    assert len(m_a) == 1
+    assert m_a[0]["meth"]["junction_type"] == "single_junction"
+    assert loci.is_lr_single_junction(m_a[0]["meth"]) is True
+
+    # Case B: 2-read classified + 2-read unclassified sharing r1 must also stay single_junction
+    c_2cls = {
+        "chr": "chr1", "pos": 1000, "ins_len": 500, "mode": "soft_clip",
+        "meth": {"clip_side": "R", "n_span": 2, "n_duplex": 0, "n_simplex_q20": 2, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [["r1", 2000, None, None, None, 0, ""], ["r3", 2000, None, None, None, 0, ""]],
+        "lr_read_ids": ["r1", "r3"],
+        "classification": {"target": "V5|NC_003977.2", "bits": 350.0},
+    }
+    m_b = longread._link_paired_soft_clips([c_2cls, c_2uncls])
+    assert len(m_b) == 1
+    assert m_b[0]["meth"]["junction_type"] == "single_junction"
+    assert loci.is_lr_single_junction(m_b[0]["meth"]) is True
+
+    # Opposing R+L soft_clip events from the same read within <=200 bp remain in separate clusters
+    clusters, drops = longread._cluster_lr_events({"chr1": [
+        {"name": "r1", "pos": 1000, "ins_len": 400, "mode": "soft_clip", "side": "R"},
+        {"name": "r1", "pos": 1004, "ins_len": 400, "mode": "soft_clip", "side": "L"},
+    ]})
+    assert len(clusters) == 2
+    assert {c[1][0]["side"] for c in clusters} == {"L", "R"}
+    assert drops.get("same_read_dedup", 0) == 0
+
+
 
 
 

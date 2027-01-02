@@ -881,6 +881,13 @@ def test_l4_is_lr_sra_failure_predicate():
     ):
         assert pipeline._is_sra_failure(RuntimeError(non_sra_msg)) is False, non_sra_msg
     assert pipeline._is_transient_ref_or_net_error("fq: the reference sequences could not be fetched") is True
+    for net_msg in (
+        "fastq-dump failed on spots 1 to 10 of SRR1 (exit code 3): failed to call external services",
+        "could not resolve host: sra-pub-run-odp.s3.amazonaws.com",
+        "network is unreachable",
+    ):
+        assert pipeline._is_transient_ref_or_net_error(net_msg) is True, net_msg
+        assert pipeline._is_non_sra_failure(net_msg) is True, net_msg
     assert pipeline._is_transient_ref_or_net_error("minimap2 failed (exit 1)") is False
 
 

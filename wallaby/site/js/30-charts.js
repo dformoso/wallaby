@@ -270,7 +270,7 @@ function matrixChart(host, { rows, cols, cell, rowLabel, colLabel, rowHref, colH
   const defs = svg.appendChild(s("defs"));
   defs.append(s("pattern", { id: "empty-cell", x: left, y: headRoom, width: step, height: step, patternUnits: "userSpaceOnUse" }, s("circle", { cx: step / 2 - 1.5, cy: step / 2 - 1.5, r: 1.2, fill: "var(--line-2)" })));
   svg.append(sRect(left, headRoom, cols.length * step, shownRows.length * step, { fill: "url(#empty-cell)" }));
-  const band = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" })), band2 = svg.appendChild(s("rect", { fill: "var(--tint-2)", opacity: 0.8, hidden: "" }));
+  const band = svg.appendChild(sRect(0, 0, 0, 0, { fill: "var(--tint-2)", opacity: 0.8, hidden: "" })), band2 = svg.appendChild(sRect(0, 0, 0, 0, { fill: "var(--tint-2)", opacity: 0.8, hidden: "" }));
   shownRows.forEach((row, at) => {
     const label = rowLabel(row), clipped = label.length > 22 ? `${label.slice(0, 21)}…` : label;
     const text = sNum(left - 8, headRoom + at * step + size - 3, clipped, { "text-anchor": "end" });

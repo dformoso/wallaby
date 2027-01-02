@@ -10,7 +10,6 @@ import pytest
 from wallaby.archive import (
     filter_sam_binary,
     filter_sam_stream,
-    parse_cigar_clips_and_aligned,
     parse_cigar_metrics,
     should_keep_pair,
 )
@@ -22,12 +21,12 @@ def _sam_rec(qname, flag, rname="chr1", pos=100, mapq=60, cigar="150M", rnext="=
     return [qname, str(flag), rname, str(pos), str(mapq), cigar, rnext, str(pnext), str(tlen), seq, qual, *tags]
 
 
-def test_parse_cigar_clips_and_aligned():
-    assert parse_cigar_clips_and_aligned("*") == (0, 0, 0)
-    assert parse_cigar_clips_and_aligned("150M") == (0, 0, 150)
-    assert parse_cigar_clips_and_aligned("10H5S135M") == (15, 0, 135)
-    assert parse_cigar_clips_and_aligned("120M20S10H") == (0, 30, 120)
-    assert parse_cigar_clips_and_aligned("15S120M2D15S") == (15, 15, 122)
+def test_parse_cigar_metrics():
+    assert parse_cigar_metrics("*")[:3] == (0, 0, 0)
+    assert parse_cigar_metrics("150M")[:3] == (0, 0, 150)
+    assert parse_cigar_metrics("10H5S135M")[:3] == (15, 0, 135)
+    assert parse_cigar_metrics("120M20S10H")[:3] == (0, 30, 120)
+    assert parse_cigar_metrics("15S120M2D15S")[:3] == (15, 15, 122)
     assert parse_cigar_metrics("15S70M4I50M2D15S") == (15, 15, 126, 4)
 
 

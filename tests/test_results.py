@@ -1070,6 +1070,17 @@ def test_l4_rerank_strips_stale_copied_long_reads_from_sr_locus():
     assert len(by_k["ONT1:lr1"]["long_reads"]) == 1
 
 
+def test_l9_assemble_persists_archive_dir():
+    """L9: results.assemble() persists archive_dir in document['run'] so subsequent rerank() keeps VAF annotation."""
+    from wallaby.results import Findings, assemble
+    found = Findings(
+        dataset="t", samples=[], results={}, donor_name="D", donor_length=1000, donor_genes=[],
+        recipient_name="H", chromosomes=[("chr1", 10000)], archive_dir="/mnt/d/wallaby_archive",
+    )
+    out = assemble(found)
+    assert out["run"]["archive_dir"] == "/mnt/d/wallaby_archive"
+
+
 
 
 

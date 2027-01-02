@@ -885,11 +885,11 @@ def _cluster_lr_events(events_by_chrom, cluster_gap=200):
         seen_rc = defaultdict(list)
         ordered = sorted(events_by_chrom[chrom], key=lambda x: (_MODE_PRIORITY.get(x["mode"], 9), -x["ins_len"], x["pos"]))
         for ev in ordered:
-            dk = (ev["name"], chrom)
-            if any(abs(ev["pos"] - p) <= cluster_gap for p in seen_rc[dk]):
+            side = ev.get("side") if ev["mode"] == "soft_clip" else ""
+            if any(abs(ev["pos"] - p) <= cluster_gap and (not s or s == side) for p, s in seen_rc[(ev["name"], chrom)]):
                 drops["same_read_dedup"] += 1
                 continue
-            seen_rc[dk].append(ev["pos"])
+            seen_rc[(ev["name"], chrom)].append((ev["pos"], side))
             deduped.append(ev)
         if not deduped:
             continue
@@ -906,6 +906,12 @@ def _cluster_lr_events(events_by_chrom, cluster_gap=200):
                 if shadowed:
                     drops["shadowed_by_collinear"] += shadowed
                 clusters.append((chrom, kept))
+            elif best_pri == 2:
+                by_side = defaultdict(list)
+                for it in run:
+                    by_side[it.get("side") or ""].append(it)
+                for side in sorted(by_side):
+                    clusters.append((chrom, by_side[side]))
             else:
                 clusters.append((chrom, run))
             run = [ev] if ev is not None else []
@@ -1010,10 +1016,11 @@ def _link_paired_soft_clips(calls, max_gap=25000):
                 win_m = win.setdefault("meth", {})
                 lose_m = lose.get("meth") or {}
                 lose_hit = lose.get("classification") or {}
+                win_n_span = int(win_m.get("n_span") or len(win.get("lr_read_ids") or ()) or len(win.get("long_reads") or ()) or 1)
                 lose_n_span = int(lose_m.get("n_span") or len(lose.get("lr_read_ids") or ()) or len(lose.get("long_reads") or ()) or 1)
                 win_tgt = _normalize_lr_target((win.get("classification") or {}).get("target"))
                 lose_tgt = _normalize_lr_target(lose_hit.get("target"))
-                same_donor = (not win_tgt) or (not lose_tgt) or (win_tgt == lose_tgt)
+                same_donor = bool(win_tgt) and win_tgt == lose_tgt
                 win["_paired_sc"] = {
                     "pos": int(lose["pos"]),
                     "side": lose_m.get("clip_side"),
@@ -1042,7 +1049,7 @@ def _link_paired_soft_clips(calls, max_gap=25000):
                         n_dx = max(int(win_m.get("n_duplex") or 0), int(lose_m.get("n_duplex") or 0))
                     win_m["n_duplex"] = n_dx
                     win_m["n_simplex_q20"] = max(0, new_span - n_dx)
-                if win_m.get("junction_type") == "single_junction" and lose_n_span >= 2 and same_donor:
+                if win_m.get("junction_type") == "single_junction" and win_n_span >= 2 and lose_n_span >= 2 and same_donor:
                     win_m["junction_type"] = "paired_soft_clip"
                 win["host_delta"] = abs(int(win["pos"]) - int(lose["pos"]))
                 win["observed_tsd_bp"] = 0
@@ -1605,9 +1612,21 @@ def call_insertions_from_bam(
         raise RuntimeError("long-read calling cancelled")
     mmseqs_active = bool(mmseqs_db and (Path(mmseqs_db).exists() or Path(f"{mmseqs_db}.dbtype").exists()))
     cls_summary = _classify_lr_inserts(calls, mmseqs_db, threads=threads, platform=platform, cancelled=cancelled) if mmseqs_db else {"human_te_somatic_k": 0, "germline_mei_hits": 0, "neg_ctrl_k": 0}
-    calls = _link_paired_soft_clips(calls)
     n_human_self_calls = 0
     n_unclassified_calls = 0
+    if mmseqs_active:
+        kept_calls = []
+        for entry in calls:
+            hit = entry.get("classification")
+            if not hit or not hit.get("target"):
+                n_unclassified_calls += 1
+                continue
+            if str(hit["target"]).startswith("HUMAN_SELF|"):
+                n_human_self_calls += 1
+                continue
+            kept_calls.append(entry)
+        calls = kept_calls
+    calls = _link_paired_soft_clips(calls)
     persisted_calls = []
     for idx, entry in enumerate(calls, 1):
         ins_seq = entry.pop("_ins_seq", "")
@@ -1636,13 +1655,6 @@ def call_insertions_from_bam(
         entry["host_delta"] = host_delta
         entry["observed_tsd_bp"] = observed_tsd_bp
         entry["meth"]["host_delta"] = host_delta
-        if mmseqs_active:
-            if not hit or not hit.get("target"):
-                n_unclassified_calls += 1
-                continue
-            if str(hit["target"]).startswith("HUMAN_SELF|"):
-                n_human_self_calls += 1
-                continue
         persisted_calls.append(entry)
         if hit and not hit["target"].startswith("HUMAN_SELF|"):
             tgt = _normalize_lr_target(hit["target"])
@@ -1661,6 +1673,12 @@ def call_insertions_from_bam(
                 p_sp = int(paired_sc.get("n_span") or n_sp)
                 p_flank = int(paired_sc.get("min_flank") or entry["meth"]["min_flank"])
                 p_hit = paired_sc.get("classification") or {}
+                bps = [{
+                    "recipient": int(entry["pos"]), "flank": clip_side, "orientation": orient,
+                    "donor_chrom": tgt, "donor": d_left if clip_side == "L" else d_right,
+                    "reads": n_sp, "split": n_sp, "clipped": 0,
+                    "fragments": n_sp, "microhomology": 0, "reach": reach,
+                }]
                 if p_hit.get("target") and not str(p_hit["target"]).startswith("HUMAN_SELF|"):
                     p_tgt = _normalize_lr_target(p_hit["target"])
                     pd_s, pd_e = int(p_hit.get("tstart", 1)), int(p_hit.get("tend", p_len or entry["ins_len"]))
@@ -1668,22 +1686,12 @@ def call_insertions_from_bam(
                     pq_fwd = (pqs <= pqe) if (isinstance(pqs, int) and isinstance(pqe, int)) else True
                     p_orient = "+" if (pq_fwd == (pd_s <= pd_e)) else "-"
                     pd_l, pd_r = (pd_s, pd_e) if pq_fwd else (pd_e, pd_s)
-                else:
-                    p_tgt, p_orient, pd_l, pd_r = tgt, orient, d_left, d_right
-                bps = [
-                    {
-                        "recipient": int(entry["pos"]), "flank": clip_side, "orientation": orient,
-                        "donor_chrom": tgt, "donor": d_left if clip_side == "L" else d_right,
-                        "reads": n_sp, "split": n_sp, "clipped": 0,
-                        "fragments": n_sp, "microhomology": 0, "reach": reach,
-                    },
-                    {
+                    bps.append({
                         "recipient": int(paired_sc["pos"]), "flank": p_side, "orientation": p_orient,
                         "donor_chrom": p_tgt, "donor": pd_l if p_side == "L" else pd_r,
                         "reads": p_sp, "split": p_sp, "clipped": 0,
                         "fragments": p_sp, "microhomology": 0, "reach": [p_flank, p_len],
-                    },
-                ]
+                    })
             elif mode == "soft_clip":
                 clip_side = entry["meth"].get("clip_side") or "L"
                 bps = [{

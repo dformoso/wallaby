@@ -1344,7 +1344,7 @@ def assemble(found):
         "screen": comp_screen,
         "library": comp_lib,
         "failures": found.failures,
-        "run": {**found.settings, "jobs": timeline(found.jobs, now=found.series[-1]["t"] if found.series else None), "telemetry": found.series, "usage": found.usage},
+        "run": {**found.settings, **({"archive_dir": str(found.archive_dir)} if getattr(found, "archive_dir", None) and not found.settings.get("archive_dir") else {}), "jobs": timeline(found.jobs, now=found.series[-1]["t"] if found.series else None), "telemetry": found.series, "usage": found.usage},
     }
     doc["ageing"] = compute_ageing(doc)
     return doc

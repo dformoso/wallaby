@@ -517,19 +517,20 @@ const lrSummary = (loci, fbMeth = null) => {
   const lrSplit = sum((loci ?? []).filter(l => l.source === "longread"), "split");
   if (!ls.length) {
     const n0 = m.n_span ?? 0, d0 = m.local_depth ?? null;
-    return { n: n0, loci: 0, stored: 0, lrSplit, nDuplex: m.n_duplex ?? 0, nSimplexQ20: m.n_simplex_q20 ?? 0, depth: d0, depthMin: d0, depthMax: d0, anyDepthIssue: n0 > 0 && (d0 == null || d0 < n0), rows: [], m };
+    return { n: n0, loci: 0, stored: 0, mixedTypes: false, lrSplit, nDuplex: m.n_duplex ?? 0, nSimplexQ20: m.n_simplex_q20 ?? 0, depth: d0, depthMin: d0, depthMax: d0, anyDepthIssue: n0 > 0 && (d0 == null || d0 < n0), rows: [], m };
   }
-  const byS = new Map(), seenIds = new Set(), rows = [];
+  const byS = new Map(), seenIds = new Set(), kinds = new Set(), rows = [];
   for (const l of ls) {
     const sn = l.sample || "LR", sp = l.meth?.n_span ?? l.long_reads?.length ?? 0, dx = l.meth?.n_duplex ?? 0, sq = l.meth?.n_simplex_q20 ?? 0;
+    kinds.add(l.meth?.sv_type || l.meth?.junction_type || "join");
     rows.push([sn, sp, l.meth?.local_depth ?? null]);
     const prev = byS.get(sn) ?? [0, 0, 0];
     byS.set(sn, [Math.max(prev[0], sp), Math.max(prev[1], dx), Math.max(prev[2], sq)]);
     for (const lr of l.long_reads ?? []) seenIds.add(lr[0]);
   }
-  const vals = [...byS.values()], n = Math.max(sum(vals, x => x[0]), m.n_span ?? 0, seenIds.size);
+  const vals = [...byS.values()], n = Math.max(sum(vals, x => x[0]), m.n_span ?? 0);
   const dL = rows.map(x => x[2]).filter(x => x != null), depthMin = dL.length ? Math.min(...dL) : null, depthMax = dL.length ? Math.max(...dL) : null;
-  return { n, loci: ls.length, stored: seenIds.size, lrSplit, nDuplex: sum(vals, x => x[1]), nSimplexQ20: sum(vals, x => x[2]), depth: depthMax, depthMin, depthMax, anyDepthIssue: rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd < rn)), rows, m };
+  return { n, loci: ls.length, stored: seenIds.size, mixedTypes: kinds.size > 1, lrSplit, nDuplex: sum(vals, x => x[1]), nSimplexQ20: sum(vals, x => x[2]), depth: depthMax, depthMin, depthMax, anyDepthIssue: rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd < rn)), rows, m };
 };
 const isLrLoc = l => l?.source === "longread" || l?.meth?.n_span > 0;
 const lrSampleNames = (t, v = t?.v) => unique((v?.loci ?? []).filter(isLrLoc).map(l => l.sample).filter(Boolean));

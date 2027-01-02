@@ -94,7 +94,8 @@ def _is_transient_download_error(error, *, allow_exhausted=False):
 
 
 _TRANSIENT_REF_OR_NET_RE = re.compile(
-    r"reference sequences could not be fetched|connection reset|timed out|timeout",
+    r"reference sequences could not be fetched|connection reset|timed out|timeout"
+    r"|failed to call external services|could not resolve host|network is unreachable",
     re.I,
 )
 _SRA_TOOL_RE = re.compile(r"\b(?:fastq-dump|fasterq-dump|sra-stat|vdb-validate)\b", re.I)
@@ -130,9 +131,8 @@ def _is_transient_scan_error(error):
 
 _SRA_CRASH_CODES = (-11, 139, -6, 134, -7, 135)
 _HARD_NON_SRA_RE = re.compile(
-    r"\b(?:no space left on device|disk quota exceeded|enospc|cannot allocate memory"
-    r"|reference sequences could not be fetched|connection reset|timed out|timeout|permission denied"
-    r"|failed to call external services|could not resolve host|network is unreachable)\b",
+    r"\b(?:no space left on device|disk quota exceeded|enospc|cannot allocate memory|permission denied"
+    r"|" + _TRANSIENT_REF_OR_NET_RE.pattern + r")\b",
     re.I,
 )
 _NON_SRA_FAILURE_RE = re.compile(

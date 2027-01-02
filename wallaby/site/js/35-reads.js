@@ -306,8 +306,8 @@ function flushBarLabels(labels) {
 }
 function readBar(parent, { x0, x1, y, bar, genome, fill, hollow, bases = 0, label: rawLbl = "", isLr = false }, labels = null) {
   const wide = Math.max(3, x1 - x0), box = { x: x0, y: y - bar / 2, width: wide, height: bar, rx: Math.min(2.5, bar / 3) };
-  parent.append(s("rect", { ...box, class: `read ${genome}${hollow ? " hollow" : ""}${isLr ? " lr" : ""}` }));
-  if (!hollow && wide > 7) parent.append(s("rect", { ...box, fill }));
+  parent.append(sRect(box.x, box.y, box.width, box.height, { rx: box.rx, class: `read ${genome}${hollow ? " hollow" : ""}${isLr ? " lr" : ""}` }));
+  if (!hollow && wide > 7) parent.append(sRect(box.x, box.y, box.width, box.height, { rx: box.rx, fill }));
   if ((bases > 0 || rawLbl) && bar >= 9) {
     const ly = isLr ? y - 2 : y, fBar = isLr ? bar - 4 : bar, font = fBar >= 14 ? 10.5 : fBar >= 12 ? 9.5 : 7;
     const longTxt = rawLbl || `${bases} bp`, shortTxt = rawLbl ? rawLbl.replace(/ bp$/, "") : String(bases), tw = str => str.length * font * 0.62 + 6;
@@ -463,7 +463,8 @@ function appendLongReads(G, r, W, full, lo, fr) {
     const [nm, rl, hL, dS, hR, dx, b = ""] = lr, y = i * H + H / 2, sy = y + 4, len = Math.max(1, rl || 1), lb = sl(hL), ib = sl(dS), rb = sl(hR);
     const lx1 = lo.humanL, lR = lx1 - lb * sL, lx0 = Math.max(0, lR), rx0 = lo.humanR, rR = rx0 + rb * sR, rx1 = Math.min(dw, rR);
     const iw = Math.max(4, ib / mI * dW), dx0 = mid - iw / 2, dx1 = mid + iw / 2, g = s("g"), hits = [], bks = ["", "", "", ""];
-    for (const [a, z] of [[lx1, dx0], [dx1, rx0]]) if (z > a + 0.5) g.append(sLine(a, y, z, y, { class: "lr-spine" }));
+    if (lb > 0 && dx0 > lx1 + 0.5) g.append(sLine(lx1, y, dx0, y, { class: "lr-spine" }));
+    if (rb > 0 && rx0 > dx1 + 0.5) g.append(sLine(dx1, y, rx0, y, { class: "lr-spine" }));
     for (const [sg, x0, x1, gn, sp, bp] of [["left", lx0, lx1, "human", hL, lb], ["donor", dx0, dx1, "donor", dS, ib], ["right", rx0, rx1, "human", hR, rb]]) {
       if (bp <= 0 && sg !== "donor") continue;
       readBar(g, { x0, x1, y, bar: B, genome: gn, fill: fl(sp[2] !== "-"), label: bp ? fb(bp) : "", isLr: true });

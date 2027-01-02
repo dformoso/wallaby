@@ -502,21 +502,41 @@ def test_h1_sra_complete_and_fetch_longread_ena_connections(tmp_path, monkeypatc
     asyncio.run(fetch.fetch_longread("SRR_LR", tmp_path / "lr", connections=8))
     assert got_conns == [8]
 
-    # 3. Local partial .sra resumes via download_sra even when sra_bytes() transiently returns 0
-    partial_dir = tmp_path / "lr_partial"
-    partial_dir.mkdir()
-    partial_sra = partial_dir / "SRR_PART.sra"
-    partial_sra.write_bytes(b"partial-data")
-    dl_sra_called = []
-    async def spy_download_sra(acc, dest, validate=False):
-        dl_sra_called.append(acc)
-        return Path(dest) / f"{acc}.sra"
-    async def fail_ena(_acc):
-        raise AssertionError("should not fall through to ENA when partial .sra exists")
-    monkeypatch.setattr(fetch, "download_sra", spy_download_sra)
-    monkeypatch.setattr(fetch, "file_report_any", fail_ena)
-    got_partial = asyncio.run(fetch.fetch_longread("SRR_PART", partial_dir))
-    assert dl_sra_called == ["SRR_PART"] and got_partial == partial_sra
+    # 3. 0-byte stale local .sra (no .aria2) with sra_bytes==0 is unlinked and falls through to ENA
+    stale_dir = tmp_path / "lr_stale"
+    stale_dir.mkdir()
+    stale_sra = stale_dir / "ERR_ENA_ONLY.sra"
+    stale_sra.write_bytes(b"")
+    ena_hits = []
+    async def spy_ena_stale(_acc):
+        ena_hits.append(_acc)
+        return [("https://ftp.sra.ebi.ac.uk/ERR_ENA_ONLY.fastq.gz", "", 42)]
+    async def fail_dl_sra(*_args, **_kwargs):
+        raise AssertionError("should not invoke download_sra when sra_bytes()==0")
+    monkeypatch.setattr(fetch, "download_sra", fail_dl_sra)
+    monkeypatch.setattr(fetch, "file_report_any", spy_ena_stale)
+    monkeypatch.setattr(fetch, "fetch_file", spy_fetch_file)
+    asyncio.run(fetch.fetch_longread("ERR_ENA_ONLY", stale_dir))
+    assert ena_hits == ["ERR_ENA_ONLY"]
+    assert not stale_sra.exists()
+
+    # 4. Complete non-empty local .sra is reused when sra_bytes()==0 and ENA is empty (both fetch_longread and download_sra)
+    monkeypatch.undo()
+    complete_dir = tmp_path / "lr_complete"
+    complete_dir.mkdir()
+    complete_sra = complete_dir / "SRR_VALID.sra"
+    complete_sra.write_bytes(b"valid-sra-bytes" * 64)
+    async def no_sra_2(_acc):
+        return 0
+    async def empty_ena(_acc):
+        return []
+    async def fail_run(*_args, **_kwargs):
+        raise AssertionError("should not run aria2c or prefetch on complete local .sra")
+    monkeypatch.setattr(fetch, "sra_bytes", no_sra_2)
+    monkeypatch.setattr(fetch, "file_report_any", empty_ena)
+    monkeypatch.setattr(fetch, "run", fail_run)
+    assert asyncio.run(fetch.fetch_longread("SRR_VALID", complete_dir)) == complete_sra
+    assert asyncio.run(fetch.download_sra("SRR_VALID", complete_dir, validate=False)) == complete_sra
 
 
 def test_fetch_file_unlinks_aria2_and_retries_single_stream_on_md5_mismatch(tmp_path, monkeypatch):

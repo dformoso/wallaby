@@ -67,12 +67,6 @@ def parse_cigar_metrics(cigar):
     return lead, trail, aligned, max_indel
 
 
-def parse_cigar_clips_and_aligned(cigar):
-    """Return (leading_clip, trailing_clip, aligned_len) from a SAM CIGAR string."""
-    lead, trail, aligned, _ = parse_cigar_metrics(cigar)
-    return lead, trail, aligned
-
-
 def _record_reasons(cols):
     """Return the set of Wallaby-lossless keep reasons triggered by one SAM record."""
     reasons = set()
@@ -1368,70 +1362,68 @@ async def archive_sample(
                     sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
                     mm2_k=mm2_k, sort_mem=sort_mem,
                 )
-                if (on_progress is not None or on_stage is not None):
-                    if archive_feed is not None:
-                        async def _arch_tick():
-                            while True:
-                                consumed, decoded, raw_total = archive_feed.counts()
-                                total = max(1, raw_total)
-                                if stats_path.exists():
-                                    emit(best_pct, "sorting & compressing CRAM", stage="human_align")
-                                else:
-                                    p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
-                                    note = (
-                                        f"{consumed} of {total} slices aligned to hg38"
-                                        if consumed > 0
-                                        else f"0 of {total} slices ({decoded} decoded)"
-                                    )
-                                    emit(p, note, stage="human_align")
-                                await asyncio.sleep(5)
-                    else:
+                if on_progress is not None or on_stage is not None:
+                    r1_real = r2_real = ""
+                    in_bytes = 0
+                    if archive_feed is None:
                         r1_p, r2_p = Path(raw_source[0]), Path(raw_source[1])
                         r1_real, r2_real = os.path.realpath(r1_p), os.path.realpath(r2_p)
                         in_bytes = sum(p.stat().st_size for p in (r1_p, r2_p) if p.is_file())
 
-                        def _fq_pos():
-                            # Find the fastp process holding either r1_real or r2_real open under /proc.
-                            best = 0
-                            try:
-                                for ent in Path("/proc").iterdir():
-                                    if not ent.name.isdigit():
+                    def _fq_pos():
+                        best = 0
+                        try:
+                            for ent in Path("/proc").iterdir():
+                                if not ent.name.isdigit():
+                                    continue
+                                try:
+                                    if b"fastp" not in (ent / "cmdline").read_bytes():
                                         continue
-                                    try:
-                                        cmd = (ent / "cmdline").read_bytes()
-                                        if b"fastp" not in cmd:
-                                            continue
-                                        cur = 0
-                                        for fd in (ent / "fd").iterdir():
-                                            try:
-                                                tgt = os.path.realpath(os.readlink(fd))
-                                                if tgt == r1_real or tgt == r2_real:
-                                                    for ln in (ent / "fdinfo" / fd.name).read_text(encoding="utf-8", errors="ignore").splitlines():
-                                                        if ln.startswith("pos:"):
-                                                            cur += int(ln.split()[1])
-                                                            break
-                                            except (OSError, ValueError, IndexError):
-                                                pass
-                                        if cur > best:
-                                            best = cur
-                                    except OSError:
-                                        pass
-                            except OSError:
-                                pass
-                            return best
+                                    cur = 0
+                                    for fd in (ent / "fd").iterdir():
+                                        try:
+                                            tgt = os.path.realpath(os.readlink(fd))
+                                            if tgt == r1_real or tgt == r2_real:
+                                                for ln in (ent / "fdinfo" / fd.name).read_text(encoding="utf-8", errors="ignore").splitlines():
+                                                    if ln.startswith("pos:"):
+                                                        cur += int(ln.split()[1])
+                                                        break
+                                        except (OSError, ValueError, IndexError):
+                                            pass
+                                    if cur > best:
+                                        best = cur
+                                except OSError:
+                                    pass
+                        except OSError:
+                            pass
+                        return best
 
-                        async def _arch_tick():
-                            while True:
-                                if stats_path.exists():
+                    async def _arch_tick():
+                        while True:
+                            if stats_path.exists():
+                                if archive_feed is not None:
+                                    emit(best_pct, "sorting & compressing CRAM", stage="human_align")
+                                else:
                                     cram_gb = (tmp_cram.stat().st_size / 1e9) if tmp_cram.exists() else 0.0
                                     note = f"sorting & compressing CRAM ({cram_gb:.1f} GB)" if cram_gb >= 0.1 else "sorting & compressing CRAM"
                                     emit(88.0, note, stage="human_align")
-                                elif in_bytes > 0:
-                                    pos = _fq_pos()
-                                    if pos > 0:
-                                        frac = min(1.0, pos / in_bytes)
-                                        emit(15.0 + 70.0 * frac, f"{pos / 1e9:.1f}/{in_bytes / 1e9:.1f} GB aligned to hg38", stage="human_align")
-                                await asyncio.sleep(5)
+                            elif archive_feed is not None:
+                                consumed, decoded, raw_total = archive_feed.counts()
+                                total = max(1, raw_total)
+                                p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
+                                note = (
+                                    f"{consumed} of {total} slices aligned to hg38"
+                                    if consumed > 0
+                                    else f"0 of {total} slices ({decoded} decoded)"
+                                )
+                                emit(p, note, stage="human_align")
+                            elif in_bytes > 0:
+                                pos = _fq_pos()
+                                if pos > 0:
+                                    frac = min(1.0, pos / in_bytes)
+                                    emit(15.0 + 70.0 * frac, f"{pos / 1e9:.1f}/{in_bytes / 1e9:.1f} GB aligned to hg38", stage="human_align")
+                            await asyncio.sleep(5)
+
                     arch_ticker = asyncio.create_task(_arch_tick())
                 chain_stages = await run_chain(commands, log_path, f"human-align of {name}") or []
                 if archive_feed is not None:
@@ -1481,11 +1473,11 @@ async def archive_sample(
 
             emit(90.0, "writing CRAM & depth to archive", stage="saving")
             paths = archive_paths(archive_dir, name)
-            _copy_atomic(tmp_cram, paths["cram"])
-            _copy_atomic(tmp_crai, paths["crai"])
+            await asyncio.to_thread(_copy_atomic, tmp_cram, paths["cram"])
+            await asyncio.to_thread(_copy_atomic, tmp_crai, paths["crai"])
             has_depth = tmp_depth.exists() and tmp_depth.stat().st_size > 0
             if has_depth:
-                _copy_atomic(tmp_depth, paths["depth"])
+                await asyncio.to_thread(_copy_atomic, tmp_depth, paths["depth"])
 
             sidecar = {
                 "schema": SCHEMA,

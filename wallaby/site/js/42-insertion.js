@@ -57,7 +57,7 @@ function verdict(t) {
   const v4C = V4_SCHEMA ? [
     v.log10ECohort != null ? ec(v.cohSig ? "ok" : "neut", `Cohort E (N=${nDone}): ${v.log10ECohort < -3 ? `10⁻${superscript(Math.round(-v.log10ECohort))}` : Math.pow(10, v.log10ECohort).toPrecision(2)}`, `Cohort-wide Bonferroni E-value across ${plural(nDone, "tested sample")} (Ageing v2 FWER, not single-sample Pass; ${v.cohSig ? "<" : "≥"} α=${ALPHA})`) : null,
     v.originTag ? ec("neut", `Origin: ${ORIGIN_LABEL[v.originTag] ?? v.originTag}`, "Non-blocking donor origin / viral copy-number tag") : null,
-    !lrO && lrT.loci > 1 ? ec("neut", `${number(lrT.n)} LR spanning (${lrT.stored ? `${number(lrT.stored)} stored · ` : ""}${lrT.loci} loci)`, () => lrT.rows.map(([s_, n_, d_]) => `${s_}: ${n_} span${d_ != null ? ` / ${d_}× depth` : " / depth?"}`)) : null,
+    !lrO && lrT.loci > 1 ? ec("neut", `${number(lrT.n)} LR spanning (${lrT.stored ? `${number(lrT.stored)} stored · ` : ""}${lrT.loci} ${lrT.mixedTypes ? "mixed " : ""}loci)`, () => lrT.rows.map(([s_, n_, d_]) => `${s_}: ${n_} span${d_ != null ? ` / ${d_}× depth` : " / depth?"}`)) : null,
     lrDepthFlag ? ec("warn", lrWarnTx, () => ["Local long-read depth is unverified or < n_span on at least one locus; VAF cannot separate somatic vs clonal/artifact.", ...lrT.rows.map(([s_, n_, d_]) => `${s_}: ${n_} span${d_ != null ? ` / ${d_}× depth` : " / unverified"}`)]) : null,
     t.clipped_unverified && !lrO ? ec("warn", "⚠ Clipped stats unverified (legacy)") : null,
     t.weak_unverified ? ec("warn", "⚠ Local weak-donor depth absent") : null,

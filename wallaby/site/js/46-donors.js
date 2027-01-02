@@ -8,7 +8,7 @@ const donorAskFrom = query => ({ q: query.get("q") ?? "", kind: KINDS.includes(q
 const isFound = contig => READS.has(contig.name) || byDonor.has(contig.name);
 function donorKindBar(ask, at, countOf, tipOf, { list = null, clearFam = false } = {}) {
   if (KINDS.length < 2) return null;
-  const item = (lbl, kind) => chip(lbl, { key: `kind-${kind}`, val: kind, mark: kind ? kindDot(kind) : null, count: countOf(kind), current: ask.kind === kind, href: at(clearFam ? { kind, family: "" } : { kind }), tip: tipOf?.(kind), ...(list ? { list } : {}) });
+  const item = (lbl, kind) => chip(lbl, { key: `kind-${kind}`, val: kind, mark: kind ? kindDot(kind) : null, count: countOf(kind), current: ask.kind === kind, href: at(clearFam ? { kind, family: "" } : { kind }), tip: tipOf?.(kind), exactCount: Boolean(list), ...(list ? { list } : {}) });
   return choiceRow("Category", "Category", "", item("Any", ""), KINDS.map(kind => item(kindName(kind), kind)));
 }
 function selectDonors({ q = "", kind = "", family = "", all = false } = {}) {
