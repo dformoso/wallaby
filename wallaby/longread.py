@@ -1010,11 +1010,15 @@ def _link_paired_soft_clips(calls, max_gap=25000):
                 win_m = win.setdefault("meth", {})
                 lose_m = lose.get("meth") or {}
                 lose_hit = lose.get("classification") or {}
+                lose_n_span = int(lose_m.get("n_span") or len(lose.get("lr_read_ids") or ()) or len(lose.get("long_reads") or ()) or 1)
+                win_tgt = _normalize_lr_target((win.get("classification") or {}).get("target"))
+                lose_tgt = _normalize_lr_target(lose_hit.get("target"))
+                same_donor = (not win_tgt) or (not lose_tgt) or (win_tgt == lose_tgt)
                 win["_paired_sc"] = {
                     "pos": int(lose["pos"]),
                     "side": lose_m.get("clip_side"),
                     "ins_len": int(lose.get("ins_len") or 0),
-                    "n_span": int(lose_m.get("n_span") or len(lose.get("lr_read_ids") or ()) or 1),
+                    "n_span": lose_n_span,
                     "min_flank": int(lose_m.get("min_flank") or win_m.get("min_flank") or 0),
                     "classification": dict(lose_hit) if lose_hit else None,
                 }
@@ -1038,7 +1042,7 @@ def _link_paired_soft_clips(calls, max_gap=25000):
                         n_dx = max(int(win_m.get("n_duplex") or 0), int(lose_m.get("n_duplex") or 0))
                     win_m["n_duplex"] = n_dx
                     win_m["n_simplex_q20"] = max(0, new_span - n_dx)
-                if win_m.get("junction_type") == "single_junction":
+                if win_m.get("junction_type") == "single_junction" and lose_n_span >= 2 and same_donor:
                     win_m["junction_type"] = "paired_soft_clip"
                 win["host_delta"] = abs(int(win["pos"]) - int(lose["pos"]))
                 win["observed_tsd_bp"] = 0
@@ -1627,10 +1631,8 @@ def call_insertions_from_bam(
             left_rec, right_rec = min(p1, p2), max(p1, p2)
             host_delta = right_rec - left_rec
             observed_tsd_bp = 0
-            if entry["meth"].get("junction_type") == "single_junction":
-                entry["meth"]["junction_type"] = "paired_soft_clip"
         else:
-            observed_tsd_bp = (left_rec - right_rec + 1) if entry.get("mode") not in ("soft_clip",) else 0
+            observed_tsd_bp = (left_rec - right_rec + 1) if entry.get("mode") in ("cigar_i", "sa_split") else 0
         entry["host_delta"] = host_delta
         entry["observed_tsd_bp"] = observed_tsd_bp
         entry["meth"]["host_delta"] = host_delta

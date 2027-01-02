@@ -352,7 +352,8 @@ async def fetch_longread(accession, folder, connections=8):
     """Downloads a long-read run (preferring NCBI S3 .sra, else ENA BAM/CRAM or FASTQ, else prefetch)."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    if await sra_bytes(accession) > 0:
+    has_local_sra = (folder / f"{accession}.sra").exists()
+    if has_local_sra or await sra_bytes(accession) > 0:
         return await download_sra(accession, folder, validate=False)
     single = select_single_ena_file(await file_report_any(accession), accession)
     if single is not None:

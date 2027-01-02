@@ -77,13 +77,13 @@ SCAN_RETRY_ATTEMPTS = 3
 SCAN_RETRY_WAIT_S = 45.0
 
 
-def _is_transient_download_error(error):
-    """Whether a download error warrants releasing the slot, backing off, and retrying with partial files intact."""
+def _is_transient_download_error(error, *, allow_exhausted=False):
+    """Whether a download error is transient; exhausted inner aria2c retries require `allow_exhausted=True`."""
     if isinstance(error, (TimeoutError, ConnectionError, urllib.error.URLError)):
         return True
     if isinstance(error, RuntimeError):
         text = str(error)
-        if re.search(r"aria2c failed \(exit \d+\) after \d+ attempts:", text):
+        if not allow_exhausted and re.search(r"aria2c failed \(exit \d+\) after \d+ attempts:", text):
             return False
         match = re.search(r"aria2c failed \(exit (\d+)\)", text)
         if match and int(match.group(1)) in fetch.ARIA_TRANSIENT_CODES:
@@ -91,6 +91,18 @@ def _is_transient_download_error(error):
         if re.search(r"HTTP Error (?:403|408|429|5\d\d)\b", text):
             return True
     return False
+
+
+_TRANSIENT_REF_OR_NET_RE = re.compile(
+    r"reference sequences could not be fetched|connection reset|timed out|timeout",
+    re.I,
+)
+_SRA_TOOL_RE = re.compile(r"\b(?:fastq-dump|fasterq-dump|sra-stat|vdb-validate)\b", re.I)
+
+
+def _is_transient_ref_or_net_error(text):
+    """True for transient cSRA reference-fetch or network reset/timeout failures."""
+    return bool(text and _TRANSIENT_REF_OR_NET_RE.search(text))
 
 
 _LR_CODES_RE = re.compile(r"Long-read alignment pipeline failed \(codes \(?(-?\d+),\s*(-?\d+)(?:,\s*(-?\d+))?\)?\)")
@@ -164,8 +176,10 @@ def _is_sra_failure(error):
         if rc2 not in (0, *_BROKEN_PIPE_CODES) or rc3 not in (0, *_BROKEN_PIPE_CODES):
             return False
     else:
+        if _is_non_sra_failure(text):
+            return False
         mc = re.search(r"\bexit code (-?\d+)\b", text)
-        if mc and int(mc.group(1)) in _SRA_CRASH_CODES:
+        if mc and int(mc.group(1)) in _SRA_CRASH_CODES and _SRA_TOOL_RE.search(text):
             return True
     if _is_non_sra_failure(text):
         return False
@@ -1126,6 +1140,8 @@ class Run:
                         print(f"  {name}: transient scan error ({failure_text(error)[:160]}); "
                               f"keeping reads and retrying scan ({scan_attempt + 1}/{SCAN_RETRY_ATTEMPTS}) in {retry_wait:.0f}s",
                               file=sys.stderr, flush=True)
+                    elif isinstance(raw_source, fetch.Streamed) and _is_transient_ref_or_net_error(failure_text(error)):
+                        raise
                     else:
                         self.delete_reads(sample, scratch)  # the reads of a failed sample do not stay on a disk that is counted as free
                         raise
@@ -1397,9 +1413,7 @@ class Run:
                                 lr_attempt = 0
                                 continue
                         err_text = failure_text(error)
-                        is_transient_lr = _is_transient_scan_error(error) or bool(
-                            re.search(r"reference sequences could not be fetched|connection reset|timed out|timeout", err_text, re.I)
-                        )
+                        is_transient_lr = _is_transient_scan_error(error) or _is_transient_ref_or_net_error(err_text)
                         if lr_attempt < SCAN_RETRY_ATTEMPTS and not cancelled.is_set() and is_transient_lr:
                             retry_wait = SCAN_RETRY_WAIT_S * lr_attempt
                             print(f"  {name}: transient long-read {phase} error ({err_text[:160]}); "
@@ -1421,9 +1435,9 @@ class Run:
             err_text = failure_text(error)
             resumable = (
                 isinstance(error, InterruptedError)
-                or _is_transient_download_error(error)
+                or _is_transient_download_error(error, allow_exhausted=True)
                 or _is_transient_scan_error(error)
-                or bool(re.search(r"reference sequences could not be fetched|connection reset|timed out|timeout", err_text, re.I))
+                or _is_transient_ref_or_net_error(err_text)
             )
             if not resumable:
                 self.delete_reads(sample, scratch)

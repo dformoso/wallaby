@@ -490,6 +490,7 @@ function runCharts(readings, jobs = RUN.jobs ?? [], used = RUN.usage ?? {}) {
     if (heat.width !== W || heat.height !== H) { heat.width = W; heat.height = H; }
     heat.style.height = `${ht}px`;
     const cx = heat.getContext("2d");
+    if (!cx) { heat.hidden = true; return; }
     if (cx.setTransform) cx.setTransform(sc, 0, 0, sc, 0, 0); else cx.scale(sc, sc);
     cx.clearRect?.(0, 0, width, ht);
     const ink = css("--ink"), q = css("--ink-2");

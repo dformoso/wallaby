@@ -866,9 +866,22 @@ def test_l4_is_lr_sra_failure_predicate():
         "Long-read alignment pipeline failed (codes (-9, 0)): Killed",
     ):
         assert pipeline._is_transient_scan_error(RuntimeError(oom_msg)) is True, oom_msg
-    # Loop 7: exhausted aria2c multi-attempt error must not amplify in outer _download_with_retry
+    # Loop 7: exhausted aria2c multi-attempt error must not amplify in outer _download_with_retry,
+    # while allow_exhausted=True keeps resumable partial .sra/.aria2 files intact in process_longread.
     assert pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 1) after 8 attempts: drop")) is False
+    assert pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 2) after 8 attempts: network timeout"), allow_exhausted=True) is True
     assert pipeline._is_transient_download_error(RuntimeError("aria2c failed (exit 1): single")) is True
+    # Loop 8: non-SRA tool crashes with SIGSEGV/SIGABRT/SIGBUS exit codes must NOT classify as .sra corruption
+    for non_sra_msg in (
+        "donor scan: bwa-mem2 failed with exit code -11:\nsegfault",
+        "donor scan: bwa failed with exit code -11:\nkilled",
+        "donor scan: fastp failed with exit code 134:\nabort",
+        "human align: samtools failed with exit code 139:\nsegfault",
+        "gate: python3 failed with exit code 139:\nsegfault",
+    ):
+        assert pipeline._is_sra_failure(RuntimeError(non_sra_msg)) is False, non_sra_msg
+    assert pipeline._is_transient_ref_or_net_error("fq: the reference sequences could not be fetched") is True
+    assert pipeline._is_transient_ref_or_net_error("minimap2 failed (exit 1)") is False
 
 
 def test_l7_process_longread_read_cleanup_and_disk_hold(tmp_path, monkeypatch):
@@ -933,6 +946,10 @@ def test_l7_process_longread_read_cleanup_and_disk_hold(tmp_path, monkeypatch):
     exists_oom, held_oom = _run_case(RuntimeError("Long-read alignment pipeline failed (codes (0, -9, 0)): Killed"))
     assert exists_oom is True
     assert held_oom == [120.0]
+
+    # Loop 8: exhausted transient aria2c retry error must preserve resumable .sra
+    exists_exhausted, _ = _run_case(RuntimeError("aria2c failed (exit 2) after 8 attempts: network timeout"))
+    assert exists_exhausted is True
 
     # Permanent non-transient failure deletes .sra when keep=False, preserves when keep=True
     exists_perm, _ = _run_case(RuntimeError("minimap2 failed (exit 1)"))

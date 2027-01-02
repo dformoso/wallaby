@@ -1240,7 +1240,7 @@ async def archive_sample(
     from .pipeline import FIRST, NO_TRIM, TRIM, read_quality, told
 
     archive_dir = Path(archive_dir)
-    if check_existing and already_archived(archive_dir, name):
+    if check_existing and await already_archived_async(archive_dir, name):
         return None
     archive_dir.mkdir(parents=True, exist_ok=True)
     avail = _free_gb(archive_dir)
@@ -1375,7 +1375,7 @@ async def archive_sample(
                                 consumed, decoded, raw_total = archive_feed.counts()
                                 total = max(1, raw_total)
                                 if stats_path.exists():
-                                    emit(25.0, "sorting & compressing CRAM", stage="saving")
+                                    emit(best_pct, "sorting & compressing CRAM", stage="human_align")
                                 else:
                                     p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
                                     note = (
@@ -1425,7 +1425,7 @@ async def archive_sample(
                                 if stats_path.exists():
                                     cram_gb = (tmp_cram.stat().st_size / 1e9) if tmp_cram.exists() else 0.0
                                     note = f"sorting & compressing CRAM ({cram_gb:.1f} GB)" if cram_gb >= 0.1 else "sorting & compressing CRAM"
-                                    emit(88.0, note, stage="saving")
+                                    emit(88.0, note, stage="human_align")
                                 elif in_bytes > 0:
                                     pos = _fq_pos()
                                     if pos > 0:
@@ -1514,8 +1514,9 @@ async def archive_sample(
                 "quality": quality,
             }
             write_json(paths["json"], sidecar, indent=2)
-            if not already_archived(archive_dir, name):
-                paths["json"].unlink(missing_ok=True)
+            if not await already_archived_async(archive_dir, name):
+                for key in ("cram", "crai", "depth", "json"):
+                    paths[key].unlink(missing_ok=True)
                 raise RuntimeError(f"{name}: archived CRAM failed post-copy integrity check (size, gzip CRC, or samtools quickcheck)")
 
             summary = {

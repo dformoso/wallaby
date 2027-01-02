@@ -924,6 +924,7 @@ def test_lr_softclip_circular_hbv_and_complex_sa_and_normalize(tmp_path, monkeyp
     assert "soft_clip" in modes and modes["soft_clip"]["meth"]["junction_type"] == "single_junction"
     assert "sa_complex" in modes and modes["sa_complex"]["meth"]["sv_type"] == "deletion"
     assert modes["sa_complex"]["meth"]["host_delta"] == -400
+    assert modes["sa_complex"]["observed_tsd_bp"] == 0
     assert len(res["standalone_loci"]) == 2
     by_src = {loc["breakpoints"][0]["recipient"]: loc for loc in res["standalone_loci"]}
     sc_loc = by_src[3500]
@@ -1225,8 +1226,9 @@ def test_l6_link_paired_soft_clips_merges_hbv_split():
     assert merged[0]["_paired_sc"]["classification"]["target"] == "V5|NC_003977.2"
     assert merged[0]["host_delta"] == 1293
     assert merged[0]["observed_tsd_bp"] == 0
-    assert merged[0]["meth"]["junction_type"] == "paired_soft_clip"
-    assert loci.is_lr_single_junction(merged[0]["meth"]) is False
+    # Single-read / mismatched-donor secondary clip must NOT falsely upgrade single_junction -> paired_soft_clip
+    assert merged[0]["meth"]["junction_type"] == "single_junction"
+    assert loci.is_lr_single_junction(merged[0]["meth"]) is True
     # HUMAN_SELF| must never merge with a viral clip
     c_human = {**c_r, "classification": {"target": "HUMAN_SELF|AluY", "bits": 900.0}}
     assert len(longread._link_paired_soft_clips([c_human, c_l])) == 2
@@ -1253,7 +1255,28 @@ def test_l6_link_paired_soft_clips_merges_hbv_split():
     assert len(m10[0]["lr_read_ids"]) == 10
     assert len(m10[0]["long_reads"]) == 10
     assert m10[0]["observed_tsd_bp"] == 0
-    assert m10[0]["meth"]["junction_type"] == "paired_soft_clip"
+    assert m10[0]["meth"]["junction_type"] == "single_junction"
+    assert loci.is_lr_single_junction(m10[0]["meth"]) is True
+    # Compatible canonical donor with >=2 reads on BOTH opposing clips DOES upgrade to paired_soft_clip
+    c_2r = {
+        "chr": "chr1", "pos": 1000, "ins_len": 500, "mode": "soft_clip",
+        "meth": {"clip_side": "R", "n_span": 2, "n_duplex": 0, "n_simplex_q20": 2, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [["r1", 2000, None, None, None, 0, ""], ["r2", 2000, None, None, None, 0, ""]],
+        "lr_read_ids": ["r1", "r2"],
+        "classification": {"target": "V5|NC_003977.2", "bits": 350.0},
+    }
+    c_2l = {
+        "chr": "chr1", "pos": 1600, "ins_len": 500, "mode": "soft_clip",
+        "meth": {"clip_side": "L", "n_span": 3, "n_duplex": 0, "n_simplex_q20": 3, "min_flank": 600, "junction_type": "single_junction"},
+        "long_reads": [["r1", 2000, None, None, None, 0, ""], ["r3", 2000, None, None, None, 0, ""], ["r4", 2000, None, None, None, 0, ""]],
+        "lr_read_ids": ["r1", "r3", "r4"],
+        "classification": {"target": "VIRAL|NC_003977.2", "bits": 380.0},
+    }
+    m2 = longread._link_paired_soft_clips([c_2r, c_2l])
+    assert len(m2) == 1
+    assert m2[0]["meth"]["n_span"] == 4
+    assert m2[0]["meth"]["junction_type"] == "paired_soft_clip"
+    assert loci.is_lr_single_junction(m2[0]["meth"]) is False
 
 
 

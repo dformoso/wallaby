@@ -375,6 +375,12 @@ function badgeShape(row, n) {
 }
 // The badges stand in a column of their own at the right of the rows, where no read and no marker reaches. `full`: the width of the rows. The picture (the reads, the markers, the ground) is as much
 // narrower as the widest badge needs, plus 12 for the gap and the margin, and not narrower where no row stands for copies: {width of the picture, room of the column}
+const lrSpan = a => Math.max(0, (a?.[1] ?? 0) - (a?.[0] ?? 0));
+const lrScale = (L, lo, W) => {
+  const mL = Math.max(1, ...L.map(x => lrSpan(x[2]))), mR = Math.max(1, ...L.map(x => lrSpan(x[4]))), mI = Math.max(1, ...L.map(x => lrSpan(x[3])));
+  const dW = Math.max(4, lo.x.donorR - lo.x.donorL);
+  return { mL, mR, mI, dW, sL: mL * lo.k > lo.humanL ? lo.humanL / mL : lo.k, sR: mR * lo.k > W - lo.humanR ? Math.max(0, W - lo.humanR) / mR : lo.k };
+};
 const copiesColumn = (pairs, full) => { const most = top(pairs.map(pair => pair.n ?? 1)), room = most > 1 ? Math.ceil(badgeWidth(most)) + 12 : 0; return { width: full - room, room }; };
 // The main picture: human, the donor in it, human again, and one row for each distinct read pair. A row that stands for identical copies says how many (`onSpread`
 // opens it). The weak pairs are one band at the bottom, which `band` describes: {count, open, href}.
@@ -385,9 +391,7 @@ function drawAcross(host, r, pairs = [], whole = pairs, { band = null, onSpread 
   const fr = frameOf(r), layout = layoutOf(pairs, fr, W), { row, bar } = rowHeight(pairs.length);
   layout.tsd = tsdOf(fr, r); layout.terms = frameTerms(fr, r);
   if (r.longReads?.length) {
-    const sl = a => Math.max(0, (a?.[1] ?? 0) - (a?.[0] ?? 0)), visLr = r.longReads.slice(0, 10);
-    const mL = Math.max(1, ...visLr.map(x => sl(x[2]))), mR = Math.max(1, ...visLr.map(x => sl(x[4]))), mI = Math.max(1, ...visLr.map(x => sl(x[3])));
-    const dW = Math.max(4, layout.x.donorR - layout.x.donorL);
+    const { mL, mR, mI, dW } = lrScale(r.longReads.slice(0, 10), layout, W);
     layout.lrScaled = { lrOnly, L: mL * layout.k > layout.humanL ? mL : 0, R: mR * layout.k > W - layout.humanR ? mR : 0, I: mI * layout.k > dW ? mI : 0 };
   }
   const str = layout.placed.filter(e => !e.pair.weak), weak = layout.placed.filter(each => each.pair.weak).sort((a, b) => byStrength(a.pair, b.pair) || a.parts[0].x0 - b.parts[0].x0);
@@ -450,12 +454,11 @@ function appendLongReads(G, r, W, full, lo, fr) {
   if (!allL?.length) return null;
   const L = allL.slice(0, 10);
   const H = 26, B = 16, svg = s("svg.rrows.lr-rows", { width: full, height: L.length * H, viewBox: `0 0 ${full} ${L.length * H}`, role: "img", "aria-label": plural(L.length, "single-molecule long read") }), fl = arrows(svg, H, B);
-  const fb = b => (b >= 1000 ? `${fixed(b / 1000, 1)} kb` : `${number(Math.round(b))} bp`), sl = a => Math.max(0, (a?.[1] ?? 0) - (a?.[0] ?? 0));
+  const fb = b => (b >= 1000 ? `${fixed(b / 1000, 1)} kb` : `${number(Math.round(b))} bp`), sl = lrSpan;
   const nD = L.filter(x => x[5]).length, dw = nD ? Math.min(W, full - 50) : W;
   if (!lo) { fr = fr ?? frameOf(r); lo = layoutOf([], fr, dw); }
-  const k = lo.k, mL = Math.max(1, ...L.map(x => sl(x[2]))), mR = Math.max(1, ...L.map(x => sl(x[4]))), mI = Math.max(1, ...L.map(x => sl(x[3])));
-  const sL = mL * k > lo.humanL ? lo.humanL / mL : k, sR = mR * k > dw - lo.humanR ? Math.max(0, dw - lo.humanR) / mR : k;
-  const dL = lo.x.donorL, dR = lo.x.donorR, dW = Math.max(4, dR - dL), mid = (dL + dR) / 2, m = r.meth, dN = donorShortLabel(fr.joinDonor ?? r.donor, 24), hu = upper(HOST());
+  const { mI, dW, sL, sR } = lrScale(L, lo, dw);
+  const dL = lo.x.donorL, dR = lo.x.donorR, mid = (dL + dR) / 2, m = r.meth, dN = donorShortLabel(fr.joinDonor ?? r.donor, 24), hu = upper(HOST());
   const rows = L.map((lr, i) => {
     const [nm, rl, hL, dS, hR, dx, b = ""] = lr, y = i * H + H / 2, sy = y + 4, len = Math.max(1, rl || 1), lb = sl(hL), ib = sl(dS), rb = sl(hR);
     const lx1 = lo.humanL, lR = lx1 - lb * sL, lx0 = Math.max(0, lR), rx0 = lo.humanR, rR = rx0 + rb * sR, rx1 = Math.min(dw, rR);

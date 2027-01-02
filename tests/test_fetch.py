@@ -502,6 +502,22 @@ def test_h1_sra_complete_and_fetch_longread_ena_connections(tmp_path, monkeypatc
     asyncio.run(fetch.fetch_longread("SRR_LR", tmp_path / "lr", connections=8))
     assert got_conns == [8]
 
+    # 3. Local partial .sra resumes via download_sra even when sra_bytes() transiently returns 0
+    partial_dir = tmp_path / "lr_partial"
+    partial_dir.mkdir()
+    partial_sra = partial_dir / "SRR_PART.sra"
+    partial_sra.write_bytes(b"partial-data")
+    dl_sra_called = []
+    async def spy_download_sra(acc, dest, validate=False):
+        dl_sra_called.append(acc)
+        return Path(dest) / f"{acc}.sra"
+    async def fail_ena(_acc):
+        raise AssertionError("should not fall through to ENA when partial .sra exists")
+    monkeypatch.setattr(fetch, "download_sra", spy_download_sra)
+    monkeypatch.setattr(fetch, "file_report_any", fail_ena)
+    got_partial = asyncio.run(fetch.fetch_longread("SRR_PART", partial_dir))
+    assert dl_sra_called == ["SRR_PART"] and got_partial == partial_sra
+
 
 def test_fetch_file_unlinks_aria2_and_retries_single_stream_on_md5_mismatch(tmp_path, monkeypatch):
     import hashlib
