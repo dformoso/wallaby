@@ -103,7 +103,7 @@ function readsFrom(loci, { best = null, donor, meth = null } = {}) {
   const names = unique(loci.flatMap(l => Object.keys(l.viruses ?? {}))), mainDonor = donor ?? donorOfLocus(loci[0] ?? {});
   const bothF = x => (x[2]?.[1] ?? 0) > (x[2]?.[0] ?? 0) && (x[4]?.[1] ?? 0) > (x[4]?.[0] ?? 0);
   const seenLr = new Set(), allLr = [];
-  for (const l of loci) for (const lr of l.long_reads ?? []) if (!seenLr.has(lr[0])) { seenLr.add(lr[0]); allLr.push(lr); }
+  for (const l of loci) if (isLrLoc(l) || meth?.lr_sample) for (const lr of l.long_reads ?? []) if (!seenLr.has(lr[0])) { seenLr.add(lr[0]); allLr.push(lr); }
   allLr.sort((a, b) => Number(bothF(b)) - Number(bothF(a)));
   const lrS = lrSummary(loci, meth);
   const repMeth = lrS.m && Object.keys(lrS.m).length ? lrS.m : null;
@@ -113,7 +113,10 @@ function readsFrom(loci, { best = null, donor, meth = null } = {}) {
 }
 function readsOf(t, sm) {
   const ls = t.v.loci.filter(l => l.sample === sm);
-  return { ...readsFrom(ls.length ? ls : t.v.lead ? [t.v.lead] : [], { best: t.v.point, donor: t.v.donor, meth: t.meth ?? null }), teFp: typeof resolveTeFp === "function" ? resolveTeFp(t) : (t.te_fingerprint ?? null) };
+  const smLr = ls.some(isLrLoc);
+  const pairedLr = Boolean(t.meth?.lr_sample && t.meth.lr_sample !== sm && !(t.v.samples ?? []).includes(t.meth.lr_sample));
+  const fbMeth = smLr || pairedLr || (t.v.samples?.length === 1 && t.v.samples[0] === sm) ? (t.meth ?? null) : null;
+  return { ...readsFrom(ls.length ? ls : t.v.lead ? [t.v.lead] : [], { best: t.v.point, donor: t.v.donor, meth: fbMeth }), teFp: typeof resolveTeFp === "function" ? resolveTeFp(t) : (t.te_fingerprint ?? null) };
 }
 function tsdOf(frame, reads) {
   if (frame?.left?.state !== "read" || frame?.right?.state !== "read") return null;

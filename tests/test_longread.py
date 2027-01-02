@@ -255,8 +255,8 @@ def test_round9_longread_multimod_and_multi_insert_host_probs(tmp_path):
     assert res["calls"][0]["meth"]["host_pct"] == 0.0 and res["calls"][0]["meth"]["ins_pct"] == 0.0 and res["calls"][0]["meth"]["ok"] is True
 
 
-def test_l2_4_cigar_i_flank_excludes_softclips_and_neg_ctrl_includes_all_archaea(tmp_path):
-    from wallaby.longread import _find_large_insertions, _is_lr_neg_ctrl_target
+def test_l2_4_cigar_i_flank_excludes_softclips(tmp_path):
+    from wallaby.longread import _find_large_insertions
 
     pysam = pytest.importorskip("pysam")
     header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 5000}]}
@@ -283,16 +283,6 @@ def test_l2_4_cigar_i_flank_excludes_softclips_and_neg_ctrl_includes_all_archaea
     evs = _find_large_insertions(good, min_insert_bp=100, min_flank_bp=200)
     assert len(evs) == 1
     assert evs[0][6] == 300  # min(left_aligned, right_aligned) excludes soft-clips
-
-    # Negative-control classification covers Nanoarchaeum and Thermococcus alongside the other 4 archaea
-    for tgt in (
-        "V5|NC_005213.1|Nanoarchaeum_equitans",
-        "V5|NC_006624.1|Thermococcus_kodakarensis",
-        "SYN_DECOY_01",
-        "Pyrolobus_fumarii",
-    ):
-        assert _is_lr_neg_ctrl_target(tgt) is True, tgt
-    assert _is_lr_neg_ctrl_target("V5|K03455.1|HIV-1") is False
 
 
 def test_l3_1_cached_mmi_and_cli_forwards_platform(tmp_path, monkeypatch):

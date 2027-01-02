@@ -812,10 +812,51 @@ def test_l4_is_lr_sra_failure_predicate():
     assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-11, 0, 0)): SIGSEGV")) is True
     assert pipeline._is_lr_sra_failure(RuntimeError("fastq-dump failed on spots 1 to 10: SIGNAL - Segmentation fault")) is True
     assert pipeline._is_lr_sra_failure(InterruptedError("Long-read alignment cancelled")) is False
-    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (0, -9, 0)): killed")) is False
-    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (-13, -9, 0)): broken pipe")) is False
-    assert pipeline._is_lr_sra_failure(RuntimeError("Long-read alignment pipeline failed (codes (0, 0, 1)): no space")) is False
-    assert pipeline._is_lr_sra_failure(RuntimeError("the reference sequences could not be fetched")) is False
+    # L5-1: all 12 non-SRA failure cases must return False so valid .sra files are never deleted
+    for msg in (
+        "Long-read alignment pipeline failed (codes (-9, 0, 0)): Killed",
+        "Long-read alignment pipeline failed (codes (137, 0, 0)): Killed",
+        "Long-read alignment pipeline failed (codes (-15, 0, 0)): Terminated",
+        "Long-read alignment pipeline failed (codes (143, 0, 0)): Terminated",
+        "Long-read alignment pipeline failed (codes (0, -9, 0)): killed",
+        "Long-read alignment pipeline failed (codes (-13, -9, 0)): broken pipe",
+        "Long-read alignment pipeline failed (codes (0, 0, 1)): no space",
+        "Long-read alignment pipeline failed (codes (3, -13, 1)): [E::bgzf_write] No space left on device",
+        "Long-read alignment pipeline failed (codes (3, 0, 1)): No space left on device",
+        "Long-read alignment pipeline failed (codes (3, 1, 0)): [M::main] failed to open index",
+        "Long-read alignment pipeline failed (codes (3, -11, 0)): segfault",
+        "Long-read alignment pipeline failed (codes (1, -13, 1)): err",
+        "fastq-dump quit with error code 3: No space left on device",
+        "fastq-dump quit with error code 3: Disk quota exceeded",
+        "Long-read alignment pipeline failed (codes (3, 0, 0)): Cannot allocate memory",
+        "the reference sequences could not be fetched",
+    ):
+        assert pipeline._is_lr_sra_failure(RuntimeError(msg)) is False, msg
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3: No space left on device")) is False
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump quit with error code 3: Disk quota exceeded")) is False
+    assert pipeline._is_sra_stream_crash(RuntimeError("fastq-dump failed to resolve column 'READ'")) is True
+
+
+def test_l5_prune_preserves_resumable_legacy_sra(tmp_path):
+    from wallaby import pipeline
+
+    work = tmp_path / "work"
+    keep_dir = work / "longread_tmp" / "SRR24181842"
+    keep_dir.mkdir(parents=True)
+    sra = keep_dir / "SRR24181842.sra"
+    aria = keep_dir / "SRR24181842.sra.aria2"
+    junk = keep_dir / "partial.bam"
+    sra.write_bytes(b"sra")
+    aria.write_bytes(b"aria")
+    junk.write_bytes(b"junk")
+    dead_dir = work / "longread_tmp" / "SRR_DEAD"
+    dead_dir.mkdir(parents=True)
+    (dead_dir / "aligned.bam").write_bytes(b"dead")
+
+    removed = pipeline.prune_stale_scratch_tmp(work, "ds1")
+    assert removed == 2  # junk file + dead_dir
+    assert sra.exists() and aria.exists()
+    assert not junk.exists() and not dead_dir.exists()
 
 
 def test_l4_download_ticker_uses_max_expected_denom(tmp_path, monkeypatch):

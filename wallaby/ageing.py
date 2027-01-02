@@ -1709,12 +1709,9 @@ def compute_ageing(doc, target_n_eff_70=600.0):
             mk["mh_rr"] = m_rr
             mk["mh_p"] = m_mp
             mk["endog_te_slope_10y"] = m_ph["slope_per_10y"] if m_ph is not None else None
-            # Modality-specific calibration gate: HiFi/ONT require MEI recall; Clonal uses Wave 0
+            # Modality-specific calibration gate matches global rule (mei_required guards HiFi/ONT without a truth BED)
             m_cal = dict(cal)
-            if mod == "clonal":
-                m_cal["passed"] = bool(viral_ok)
-            elif mod in ("hifi", "ont"):
-                m_cal["passed"] = bool(viral_ok and mei_pass)
+            m_cal["passed"] = bool(viral_ok and (mei_pass if (mei_required and mod in ("hifi", "ont")) else True))
             mv = _verdict_from(mk, m_cal, len(m_paired))
             slices[f"mod:{mod}"] = {"verdict": mv, "kpis": mk}
 

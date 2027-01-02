@@ -22,6 +22,7 @@ from .ageing import canonical_kind, compute_ageing
 from .pack import pack
 from .rank import LABELS, TIER_SCHEMA, chromosome_order, clipped_counts, clipped_mol_counts, donor_junctions, gene_table, hotspots, legend, locus_max_dmatch, rank_transfers, resolved
 from .significance import chain_reach, log10_chains
+from .stages import replace_file, write_json
 
 VERSION = 3
 MAIN_CHROMOSOME = re.compile(r"(chr)?(\d{1,2}|X|Y|M|MT)")
@@ -843,8 +844,14 @@ def _find_lr_hit(sc, by_chr, tr, accept, tol=50):
     return best[1] if best else None
 
 
+def _strip_non_lr_reads(members):
+    for m in members:
+        if m.get("source") != "longread":
+            m.pop("long_reads", None)
+
+
 def _attach_lr_hit(tr, hit, by_locus):
-    """Copies `meth`/`hic`/`long_reads` of a matched long-read entry onto `tr`, noting a paired donor's LR sample."""
+    """Copies `meth`/`hic`/`long_reads` of a matched long-read entry onto `tr`, strictly scoped to LR loci."""
     if "meth" in hit:
         meth = dict(hit["meth"] or {})
         lr = hit.get("lr_sample")
@@ -854,9 +861,11 @@ def _attach_lr_hit(tr, hit, by_locus):
     if "hic" in hit and "hic" not in tr:
         tr["hic"] = hit["hic"]
     if hit.get("long_reads") and tr.get("loci"):
-        tloc = by_locus.get(tr["loci"][0])
-        if tloc is not None:
-            tloc["long_reads"] = list(hit["long_reads"])[:10]
+        lr_sample = hit.get("lr_sample")
+        members = [by_locus[k] for k in tr["loci"] if k in by_locus and by_locus[k].get("source") == "longread"]
+        targets = [m for m in members if lr_sample and m.get("sample") == lr_sample] or members
+        if targets and not targets[0].get("long_reads"):
+            targets[0]["long_reads"] = list(hit["long_reads"])[:10]
 
 
 def _load_donor_aliases(path=None):
@@ -1491,45 +1500,6 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                     tr.pop("id", None)
                 transfers.extend(added_transfers)
             document["transfers"] = transfers
-    def _index_sidecar(sc):
-        by_chr = {}
-        for k, val in sc.items():
-            if ":" not in k:
-                continue
-            chrom, rest = k.split(":", 1)
-            try:
-                pos = int(rest)
-            except ValueError:
-                continue
-            by_chr.setdefault(chrom, []).append((pos, val))
-        return by_chr
-
-    def _find_sidecar(sc, by_chr, tr, tol=50):
-        tid = tr.get("id")
-        keys = (*([str(tid)] if tid is not None else []), f"{tr.get('chr')}:{tr.get('start')}", f"{tr.get('chr')}:{(tr.get('breakpoint') or {}).get('recipient')}")
-        hit = next((sc[k] for k in keys if k in sc), None)
-        if hit is not None:
-            return hit
-        chrom = tr.get("chr")
-        if not chrom:
-            return None
-        cand = by_chr.get(chrom)
-        if not cand:
-            return None
-        anchor = (tr.get("breakpoint") or {}).get("recipient")
-        if anchor is None:
-            lo, hi = tr.get("start", 0) - tol, tr.get("stop", 0) + tol
-            mid = (tr.get("start", 0) + tr.get("stop", 0)) // 2
-        else:
-            lo, hi = anchor - tol, anchor + tol
-            mid = anchor
-        best = None
-        for pos, val in cand:
-            if lo <= pos <= hi:
-                dist = abs(pos - mid)
-                if best is None or dist < best[0]:
-                    best = (dist, val)
-        return best[1] if best else None
     loc_by_key = {each.get("key"): each for each in loci}
     for tr in transfers:  # a transfer is long-read-only when every member locus came from long reads
         mem = [loc_by_key[k] for k in tr.get("loci") or () if k in loc_by_key]
@@ -1537,20 +1507,17 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
             tr["source"] = "longread"
         else:
             tr.pop("source", None)
-    if longread_sidecar is not None:
-        by_locus = {each["key"]: each for each in loci}
-        lr_meta = {each["name"]: each for each in samples if isinstance(each, dict) and each.get("name")}
-        lr_aliases = _load_donor_aliases()
-        lr_by_chr = _lr_index(longread_sidecar)
-        for tr in transfers:
-            members = [by_locus[k] for k in tr.get("loci") or () if k in by_locus]
+    lr_meta = {each["name"]: each for each in samples if isinstance(each, dict) and each.get("name")}
+    lr_aliases = _load_donor_aliases()
+    lr_by_chr = _lr_index(longread_sidecar) if longread_sidecar is not None else None
+    for tr in transfers:
+        members = [loc_by_key[k] for k in tr.get("loci") or () if k in loc_by_key]
+        _strip_non_lr_reads(members)
+        if lr_by_chr is not None:
             hit = _find_lr_hit(longread_sidecar, lr_by_chr, tr,
                                lambda e, tr=tr: _lr_matches_transfer(e, tr, lr_meta, lr_aliases, allow_untagged=True))
             if hit:
-                for m in members:
-                    if m.get("source") != "longread":
-                        m.pop("long_reads", None)
-                _attach_lr_hit(tr, hit, by_locus)
+                _attach_lr_hit(tr, hit, loc_by_key)
                 continue
             # No verified match: purge stale (possibly cross-sample) evidence, keeping only the transfer's own LR loci.
             own_meth = best_lr_meth([m for m in members if m.get("source") == "longread"])
@@ -1558,21 +1525,10 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
                 tr["meth"] = own_meth
             else:
                 tr.pop("meth", None)
-            for m in members:
-                if m.get("source") != "longread":
-                    m.pop("long_reads", None)
-    else:
-        by_locus = {each["key"]: each for each in loci}
-        for tr in transfers:
-            members = [by_locus[k] for k in tr.get("loci") or () if k in by_locus]
-            if any(m.get("source") == "longread" for m in members):
-                for m in members:
-                    if m.get("source") != "longread":
-                        m.pop("long_reads", None)
     if hic_sidecar:
-        hic_by_chr = _index_sidecar(hic_sidecar)
+        hic_by_chr = _lr_index(hic_sidecar)
         for tr in transfers:
-            hit = _find_sidecar(hic_sidecar, hic_by_chr, tr)
+            hit = _find_lr_hit(hic_sidecar, hic_by_chr, tr, lambda _: True)
             if hit:
                 tr["hic"] = hit
     aliases = _load_donor_aliases()
@@ -1703,36 +1659,6 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     meta["generated"] = datetime.now().astimezone().isoformat(timespec="seconds")
     document["ageing"] = compute_ageing(document)
     return document
-
-
-def replace_file(source, target, attempts=6):
-    """Moves a finished file over an older one. On Windows the older one may be open in a reader for a moment, which
-    refuses the move, so a refusal is tried again a few times before it is believed."""
-    for attempt in range(attempts):
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            if attempt == attempts - 1:
-                raise
-            time.sleep(0.05 * (attempt + 1))
-
-
-def write_json(path, document, *, indent=None):
-    """A JSON file that appears whole or not at all."""
-    path = os.fspath(path)
-    tmp = f"{path}.{os.getpid()}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as file:
-            if indent is None:
-                json.dump(document, file, separators=(",", ":"))
-            else:
-                json.dump(document, file, indent=indent)
-                file.write("\n")
-        replace_file(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
 
 
 def write_table(path, header, rows):

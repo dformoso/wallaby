@@ -2497,7 +2497,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
         { name: "S_CL", stage: "done", modality: "clonal", wga: true, tissue: "saliva", disease: "Chlamydia" },
       ],
       loci: [
-        { key: "S_ONT:1", id: 1, chr: "chr1", start: 900, stop: 1100, sample: "S_ONT", pairs: 7, fragments: 7, split: 6, discordant: 1, shared: 0, breakpoints: [bpL], detail: [[0, "S_ONT.1", [[930, 1000, 0, 70, "+"]], [[50, 119, 70, 0, "+", "hiv1"]], 3]], long_reads: [["ont_r1", 4000, [0, 1500, "+"], [1500, 2500, "+", 0], [2500, 4000, "+"], 1, "789" + ".".repeat(26) + "678"]] },
+        { key: "S_ONT:1", id: 1, chr: "chr1", start: 900, stop: 1100, sample: "S_ONT", source: "longread", pairs: 7, fragments: 7, split: 6, discordant: 1, shared: 0, breakpoints: [bpL], detail: [[0, "S_ONT.1", [[930, 1000, 0, 70, "+"]], [[50, 119, 70, 0, "+", "hiv1"]], 3]], long_reads: [["ont_r1", 4000, [0, 1500, "+"], [1500, 2500, "+", 0], [2500, 4000, "+"], 1, "789" + ".".repeat(26) + "678"]] },
         { key: "S_CL:2", id: 2, chr: "chrM", start: 200, stop: 400, sample: "S_CL", pairs: 5, fragments: 5, split: 5, discordant: 0, shared: 0, breakpoints: [bpL], detail: [], source: "assembled" },
       ],
     });
@@ -2679,7 +2679,7 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
         { name: "S2", stage: "done", sequenced: 1000, sample_group: "primary_solid", modality: "clonal", tissue_context: "mucosal", sentinel: { checked: 50000, status: "kitome_mod", expected: [], unexpected: [{ sp: "mouse", reads: 30, frac: 0.0006, risk: "moderate" }] } },
         { name: "S3", stage: "done", sequenced: 1000, sample_group: "primary_blood", sentinel: { checked: 50000, status: "clean", expected: [], unexpected: [] } },
       ],
-      loci: [{ key: "L1", sample: "S1", chr: "chr1", start: 100, stop: 300, pairs: 5, fragments: 5, split: 3, discordant: 2, unique: 5, shared: 0, reads: 5, viruses: { hiv1: 5 }, long_reads: [["r1", 12000, [0, 5000, "+"], [5000, 6800, "+", 0], [6800, 12000, "+"], 1, "888....22"], ["r2", 10000, [0, 4000, "+"], [4000, 5800, "+", 0], [5800, 10000, "+"], 0, "777....11"]] }],
+      loci: [{ key: "L1", sample: "S1", source: "longread", chr: "chr1", start: 100, stop: 300, pairs: 5, fragments: 5, split: 3, discordant: 2, unique: 5, shared: 0, reads: 5, viruses: { hiv1: 5 }, long_reads: [["r1", 12000, [0, 5000, "+"], [5000, 6800, "+", 0], [6800, 12000, "+"], 1, "888....22"], ["r2", 10000, [0, 4000, "+"], [4000, 5800, "+", 0], [5800, 10000, "+"], 0, "777....11"]] }],
       run: { telemetry: [{ t: 0, cpu: 20, cores: [20], memory_gb: 4 }], jobs: [] },
     });
     assert.equal(dom.count({ mod: "clonal" }), 1);
@@ -6622,6 +6622,28 @@ check("paintStatus renders stacked cohort bar, active-only job bars in-place, an
     const bal1 = l1.evidenceBalance(l1.TRANSFERS[0]);
     const lr1Chips = bal1.againstItems.filter(x => /Only 1 spanning long read/.test(x.text));
     assert.equal(lr1Chips.length, 1, `single-read LR-only must not duplicate against-chip: ${JSON.stringify(lr1Chips)}`);
+    // L5-2: Mixed SR+LR transfer (no external lr_sample) must NOT leak t.meth or stale long_reads onto SR-only sample
+    const mixMeth = { n_span: 23, n_simplex_q20: 23, n_duplex: 0, platform: "hifi", ok: null, n_cpg: 0 };
+    const mixLr = ["LR_MIX.1", 8000, [0, 3500, "+"], [3500, 4500, "+", 0], [4500, 8000, "+"], 0, ""];
+    l1.adopt({
+      ...documentOf(NEW_LEGEND, [{
+        ...engineCall(2061, { tier: 2, rank: 1 }), virus: "hpv18", chr: "chr8", start: 1000, stop: 1200,
+        samples: ["SR_ONLY", "LR_SRC"], n_samples: 2, loci: ["SR_ONLY:1", "LR_SRC:lr1"], fragments: 30, split: 30, discordant: 0,
+        meth: mixMeth, ev_grade: "P2", disposition: "pass",
+      }]),
+      meta: { tier_schema: 6, annotated: true, finished: true },
+      donor: { name: "screen_v5", length: 8000, genes: [], contigs: [{ name: "hpv18", label: "HPV18", kind: "virus", length: 7857 }] },
+      samples: [{ name: "SR_ONLY", stage: "done", modality: "clonal" }, { name: "LR_SRC", stage: "done", modality: "hifi" }],
+      loci: [
+        { key: "SR_ONLY:1", sample: "SR_ONLY", chr: "chr8", start: 1000, stop: 1200, pairs: 7, fragments: 7, split: 7, discordant: 0, shared: 0, reads: 7, viruses: { hpv18: 7 }, long_reads: [mixLr] },
+        { key: "LR_SRC:lr1", sample: "LR_SRC", source: "longread", chr: "chr8", start: 1000, stop: 1200, pairs: 23, fragments: 23, split: 23, discordant: 0, shared: 0, reads: 23, viruses: { hpv18: 23 }, meth: mixMeth, long_reads: [mixLr] },
+      ],
+    });
+    const tMix = l1.TRANSFERS[0], rSrOnly = l1.readsOf(tMix, "SR_ONLY"), rLrSrc = l1.readsOf(tMix, "LR_SRC");
+    assert.equal(rSrOnly.meth, null, "L5-2: SR-only sample in mixed transfer gets meth=null");
+    assert.equal(rSrOnly.longReads.length, 0, "L5-2: stale non-LR long_reads dropped on SR-only sample");
+    assert.equal(rLrSrc.meth?.n_span, 23, "L5-2: LR sample keeps its own meth");
+    assert.equal(rLrSrc.longReads.length, 1, "L5-2: LR sample keeps its own long_reads");
   });
 }
 

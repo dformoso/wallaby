@@ -1036,6 +1036,12 @@ def test_round2_rank_and_loci_regressions():
     merged = merge_samples([d1, d2], CALLING)[0]
     assert merged["reads"] == 4 and merged["discordant"] == 4
 
+    # [L5-4] dedup_sample_counts deduplicates overlapping long_reads IDs across co-located LR loci
+    lr1 = locus("lr_s", 1, [strong_sp], chr="chr8", start=100, stop=200, reads=3, fragments=3, split=3, discordant=0, unique=3, source="longread", long_reads=[["rA"], ["rB"], ["rC"]])
+    lr2 = locus("lr_s", 2, [strong_sp], chr="chr8", start=100, stop=500, reads=2, fragments=2, split=2, discordant=0, unique=2, source="longread", long_reads=[["rB"], ["rD"]])
+    ded = dedup_sample_counts([lr1, lr2])
+    assert ded["reads"] == 4 and ded["fragments"] == 4 and ded["split"] == 4 and ded["unique"] == 4
+
     # [C7] chimera_dup requires reads > 4*frags and frags >= 2 and starts == 1 on the SAME member
     m_ok1 = locus("s1", 1, [strong_sp], chr="chr1", start=900, stop=1200, reads=100, fragments=20, split=8, discordant=2, unique=20, diversity={"distinct_human_starts": 10})
     m_ok2 = locus("s2", 2, [strong_sp], chr="chr1", start=900, stop=1200, reads=2, fragments=1, split=1, discordant=0, unique=1, diversity={"distinct_human_starts": 1})

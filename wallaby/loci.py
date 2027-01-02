@@ -394,8 +394,20 @@ def dedup_sample_counts(sample_loci, saved_dedup=None):
     totals["dup_dc"] = 0
     totals["dup"] = (0, 0, 0, 0, 0)
     with_det = [l for l in sample_loci if l.get("detail")]
+    lr_with_ids = [l for l in sample_loci if l.get("source") == "longread" and l.get("long_reads")]
+    dup_lr = 0
+    if len(lr_with_ids) >= 2:
+        seen_lr = set()
+        for l in lr_with_ids:
+            ids = {row[0] for row in l["long_reads"] if row and row[0]}
+            dup_lr += len(ids & seen_lr)
+            seen_lr |= ids
+        if dup_lr:
+            for key in ("reads", "fragments", "split", "unique"):
+                totals[key] = max(0, totals[key] - dup_lr)
+            totals["dup"] = (dup_lr, dup_lr, 0, 0, dup_lr)
     if len(with_det) < 2:
-        if saved_dedup and sample_loci:
+        if saved_dedup and sample_loci and not dup_lr:
             sname = sample_loci[0].get("sample")
             entry = saved_dedup.get(sname) if isinstance(saved_dedup, dict) else None
             if isinstance(entry, dict):
@@ -447,7 +459,7 @@ def dedup_sample_counts(sample_loci, saved_dedup=None):
         totals[key] = max(0, totals[key] - dup)
     totals["dup_d"] = dup_d
     totals["dup_dc"] = dup_dc
-    totals["dup"] = (dup_r, dup_s, dup_d, dup_dc, dup_u)
+    totals["dup"] = (dup_r + dup_lr, dup_s + dup_lr, dup_d, dup_dc, dup_u + dup_lr)
     return totals
 
 

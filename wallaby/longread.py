@@ -319,32 +319,41 @@ def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads
     total_spots = _sra_spot_count(inp_p) if (is_sra and on_progress is not None) else 0
 
     sess = {"start_new_session": True} if os.name != "nt" else {}
-    mm_err = subprocess.PIPE if on_progress is not None else None
-    p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE, **sess) if fq_cmd is not None else None
-    p2 = subprocess.Popen(mm_cmd, stdin=p1.stdout if p1 is not None else None, stdout=subprocess.PIPE, stderr=mm_err, text=True if mm_err else False, errors="replace" if mm_err else None, **sess)
+    p1 = subprocess.Popen(fq_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", **sess) if fq_cmd is not None else None
+    p2 = subprocess.Popen(mm_cmd, stdin=p1.stdout if p1 is not None else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", **sess)
     if p1 is not None:
         p1.stdout.close()
-    p3 = subprocess.Popen(sort_cmd, stdin=p2.stdout, **sess)
+    p3 = subprocess.Popen(sort_cmd, stdin=p2.stdout, stderr=subprocess.PIPE, text=True, errors="replace", **sess)
     p2.stdout.close()
 
     stop_ev = threading.Event()
     aligned_reads = 0
-    err_tail = deque(maxlen=10)
+    err_tails = {"fq": deque(maxlen=10), "mm2": deque(maxlen=10), "sort": deque(maxlen=10)}
     threads_bg = []
-    if on_progress is not None:
-        def _drain_mm2_stderr():
-            nonlocal aligned_reads
-            try:
-                for line in p2.stderr:
-                    s = line.strip()
-                    if s:
-                        err_tail.append(s)
+
+    def _drain_stderr(stream, key, count_mapped=False):
+        nonlocal aligned_reads
+        if stream is None:
+            return
+        try:
+            for line in stream:
+                s = line.strip()
+                if s:
+                    err_tails[key].append(s)
+                if count_mapped and on_progress is not None:
                     m = _MM2_MAPPED_RE.search(line)
                     if m:
                         aligned_reads += int(m.group(1))
-            except (OSError, ValueError):
-                pass
+        except (OSError, ValueError):
+            pass
 
+    for proc_obj, key, count_m in ((p1, "fq", False), (p2, "mm2", True), (p3, "sort", False)):
+        if proc_obj is not None and getattr(proc_obj, "stderr", None) is not None:
+            th = threading.Thread(target=_drain_stderr, args=(proc_obj.stderr, key, count_m), daemon=True)
+            th.start()
+            threads_bg.append(th)
+
+    if on_progress is not None:
         def _watch():
             tmp_total = None
             while not stop_ev.wait(2.0):
@@ -372,10 +381,9 @@ def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads
                 else:
                     break
 
-        for fn in (_drain_mm2_stderr, _watch):
-            th = threading.Thread(target=fn, daemon=True)
-            th.start()
-            threads_bg.append(th)
+        th = threading.Thread(target=_watch, daemon=True)
+        th.start()
+        threads_bg.append(th)
 
     procs = [p for p in (p1, p2, p3) if p is not None]
     try:
@@ -394,13 +402,16 @@ def align_long_reads(input_path, recipient_ref, out_bam, platform="ont", threads
         stop_ev.set()
         for th in threads_bg:
             th.join(timeout=5.0)
-        if p2.stderr is not None:
-            p2.stderr.close()
+        for proc_obj in procs:
+            st = getattr(proc_obj, "stderr", None)
+            if st is not None:
+                st.close()
 
     if cancelled is not None and cancelled.is_set():
         raise InterruptedError("Long-read alignment cancelled")
     if rc1 or rc2 or rc3:
-        tail_msg = f": {' | '.join(list(err_tail)[-3:])}" if err_tail else ""
+        parts = [f"{k}: {' | '.join(list(err_tails[k])[-3:])}" for k in ("fq", "mm2", "sort") if err_tails[k]]
+        tail_msg = f": {'; '.join(parts)}" if parts else ""
         codes = f"({rc1}, {rc2}, {rc3})" if p1 is not None else f"({rc2}, {rc3})"
         raise RuntimeError(f"Long-read alignment pipeline failed (codes {codes}){tail_msg}")
     emit(97.0, "indexing BAM")
@@ -901,11 +912,6 @@ def _cluster_lr_events(events_by_chrom, cluster_gap=200):
     return clusters, dict(drops)
 
 
-_LR_NEG_CTRL_RE = re.compile(
-    r"(?:SYN_DECOY_|Pyrolobus|Methanopyrus|Ignicoccus|Haloquadratum|Nanoarchaeum|Thermococcus)",
-    re.IGNORECASE,
-)
-_LR_NEG_CTRL_NAMES_CACHE = None
 _SCREEN_V5_CONTIG_NAMES_CACHE = None
 _LR_STRIP_PREFIXES = ("V5|", "VIRAL|", "DFAM_EUK|", "V3|", "V4ADDON|")
 
@@ -944,43 +950,6 @@ def _normalize_lr_target(tgt):
     if stripped and stripped in _screen_v5_contig_names():
         return stripped
     return s
-
-
-def _screen_v5_neg_ctrl_names():
-    """Lazily loads non-vector `negative_control` contig names from `screen_v5/donors.json` when present."""
-    global _LR_NEG_CTRL_NAMES_CACHE
-    if _LR_NEG_CTRL_NAMES_CACHE is not None:
-        return _LR_NEG_CTRL_NAMES_CACHE
-    names = set()
-    p = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donors.json"
-    if p.exists():
-        try:
-            entries = json.loads(p.read_text(encoding="utf-8"))
-            for e in entries:
-                if not isinstance(e, dict) or e.get("kind") != "negative_control":
-                    continue
-                sub = (e.get("info") or {}).get("sub_kind") or ""
-                if sub in ("lab_vector", "sequencing_adapter"):
-                    continue
-                if e.get("name"):
-                    names.add(str(e["name"]))
-        except (OSError, ValueError, TypeError):
-            pass
-    _LR_NEG_CTRL_NAMES_CACHE = frozenset(names)
-    return _LR_NEG_CTRL_NAMES_CACHE
-
-
-def _is_lr_neg_ctrl_target(tgt):
-    if not tgt:
-        return False
-    if _LR_NEG_CTRL_RE.search(tgt):
-        return True
-    neg_names = _screen_v5_neg_ctrl_names()
-    if neg_names:
-        for tok in str(tgt).split("|"):
-            if tok in neg_names:
-                return True
-    return False
 
 
 def _mmseqs_split_mem(split_memory_limit=None):

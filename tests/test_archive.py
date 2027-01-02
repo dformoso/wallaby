@@ -305,6 +305,10 @@ def test_u7a_and_u7b_uniform_5p_clip_and_cram_level2_commands(tmp_path: Path):
         f_p2.write_text("".join(p2), encoding="utf-8")
         assert detect_uniform_5p_clip(f_c1, f_c2, mmi, threads=2) == (0, 0)
         assert detect_uniform_5p_clip(f_p1, f_p2, mmi, threads=2) == (8, 8)
+        import threading
+        ev = threading.Event()
+        ev.set()
+        assert detect_uniform_5p_clip(f_p1, f_p2, mmi, threads=2, cancelled=ev) == (0, 0)
 
 
 def test_l5_2_multichunk_header_depth_parity_and_l5_3_5_archive_controls(tmp_path: Path, monkeypatch):

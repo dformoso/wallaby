@@ -26,7 +26,7 @@ try:
 except ImportError:
     fcntl = None
 
-from .stages import free_gb as _free_gb, run_chain
+from .stages import free_gb as _free_gb, run_chain, stop as _stop_procs, write_json
 
 _MANIFEST_LOCK = threading.Lock()
 
@@ -957,16 +957,6 @@ def _copy_atomic(src, dst):
         raise
 
 
-def _write_json_atomic(path, payload):
-    tmp = path.parent / f".{path.name}.{os.getpid()}.tmp"
-    try:
-        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-
-
 def mm2_index_paths(recipient_prefix):
     """Returns `(mmi_path, done_marker_path)` for the recipient minimap2 short-read index."""
     prefix = Path(recipient_prefix)
@@ -1048,9 +1038,12 @@ def probe_5p_clip_from_sam(sam_stream, *, min_clip_bp=6, min_mapped=200, min_fra
 
 
 def detect_uniform_5p_clip(
-    r1, r2, mm2_index, *, max_pairs=20_000, threads=4, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2
+    r1, r2, mm2_index, *, max_pairs=20_000, threads=4, min_clip_bp=6, min_mapped=200, min_frac=0.60, band_bp=2,
+    cancelled=None,
 ):
     """Align up to `max_pairs` head read pairs with `minimap2 -x sr` and detect uniform 5' soft-clips."""
+    if cancelled is not None and cancelled.is_set():
+        return 0, 0
     p1, p2 = Path(r1), Path(r2)
     if not (p1.is_file() and p2.is_file() and Path(mm2_index).is_file()):
         return 0, 0
@@ -1058,12 +1051,14 @@ def detect_uniform_5p_clip(
     def _open_bin(p):
         return gzip.open(p, "rb") if str(p).endswith(".gz") else open(p, "rb")
 
+    sess = {"start_new_session": True} if os.name != "nt" else {}
     try:
         proc = subprocess.Popen(
             ["minimap2", "-ax", "sr", "--secondary=no", "-N", "1", "-t", str(max(1, int(threads))), str(mm2_index), "-"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            **sess,
         )
     except OSError as error:
         print(f"  warning: detect_uniform_5p_clip could not launch minimap2: {error}", file=sys.stderr, flush=True)
@@ -1074,6 +1069,8 @@ def detect_uniform_5p_clip(
             with _open_bin(p1) as f1, _open_bin(p2) as f2:
                 buf = bytearray()
                 for _ in range(max_pairs):
+                    if cancelled is not None and cancelled.is_set():
+                        break
                     lines1 = [f1.readline() for _ in range(4)]
                     lines2 = [f2.readline() for _ in range(4)]
                     if not lines1[3] or not lines2[3]:
@@ -1085,7 +1082,7 @@ def detect_uniform_5p_clip(
                     if len(buf) >= 262_144:
                         proc.stdin.write(buf)
                         buf.clear()
-                if buf:
+                if buf and (cancelled is None or not cancelled.is_set()):
                     proc.stdin.write(buf)
         except OSError:
             pass
@@ -1130,9 +1127,18 @@ def detect_uniform_5p_clip(
             proc.stdout.close()
         except OSError:
             pass
-        t.join(timeout=10)
+        t.join(timeout=5)
         te.join(timeout=5)
-        rc = proc.wait()
+        if proc.poll() is None:
+            _stop_procs([proc])
+        try:
+            rc = proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _stop_procs([proc])
+            try:
+                rc = proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                rc = -9
     if rc != 0:
         detail = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
         print(
@@ -1362,22 +1368,70 @@ async def archive_sample(
                     sam_t, tmp / "sort", recipient_prefix, tmp_cram, tmp_crai,
                     mm2_k=mm2_k, sort_mem=sort_mem,
                 )
-                if archive_feed is not None and (on_progress is not None or on_stage is not None):
-                    async def _arch_tick():
-                        while True:
-                            consumed, decoded, raw_total = archive_feed.counts()
-                            total = max(1, raw_total)
-                            if consumed >= total or stats_path.exists():
-                                emit(25.0, "sorting & compressing CRAM", stage="saving")
-                            else:
-                                p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
-                                note = (
-                                    f"{consumed} of {total} slices aligned to hg38"
-                                    if consumed > 0
-                                    else f"0 of {total} slices ({decoded} decoded)"
-                                )
-                                emit(p, note, stage="human_align")
-                            await asyncio.sleep(5)
+                if (on_progress is not None or on_stage is not None):
+                    if archive_feed is not None:
+                        async def _arch_tick():
+                            while True:
+                                consumed, decoded, raw_total = archive_feed.counts()
+                                total = max(1, raw_total)
+                                if consumed >= total or stats_path.exists():
+                                    emit(25.0, "sorting & compressing CRAM", stage="saving")
+                                else:
+                                    p = min(99.0, 99.0 * (0.75 * consumed + 0.25 * decoded) / total)
+                                    note = (
+                                        f"{consumed} of {total} slices aligned to hg38"
+                                        if consumed > 0
+                                        else f"0 of {total} slices ({decoded} decoded)"
+                                    )
+                                    emit(p, note, stage="human_align")
+                                await asyncio.sleep(5)
+                    else:
+                        r1_p, r2_p = Path(raw_source[0]), Path(raw_source[1])
+                        r1_real, r2_real = os.path.realpath(r1_p), os.path.realpath(r2_p)
+                        in_bytes = sum(p.stat().st_size for p in (r1_p, r2_p) if p.is_file())
+
+                        def _fq_pos():
+                            # Find the fastp process holding either r1_real or r2_real open under /proc.
+                            best = 0
+                            try:
+                                for ent in Path("/proc").iterdir():
+                                    if not ent.name.isdigit():
+                                        continue
+                                    try:
+                                        cmd = (ent / "cmdline").read_bytes()
+                                        if b"fastp" not in cmd:
+                                            continue
+                                        cur = 0
+                                        for fd in (ent / "fd").iterdir():
+                                            try:
+                                                tgt = os.path.realpath(os.readlink(fd))
+                                                if tgt == r1_real or tgt == r2_real:
+                                                    for ln in (ent / "fdinfo" / fd.name).read_text(encoding="utf-8", errors="ignore").splitlines():
+                                                        if ln.startswith("pos:"):
+                                                            cur += int(ln.split()[1])
+                                                            break
+                                            except (OSError, ValueError, IndexError):
+                                                pass
+                                        if cur > best:
+                                            best = cur
+                                    except OSError:
+                                        pass
+                            except OSError:
+                                pass
+                            return best
+
+                        async def _arch_tick():
+                            while True:
+                                if stats_path.exists():
+                                    cram_gb = (tmp_cram.stat().st_size / 1e9) if tmp_cram.exists() else 0.0
+                                    note = f"sorting & compressing CRAM ({cram_gb:.1f} GB)" if cram_gb >= 0.1 else "sorting & compressing CRAM"
+                                    emit(88.0, note, stage="saving")
+                                elif in_bytes > 0:
+                                    pos = _fq_pos()
+                                    if pos > 0:
+                                        frac = min(1.0, pos / in_bytes)
+                                        emit(15.0 + 70.0 * frac, f"{pos / 1e9:.1f}/{in_bytes / 1e9:.1f} GB aligned to hg38", stage="human_align")
+                                await asyncio.sleep(5)
                     arch_ticker = asyncio.create_task(_arch_tick())
                 chain_stages = await run_chain(commands, log_path, f"human-align of {name}") or []
                 if archive_feed is not None:
@@ -1459,7 +1513,7 @@ async def archive_sample(
                 "filter": filter_stats,
                 "quality": quality,
             }
-            _write_json_atomic(paths["json"], sidecar)
+            write_json(paths["json"], sidecar, indent=2)
 
             summary = {
                 "sample": name,
@@ -1497,7 +1551,7 @@ async def archive_sample(
 def _cmd_filter(args):
     stats = filter_sam_binary(sys.stdin.buffer, sys.stdout.buffer, q_mode=args.q_mode, depth_out=args.depth_out or None)
     if args.stats:
-        _write_json_atomic(Path(args.stats), stats)
+        write_json(Path(args.stats), stats, indent=2)
     return 0
 
 

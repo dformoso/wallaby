@@ -340,7 +340,8 @@ function methCard(meth, tr = null) {
   const tagEl = h("small", { class: `dtag ${tag[1]}`, ...(tag[2] ? { tabindex: "0" } : {}) }, tag[0]);
   const bar = (lbl, pct, cls) => h("div.meth-row", h("span.meth-lbl", lbl), h("span.meth-track", { "aria-hidden": "true" }, pct != null ? h("i", { class: cls, style: { width: `${clamp(pct, 0, 100).toFixed(1)}%` } }) : null), h("span.meth-val", pct != null ? `${fixed(pct, 1)}%` : "n/a"));
   const spTxt = lrT.loci > 1 ? `${number(lrT.n)} spanning${lrT.stored ? ` (${number(lrT.stored)} stored)` : ""} across ${lrT.loci} LR loci` : `${number(lrT.n)} spanning${lrT.stored ? ` (${number(lrT.stored)} stored)` : ""}`;
-  return block("Long-read 5mC methylation", { id: "meth-card", hint: [tag[2] ? tipOn(tagEl, tag[2]) : tagEl, ` · ${number(meth.n_cpg ?? 0)} CpG · ${spTxt} (${number(lrT.nDuplex)} duplex, ${number(lrT.nSimplexQ20)} Q20+ simplex)${dFlag}${meth.lr_sample ? ` · ${meth.lr_sample}` : ""}`] },
+  const lrBy = meth.lr_sample || (tr && !isLrOnly(tr) ? lrSampleNames(tr).join(", ") : "");
+  return block("Long-read 5mC methylation", { id: "meth-card", hint: [tag[2] ? tipOn(tagEl, tag[2]) : tagEl, ` · ${number(meth.n_cpg ?? 0)} CpG · ${spTxt} (${number(lrT.nDuplex)} duplex, ${number(lrT.nSimplexQ20)} Q20+ simplex)${dFlag}${lrBy ? ` · ${lrBy}` : ""}`] },
     h("div.meth-bars", { role: "img", "aria-label": `5mC methylation: host ${meth.host_pct ?? "n/a"}%, insert ${meth.ins_pct ?? "n/a"}%` },
       bar("Host flanks", meth.host_pct, "human"), bar("Inserted DNA", meth.ins_pct, "donor")));
 }
@@ -377,7 +378,7 @@ function viewInsertion(route) {
   const tr = BY_ID.get(Number(route.args[0]));
   if (!tr) return notFound("There is no such insertion", `These results have no insertion with the locus ID ${route.args[0] ?? ""}.`, h("a", { href: listHref({}) }, "All putative insertions"), "insertions");
   const v = tr.v, sL = donorShortLabel(v.donor, 40), root = h("div.stack"), q = route.query;
-  const keeps = r => v.loci.some(l => l.sample === r.sample && (l.detail?.length || l.long_reads?.length));
+  const keeps = r => v.loci.some(l => l.sample === r.sample && (l.detail?.length || (isLrLoc(l) && l.long_reads?.length)));
   const sm = v.samples.includes(q.get("sample")) ? q.get("sample") : (v.rows.find(keeps) ?? v.rows[0])?.sample ?? v.samples[0] ?? "";
   const vw = READ_VIEWS.some(([n]) => n === q.get("view")) ? q.get("view") : "", at = m => insertionHref(tr, { sample: q.get("sample"), view: vw, copies: q.get("copies"), weak: q.get("weak"), ...m });
   lastInsertion = tr.id;
@@ -404,7 +405,7 @@ function viewInsertion(route) {
   const nf = facts([
     { label: "Locus", value: hTip(region(tr.chr, tr.start, tr.stop), () => chrHoverLines(tr.chr)), note: `${number(tr.stop - tr.start + 1)} bp span` },
     { label: "Support", value: plural(v.fragments, "distinct fragment"), note: sup },
-    tr.outside_known_human_te ? { label: "Repeat context", value: tr.repeat_class ? String(tr.repeat_class) : "No TE in RepeatMasker", note: "TE-only BED (rDNA/satellites/simple repeats may be absent)" }
+    tr.outside_known_human_te ? { label: "Repeat context", value: repeatContextLabel(tr), note: TE_ONLY_NOTE }
       : tr.human_repeat ? { label: "Repeat context", value: `${tr.human_repeat.inside ? "Inside" : `${number(tr.human_repeat.distance)} bp from`} ${tr.human_repeat.family}`, note: tr.human_repeat.name } : null,
     (ch || nr) ? { label: "Chance & noise", value: ch || `${nr} stray fragments`, note: ch ? joinDot(v.significant ? `below α = ${ALPHA}` : `within chance (α = ${ALPHA})`, nr ? `${nr} stray fragments` : "") : "sample noise (stray donor fragments)" } : null,
     fL.length ? { label: "Also matches", value: h("span", fL.slice(0, 2).map(([k, n]) => (n > 1 ? `${k} (×${number(n)})` : k)).join(", "), " ", h("button.link", { onclick: () => showFold("donors-here") }, fMore ? `+${number(fMore)} ↓` : "↓")) } : null,

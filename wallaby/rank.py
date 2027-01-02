@@ -886,8 +886,8 @@ def per_sample(members, calling, noise=None, absent=(), hard_blocked=False, cont
         )
         if sample_hopped:
             row["index_hop_veto"] = True
-        sample_lr_rep = bool(lr_rep and (single_sample or any(locus.get("long_reads") for locus in sample_loci)))
-        sample_lr_1mol = bool(lr_1mol and not sample_hopped and (single_sample or any(locus.get("long_reads") for locus in sample_loci)))
+        sample_lr_rep = bool(lr_rep and (single_sample or any(locus.get("source") == "longread" for locus in sample_loci)))
+        sample_lr_1mol = bool(lr_1mol and not sample_hopped and (single_sample or any(locus.get("source") == "longread" for locus in sample_loci)))
         sample_bf2 = has_both_flanks(points, sample_start, sample_stop, min_split=2)
         s_contig = default_donor or (contig or {}).get("name") or (point or {}).get("donor_chrom") or ""
         sample_fp = fingerprint_transfer({"virus": s_contig, "breakpoint": point, "joins": points}, contig) if (contig and sample_bf2) else None

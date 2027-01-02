@@ -38,7 +38,7 @@ from .evidence import Rules, read_evidence
 from .loci import Calling, alone_fragments, find_loci
 from .results import Findings
 from .scheduler import Space
-from .stages import StageError, free_gb, run_chain
+from .stages import StageError, free_gb, run_chain, write_json
 from .versions import package_versions
 import math
 
@@ -99,9 +99,22 @@ def _is_transient_scan_error(error):
     return any(marker in text for marker in ("exit code -9", "exit code 137", "reader of the pipes stopped", "Cannot allocate memory"))
 
 
+_NON_SRA_FAILURE_RE = re.compile(
+    r"\b(?:no space left on device|disk quota exceeded|enospc|cannot allocate memory|killed|terminated)\b",
+    re.I,
+)
+
+
+def _is_non_sra_failure(text):
+    """True for disk-full, quota, OOM, or termination errors that are never .sra corruption."""
+    return bool(text and _NON_SRA_FAILURE_RE.search(text))
+
+
 def _is_sra_stream_crash(error):
     """Whether a scan/alignment error indicates a fastq-dump segfault or VDB/.sra corruption."""
     text = failure_text(error)
+    if _is_non_sra_failure(text):
+        return False
     return (
         "SIGNAL - Segmentation fault" in text
         or "failed to resolve column" in text
@@ -112,16 +125,19 @@ def _is_sra_stream_crash(error):
 
 
 def _is_lr_sra_failure(error):
-    """Whether a long-read alignment error indicates fastq-dump/VDB/.sra failure (not cancel, OOM, or downstream SIGPIPE)."""
+    """Whether a long-read alignment error indicates fastq-dump/VDB/.sra failure (not cancel, OOM, disk-full, or downstream failure)."""
     if isinstance(error, (InterruptedError, MemoryError)):
         return False
-    if _is_sra_stream_crash(error):
-        return True
-    m = re.search(r"Long-read alignment pipeline failed \(codes \(?(-?\d+),\s*(-?\d+),\s*(-?\d+)\)?\)", failure_text(error))
-    if not m:
+    text = failure_text(error)
+    if _is_non_sra_failure(text):
         return False
-    rc1, rc2, rc3 = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    return rc1 != 0 and rc1 not in (-13, 141) and rc2 not in (-9, 137) and rc3 not in (-9, 137)
+    m = re.search(r"Long-read alignment pipeline failed \(codes \(?(-?\d+),\s*(-?\d+),\s*(-?\d+)\)?\)", text)
+    if m:
+        rc1, rc2, rc3 = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if rc2 != 0 or rc3 != 0 or rc1 in (0, -9, 137, -13, 141, -15, 143):
+            return False
+        return True
+    return _is_sra_stream_crash(error)
 
 
 def _progress_pct(note):
@@ -231,9 +247,7 @@ def finished(folder, key):
 
 def finish(folder, key, **info):
     """Records that a folder's work is complete. The file appears whole or not at all."""
-    mark = Path(folder) / "done.json"
-    mark.with_suffix(".tmp").write_text(json.dumps({"key": key, **info}))
-    mark.with_suffix(".tmp").replace(mark)
+    write_json(Path(folder) / "done.json", {"key": key, **info})
 
 
 def file_key(*paths):
@@ -908,11 +922,16 @@ class Run:
             self._archive_status = {}
         self._archive_status[name] = status
 
-    async def _prefetch_csra_refs(self, name, raw_path):
+    async def _prefetch_csra_refs(self, name, raw_path, *, best_effort=False):
         """Prefetches remote cSRA reference sequences under `self.downloads` before holding compute/RAM slots."""
         if Path(raw_path).suffix.lower() != ".sra":
             return
-        _, _, csra_refs = await stream.stats(raw_path)
+        try:
+            _, _, csra_refs = await stream.stats(raw_path)
+        except StageError:
+            if best_effort:
+                return
+            raise
         if csra_refs:
             async with self.downloads, self.budget.track("download", name, gb=0.0):
                 self.stage(name, "reading", note=f"fetching {len(csra_refs)} cSRA ref(s)", pct=0.0)
@@ -1018,6 +1037,7 @@ class Run:
                 feed, ticker, retry_wait, need_redownload, need_ena = None, None, None, False, None
                 try:
                     if isinstance(mates, fetch.Streamed):
+                        await self._prefetch_csra_refs(name, mates.sra, best_effort=True)
                         feed = await stream.Feed.open(mates.sra, stream.slices_folder(self.settings.work))
                         mates = feed.mates
 
@@ -1377,9 +1397,7 @@ class Run:
         ):
             try:
                 lr_dst.parent.mkdir(parents=True, exist_ok=True)
-                tmp_lr = lr_dst.with_name(f".{lr_dst.name}.{os.getpid()}.tmp")
-                tmp_lr.write_text(json.dumps(lr_sidecar, indent=2) + "\n", encoding="utf-8")
-                os.replace(tmp_lr, lr_dst)
+                write_json(lr_dst, lr_sidecar, indent=2)
             except OSError:
                 pass
         result = {
@@ -1609,9 +1627,17 @@ def prune_stale_scratch_tmp(work, dataset=None, *, orphan_age_s=300.0):
     if lr_tmp.exists():
         for child in sorted(lr_tmp.iterdir()):
             if child.is_dir():
-                shutil.rmtree(child, ignore_errors=True)
-                removed += 1
-            else:
+                files = [item for item in child.rglob("*") if item.is_file()]
+                has_resumable = any(item.name.lower().endswith((".sra", ".sra.aria2")) for item in files)
+                if has_resumable:
+                    for item in files:
+                        if not item.name.lower().endswith((".sra", ".sra.aria2")):
+                            item.unlink(missing_ok=True)
+                            removed += 1
+                else:
+                    shutil.rmtree(child, ignore_errors=True)
+                    removed += 1
+            elif not child.name.lower().endswith((".sra", ".sra.aria2")):
                 child.unlink(missing_ok=True)
                 removed += 1
     now = time.time()

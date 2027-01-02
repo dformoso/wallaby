@@ -34,14 +34,14 @@ function tsdEndTag(t) {
 }
 function statusTag(t) {
   const kind = CONTIG.get(t.v.donor)?.kind;
-  return contextTag(t) ?? tsdEndTag(t) ?? (t.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te") ? dtag("muted", t.repeat_class ? String(t.repeat_class) : "No TE in RepeatMasker", "RepeatMasker TE-only BED (rDNA, satellites, simple repeats may be absent)") : null);
+  return contextTag(t) ?? tsdEndTag(t) ?? (t.outside_known_human_te && (kind === "shared_te" || kind === "bacterial_te") ? dtag("muted", repeatContextLabel(t), TE_ONLY_NOTE) : null);
 }
 function extraTags(t) {
   const out = [];
   if (contextTag(t)) { const te = tsdEndTag(t); if (te) out.push(te); }
   if (t.source === "assembled") out.push(dtag("info", "Assembled", "Assembled from clipped reads; classified by sequence search"));
-  const m = t.meth;
-  if (m) {
+  const m = lrMeta(t);
+  if (m.n_span != null || t.meth) {
     const lbl = m.cgi_masked ? "5mC ?" : m.ok === true ? "5mC ✓" : m.ok === false ? "5mC ✕" : "5mC ?";
     const cls = m.cgi_masked ? "muted" : m.ok === true ? "ok" : m.ok === false ? "warn" : "muted";
     const tip = m.cgi_masked ? `CpG-island masked (${number(m.n_cpg ?? 0)} CpG)` : `${m.host_pct != null ? `Host ${m.host_pct}%` : "Host n/a"} vs ${m.ins_pct != null ? `ins ${m.ins_pct}%` : "ins n/a"} (${number(m.n_cpg ?? 0)} CpG)`;

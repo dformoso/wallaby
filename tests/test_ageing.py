@@ -337,6 +337,8 @@ def test_bug3_calibration_mei_scope_and_neg_ctrl_raw_alarm():
     assert ag_lr["calibration"]["mei_scope"] == "longread_no_truth"
     assert ag_lr["calibration"]["germline_mei_hits_total"] == 1200
     assert ag_lr["calibration"]["passed"] is True
+    # L5-5: per-modality slice mod:hifi honors mei_required=False matching global calibration
+    assert ag_lr["slices"]["mod:hifi"]["verdict"]["status"] != "gathering_power" or ag_lr["verdict"]["status"] == "gathering_power"
 
     # When a truth BED IS configured and recall < 85%, calibration blocks as expected
     lr_samples_fail = [

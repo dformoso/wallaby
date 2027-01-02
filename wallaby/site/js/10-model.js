@@ -531,7 +531,11 @@ const lrSummary = (loci, fbMeth = null) => {
   const dL = rows.map(x => x[2]).filter(x => x != null), depthMin = dL.length ? Math.min(...dL) : null, depthMax = dL.length ? Math.max(...dL) : null;
   return { n, loci: ls.length, stored: seenIds.size, lrSplit, nDuplex: sum(vals, x => x[1]), nSimplexQ20: sum(vals, x => x[2]), depth: depthMax, depthMin, depthMax, anyDepthIssue: rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd < rn)), rows, m };
 };
-const hasLrCall = (t, v = t?.v) => (lrMeta(t, v).n_span ?? 0) > 0 || (v?.loci ?? []).some(l => l.source === "longread" || l.long_reads?.length);
+const isLrLoc = l => l?.source === "longread" || l?.meth?.n_span > 0;
+const lrSampleNames = (t, v = t?.v) => unique((v?.loci ?? []).filter(isLrLoc).map(l => l.sample).filter(Boolean));
+const repeatContextLabel = t => (t.repeat_class ? String(t.repeat_class) : "No TE in RepeatMasker");
+const TE_ONLY_NOTE = "RepeatMasker TE-only BED (rDNA, satellites, simple repeats may be absent)";
+const hasLrCall = (t, v = t?.v) => (lrMeta(t, v).n_span ?? 0) > 0 || (v?.loci ?? []).some(isLrLoc);
 const isLrOnly = (t, v = t?.v) => !(v?.hybrid ?? t?.discordant) && (t?.source === "longread" || (Boolean(v?.loci?.length) && v.loci.every(l => l.source === "longread")));
 const isDual = (t, v = t?.v) => hasLrCall(t, v) && !isLrOnly(t, v);
 const rpmLabel = () => (SCREEN?.cells ? "Donor RPM" : "All-pair RPM");

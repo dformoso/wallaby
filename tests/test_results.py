@@ -270,7 +270,7 @@ def test_rerank_accepts_additive_sidecars():
             "genes": "", "where": "", "breakpoint": bp, "joins": [bp],
         }],
         "loci": [{
-            "id": 1, "key": "S1:1", "sample": "S1", "chr": "chr1", "start": 900, "stop": 1200,
+            "id": 1, "key": "S1:1", "sample": "S1", "source": "longread", "chr": "chr1", "start": 900, "stop": 1200,
             "reads": 7, "pairs": 7, "fragments": 7, "types": ["split"], "kinds": {"1Md_1Mr": 1},
             "split": 6, "discordant": 1, "shared": 0, "unique": 7, "score": 13.0, "confidence": "high",
             "donor": [1, 100], "viruses": {"HIV-1": 7}, "breakpoints": [bp], "detail": [],
@@ -295,6 +295,25 @@ def test_rerank_accepts_additive_sidecars():
     unpacked = pack.unpack(packed)
     assert unpacked["transfers"][0]["meth"] == tr["meth"]
     assert unpacked["loci"][0]["long_reads"] == doc["loci"][0]["long_reads"]
+
+
+def test_l5_attach_lr_hit_never_pollutes_sr_locus():
+    from wallaby.results import _attach_lr_hit
+
+    sr_loc = {"key": "SR1:1", "sample": "SR1", "source": None, "chr": "chr5", "start": 100, "stop": 200, "detail": []}
+    lr_loc = {"key": "LR1:lr1", "sample": "LR1", "source": "longread", "chr": "chr5", "start": 100, "stop": 200, "detail": []}
+    tr = {"id": 1370, "chr": "chr5", "start": 100, "stop": 200, "samples": ["SR1", "LR1"], "loci": ["SR1:1", "LR1:lr1"]}
+    hit = {"lr_sample": "LR1", "meth": {"n_span": 1, "platform": "ont"}, "long_reads": [["LR1.1/1", 5000, [0, 2000, "+"], [2000, 3000, "+", 0], [3000, 5000, "+"], 0, ""]]}
+    _attach_lr_hit(tr, hit, {"SR1:1": sr_loc, "LR1:lr1": lr_loc})
+    assert "long_reads" not in sr_loc
+    assert lr_loc["long_reads"] == hit["long_reads"]
+    assert tr["meth"]["n_span"] == 1
+    # Mixed transfer where LR locus is absent: SR locus must stay clean
+    sr_only_loc = {"key": "SR2:1", "sample": "SR2", "chr": "chr5", "start": 100, "stop": 200}
+    tr2 = {"id": 2000, "chr": "chr5", "start": 100, "stop": 200, "samples": ["SR2"], "loci": ["SR2:1"]}
+    _attach_lr_hit(tr2, hit, {"SR2:1": sr_only_loc})
+    assert "long_reads" not in sr_only_loc
+    assert tr2["meth"]["lr_sample"] == "LR1"
 
 
 def test_round3_rerank_c4_c5_c6():

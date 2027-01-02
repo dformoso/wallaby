@@ -5,6 +5,7 @@ CPU time. When something fails, the first program to fail is named, not whicheve
 a run can say how many CPU seconds each step took, which is what shows where a pipeline is held up.
 """
 import asyncio
+import json
 import os
 import shutil
 import signal
@@ -24,6 +25,35 @@ def free_gb(path):
     while not path.exists() and path != path.parent:
         path = path.parent
     return shutil.disk_usage(path).free / 1e9
+
+
+def replace_file(source, target, attempts=6):
+    """Moves `source` over `target`, retrying brief PermissionError refusals on Windows/synced folders."""
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
+def write_json(path, document, *, indent=None):
+    """Writes JSON atomically via a PID-scoped temp file, unlinking the temp file on failure."""
+    path = os.fspath(path)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as file:
+            if indent is None:
+                json.dump(document, file, separators=(",", ":"))
+            else:
+                json.dump(document, file, indent=indent)
+                file.write("\n")
+        replace_file(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 @dataclass

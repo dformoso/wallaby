@@ -271,8 +271,9 @@ const EVIDENCE_FACTORS = [
         const sh = v.fragments && v.chimeric / v.fragments >= SPLIT_SHARE ? ` · ${shareText(v.chimeric / v.fragments)} split` : "";
         f.push(`${plural(p.split, "split fragment")} across exact join${r}${sh}`);
       }
-      if (t.meth?.n_span >= 2) f.push(`Long-read span: ${number(t.meth.n_span)} uninterrupted read(s)${t.meth.n_duplex ? ` (${number(t.meth.n_duplex)} duplex)` : ""}`);
-      else if (t.meth?.n_span === 1 && v.tier === 2) f.push("1-mol verified HiFi/duplex long read");
+      const lm = lrMeta(t, v);
+      if (lm.n_span >= 2) f.push(`Long-read span: ${number(lm.n_span)} uninterrupted read(s)${lm.n_duplex ? ` (${number(lm.n_duplex)} duplex)` : ""}`);
+      else if (lm.n_span === 1 && (v.evGrade === "P2" || v.tier === 2)) f.push("1-mol verified HiFi/duplex long read");
       if (t.source === "assembled" && !H("contig_unverified")) f.push("Verified assembled contig (≥5 frags, 2 flanks, ≥0.90 consensus)");
       return evOut(f, a);
     },
@@ -374,7 +375,7 @@ const EVIDENCE_FACTORS = [
         const txt = hr ? `Lies ${hr.inside ? "inside" : `within ${number(hr.distance)} bp of`} a known human repeat (${hr.family}: ${hr.name})` : "Overlaps or lies near a known human reference transposon";
         a.push(c.contig?.kind === "shared_te" && hr?.inside ? B(txt) : txt);
       }
-      if (!a.length) f.push(`Unique nuclear locus (${t.chr})${t.outside_known_human_te ? " · outside known human TEs (>500 bp)" : ""}`);
+      if (!a.length) f.push(`Unique nuclear locus (${t.chr})${t.outside_known_human_te ? ` · ${repeatContextLabel(t)} (TE-only BED)` : ""}`);
       return evOut(f, a);
     },
   },
