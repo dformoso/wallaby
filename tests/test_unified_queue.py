@@ -6,9 +6,13 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from wallaby import ageing, fetch, pipeline, results
+from wallaby import ageing, fetch, pipeline, results, stream
 from wallaby.datasets import Dataset, Sample
 from wallaby.scheduler import Budget
+
+
+async def _no_csra_stats(_sra):
+    return (100, 10000, [])
 
 
 def test_parse_report_any_prefers_submitted_bam_then_fastq():
@@ -117,6 +121,7 @@ def test_process_longread_and_assemble_propagate_summary_and_meth(tmp_path, monk
 
     monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
     monkeypatch.setattr(fetch, "fetch_longread", fake_fetch_lr)
+    monkeypatch.setattr(stream, "stats", _no_csra_stats)
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda ref, platform="hifi", threads=4: str(ref))
     def fake_hifi_align(inp, ref, out_bam, platform="hifi", threads=4, sort_mem="256M", on_progress=None, cancelled=None):
         if on_progress is not None:
@@ -364,6 +369,7 @@ def test_process_longread_falls_back_to_ena_on_sra_failure(tmp_path, monkeypatch
 
     monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
     monkeypatch.setattr(fetch, "fetch_longread", fake_fetch_lr)
+    monkeypatch.setattr(stream, "stats", _no_csra_stats)
     monkeypatch.setattr(fetch, "file_report_any", fake_report_any)
     monkeypatch.setattr(fetch, "fetch_file", fake_fetch_file)
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda ref, platform="ont", threads=4: str(ref))
@@ -416,6 +422,7 @@ def test_l9_2_process_longread_sidecar_mei_truth_and_cancel_preserves_reads(tmp_
 
     monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
     monkeypatch.setattr(fetch, "fetch_longread", fake_fetch_lr)
+    monkeypatch.setattr(stream, "stats", _no_csra_stats)
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda ref, platform="ont", threads=4: str(ref))
 
     # 1. CancelledError during alignment MUST preserve downloaded .sra reads!
@@ -544,6 +551,7 @@ def test_h1_longread_1x_disk_skips_complete_sra_download_and_prunes_scratch_tmp(
         dl_called.append(a)
         raise AssertionError("fetch_longread must not be called when .sra is already complete")
     monkeypatch.setattr(fetch, "fetch_longread", forbid_dl)
+    monkeypatch.setattr(stream, "stats", _no_csra_stats)
     monkeypatch.setattr(longread, "ensure_minimap2_index", lambda *a, **kw: str(recip))
     monkeypatch.setattr(longread, "align_long_reads", lambda inp, ref, out_bam, **kw: Path(out_bam).write_bytes(b"bam"))
     monkeypatch.setattr(longread, "call_insertions_from_bam", lambda *a, **kw: {
@@ -561,5 +569,125 @@ def test_h1_longread_1x_disk_skips_complete_sra_download_and_prunes_scratch_tmp(
     assert dl_called == []
     assert not any(j.get("job") == "download" for j in budget.jobs), f"unexpected download job tracked: {budget.jobs}"
     assert res["longread_summary"]["n_q20_reads"] == 10
+
+
+def test_l3_read_and_scan_preserves_reads_on_archive_failure(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from wallaby import pipeline
+    from wallaby.scheduler import Budget
+
+    work = tmp_path / "work"
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">D1\nACGT\n", encoding="utf-8")
+    recip = tmp_path / "recip.fa"
+    recip.write_text(">chr1\nACGT\n", encoding="utf-8")
+    sample = Sample("S_ARCH_FAIL", accession="SRR_AF", bytes=1000)
+    ds = Dataset("ds1", donor, recip, (sample,))
+    settings = pipeline.Settings(
+        threads=2, memory_gb=4, disk_gb=50, work=work, out=tmp_path / "out",
+        reads=work / "reads", archive_dir=tmp_path / "arch", keep=False, trim=False,
+    )
+    run = pipeline.Run(ds, settings, Budget(2, 4))
+    deleted = []
+    monkeypatch.setattr(run, "delete_reads", lambda smp, scr: deleted.append(smp.name))
+
+    async def fake_size(_smp):
+        return 0.1
+
+    async def fake_reads(_smp, _scr, _sz):
+        return (tmp_path / "1.fq", tmp_path / "2.fq")
+
+    async def fake_scan(*a, **kw):
+        return (tmp_path / "hits.bam", tmp_path / "report.json", [])
+
+    async def fake_maybe_arch(smp, *a, **kw):
+        run._record_archive_status(smp.name, "failed")
+        return []
+
+    monkeypatch.setattr(run, "size_of", fake_size)
+    monkeypatch.setattr(run, "reads", fake_reads)
+    monkeypatch.setattr(pipeline, "scan", fake_scan)
+    monkeypatch.setattr(run, "maybe_archive", fake_maybe_arch)
+    recip_obj = SimpleNamespace(prefix=recip, folder=tmp_path / "ridx", ready=None)
+    asyncio.run(run.read_and_scan(0, sample, donor, recip_obj, work / "samples" / "ds1" / "S_ARCH_FAIL", "k_scan"))
+    assert deleted == []
+
+
+def test_l3_process_longread_rejects_multifile_ena_and_prefetches_csra_outside_sem(tmp_path, monkeypatch):
+    import pytest
+    from types import SimpleNamespace
+    from wallaby import fetch, longread, pipeline, stream
+    from wallaby.scheduler import Budget
+
+    work = tmp_path / "work"
+    donor = tmp_path / "donor.fa"
+    donor.write_text(">D1\nACGT\n", encoding="utf-8")
+    recip = tmp_path / "recip.fa"
+    recip.write_text(">chr1\n" + "A" * 5000 + "\n", encoding="utf-8")
+    sample = Sample("SRR_LR_L3", accession="SRR_LR_L3", bytes=1000, modality="hifi")
+    ds = Dataset("ds1", donor, recip, (sample,))
+    settings = pipeline.Settings(
+        threads=4, memory_gb=8, disk_gb=50, work=work, out=tmp_path / "out", reads=work / "reads", keep=True,
+    )
+    run = pipeline.Run(ds, settings, Budget(4, 8))
+    scratch = work / "samples" / "ds1" / "SRR_LR_L3"
+    rdir = run.reads_folder(sample, scratch)
+    rdir.mkdir(parents=True, exist_ok=True)
+    sra_p = rdir / "SRR_LR_L3.sra"
+    sra_p.write_bytes(b"sra_bytes")
+
+    events = []
+    orig_arch_sem = run.archive_sem
+
+    class _SemProxy:
+        async def __aenter__(self):
+            events.append("enter_archive_sem")
+            await orig_arch_sem.acquire()
+            return None
+
+        async def __aexit__(self, *a):
+            orig_arch_sem.release()
+            events.append("exit_archive_sem")
+
+    run.archive_sem = _SemProxy()
+
+    async def fake_sra_bytes(_acc):
+        return 9
+
+    async def fake_stats(_p):
+        events.append("stream_stats")
+        return (100, 10000, [("ref1", "https://example.org/ref1")])
+
+    async def fake_fetch_refs(refs, folder):
+        events.append("fetch_refs")
+        return len(refs)
+
+    async def fake_report_multi(_acc):
+        return [
+            ("https://example.org/a_1.fastq.gz", "m1", 10),
+            ("https://example.org/a_2.fastq.gz", "m2", 10),
+        ]
+
+    monkeypatch.setattr(fetch, "sra_bytes", fake_sra_bytes)
+    monkeypatch.setattr(fetch, "sra_complete", lambda *a, **kw: True)
+    monkeypatch.setattr(fetch, "file_report_any", fake_report_multi)
+    monkeypatch.setattr(stream, "stats", fake_stats)
+    monkeypatch.setattr(stream, "fetch_references", fake_fetch_refs)
+    monkeypatch.setattr(longread, "ensure_minimap2_index", lambda *a, **kw: str(recip))
+
+    def fail_align(*a, **kw):
+        raise RuntimeError("sra align exploded")
+
+    monkeypatch.setattr(longread, "align_long_reads", fail_align)
+
+    async def _go():
+        recip_obj = SimpleNamespace(prefix=recip, folder=tmp_path / "ridx", ready=asyncio.get_running_loop().create_future())
+        recip_obj.ready.set_result(None)
+        await run.process_longread(0, sample, recip_obj, scratch)
+
+    with pytest.raises(RuntimeError, match="expected a single long-read file"):
+        asyncio.run(_go())
+    assert events.index("fetch_refs") < events.index("enter_archive_sem")
+    assert sra_p.exists()  # must NOT unlink .sra when multi-file ENA fallback is rejected
 
 

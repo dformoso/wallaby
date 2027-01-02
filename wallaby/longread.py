@@ -634,20 +634,42 @@ def _parse_sa_segments(rec):
     return segs
 
 
-def _find_sa_events(rec, min_insert_bp, min_flank_bp=200, min_mapq=20, *, mode="both", max_bridge=3):
-    """Unified SA event detector yielding collinear `sa_split` and/or non-collinear `sa_complex` tuples."""
+def _find_sa_events(
+    rec,
+    min_insert_bp,
+    min_flank_bp=200,
+    min_mapq=20,
+    *,
+    mode="both",
+    max_bridge=3,
+    collinear_min_flank=None,
+    collinear_min_mapq=None,
+):
+    """Unified SA event detector yielding collinear `sa_split` and/or non-collinear `sa_complex` tuples.
+
+    Tracks collinear and complex completion independently per anchor segment `a` so an intervening
+    low-MAPQ, short-flank, or opposite-mode hit never masks a valid downstream event.
+    """
+    col_fl = min_flank_bp if collinear_min_flank is None else collinear_min_flank
+    col_mq = min_mapq if collinear_min_mapq is None else collinear_min_mapq
     q_len = len(rec.query_sequence or "")
     if q_len < 2 * min_flank_bp + min_insert_bp:
         return []
     segs = _parse_sa_segments(rec)
     if not segs:
         return []
+    want_col = mode in ("both", "collinear")
+    want_cmp = mode in ("both", "complex")
     events = []
     for i in range(len(segs) - 1):
         a = segs[i]
         if (a[1] - a[0]) < min_flank_bp or a[6] < min_mapq:
             continue
+        done_col = not want_col
+        done_cmp = not want_cmp
         for j in range(i + 1, min(len(segs), i + 1 + max_bridge)):
+            if done_col and done_cmp:
+                break
             b = segs[j]
             if (b[1] - b[0]) < min_flank_bp or b[6] < min_mapq:
                 continue
@@ -670,17 +692,17 @@ def _find_sa_events(rec, min_insert_bp, min_flank_bp=200, min_mapq=20, *, mode="
             aln_q0, aln_q1 = (q_len - ins_q1, q_len - ins_q0) if rec.is_reverse else (ins_q0, ins_q1)
             mfl, mmq = min(a[1] - a[0], b[1] - b[0]), min(a[6], b[6])
             if is_collinear:
-                if mode in ("both", "collinear"):
+                if not done_col and mfl >= col_fl and mmq >= col_mq:
                     events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_split", mfl, mmq, a[2]))
-                    break
+                    done_col = True
                 continue
-            if mode in ("both", "complex") and (min_insert_bp <= ins_len <= 100_000):
+            if not done_cmp and (min_insert_bp <= ins_len <= 100_000):
                 if same_col:
                     sv_type = "deletion" if host_delta < -25 else ("duplication" if host_delta > 30 else "large_insert")
                 else:
                     sv_type = "translocation" if a[2] != b[2] else "inversion"
                 events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_complex", mfl, mmq, a[2], sv_type, b[2], b_ref_1))
-                break
+                done_cmp = True
     return events
 
 
@@ -1213,7 +1235,13 @@ def call_insertions_from_bam(
                     want_cand = is_primary and fa_fh is not None and (dx or mean_q is None or mean_q >= cand_min_q)
                     want_q20 = dx or mean_q is None or mean_q >= min_q
                     if is_primary and rec.has_tag("SA") and (want_cand or want_q20):
-                        sa_both = _find_sa_events(rec, min_insert_bp, min_flank_bp, min_mapq, mode="both", max_bridge=3)
+                        sa_both = _find_sa_events(
+                            rec, min_insert_bp, min_flank_bp, min_mapq,
+                            mode="both" if want_cand else "collinear",
+                            max_bridge=3,
+                            collinear_min_flank=max(500, min_flank_bp),
+                            collinear_min_mapq=max(30, min_mapq),
+                        )
                     if want_cand:
                         ops = rec.cigartuples or ()
                         total_aln = sum(length for op, length in ops if op in (0, 7, 8))
@@ -1262,9 +1290,7 @@ def call_insertions_from_bam(
                         total_span_bp += rlen * read_span_factor(rlen, flank_bp=span_flank_bp)
                         events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
                         if sa_both:
-                            sa_fl = max(500, min_flank_bp)
-                            sa_mq = max(30, min_mapq)
-                            events.extend(ev for ev in sa_both if ev[5] == "sa_split" and ev[6] >= sa_fl and ev[7] >= sa_mq)
+                            events.extend(ev for ev in sa_both if ev[5] == "sa_split")
                     elif is_supp:
                         events = _find_large_insertions(rec, min_insert_bp, min_flank_bp)
                     else:

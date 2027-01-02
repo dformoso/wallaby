@@ -32,24 +32,32 @@ function readsStatusTag(tr) {
 const lrP1Lbl = (t, v) => v.evGrade === "P1" && lrMeta(t, v).n_span >= 2 && !(t.canonical_scar || /^canonical_/.test(resolveTeFp(t)?.verdict ?? "")) ? "P1 · Complete (≥2 long reads)" : null;
 function lrTotals(t, v = t?.v) {
   const ls = (v?.loci ?? []).filter(l => l.meth?.n_span > 0 || l.long_reads?.length), m = lrMeta(t, v);
+  const lrSplit = sum((v?.loci ?? []).filter(l => l.source === "longread"), "split");
   if (!ls.length) {
     const n0 = m.n_span ?? 0, d0 = m.local_depth ?? null;
-    return { n: n0, loci: 0, stored: 0, nDuplex: m.n_duplex ?? 0, nSimplexQ20: m.n_simplex_q20 ?? 0, depth: d0, depthMin: d0, depthMax: d0, anyDepthIssue: n0 > 0 && (d0 == null || d0 <= n0), rows: [], m };
+    return { n: n0, loci: 0, stored: 0, lrSplit, nDuplex: m.n_duplex ?? 0, nSimplexQ20: m.n_simplex_q20 ?? 0, depth: d0, depthMin: d0, depthMax: d0, anyDepthIssue: n0 > 0 && (d0 == null || d0 <= n0), rows: [], m };
   }
   const rows = ls.map(l => [l.sample || "LR", l.meth?.n_span ?? l.long_reads?.length ?? 0, l.meth?.local_depth ?? null]);
-  const dL = rows.map(x => x[2]).filter(x => x != null), nSum = sum(rows, r => r[1]), n = Math.max(nSum, m.n_span ?? 0);
-  const stored = sum(ls, l => l.long_reads?.length ?? 0);
-  const nDuplex = sum(ls, l => l.meth?.n_duplex ?? 0), nSimplexQ20 = sum(ls, l => l.meth?.n_simplex_q20 ?? 0);
-  const anyDepthIssue = rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd <= rn));
+  const byS = new Map(), seenIds = new Set();
+  for (const l of ls) {
+    const sn = l.sample || "LR", sp = l.meth?.n_span ?? l.long_reads?.length ?? 0, dx = l.meth?.n_duplex ?? 0, sq = l.meth?.n_simplex_q20 ?? 0;
+    const prev = byS.get(sn) ?? [0, 0, 0];
+    byS.set(sn, [Math.max(prev[0], sp), Math.max(prev[1], dx), Math.max(prev[2], sq)]);
+    for (const lr of l.long_reads ?? []) seenIds.add(lr[0]);
+  }
+  const vals = [...byS.values()], n = Math.max(sum(vals, x => x[0]), m.n_span ?? 0);
+  const nDuplex = sum(vals, x => x[1]), nSimplexQ20 = sum(vals, x => x[2]);
+  const dL = rows.map(x => x[2]).filter(x => x != null), anyDepthIssue = rows.some(([, rn, rd]) => rn > 0 && (rd == null || rd <= rn));
   const depthMin = dL.length ? Math.min(...dL) : null, depthMax = dL.length ? Math.max(...dL) : null;
-  return { n, loci: ls.length, stored, nDuplex, nSimplexQ20, depth: depthMax, depthMin, depthMax, anyDepthIssue, rows, m };
+  return { n, loci: ls.length, stored: seenIds.size, lrSplit, nDuplex, nSimplexQ20, depth: depthMax, depthMin, depthMax, anyDepthIssue, rows, m };
 }
 
 function verdict(t) {
   const v = t.v, { point: pt } = v, host = HOST(), lbl = donorShortLabel(pt?.donor_chrom ?? v.donor, 28), sp = spotText(t), wh = sp ? ` (${sp})` : "", say_ = [];
   const lrO = isLrOnly(t), lrT = lrTotals(t, v), lrN = lrO ? (lrT.n || (v.fragments || v.chimeric)) : 0;
-  const srCnts = [v.chimeric && `${number(v.chimeric)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || `${number(v.fragments)} frags`;
-  const cnts = lrO ? plural(lrN, "spanning long read") : `${srCnts}${lrT.n > 0 ? ` + ${number(lrT.n)} LR` : ""}`;
+  const srSplit = Math.max(0, (v.chimeric ?? 0) - lrT.lrSplit);
+  const srCnts = [srSplit && `${number(srSplit)} split`, v.hybrid && `${number(v.hybrid)} hybrid`].filter(Boolean).join(", ") || (!lrT.n ? `${number(v.fragments)} frags` : "");
+  const cnts = lrO ? plural(lrN, "spanning long read") : [srCnts, lrT.n > 0 && `${number(lrT.n)} LR`].filter(Boolean).join(" + ");
   const rE = resolvedEndsOf(v.joins, pt), endsT = pt?.donor != null ? (rE.count === 2 || t.both_flanks ? " · 2 ends" : " · 1 end") : "", samT = SAMPLES.length > 1 && v.nsamples > 1 ? ` · ${number(v.nsamples)} samples` : "";
   if (pt?.donor != null) {
     const p = featureText(pt.donor, pt.donor_chrom ?? v.donor);

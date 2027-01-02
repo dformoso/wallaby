@@ -891,10 +891,13 @@ def archive_paths(archive_dir, name):
 
 
 def _gzip_readable(path):
-    """True when `path` is a readable non-empty gzip file."""
+    """True when `path` is a non-empty, fully readable gzip stream (drains to EOF to check CRC32)."""
     try:
+        total = 0
         with gzip.open(path, "rb") as fh:
-            return len(fh.read(1)) > 0
+            while chunk := fh.read(65536):
+                total += len(chunk)
+        return total > 0
     except (OSError, EOFError, ValueError):
         return False
 
@@ -909,10 +912,8 @@ def already_archived(archive_dir, name):
             return False
         sidecar = json.loads(paths["json"].read_text(encoding="utf-8"))
         exp_cram = int(sidecar.get("cram_bytes") or 0)
-        if exp_cram > 0 and cram_st.st_size != exp_cram:
-            return False
         exp_crai = int(sidecar.get("crai_bytes") or 0)
-        if exp_crai > 0 and crai_st.st_size != exp_crai:
+        if exp_cram <= 0 or cram_st.st_size != exp_cram or exp_crai <= 0 or crai_st.st_size != exp_crai:
             return False
         depth_name = sidecar.get("depth_track")
         if depth_name:
@@ -931,10 +932,10 @@ def already_archived(archive_dir, name):
                 return False
         except subprocess.TimeoutExpired:
             print(
-                f"  {name}: warning: samtools quickcheck timed out after 60s on {paths['cram']}; trusting matching sidecar sizes",
+                f"  {name}: warning: samtools quickcheck timed out after 60s on {paths['cram']}; failing closed so raw reads stay safe",
                 file=sys.stderr, flush=True,
             )
-            return True
+            return False
         except (OSError, subprocess.SubprocessError):
             return False
     return True

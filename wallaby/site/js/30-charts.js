@@ -377,7 +377,7 @@ function qcStrip(host, samples) {
 }
 function qcTable(samples) {
   return {
-    head: ["Sample", "Read pairs", "Pairs that reach a donor", "Their share"],
-    rows: samples.map(sample => [h("a", { href: qualityHref(sample.name) }, sample.name), sample.sequenced ?? "", sample.donor_pairs ?? "", fractionText(sample.viral_fraction)]),
+    head: ["Sample", HAS_MODALITIES ? "Reads / pairs" : "Read pairs", HAS_MODALITIES ? "Matching donor reads / pairs" : "Pairs that reach a donor", "Their share"],
+    rows: samples.map(sample => [h("a", { href: qualityHref(sample.name) }, sample.name), sample.sequenced ?? "", sample.donor_pairs ?? "", isUnscreenedLr(sample) ? "n/a (LR direct)" : fractionText(sample.viral_fraction)]),
   };
 }

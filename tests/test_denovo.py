@@ -523,5 +523,16 @@ def test_is_low_complexity_length_aware_homopolymer():
     assert _is_low_complexity(complex_body[:31] + ("A" * 26) + complex_body[31:]) is True
 
 
+def test_l3_pair_break_clusters_max_cluster_size_deterministic():
+    l_clips = [("chr1", 500, ("ACGT" * 10) + ("T" * (i % 15)) + f"{'AG'[i % 2]}", 400 + i) for i in range(120)]
+    r_clips = [("chr1", 500, ("TGCA" * 10) + ("C" * (i % 15)) + f"{'CT'[i % 2]}", 500 + i) for i in range(120)]
+    # Make sequences distinct across all 120 reads
+    l_clips = [("chr1", 500, f"{'ACGT' * 10}{'ATCG'[i % 4]}{'GCTA'[(i // 4) % 4]}{'TACG'[(i // 16) % 4]}{'CAGT'[(i // 64) % 4]}", 400 + i) for i in range(120)]
+    r_clips = [("chr1", 500, f"{'TGCA' * 10}{'GCTA'[i % 4]}{'ACGT'[(i // 4) % 4]}{'CGTA'[(i // 16) % 4]}{'TCAG'[(i // 64) % 4]}", 500 + i) for i in range(120)]
+    s1 = pair_break_clusters(l_clips, r_clips, min_reads=3, max_cluster_size=20)
+    s2 = pair_break_clusters(list(reversed(l_clips)), list(reversed(r_clips)), min_reads=3, max_cluster_size=20)
+    assert s1 == s2
+
+
 
 

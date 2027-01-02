@@ -15,7 +15,7 @@ const MECH = {
 const SC_MODS = [
   ["all", "All single-cell", "Clonal + HiFi single-cell assays (ONT adds 0 until duplex)."],
   ["clonal", "Clonal", "Colonies (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.)."],
-  ["hifi", "HiFi", "PacBio HiFi (~6.6 eff. cells; ~10.2× span × 0.65 geometry; incl. senescent, TE/NHEJ/viral 50 bp–25 kb)."],
+  ["hifi", "HiFi", "PacBio HiFi (~6.6 eff. cells; ~10.2× span × 0.65 geometry; incl. senescent, canonical TSD+ends ≤5 kb)."],
   ["ont", "ONT", "Nanopore (0 single-mol credit until duplex; clonal ≥2-read hits only)."],
 ];
 const ROLE_L = { trend_eligible: ["Trend-eligible", "ok"], ceiling_only: ["Ceiling-only", "info"], sensitivity_only: ["Sensitivity arm", "warn"], ont_uncalibrated: ["ONT uncal.", "warn"], bulk_clonal_lane: ["Bulk clonal lane", "m"], unaged_single_cell: ["Unaged", "m"], unaged_bulk: ["Unaged bulk", "m"] };
@@ -121,7 +121,7 @@ function ageSec1(ag, cal, k, fn) {
     ho.append(svg);
   });
   const byM = new Map((ag.power_curve?.by_modality ?? []).map(m => [m.mod, m]));
-  const mods = [["clonal", "Clonal colonies", "~0.85 cells", "ok", "Dividing · all mechanisms incl. NHEJ (WGA excl.)."], ["hifi", "PacBio HiFi", "~6.6 eff. cells", "info", "~10.2× span × 0.65 geometry · incl. senescent, TE/NHEJ/viral 50 bp–25 kb."], ["ont", "ONT long reads", "0 single-mol", "warn", "0 until duplex; clonal ≥2-read hits only."], ["bulk", "Bulk WGS", "0 single-cell", "m", "≥15% VAF clones (variant allele fraction); Section 3 Clonal-Sweep lane."]].map(([mk, lb, cr, tn, sc]) => {
+  const mods = [["clonal", "Clonal colonies", "~0.85 cells", "ok", byM.get("clonal")?.scope || "Dividing · all mechanisms incl. NHEJ (WGA excl.)."], ["hifi", "PacBio HiFi", "~6.6 eff. cells", "info", byM.get("hifi")?.scope || "Incl. non-dividing & senescent cells · canonical TSD+ends ≤5 kb."], ["ont", "ONT long reads", "0 single-mol", "warn", byM.get("ont")?.scope || "0 until duplex; clonal ≥2-read hits only."], ["bulk", "Bulk WGS", "0 single-cell", "m", "≥15% VAF clones (variant allele fraction); Section 3 Clonal-Sweep lane."]].map(([mk, lb, cr, tn, sc]) => {
     let d = 0, t = 0, wga = 0;
     for (const x of SAMPLES) { const m = SAMPLE_MOD.get(x.name) || "bulk", isW = mk === "clonal" && (m === "wga" || x.wga); if (isW || m === mk) { t++; if (isW) wga++; if (stageOf(x) === "done") d++; } }
     const ne = byM.get(mk)?.n_eff_70 ?? (mk === "clonal" ? k.n_eff_70_clonal : mk === "hifi" ? k.n_eff_70_hifi : 0) ?? 0;
@@ -182,7 +182,7 @@ function agePower(ag, k, st, cav) {
   const pc = ag.power_curve ?? {}, pts = pc.points ?? [], pl = st.plethal, ub70 = aUb(k, pl, "ub95_70"), ub60 = aUb(k, pl, "ub95_60plus"), sc = pl === "50" ? 1.7 : 1;
   const split = aD("age-checks-3",
     aK("Clonal · Dividing (all mechanisms)", k.ub95_70_clonal_adj != null ? `≤ ${aR0(k.ub95_70_clonal_adj * sc)}/cell` : "Pending", `${aF(k.n_eff_70_clonal ?? 0, 1)} effective age-70 cells · incl. NHEJ`, "Dividing colonies bound TEs & NHEJ."),
-    aK("HiFi · Incl. senescent (50 bp–25 kb)", k.ub95_70_direct_lr_adj != null ? `≤ ${aR0(k.ub95_70_direct_lr_adj * sc)}/cell` : "Waiting for HiFi", `${aF(k.n_eff_70_hifi ?? 0, 1)} effective age-70 cells · ONT: 0 until duplex`, "Captures non-dividing/senescent cells (TE/NHEJ/viral 50 bp–25 kb)."),
+    aK("HiFi · Incl. senescent (TSD+ends ≤5 kb)", k.ub95_70_direct_lr_adj != null ? `≤ ${aR0(k.ub95_70_direct_lr_adj * sc)}/cell` : "Waiting for HiFi", `${aF(k.n_eff_70_hifi ?? 0, 1)} effective age-70 cells · ONT: 0 until duplex`, (ag.power_curve?.by_modality ?? []).find(m => m.mod === "hifi")?.scope || "Incl. non-dividing & senescent cells · canonical TSD+ends ≤5 kb."),
     aK("Elderly-only · Age 60+ (no linearity)", ub60 != null ? `≤ ${aR0(ub60)}/cell` : "Waiting for Age 60+", `${aF(k.n_eff_60plus ?? 0, 1)} elderly cells (≥60 yr)`, "Zero linearity assumption (donors ≥60 yr only)."));
   const lethal = aD("ag-bar",
     aCh("Cell-loss adjustment", "Cell-loss adjustment", [["15", "Assume 15% cell loss (×1.18)", "Baseline sensitivity (×1.18)."], ["50", "Assume 50% cell loss (×2.0)", "Strict stress test (×2.0)."]], pl, v => aHr({ ...st, plethal: v })),

@@ -349,7 +349,7 @@ function mAgeing() {
   ], "", "ma-ag");
   const rows = [
     [V4_SCHEMA ? "Strict lock & V4 verdicts" : "Strict lock & MECE tiers", `Only ${V4_SCHEMA ? "Pass · P1–P2" : "Tier 1 · Complete and Tier 2 · Strong"} non-viral biological calls in aged primary cells with effective cell exposure (n_eff > 0) count (excl. positive/negative controls, lab tools, NUMTs & joins shared across ≥2 donors or studies). ${V4_SCHEMA ? "All verdicts" : "Tiers 1–5"} stay in Ageing Sec 4.`],
-    ["Assay scope & ONT", "Clonal (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.); PacBio HiFi (~6.6 eff. cells or exact span; incl. senescent, TE/NHEJ/viral 50 bp–25 kb); ONT = 0 single-mol credit until duplex; Bulk → Ageing Sec 3."],
+    ["Assay scope & ONT", "Clonal (~0.85 cells; dividing, all mechanisms incl. NHEJ; WGA excl.); PacBio HiFi (~6.6 eff. cells or exact span; incl. senescent, canonical TSD+ends ≤5 kb); ONT = 0 single-mol credit until duplex; Bulk → Ageing Sec 3."],
     ["Q-A (Age trend & ceiling)", "Within-study exact stratified Poisson trend score on background-adjusted foreign calls (k_f − k_neg) with donor permutation (handles k=0), paired with dual Age-70 & Age 60+ upper bounds (no linearity assumed)."],
     ["Q-B (Impact & selection)", "Sufficiency ruler vs 0.10 cell-autonomous & 0.01 paracrine/SASP bars (×1.18/×2.0 cell-loss sensitivity) + purifying selection (k≥30) on GENCODE v50 + gnomAD v4.1 (3,140 LOEUF ≤ 0.35 / pLI ≥ 0.90 genes; 26 clonal-hematopoiesis drivers quarantined)."],
     ["Honest boundaries", "Clustered by biological donor (not replicate BioSamples). No ATAC/mappability model claimed. DNA sequencing cannot exclude ~100% instant cell lysis."],

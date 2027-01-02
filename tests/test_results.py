@@ -992,12 +992,21 @@ def test_l10_2_longread_key_preserved_and_rerank_dedups_longread_loci():
 
 
 def test_l2_best_lr_meth_prefers_dual_end_regardless_of_order():
-    from wallaby.loci import best_lr_meth
+    from wallaby.loci import best_lr_meth, is_lr_single_junction
 
     m_single = {"meth": {"n_span": 23, "junction_type": "single_junction", "n_duplex": 0}}
     m_dual = {"meth": {"n_span": 19, "n_duplex": 0}}
+    m_dup = {"meth": {"n_span": 1, "sv_type": "duplication", "n_duplex": 0}}
+    m_tr = {"meth": {"n_span": 19, "sv_type": "translocation", "n_duplex": 0}}
     assert best_lr_meth([m_single, m_dual])["n_span"] == 19
     assert best_lr_meth([m_dual, m_single])["n_span"] == 19
+    # Non-collinear sa_complex SVs must NOT outrank single_junction or dual-end collinear calls
+    assert best_lr_meth([m_single, m_dup])["junction_type"] == "single_junction"
+    assert best_lr_meth([m_dup, m_single])["junction_type"] == "single_junction"
+    assert best_lr_meth([m_single, m_tr])["n_span"] == 23
+    assert is_lr_single_junction(m_dup["meth"]) is True
+    assert is_lr_single_junction(m_single["meth"]) is True
+    assert is_lr_single_junction(m_dual["meth"]) is False
 
 
 

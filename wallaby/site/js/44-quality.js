@@ -6,11 +6,12 @@ const QC_KEYS = {
   sequenced: { log: true, floor: 0.2 }, alone: { log: true, floor: 0.45 }, viral_fraction: { log: true, floor: 0.35 }, duplication: { floor: 0.35 }, q30: { floor: 0.04 }, gc: { floor: 0.02 }, insert_peak: { floor: 0.08 },
 };
 let qcMemo = null;
+const SR_ONLY_QC = new Set(["alone", "q30", "duplication", "gc", "insert_peak"]);
 function qcReport() {
   if (qcMemo?.samples === SAMPLES) return qcMemo.report;
   const report = {};
   for (const [key, options] of Object.entries(QC_KEYS)) {
-    const values = SAMPLES.map(sample => (key === "viral_fraction" && isUnscreenedLr(sample) ? null : sample[key])), odd = outliers(values, options);
+    const values = SAMPLES.map(sample => ((key === "viral_fraction" && isUnscreenedLr(sample)) || (SR_ONLY_QC.has(key) && isLrSample(sample)) ? null : sample[key])), odd = outliers(values, options);
     report[key] = { median: median(values.filter(finite)), odd: new Set([...odd].map(at => SAMPLES[at].name)) };
   }
   qcMemo = { samples: SAMPLES, report };
@@ -72,7 +73,7 @@ function viewQualityOf(route) {
     sample.quality?.length ? qualityCurves(sample) : null));
 
   const donorsCount = SAMPLE_READS.get(name)?.size ?? 0, sr = SCREEN?.cells ? sampleStrongRpm(sample) : null, unscrLr = isUnscreenedLr(sample), scrLr = isLrSample(sample) && !unscrLr;
-  const lrUnm = sample.longread?.donor_screen_unmapped ?? 0;
+  const lrUnm = sample.longread_summary?.donor_screen_unmapped ?? 0;
   const allD = unscrLr ? { label: `All donor ${u}s`, value: "n/a (LR direct)", note: "direct hg38 alignment" } : { ...fact("viral_fraction", plural(sample.donor_pairs ?? 0, u)), label: `All donor ${u}s` };
   if (!unscrLr && allD.odd) allD.note = `all-${u} outlier (${allD.note.slice(allD.note.indexOf("median"))})`;
   const rpmFact = scrLr

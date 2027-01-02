@@ -315,6 +315,7 @@ def pair_break_clusters(
     ref_getter=None,
     mate_anchors=None,
     min_mean_agree=0.90,
+    max_cluster_size=100,
 ):
     """Pairs opposing soft-clip breakpoints into candidate insertion sites with TSD / deletion estimates.
 
@@ -322,6 +323,8 @@ def pair_break_clusters(
     `(chrom, pos_1based, overhang_seq, read_start)`.
     Allows `-25 <= tsd_bp <= 30` (capturing 1-25 bp NHEJ/MMEJ deletions when overhangs do not match
     the deleted host reference slice via `ref_getter`).
+    Caps each cluster at `max_cluster_size` distinct clips (longest overhangs kept deterministically)
+    to prevent consensus/overlap stalls on noisy repeat-adjacent pileups.
     """
     def group(clips):
         by_chr = defaultdict(list)
@@ -337,7 +340,15 @@ def pair_break_clusters(
                     continue
                 pos = Counter(it[1] for it in run).most_common(1)[0][0]
                 seqs, n_starts, host_len = _dedup_cluster_clips(run)
-                clusters[chrom].append({"pos": pos, "count": len(seqs), "distinct_starts": n_starts, "seqs": seqs, "host_len": host_len})
+                raw_count = len(seqs)
+                capped = bool(max_cluster_size and raw_count > max_cluster_size)
+                if capped:
+                    seqs = sorted(seqs, key=lambda s: (-len(s), s))[:max_cluster_size]
+                clusters[chrom].append({
+                    "pos": pos, "count": len(seqs), "raw_count": raw_count,
+                    "cluster_capped": capped, "distinct_starts": n_starts,
+                    "seqs": seqs, "host_len": host_len,
+                })
                 run = [item] if item is not None else []
         return clusters
 

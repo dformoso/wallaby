@@ -22,6 +22,7 @@ from urllib.parse import quote
 from .pack import pack, unpack
 
 SITE = Path(__file__).parent / "site"
+PAGE_CODE_LIMIT = 720_000  # hard cap on single-file HTML bundle size without embedded data
 SLOT = re.compile(r"\{\{(\w+)\}\}")
 SHOWN = 10  # insertions listed in the plain-HTML answer
 LEVELS = {1: "Tier 1 · Complete", 2: "Tier 2 · Strong", 3: "Tier 3 · Moderate", 4: "Tier 4 · Low", 5: "Tier 5 · Blocked"}

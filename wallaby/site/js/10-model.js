@@ -507,6 +507,9 @@ const lrMeta = (t, v = t?.v) => t?.meth ?? v?.loci?.find(l => l.meth)?.meth ?? {
 const hasLrCall = (t, v = t?.v) => (lrMeta(t, v).n_span ?? 0) > 0 || (v?.loci ?? []).some(l => l.source === "longread" || l.long_reads?.length);
 const isLrOnly = (t, v = t?.v) => !(v?.hybrid ?? t?.discordant) && (t?.source === "longread" || (Boolean(v?.loci?.length) && v.loci.every(l => l.source === "longread")));
 const isDual = (t, v = t?.v) => hasLrCall(t, v) && !isLrOnly(t, v);
+const rpmLabel = () => (SCREEN?.cells ? "Donor RPM" : "All-pair RPM");
+const isUnscreenedLr = s => isLrSample(s) && s.donor_depth == null && !s.donor_pairs && s.longread_summary?.donor_screen_candidates == null;
+const rpmPair = s => (isUnscreenedLr(s) ? ["n/a", -1] : isLrSample(s) ? [s.viral_fraction == null ? "–" : (s.donor_pairs ? perMillion(s.viral_fraction * 1e6, s.donor_pairs) : "0"), s.viral_fraction != null ? s.viral_fraction * 1e6 : -1] : SCREEN?.cells ? (s.sequenced === undefined ? ["–", -1] : (r => [r?.reads ? perMillion(r.rpm, r.reads) : "0", r?.rpm ?? 0])(sampleStrongRpm(s))) : [s.viral_fraction == null ? "–" : perMillion(s.viral_fraction * 1e6), s.viral_fraction ?? -1]);
 function formatDepthX(s) {
   const d = s && typeof s === "object" && "x" in s ? s : typeof s === "string" ? SAMPLE_DEPTH.get(s) ?? sampleDepthX(BY_SAMPLE.get(s)) : SAMPLE_DEPTH.get(s?.name) ?? sampleDepthX(s);
   return d ? `${d.exact ? "" : "~"}${d.x >= 10 ? Math.round(d.x) : fixed(d.x, 1)}×` : "";
@@ -825,7 +828,7 @@ function sampleHoverLines(sampleOrName) {
   lines.push(facts || "Donor age/sex/tissue not recorded in BioSample");
   if (sample.study || sample.study_title) lines.push([sample.study, sample.study_title ? short(sample.study_title, 78) : ""].filter(Boolean).join(": "));
   else if (sample.description) lines.push(short(sample.description.split("|")[0].trim(), 84));
-  const rpmTxt = SCREEN?.cells ? (sample.sequenced != null ? `${(st => st?.reads ? perMillion(st.rpm, st.reads) : "0")(sampleStrongRpm(sample))} donor RPM` : "") : (sample.viral_fraction != null ? `${perMillion(sample.viral_fraction * 1e6)} all-pair RPM` : "");
+  const [rv] = rpmPair(sample), rpmTxt = rv === "n/a" ? "n/a (LR direct)" : rv !== "–" ? `${rv} ${SCREEN?.cells ? "donor" : "all-pair"} RPM` : "";
   const stats = joinDot(sample.biosample || "", formatDepthX(sample) ? `${formatDepthX(sample)} WGS` : "", sample.sequenced ? `${number(sample.sequenced)} ${isLrSample(sample) ? "reads" : "pairs"}` : "", rpmTxt);
   if (stats) lines.push(stats);
   const sb = sentinelBadge(sample);

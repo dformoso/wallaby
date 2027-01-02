@@ -895,6 +895,30 @@ class Run:
             self._archive_status = {}
         self._archive_status[name] = status
 
+    async def _prefetch_csra_refs(self, name, raw_path):
+        """Prefetches remote cSRA reference sequences under `self.downloads` before holding compute/RAM slots."""
+        if Path(raw_path).suffix.lower() != ".sra":
+            return
+        _, _, csra_refs = await stream.stats(raw_path)
+        if csra_refs:
+            async with self.downloads, self.budget.track("download", name, gb=0.0):
+                self.stage(name, "reading", note=f"fetching {len(csra_refs)} cSRA ref(s)", pct=0.0)
+                await stream.fetch_references(csra_refs, Path(raw_path).parent)
+
+    async def _download_lr_ena(self, sample, folder, ena_files, raw_gb, size, *, before_download=None):
+        """Validates single-file ENA delivery for a long-read run, then runs `before_download` and fetches it."""
+        single = fetch.select_single_ena_file(ena_files, sample.accession)
+        if single is None:
+            return None
+        url, md5, fsize = single
+        if before_download is not None:
+            before_download(url)
+        return await self._download_with_retry(
+            sample, folder, int(fsize or 0) or int(raw_gb * 1e9),
+            lambda: fetch.fetch_file(url, md5, fsize, folder, 8),
+            size, note_prefix="ENA fallback ",
+        )
+
     async def maybe_archive(self, sample, raw_source, recipient, scratch, report_path, size, *, auto_trim=None):
         """Archive a Wallaby-lossless cleaned .wra.cram for `sample`, recording explicit archive_status and warning on failure."""
         name = sample.name
@@ -905,6 +929,8 @@ class Run:
             self._record_archive_status(name, "ok")
             return []
         try:
+            if isinstance(raw_source, fetch.Streamed):
+                await self._prefetch_csra_refs(name, raw_source.sra)
             self.stage(name, "waiting", note="waiting for human-align slot")
             await recipient.ready
             async with self.archive_sem:
@@ -1062,7 +1088,8 @@ class Run:
                 scan_meta = finished(scratch / "scan", key)
                 detected_trim = tuple(scan_meta["auto_trim"]) if (scan_meta and "auto_trim" in scan_meta and mm2_index) else None
                 await self.maybe_archive(sample, raw_source, recipient, scratch, found[1], size, auto_trim=detected_trim)
-            self.delete_reads(sample, scratch)  # a run that is stopped keeps them, to carry on from
+            if getattr(self, "_archive_status", {}).get(name) != "failed":
+                self.delete_reads(sample, scratch)  # failed archive keeps raw reads; a stopped run also keeps them
         return (*found, size)
 
     def delete_reads(self, sample, scratch):
@@ -1174,15 +1201,7 @@ class Run:
                     )
                     if has_lr_ena_partial:
                         ena_files = await fetch.file_report_any(sample.accession)
-                        if ena_files:
-                            url, md5, fsize = ena_files[0]
-                            raw_path = await self._download_with_retry(
-                                sample, folder, int(fsize or 0) or int(raw_gb * 1e9),
-                                lambda: fetch.fetch_file(url, md5, fsize, folder, 8),
-                                size, note_prefix="ENA fallback ",
-                            )
-                        else:
-                            raw_path = None
+                        raw_path = await self._download_lr_ena(sample, folder, ena_files, raw_gb, size)
                     else:
                         raw_path = None
                     if raw_path is None:
@@ -1219,6 +1238,7 @@ class Run:
                 while True:
                     phase = "align"
                     try:
+                        await self._prefetch_csra_refs(name, raw_path)
                         loop = asyncio.get_running_loop()
 
                         def _on_lr_align(pct, note):
@@ -1246,11 +1266,6 @@ class Run:
                             self.stage(name, "longread", note=f"checking {sample.modality} index")
                             async with self._mm2_lock:
                                 await asyncio.to_thread(_run_guarded, longread.ensure_minimap2_index, recipient.prefix, platform=sample.modality, threads=threads)
-                            if Path(raw_path).suffix.lower() == ".sra":
-                                _, _, csra_refs = await stream.stats(raw_path)
-                                if csra_refs:
-                                    self.stage(name, "reading", note=f"fetching {len(csra_refs)} cSRA ref(s)")
-                                    await stream.fetch_references(csra_refs, Path(raw_path).parent)
                             self.stage(name, "longread", note=f"minimap2 ({sample.modality})", pct=0.0)
                             await asyncio.to_thread(
                                 _run_guarded,
@@ -1293,19 +1308,19 @@ class Run:
                             except Exception:
                                 ena_files = None
                             if ena_files:
+                                def _cleanup_sra_before_ena(url):
+                                    print(f"  {name}: long-read .sra align failed ({failure_text(error)[:160]}); "
+                                          f"falling back to ENA {Path(url).name}",
+                                          file=sys.stderr, flush=True)
+                                    Path(raw_path).unlink(missing_ok=True)
+                                    Path(f"{raw_path}.aria2").unlink(missing_ok=True)
+                                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                                    tmp_dir.mkdir(parents=True, exist_ok=True)
+
                                 ena_lr_fallback = True
-                                url, md5, fsize = ena_files[0]
-                                print(f"  {name}: long-read .sra align failed ({failure_text(error)[:160]}); "
-                                      f"falling back to ENA {Path(url).name}",
-                                      file=sys.stderr, flush=True)
-                                Path(raw_path).unlink(missing_ok=True)
-                                Path(f"{raw_path}.aria2").unlink(missing_ok=True)
-                                shutil.rmtree(tmp_dir, ignore_errors=True)
-                                tmp_dir.mkdir(parents=True, exist_ok=True)
-                                raw_path = await self._download_with_retry(
-                                    sample, folder, int(fsize or 0) or int(raw_gb * 1e9),
-                                    lambda: fetch.fetch_file(url, md5, fsize, folder, 8),
-                                    size, note_prefix="ENA fallback ",
+                                raw_path = await self._download_lr_ena(
+                                    sample, folder, ena_files, raw_gb, size,
+                                    before_download=_cleanup_sra_before_ena,
                                 )
                                 continue
                         raise

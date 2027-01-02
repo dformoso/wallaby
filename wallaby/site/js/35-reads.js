@@ -102,9 +102,12 @@ function readsFrom(loci, { best = null, donor, meth = null } = {}) {
   const near = best && joins.find(j => j.flank === best.flank && Math.abs(j.recipient - best.recipient) <= 3 && (j.donor != null) === (best.donor != null));
   const names = unique(loci.flatMap(l => Object.keys(l.viruses ?? {}))), mainDonor = donor ?? donorOfLocus(loci[0] ?? {});
   const bothF = x => (x[2]?.[1] ?? 0) > (x[2]?.[0] ?? 0) && (x[4]?.[1] ?? 0) > (x[4]?.[0] ?? 0);
-  const allLr = loci.flatMap(l => l.long_reads ?? []).sort((a, b) => Number(bothF(b)) - Number(bothF(a)));
-  const lrSpanTotal = sum(loci, l => l.meth?.n_span ?? 0) || meth?.n_span || allLr.length;
-  return { loci, pairs, joins, longReads: allLr, longReadsTotal: allLr.length, lrSpanTotal, meth: loci.find(l => l.meth)?.meth ?? meth ?? null, best: near ?? joins[0] ?? null, chr, start, stop, donor: mainDonor, others: names.filter(n => n !== mainDonor), sample: loci[0]?.sample ?? "",
+  const seenLr = new Set(), allLr = [];
+  for (const l of loci) for (const lr of l.long_reads ?? []) if (!seenLr.has(lr[0])) { seenLr.add(lr[0]); allLr.push(lr); }
+  allLr.sort((a, b) => Number(bothF(b)) - Number(bothF(a)));
+  const repMeth = loci.find(l => l.meth)?.meth ?? meth ?? null;
+  const lrSpanTotal = repMeth?.n_span ?? allLr.length;
+  return { loci, pairs, joins, longReads: allLr, longReadsTotal: allLr.length, lrSpanTotal, meth: repMeth, best: near ?? joins[0] ?? null, chr, start, stop, donor: mainDonor, others: names.filter(n => n !== mainDonor), sample: loci[0]?.sample ?? "",
     crossing: sum(loci, "pairs"), fragments: sum(loci, "fragments"), chimeric: sum(loci, "split"), hybrid: sum(loci, "discordant"), shared: sum(loci, "shared"), kept: sum(loci, l => l.detail?.length ?? 0) };
 }
 function readsOf(t, sm) {
@@ -484,7 +487,9 @@ function appendLongReads(G, r, W, full, lo, fr) {
   const pr = m?.lr_sample && m.lr_sample !== r.sample ? ` · from paired ${m.platform?.toUpperCase() || "LR"} ${m.lr_sample}` : "";
   const tot = r.longReadsTotal ?? allL.length, spTot = r.lrSpanTotal ?? tot;
   const cnt = tot > L.length ? `${number(spTot)} spanning (${number(L.length)} of ${number(tot)} stored shown)` : `${number(spTot)} spanning (${number(tot)} stored)`;
-  G.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, "Single-molecule long reads"), "Host→donor→host reads; 5mC CpG stripe on bottom edge · zone widths scaled to fit"), h("span.n", `${cnt} · aligned at join · median ${fb(median(L.map(x => sl(x[3]))))} insert · flanks ${fb(median(L.map(x => sl(x[2]))))} / ${fb(median(L.map(x => sl(x[4]))))} · ${ch}${pr}`)), svg);
+  const hasSv = r.loci?.some(l => l.meth?.sv_type) || m?.sv_type, hasSj = r.loci?.some(l => l.meth?.junction_type === "single_junction") || m?.junction_type === "single_junction";
+  const alLbl = hasSv && hasSj ? "join / SV" : hasSv ? "SV event" : hasSj ? "junction" : "aligned at join";
+  G.append(h("h3.rgroup", tipOn(h("span.t.tipq", { tabindex: "0" }, "Single-molecule long reads"), "Host→donor→host reads; 5mC CpG stripe on bottom edge · zone widths scaled to fit"), h("span.n", `${cnt} · ${alLbl} · median ${fb(median(allL.map(x => sl(x[3]))))} insert · flanks ${fb(median(allL.map(x => sl(x[2]))))} / ${fb(median(allL.map(x => sl(x[4]))))} · ${ch}${pr}`)), svg);
   return { pick: pk, count: L.length };
 }
 // The ground that the rows lie on: a tint for each genome, and a line at each join

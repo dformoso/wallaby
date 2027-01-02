@@ -175,10 +175,11 @@ class Donor:
         self.table = None
 
     def _save_cache(self, path, st, bits, meta_p, sieve_p, table_p):
+        pid = os.getpid()
+        tmp_s = Path(f"{sieve_p}.{pid}.tmp")
+        tmp_t = Path(f"{table_p}.{pid}.tmp")
+        tmp_m = Path(f"{meta_p}.{pid}.tmp")
         try:
-            tmp_s = Path(f"{sieve_p}.tmp")
-            tmp_t = Path(f"{table_p}.tmp")
-            tmp_m = Path(f"{meta_p}.tmp")
             self.sieve.tofile(tmp_s)
             self.table.tofile(tmp_t)
             tmp_m.write_text(json.dumps({
@@ -189,7 +190,7 @@ class Donor:
             tmp_t.replace(table_p)
             tmp_m.replace(meta_p)
         except OSError:
-            for tmp in (Path(f"{sieve_p}.tmp"), Path(f"{table_p}.tmp"), Path(f"{meta_p}.tmp")):
+            for tmp in (tmp_s, tmp_t, tmp_m):
                 tmp.unlink(missing_ok=True)
 
     def by_chance(self, lengths):
@@ -335,13 +336,8 @@ def measure(text, letters, qualities, length, totals, quality):
 
 
 @njit(nogil=True, cache=True)
-def scan(text, at, size, k, sieve, mask, place, table, shift, starts, hits, heads, totals, quality):
-    """Reads the records in text[at:size] and marks the reads that share k bases with the donor.
-
-    starts[n] is where read n begins and starts[n + 1] where it ends, and heads[n] is its first 32 bases as a number.
-    Returns how many whole records there were, where the unfinished one after them begins, and 0, or 1 when the text
-    there is not a FASTQ record.
-    """
+def _scan_impl(text, at, size, k, sieve, mask, place, table, shift, starts, hits, heads, totals, quality, match_kmers):
+    """Reads the records in text[at:size], optionally marking reads that share k bases with the donor."""
     base, reads, tight = text.ctypes.data, 0, np.empty(HEAD // 32 + 2, dtype=np.uint64)
     while at < size:
         name_end = next_newline(base, at, size)
@@ -354,7 +350,8 @@ def scan(text, at, size, k, sieve, mask, place, table, shift, starts, hits, head
         if text[at] != 64 or text[letters_end + 1] != 43 or text[end] != 10:  # @ and + and the newline
             return reads, at, 1
         starts[reads] = at
-        hits[reads] = length >= k and may_share(base, letters, length, k, sieve, mask, place, tight) and shares(text, letters, length, k, table, shift)
+        if match_kmers:
+            hits[reads] = length >= k and may_share(base, letters, length, k, sieve, mask, place, tight) and shares(text, letters, length, k, table, shift)
         heads[reads] = packed(base + letters) & (EMPTY if length >= 32 else (np.uint64(1) << np.uint64(2 * length)) - np.uint64(1))
         if totals[0] % SAMPLE == 0:
             measure(text, letters, plus_end + 1, length, totals, quality)
@@ -366,30 +363,18 @@ def scan(text, at, size, k, sieve, mask, place, table, shift, starts, hits, head
     return reads, at, 0
 
 
-@njit(nogil=True, cache=True)
+def scan(text, at, size, k, sieve, mask, place, table, shift, starts, hits, heads, totals, quality):
+    """Reads the records in text[at:size] and marks the reads that share k bases with the donor."""
+    return _scan_impl(text, at, size, k, sieve, mask, place, table, shift, starts, hits, heads, totals, quality, True)
+
+
+_EMPTY_U64 = np.empty(1, dtype=np.uint64)
+_EMPTY_U8 = np.empty(1, dtype=np.uint8)
+
+
 def scan_records(text, at, size, starts, heads, totals, quality):
     """Same record parsing and stats as `scan`, without k-mer matching (hits come from GpuGate)."""
-    base, reads = text.ctypes.data, 0
-    while at < size:
-        name_end = next_newline(base, at, size)
-        letters_end = next_newline(base, name_end + 1, size)
-        plus_end = next_newline(base, letters_end + 1, size)
-        letters, length = name_end + 1, letters_end - name_end - 1
-        end = plus_end + 1 + length
-        if end >= size:
-            break
-        if text[at] != 64 or text[letters_end + 1] != 43 or text[end] != 10:
-            return reads, at, 1
-        starts[reads] = at
-        heads[reads] = packed(base + letters) & (EMPTY if length >= 32 else (np.uint64(1) << np.uint64(2 * length)) - np.uint64(1))
-        if totals[0] % SAMPLE == 0:
-            measure(text, letters, plus_end + 1, length, totals, quality)
-        totals[0] += 1
-        totals[1] += length
-        reads += 1
-        at = end + 1
-    starts[reads] = at
-    return reads, at, 0
+    return _scan_impl(text, at, size, 0, _EMPTY_U64, np.uint64(0), np.uint64(0), _EMPTY_U64, np.uint64(0), starts, _EMPTY_U8, heads, totals, quality, False)
 
 
 @njit(nogil=True, cache=True)
@@ -505,7 +490,10 @@ GPU_AUTO_TABLE_MIN = 1 << 20  # auto-enable GPU k-mer gate when hash table has >
 
 
 def maybe_gpu_gate(donor):
-    """Returns (GpuGate, Lock) when GPU gating is enabled and available, else (None, None)."""
+    """Returns (GpuGate, Lock) when GPU gating is enabled and available, else (None, None).
+
+    Raises GateError when `WALLABY_GPU_GATE=on` is explicitly forced and CUDA/CuPy is unusable.
+    """
     mode = os.environ.get("WALLABY_GPU_GATE", "auto").strip().lower()
     if mode in ("0", "off", "false", "no"):
         return None, None
@@ -515,9 +503,15 @@ def maybe_gpu_gate(donor):
     try:
         from .gpu_gate import GpuGate, gpu_usable
         if not gpu_usable():
+            if force:
+                raise GateError("WALLABY_GPU_GATE=on requires a usable CUDA/CuPy GPU, but gpu_usable() returned False")
             return None, None
         return GpuGate(donor.sieve, donor.table, donor.k), threading.Lock()
+    except GateError:
+        raise
     except Exception as error:
+        if force:
+            raise GateError(f"WALLABY_GPU_GATE=on failed to initialize GPU gate: {error}") from error
         print(f"gate: GPU unavailable ({error}), using CPU", file=sys.stderr, flush=True)
         return None, None
 

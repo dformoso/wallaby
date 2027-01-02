@@ -337,18 +337,25 @@ async def file_report_any(accession, attempts=4):
     return await _ena_report(ENA_ANY, parse_report_any, accession, attempts=attempts)
 
 
+def select_single_ena_file(files, accession):
+    """Validates that ENA returned at most one long-read file; returns that `(url, md5, bytes)` tuple or None."""
+    if not files:
+        return None
+    if len(files) > 1:
+        names = ", ".join(Path(u).name for u, _, _ in files)
+        raise RuntimeError(f"{accession}: expected a single long-read file from ENA, got {len(files)} files ({names})")
+    return files[0]
+
+
 async def fetch_longread(accession, folder, connections=8):
     """Downloads a long-read run (preferring NCBI S3 .sra, else ENA BAM/CRAM or FASTQ, else prefetch)."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     if await sra_bytes(accession) > 0:
         return await download_sra(accession, folder, validate=False)
-    files = await file_report_any(accession)
-    if files:
-        if len(files) > 1:
-            names = ", ".join(Path(u).name for u, _, _ in files)
-            raise RuntimeError(f"{accession}: expected a single long-read file from ENA, got {len(files)} files ({names})")
-        url, md5, size = files[0]
+    single = select_single_ena_file(await file_report_any(accession), accession)
+    if single is not None:
+        url, md5, size = single
         return await fetch_file(url, md5, size, folder, max(1, connections))
     await run(["prefetch", accession, "--max-size", "200G", "-O", str(folder)], folder)
     for cand in (folder / accession / f"{accession}.sra", folder / f"{accession}.sra"):

@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 
 from .annotate import annotate
-from .loci import Calling, best_join, best_lr_meth, dedup_sample_counts, merge_samples, pool_breakpoints
+from .loci import Calling, best_join, best_lr_meth, dedup_sample_counts, lr_meth_rank, merge_samples, pool_breakpoints
 import math
 from collections import Counter
 
@@ -1224,10 +1224,7 @@ def assemble(found):
         if members and not members[0].get("long_reads"):
             lr_src = max(
                 (m for m in members if m.get("long_reads")),
-                key=lambda m: (
-                    int((m.get("meth") or {}).get("junction_type") != "single_junction"),
-                    len(m.get("long_reads") or ()),
-                ),
+                key=lambda m: lr_meth_rank(m.get("meth") or {}, len(m.get("long_reads") or ())),
                 default=None,
             )
             if lr_src:

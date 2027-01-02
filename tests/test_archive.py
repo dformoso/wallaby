@@ -853,6 +853,22 @@ def test_l2_already_archived_crai_depth_and_timeout(tmp_path: Path, monkeypatch)
     p["depth"].write_bytes(b"NOT_GZIP")
     assert archive.already_archived(adir, "S2") is False  # invalid gzip depth track
 
+    # Missing/zero sidecar sizes must fail closed
+    p["json"].write_text(json.dumps({"depth_track": "S2.wra.depth.gz"}), encoding="utf-8")
+    with gzip.open(p["depth"], "wb") as fh:
+        fh.write(b"\x01\x02\x03" * 20)
+    assert archive.already_archived(adir, "S2") is False
+
+    # Half-truncated gzip depth track (first byte readable, EOF/CRC missing) must fail closed
+    p["json"].write_text(
+        json.dumps({"cram_bytes": 16, "crai_bytes": 8, "depth_track": "S2.wra.depth.gz"}),
+        encoding="utf-8",
+    )
+    raw_gz = p["depth"].read_bytes()
+    p["depth"].write_bytes(raw_gz[: len(raw_gz) // 2])
+    assert archive._gzip_readable(p["depth"]) is False
+    assert archive.already_archived(adir, "S2") is False
+
     with gzip.open(p["depth"], "wb") as fh:
         fh.write(b"\x01\x02\x03")
     monkeypatch.setattr(archive.shutil, "which", lambda name: "/usr/bin/samtools" if name == "samtools" else None)
@@ -862,7 +878,7 @@ def test_l2_already_archived_crai_depth_and_timeout(tmp_path: Path, monkeypatch)
         raise subprocess.TimeoutExpired(cmd=a[0], timeout=60)
 
     monkeypatch.setattr(archive.subprocess, "run", _timeout)
-    assert archive.already_archived(adir, "S2") is True  # transient timeout trusts matching sidecar sizes
+    assert archive.already_archived(adir, "S2") is False  # fail closed on quickcheck timeout so raw reads stay safe
 
 
 def test_l2_nb_filter_qual_star_no_buffer_overflow():

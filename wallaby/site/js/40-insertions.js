@@ -170,9 +170,6 @@ function listHead(filter, { at = listHref, fixed = {} } = {}) {
       tipOn(h("button.btn.quiet", { onclick: () => download(`${f.sample || META.dataset_title || META.dataset || "wallaby"}-insertions.csv`, insertionsCsv(select(f), f.sample)) }, icon("download"), "CSV"), "Download filtered table as CSV")) : null);
 }
 
-const rpmLabel = () => (SCREEN?.cells ? "Donor RPM" : "All-pair RPM");
-const isUnscreenedLr = s => isLrSample(s) && s.donor_depth == null && !s.donor_pairs && s.longread?.donor_screen_candidates == null;
-const rpmPair = s => (isUnscreenedLr(s) ? ["n/a", -1] : isLrSample(s) ? [s.viral_fraction == null ? "–" : (s.donor_pairs ? perMillion(s.viral_fraction * 1e6, s.donor_pairs) : "0"), s.viral_fraction != null ? s.viral_fraction * 1e6 : -1] : SCREEN?.cells ? (s.sequenced === undefined ? ["–", -1] : (r => [r?.reads ? perMillion(r.rpm, r.reads) : "0", r?.rpm ?? 0])(sampleStrongRpm(s))) : [s.viral_fraction == null ? "–" : perMillion(s.viral_fraction * 1e6), s.viral_fraction ?? -1]);
 const barRow = (lbl, cls, pct, val, href, barCls = cls) => h(href ? "a" : "div", { class: "reg-row", role: "listitem", href },
   h("span.reg-lbl", h("i", { class: `sw ${cls}`, "aria-hidden": "true" }), lbl),
   h("span.tg-track", { "aria-hidden": "true" }, h("i", { class: barCls, style: { width: `${Math.max(3, pct).toFixed(1)}%` } })),

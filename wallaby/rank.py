@@ -15,7 +15,7 @@ import re
 from .ageing import _ADDON_PREFIXES, CH_DRIVER_GENES, NUMT_GENE_RE, _lookup_contig as _ageing_lookup_contig, biological_donor_id, canonical_kind
 from .clonality import binom_sf
 from .evidence import KINDS
-from .loci import UNIQUE, best_join, dedup_sample_counts, molecule_key, pool_breakpoints, read_part, read_row
+from .loci import UNIQUE, best_join, dedup_sample_counts, is_lr_noncollinear_sv, is_lr_single_junction, molecule_key, pool_breakpoints, read_part, read_row
 from .report import plural
 from .sentinel import annotate_contamination
 from .significance import describe as chance_words, log10_cohort, log10_joint
@@ -1528,13 +1528,9 @@ def rank_transfers(transfers, loci, calling, total, donor, noise=None, labels=No
         canonical_scar_raw = has_canonical_scar(transfer["joins"], transfer["start"], transfer["stop"], contig=contig, fp=fp, check=resolved, sandwich=True, min_split=2)
         meth = transfer.get("meth") or {}
         n_lr_span = int(meth.get("n_span", 0) or 0)
-        sv_type = meth.get("sv_type")
         host_delta = meth.get("host_delta")
-        is_sa_noncollinear = bool(
-            sv_type in ("deletion", "duplication", "inversion", "translocation")
-            or (sv_type and isinstance(host_delta, (int, float)) and abs(host_delta) > 30)
-        )
-        is_single_junc = (meth.get("junction_type") == "single_junction") or is_sa_noncollinear
+        is_sa_noncollinear = is_lr_noncollinear_sv(meth)
+        is_single_junc = is_lr_single_junction(meth)
         has_lr_span = (n_lr_span >= 2) and not is_single_junc
         # Upgraded 6-gate Single-Molecule Verified (allows NHEJ/viral/zero-TSD + CpG-poor bacterial MGEs)
         lr_ref_sp = meth.get("ref_span")

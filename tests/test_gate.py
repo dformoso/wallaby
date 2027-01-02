@@ -367,3 +367,31 @@ def test_l8_1_cached_donor_uses_readonly_memmap_and_closes_cleanly(tmp_path, mon
     assert stats["pairs"] == 1 and stats["passed"] == 1 and stats["gpu"] is False
 
 
+def test_l3_gpu_gate_on_fails_loud_and_save_cache_pid_scoped(tmp_path, monkeypatch):
+    import sys
+    import types
+    import os
+    from wallaby import gate as g
+
+    fake_donor = types.SimpleNamespace(table=g.np.zeros(8, dtype=g.np.uint64), sieve=g.np.zeros(8, dtype=g.np.uint64), k=25)
+    monkeypatch.setenv("WALLABY_GPU_GATE", "on")
+    fake_gpu_mod = types.SimpleNamespace(gpu_usable=lambda: False, GpuGate=lambda *a, **kw: None)
+    monkeypatch.setitem(sys.modules, "wallaby.gpu_gate", fake_gpu_mod)
+    with pytest.raises(g.GateError, match="WALLABY_GPU_GATE=on"):
+        g.maybe_gpu_gate(fake_donor)
+
+    # Verify PID-scoped temp paths in Donor._save_cache don't touch a peer's .tmp file
+    peer_tmp = tmp_path / "d.sieve.tmp"
+    peer_tmp.write_bytes(b"peer")
+    sieve_p, table_p, meta_p = tmp_path / "d.sieve", tmp_path / "d.table", tmp_path / "d.meta.json"
+    st = types.SimpleNamespace(st_size=10, st_mtime_ns=1)
+    d = object.__new__(g.Donor)
+    d.k, d.n_kmers = 25, 100
+    d.sieve = g.np.zeros(4, dtype=g.np.uint64)
+    d.table = g.np.zeros(4, dtype=g.np.uint64)
+    d._save_cache(tmp_path / "d.fa", st, 8, meta_p, sieve_p, table_p)
+    assert peer_tmp.exists() and peer_tmp.read_bytes() == b"peer"
+    assert sieve_p.exists() and table_p.exists() and meta_p.exists()
+    assert not (tmp_path / f"d.sieve.{os.getpid()}.tmp").exists()
+
+

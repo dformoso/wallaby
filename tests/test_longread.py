@@ -1172,6 +1172,41 @@ def test_audit2_3_5_cancel_longread_regressions(tmp_path, monkeypatch):
         longread.align_long_reads("fake.fq", "fake.fa", tmp_path / "out.bam", cancelled=ev)
 
 
+def test_l3_find_sa_events_both_no_early_break_regression():
+    """Loop 3 regression: mode='both' must never let a short/low-MAPQ or opposite-mode bridge mask valid SA events."""
+    import pysam
+    from wallaby import longread
+
+    def make_rec(qlen, cigar, sa_tag):
+        h = pysam.AlignmentHeader.from_dict({"HD": {"VN": "1.6"}, "SQ": [{"SN": "chr1", "LN": 100000}, {"SN": "chr2", "LN": 100000}]})
+        r = pysam.AlignedSegment(h)
+        r.query_name = "r1"
+        r.reference_id = 0
+        r.reference_start = 0
+        r.flag = 0
+        r.mapping_quality = 60
+        r.cigar = cigar
+        r.query_sequence = "A" * qlen
+        r.set_tag("SA", sa_tag)
+        return r
+
+    # 1. Intervening 300 bp collinear segment b between 1000 bp a and c
+    r1 = make_rec(3300, [(0, 1000), (4, 2300)], "chr1,1001,+,1100S300M1900S,60,0;chr1,1001,+,2300S1000M,60,0;")
+    evs1 = longread._find_sa_events(r1, 50, 200, 20, mode="both", max_bridge=3, collinear_min_flank=500, collinear_min_mapq=30)
+    assert any(e[5] == "sa_split" and e[6] == 1000 and e[7] == 60 for e in evs1)
+
+    # 2. Intervening 300 bp MAPQ 25 translocation b between 1000 bp MAPQ 60 a and c
+    r2 = make_rec(3600, [(0, 1000), (4, 2600)], "chr2,5000,+,1100S300M2200S,25,0;chr1,1001,+,2600S1000M,60,0;")
+    evs2 = longread._find_sa_events(r2, 50, 200, 20, mode="both", max_bridge=3, collinear_min_flank=500, collinear_min_mapq=30)
+    assert any(e[5] == "sa_split" and e[6] == 1000 and e[7] == 60 for e in evs2)
+    assert any(e[5] == "sa_complex" and e[9] == "translocation" for e in evs2)
+
+    # 3. Intervening 300 bp collinear segment b before 1000 bp deletion c (host_delta=-500)
+    r3 = make_rec(3300, [(0, 1000), (4, 2300)], "chr1,1001,+,1100S300M1900S,60,0;chr1,1501,+,2300S1000M,60,0;")
+    evs3 = longread._find_sa_events(r3, 50, 200, 20, mode="both", max_bridge=3, collinear_min_flank=500, collinear_min_mapq=30)
+    assert any(e[5] == "sa_complex" and e[9] == "deletion" and e[4] == -500 for e in evs3)
+
+
 
 
 

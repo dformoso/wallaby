@@ -451,21 +451,34 @@ def dedup_sample_counts(sample_loci, saved_dedup=None):
     return totals
 
 
+def is_lr_noncollinear_sv(meth):
+    """True when an LR `meth` dict represents a non-collinear `sa_complex` SV rather than a collinear insertion."""
+    sv_type = meth.get("sv_type")
+    host_delta = meth.get("host_delta")
+    return bool(
+        sv_type in ("deletion", "duplication", "inversion", "translocation")
+        or (sv_type and isinstance(host_delta, (int, float)) and abs(host_delta) > 30)
+    )
+
+
+def is_lr_single_junction(meth):
+    """True when an LR `meth` dict is a single-junction clip or non-collinear `sa_complex` SV."""
+    return bool(meth.get("junction_type") == "single_junction" or is_lr_noncollinear_sv(meth))
+
+
+def lr_meth_rank(meth, n_span=None):
+    """Sort key: dual-end collinear (2) > single_junction (1) > non-collinear sa_complex (0), then duplex, n_span."""
+    tier = 0 if is_lr_noncollinear_sv(meth) else (1 if meth.get("junction_type") == "single_junction" else 2)
+    span = int(meth.get("n_span") or 0) if n_span is None else int(n_span)
+    return (tier, int((meth.get("n_duplex") or 0) > 0), span)
+
+
 def best_lr_meth(members):
-    """Picks the strongest representative LR `meth` dict across `members` (dual-end > single_junction, duplex, n_span)."""
+    """Picks the strongest representative LR `meth` dict across `members` (dual-end > single_junction > sa_complex)."""
     cands = [m["meth"] for m in members if isinstance(m.get("meth"), dict) and m["meth"]]
     if not cands:
         return None
-    best = max(
-        cands,
-        key=lambda m: (
-            int(m.get("junction_type") != "single_junction" and not m.get("sv_type")),
-            int(m.get("junction_type") != "single_junction"),
-            int((m.get("n_duplex") or 0) > 0),
-            int(m.get("n_span") or 0),
-        ),
-    )
-    return dict(best)
+    return dict(max(cands, key=lr_meth_rank))
 
 
 def merge_samples(loci, calling=Calling()):
