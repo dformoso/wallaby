@@ -949,10 +949,10 @@ def test_l7_process_longread_read_cleanup_and_disk_hold(tmp_path, monkeypatch):
             asyncio.run(run.process_longread(0, sample, recip, case / "work" / "S_LR"))
         return sra_file.exists(), held
 
-    # Transient OOM preserves .sra AND reserves full raw_gb (no 0.6 * disk_gb pre-clamp)
+    # Transient OOM preserves .sra AND reserves 3x raw_gb capped at 0.85 * disk_gb (no 0.6 * disk_gb pre-clamp)
     exists_oom, held_oom = _run_case(RuntimeError("Long-read alignment pipeline failed (codes (0, -9, 0)): Killed"))
     assert exists_oom is True
-    assert held_oom == [120.0]
+    assert held_oom == [127.5]
 
     # Loop 8: exhausted transient aria2c retry error must preserve resumable .sra
     exists_exhausted, _ = _run_case(RuntimeError("aria2c failed (exit 2) after 8 attempts: network timeout"))
@@ -1143,6 +1143,22 @@ def test_l10_low_disk_skip_warns_keeps_reads_and_budget_spike_guard(tmp_path, mo
     os.utime(db, ns=(db.stat().st_atime_ns, k1[0][2] + 1_000_000))
     k2 = pipeline.file_key(db)
     assert k1 != k2
+
+
+def test_lr_file_fingerprint_ignores_mtime_and_path(tmp_path):
+    import os
+    from wallaby import pipeline
+    d1, d2 = tmp_path / "a", tmp_path / "b"
+    d1.mkdir()
+    d2.mkdir()
+    f1, f2 = d1 / "db.fa", d2 / "db.fa"
+    f1.write_bytes(b"A" * 100_000)
+    f2.write_bytes(b"A" * 100_000)
+    os.utime(f2, (f1.stat().st_atime, f1.stat().st_mtime + 3600))
+    assert pipeline._lr_file_fingerprint(f1) == pipeline._lr_file_fingerprint(f2)
+    f2.write_bytes(b"C" + b"A" * 99_999)
+    assert pipeline._lr_file_fingerprint(f1) != pipeline._lr_file_fingerprint(f2)
+
 
 
 

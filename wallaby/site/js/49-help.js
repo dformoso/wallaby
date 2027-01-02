@@ -112,7 +112,7 @@ function mStats() {
   for (const sp of SAMPLES) { const k = SAMPLE_GROUP.get(sp.name) ?? ""; if (gc.has(k)) gc.set(k, gc.get(k) + 1); else ungrp++; }
   const ds = SAMPLES.map(sp => SAMPLE_DEPTH.get(sp.name)).filter(Boolean), dx = ds.map(x => x.x).filter(finite), d = dx.length ? median(dx) : null;
   const cautCounts = facetCounts({ tier: "all" }, "caution").counts;
-  return { done, target: META.cohort_target || SAMPLES.length, donorTotal: DONOR_TOTAL || CONTIGS.length, byKind, gc, ungrp, medDepth: d != null ? formatDepthX({ x: d, exact: ds.length > 0 && ds.every(x => x.exact) }) : "", seq: sum(done, "sequenced"), touch: sum(done, "donor_pairs"), cross: sum(LOCI, "pairs"), held: TRANSFERS.filter(t => t.v.held > 0).length, t12: TRANSFERS.filter(t => t.v.tier === 1 || t.v.tier === 2).length, G: GENOME >= 2.5e9 ? GENOME : 3.1e9, cautCounts };
+  return { done, target: Math.max(SAMPLES.length, META.cohort_target || 0), donorTotal: DONOR_TOTAL || CONTIGS.length, byKind, gc, ungrp, medDepth: d != null ? formatDepthX({ x: d, exact: ds.length > 0 && ds.every(x => x.exact) }) : "", seq: sum(done, "sequenced"), touch: sum(done, "donor_pairs"), cross: sum(LOCI, "pairs"), held: TRANSFERS.filter(t => t.v.held > 0).length, t12: TRANSFERS.filter(t => t.v.tier === 1 || t.v.tier === 2).length, G: GENOME >= 2.5e9 ? GENOME : 3.1e9, cautCounts };
 }
 
 function mHero(m, host) {

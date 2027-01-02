@@ -317,7 +317,7 @@ function cohortPaceBlock(used = RUN.usage ?? {}, readings = RUN.telemetry ?? [])
   const failed = SAMPLES.filter(sample => stageOf(sample) === "failed").length;
   const batchSamples = liveStages.size ? SAMPLES.filter(s => liveStages.has(s.name)) : SAMPLES.filter(s => stageOf(s) !== "queued");
   const batchTotal = batchSamples.length || SAMPLES.length;
-  const target = META.cohort_target || SAMPLES.length;
+  const target = Math.max(SAMPLES.length, META.cohort_target || 0);
   const remainingBatch = Math.max(0, batchTotal - done - failed);
   const remainingCohort = Math.max(0, target - done);
   const spans = new Map();

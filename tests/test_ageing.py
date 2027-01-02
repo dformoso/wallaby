@@ -997,6 +997,15 @@ def test_l2_mei_scope_longread_no_truth_when_lr_done():
     assert ag["calibration"]["mei_scope"] == "longread_no_truth"
 
 
+def test_is_done_sample_respects_explicit_stage_over_longread_summary():
+    from wallaby.ageing import _is_done_sample
+    assert _is_done_sample({"name": "S1", "stage": "reading", "longread_summary": {"n_eff_lr": 9.5}}) is False
+    assert _is_done_sample({"name": "S2", "stage": "longread", "sequenced": 1000}) is False
+    assert _is_done_sample({"name": "S3", "stage": "done"}) is True
+    assert _is_done_sample({"name": "S4", "longread_summary": {"n_eff_lr": 1.0}}) is True
+
+
+
 
 
 

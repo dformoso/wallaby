@@ -184,12 +184,14 @@ function Rebuild-Enriched {
         --archive-dir /archive `
         @lrFlag @planFlag `
         --out "/wallaby/$outRootRel/out_enriched"
-    if ($LASTEXITCODE -eq 0) {
+    $ok = ($LASTEXITCODE -eq 0)
+    if ($ok) {
         Say "updated $OutRoot/out_enriched/index.html"
     } else {
         Say "WARN rerank exit $LASTEXITCODE"
     }
     try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
+    return $ok
 }
 
 $firstPass = $true
@@ -210,20 +212,27 @@ while ($true) {
     if (Test-Path $stoppedFile) { Say "stopped flag (outputs/.stopped) present: exiting"; break }
     $enrichedIndex = Join-Path $repo (Join-Path $OutRoot "out_enriched\index.html")
     $srcRes = Join-Path $repo (Join-Path $OutRoot "out\results.json")
+    $srcStatus = Join-Path $repo (Join-Path $OutRoot "out\status.json")
     $dstRes = Join-Path $repo (Join-Path $OutRoot "out_enriched\results.json")
+    $sigFile = Join-Path $addonsDir ".last_enriched_sig"
     $stale = $false
-    $ageSec = 0
+    $curSig = ""
     if (Test-Path $srcRes) {
+        try {
+            $sigPy = "import hashlib,json,pathlib,sys; sp,rp=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2]); d=json.loads((sp if sp.exists() else rp).read_text(encoding='utf-8')); sm=d.get('samples') or {}; items=sm.items() if isinstance(sm,dict) else [(x.get('name'),x) for x in sm if isinstance(x,dict)]; rows=sorted(str(k)+':'+str(v.get('loci',''))+':'+str(v.get('reused','')) for k,v in items if isinstance(v,dict) and v.get('stage')=='done'); print(hashlib.sha256('\n'.join(rows).encode()).hexdigest()+':'+str(len(rows)))"
+            $curSig = ((& python3.14 -c $sigPy $srcStatus $srcRes 2>$null) -join "").Trim()
+        } catch { $curSig = "" }
+        $prevSig = if (Test-Path $sigFile) { (Get-Content $sigFile -Raw -ErrorAction SilentlyContinue).Trim() } else { "" }
         if (-not (Test-Path $dstRes)) {
             $stale = $true
-        } else {
-            $ageSec = ((Get-Item $srcRes).LastWriteTimeUtc - (Get-Item $dstRes).LastWriteTimeUtc).TotalSeconds
-            if ($ageSec -ge $SyncSeconds) { $stale = $true }
+        } elseif ($curSig -and $curSig -ne $prevSig) {
+            $stale = $true
         }
     }
     if ($didAny -or $stale -or ($firstPass -and -not (Test-Path $enrichedIndex))) {
-        if ($stale -and -not $didAny) { Say ("out/results.json is {0:N0}s newer than out_enriched -> syncing" -f $ageSec) }
-        Rebuild-Enriched
+        if ($stale -and -not $didAny) { Say ("done-sample set changed ($curSig) -> syncing out_enriched") }
+        $ok = Rebuild-Enriched
+        if ($ok -and $curSig) { Set-Content -Path $sigFile -Value $curSig -Encoding ascii }
     } else {
         try { & python3.14 (Join-Path $repo "tools\write_addons_status.py") | Out-Null } catch {}
     }

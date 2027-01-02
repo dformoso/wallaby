@@ -245,7 +245,9 @@ def _sample_mod(s):
 
 
 def _is_done_sample(s):
-    return bool(s.get("stage") == "done" or s.get("sequenced") is not None or s.get("longread_summary"))
+    if s.get("stage") is not None:
+        return s.get("stage") == "done"
+    return bool(s.get("sequenced") is not None or s.get("longread_summary"))
 
 
 def _is_control_sample(s):

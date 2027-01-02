@@ -106,6 +106,16 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
     longread_summaries = {}
     longread_calls = 0
     standalone_lr_loci = 0
+    live_stages = {}
+    live_res_fp = out_root / "out" / "results.json"
+    if live_res_fp.exists():
+        live_doc = _read_json_safe(live_res_fp)
+        if isinstance(live_doc, dict):
+            live_stages = {
+                s["name"]: s.get("stage")
+                for s in (live_doc.get("samples") or [])
+                if isinstance(s, dict) and s.get("name")
+            }
     lr_sources = []
     # Collect native unified-queue longread.json under <out-root>/addons/<sample>/ AND legacy <longread-root>/<sample>/
     seen_lr_samples = set()
@@ -121,6 +131,8 @@ def merge_sidecars(out_root: Path, longread_root: Path | None = None):
                 lr_sources.append((ldir.name, lr_fp))
                 seen_lr_samples.add(ldir.name)
     for sample_name, lr_fp in lr_sources:
+        if sample_name in live_stages and live_stages[sample_name] not in ("done", "queued", None):
+            continue
         lr = _read_json_safe(lr_fp)
         if not isinstance(lr, dict):
             continue

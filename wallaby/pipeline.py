@@ -304,6 +304,20 @@ def file_key(*paths):
     return [[str(path), Path(path).stat().st_size, Path(path).stat().st_mtime_ns] for path in paths]
 
 
+def _lr_file_fingerprint(path):
+    """Stable content fingerprint (name, size, sha256 of first/last 64 KiB) immune to mount mtime drift."""
+    p = Path(path)
+    size = p.stat().st_size
+    h = hashlib.sha256()
+    chunk = 65536
+    with p.open("rb") as fh:
+        h.update(fh.read(chunk))
+        if size > chunk:
+            fh.seek(max(0, size - chunk))
+            h.update(fh.read(chunk))
+    return [p.name, size, h.hexdigest()]
+
+
 def fasta_sequences(path):
     """{name: sequence} of a small FASTA file, plain or gzipped."""
     sequences, name = {}, None
@@ -1259,7 +1273,7 @@ class Run:
         source_id = sample.accession or file_key(*sample.fastq)
         lr_key = digest(
             "longread", SCHEMA, source_id, recipient.folder.name, sample.modality,
-            *(file_key(p) if p and Path(p).exists() else None for p in (cpg_path, mmseqs_base if mmseqs_path else None, mei_truth_path, donor_fa_path)),
+            *(_lr_file_fingerprint(p) if p and Path(p).exists() else None for p in (cpg_path, mmseqs_base if mmseqs_path else None, mei_truth_path, donor_fa_path)),
         )
         earlier = finished(scratch / "result", lr_key) if settings.reuse else None
         if earlier:
@@ -1275,7 +1289,7 @@ class Run:
         if not base_bytes and sample.fastq:
             base_bytes = sum(Path(p).stat().st_size for p in sample.fastq if Path(p).exists())
         raw_gb = (base_bytes / 1e9) if base_bytes else float(UNKNOWN_GB)
-        size = raw_gb
+        size = min(round(raw_gb * 3.0, 1), max(raw_gb, float(settings.disk_gb) * 0.85))
         self.stage(name, "waiting", note="waiting for disk")
         tmp_dir = scratch / "longread"
         folder = self.reads_folder(sample, scratch)
@@ -1318,7 +1332,12 @@ class Run:
                 tmp_bam = tmp_dir / "aligned.bam"
                 lr_least = min(max(4, settings.threads // 2), max(1, settings.threads))
                 lr_most = max(lr_least, settings.threads - 4 if settings.threads >= 12 else settings.threads)
-                lr_mem = min(14.0, max(1.0, self.budget.memory_gb * 0.45))
+                is_ont = str(sample.modality or "").strip().lower() == "ont"
+                lr_mem = (
+                    min(24.0, max(1.0, self.budget.memory_gb * 0.60))
+                    if is_ont
+                    else min(14.0, max(1.0, self.budget.memory_gb * 0.45))
+                )
                 t0 = time.monotonic()
                 ena_lr_fallback = False
                 lr_attempt = 0

@@ -1216,14 +1216,18 @@ def test_l6_link_paired_soft_clips_merges_hbv_split():
         "lr_read_ids": ["SRR24181843.11602675/1"],
         "classification": {"target": "V5|NC_028129.1", "bits": 449.0, "tstart": 32, "tend": 589, "qstart": 1, "qend": 1143},
     }
-    # Different donors must stay separate so neither donor nor breakpoint attribution is dropped
-    unmerged = longread._link_paired_soft_clips([c_r, c_l])
-    assert len(unmerged) == 2
-    assert {c["classification"]["target"] for c in unmerged} == {"V5|NC_003977.2", "V5|NC_028129.1"}
+    # Sibling viral family (hepadnaviridae: HBV + WMHBV) merges into 1 call preserving losing clip in _paired_sc
+    merged_hbv = longread._link_paired_soft_clips([dict(c_r, meth=dict(c_r["meth"])), dict(c_l, meth=dict(c_l["meth"]))])
+    assert len(merged_hbv) == 1
+    assert merged_hbv[0]["_paired_sc"]["pos"] == 38040168
+    assert merged_hbv[0]["_paired_sc"]["classification"]["target"] == "V5|NC_003977.2"
+    # Unrelated donors (e.g. HBV vs pBluescript vector) must stay separate
+    c_vec = {**c_r, "classification": {"target": "X52328.1", "bits": 400.0}}
+    assert len(longread._link_paired_soft_clips([c_vec, c_l])) == 2
     # HUMAN_SELF| must never merge with a viral clip
     c_human = {**c_r, "classification": {"target": "HUMAN_SELF|AluY", "bits": 900.0}}
     assert len(longread._link_paired_soft_clips([c_human, c_l])) == 2
-    # Different-donor 1-read vs 10-read clusters must stay separate
+    # Unrelated-donor 1-read vs 10-read clusters must stay separate
     ids_10 = [f"r{k}" for k in range(1, 11)]
     c_1 = {
         "chr": "chr1", "pos": 1000, "ins_len": 500, "mode": "soft_clip",
@@ -1237,7 +1241,7 @@ def test_l6_link_paired_soft_clips_merges_hbv_split():
         "meth": {"clip_side": "L", "n_span": 10, "n_duplex": 0, "n_simplex_q20": 10, "min_flank": 600, "junction_type": "single_junction"},
         "long_reads": [[rid, 2000, None, None, None, 0, ""] for rid in ids_10],
         "lr_read_ids": ids_10,
-        "classification": {"target": "V5|NC_028129.1", "bits": 390.0},
+        "classification": {"target": "X52328.1", "bits": 390.0},
     }
     m10 = longread._link_paired_soft_clips([c_1, c_10])
     assert len(m10) == 2
@@ -1304,6 +1308,28 @@ def test_l9_paired_soft_clip_guards_and_opposing_cluster_split():
     assert len(clusters) == 2
     assert {c[1][0]["side"] for c in clusters} == {"L", "R"}
     assert drops.get("same_read_dedup", 0) == 0
+
+
+def test_sa_complex_dedup_anchor_b_shadow_soft_clip_and_rank():
+    from wallaby import longread, loci
+
+    # Anchor B dedup + soft_clip shadowing inside sa_complex cluster
+    clusters, drops = longread._cluster_lr_events({"chr8": [
+        {"name": "r1", "pos": 1000, "ins_len": 400, "mode": "sa_complex", "mate_chr": "chr8", "mate_pos": 5000},
+        {"name": "r1", "pos": 5005, "ins_len": 400, "mode": "soft_clip", "side": "L"},
+        {"name": "r2", "pos": 1020, "ins_len": 350, "mode": "soft_clip", "side": "R"},
+    ]}, cluster_gap=200)
+    assert len(clusters) == 1
+    assert [x["mode"] for x in clusters[0][1]] == ["sa_complex"]
+    assert drops.get("same_read_dedup", 0) == 1
+    assert drops.get("shadowed_by_sa_complex", 0) == 1
+
+    # lr_meth_rank: dual-end collinear (2) > non-collinear sa_complex (1) > single_junction (0)
+    r_col = loci.lr_meth_rank({"n_span": 1})
+    r_sa = loci.lr_meth_rank({"sv_type": "duplication", "host_delta": 1000, "n_span": 10})
+    r_sc = loci.lr_meth_rank({"junction_type": "single_junction", "n_span": 100})
+    assert r_col > r_sa > r_sc
+
 
 
 

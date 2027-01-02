@@ -1025,10 +1025,11 @@ def test_l2_best_lr_meth_prefers_dual_end_regardless_of_order():
     m_tr = {"meth": {"n_span": 19, "sv_type": "translocation", "n_duplex": 0}}
     assert best_lr_meth([m_single, m_dual])["n_span"] == 19
     assert best_lr_meth([m_dual, m_single])["n_span"] == 19
-    # Non-collinear sa_complex SVs must NOT outrank single_junction or dual-end collinear calls
-    assert best_lr_meth([m_single, m_dup])["junction_type"] == "single_junction"
-    assert best_lr_meth([m_dup, m_single])["junction_type"] == "single_junction"
-    assert best_lr_meth([m_single, m_tr])["n_span"] == 23
+    # Non-collinear sa_complex SVs outrank single_junction clips while staying below dual-end collinear calls
+    assert best_lr_meth([m_single, m_dup])["sv_type"] == "duplication"
+    assert best_lr_meth([m_dup, m_single])["sv_type"] == "duplication"
+    assert best_lr_meth([m_single, m_tr])["sv_type"] == "translocation"
+    assert best_lr_meth([m_dual, m_dup])["n_span"] == 19
     assert is_lr_single_junction(m_dup["meth"]) is True
     assert is_lr_single_junction(m_single["meth"]) is True
     assert is_lr_single_junction(m_dual["meth"]) is False
@@ -1182,6 +1183,61 @@ def test_rerank_without_sidecar_purges_stale_cross_donor_meth():
     }
     out = results_mod.rerank(doc)  # longread_sidecar=None
     assert "meth" not in out["transfers"][0]
+
+
+def test_merge_addon_sidecars_skips_active_samples_and_rerank_preserves_totals(tmp_path):
+    import importlib.util
+    import json
+    from wallaby import results as results_mod
+
+    spec = importlib.util.spec_from_file_location("merge_addon_sidecars", Path(__file__).resolve().parents[1] / "tools" / "merge_addon_sidecars.py")
+    mas = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mas)
+
+    out_root = tmp_path / "out_root"
+    (out_root / "out").mkdir(parents=True)
+    (out_root / "out" / "results.json").write_text(json.dumps({
+        "samples": [
+            {"name": "DONE_LR", "stage": "done", "modality": "hifi"},
+            {"name": "ACT_LR", "stage": "reading", "modality": "ont"},
+        ]
+    }), encoding="utf-8")
+    for s in ("DONE_LR", "ACT_LR"):
+        sd = out_root / "addons" / s
+        sd.mkdir(parents=True)
+        (sd / "longread.json").write_text(json.dumps({
+            "sample": s,
+            "calls": [{"chr": "chr1", "pos": 100, "classification": {"target": "V5|NC_001357.1"}}],
+            "by_transfer": {"chr1:100": {"lr_sample": s, "meth": {"n_span": 2}}},
+            "standalone_loci": [{"key": f"{s}:lr1", "sample": s, "chr": "chr1", "start": 50, "stop": 150, "source": "longread"}],
+            "summary": {"n_eff_lr": 1.0},
+        }), encoding="utf-8")
+    mas.merge_sidecars(out_root, None)
+    merged_lr = json.loads((out_root / "addons" / "merged_longread.json").read_text(encoding="utf-8"))
+    assert "DONE_LR" in merged_lr["sample_summaries"]
+    assert "ACT_LR" not in merged_lr["sample_summaries"]
+
+    # _attach_lr_hit persists target into meth
+    tr = {"samples": ["SR1"], "loci": []}
+    results_mod._attach_lr_hit(tr, {"lr_sample": "DONE_LR", "target": "NC_001357.1", "meth": {"n_span": 3}}, {})
+    assert tr["meth"]["target"] == "NC_001357.1"
+    assert tr["meth"]["lr_sample"] == "DONE_LR"
+
+    # rerank preserves screen.total_donors and skips longread_summary on reading sample
+    doc = {
+        "meta": {"calling": {"gap": 500, "merge_gap": 1000, "alpha": 0.05}},
+        "donor": {"name": "panel", "contigs": [{"name": "A", "label": "A", "kind": "virus"}, {"name": "B", "label": "B", "kind": "virus"}], "total_contigs": 999},
+        "recipient": {"name": "hg38", "chromosomes": [["chr1", 10000]]},
+        "screen": {"donors": [], "total_donors": 999},
+        "samples": [{"name": "ACT_LR", "stage": "reading", "modality": "ont"}],
+        "loci": [],
+        "transfers": [],
+    }
+    res = results_mod.rerank(doc, longread_summaries={"ACT_LR": {"n_eff_lr": 9.0}})
+    assert res["screen"]["total_donors"] == 999
+    assert "longread_summary" not in res["samples"][0]
+    assert res["samples"][0]["stage"] == "reading"
+
 
 
 

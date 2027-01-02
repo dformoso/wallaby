@@ -489,8 +489,8 @@ def is_lr_single_junction(meth):
 
 
 def lr_meth_rank(meth, n_span=None):
-    """Sort key: dual-end collinear (2) > single_junction (1) > non-collinear sa_complex (0), then duplex, n_span."""
-    tier = 0 if is_lr_noncollinear_sv(meth) else (1 if meth.get("junction_type") == "single_junction" else 2)
+    """Sort key: dual-end collinear (2) > non-collinear sa_complex (1) > single_junction (0), then duplex, n_span."""
+    tier = 1 if is_lr_noncollinear_sv(meth) else (0 if meth.get("junction_type") == "single_junction" else 2)
     span = int(meth.get("n_span") or 0) if n_span is None else int(n_span)
     return (tier, int((meth.get("n_duplex") or 0) > 0), span)
 

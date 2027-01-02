@@ -290,7 +290,7 @@ function paintStatus(status) {
   stalled = silent > SKEW;
   $("live").classList.toggle("stalled", stalled && (!liveControl || liveControl.state === "running"));
   say($("live-state"), ({ paused: "Paused", stopped: "Stopped" })[liveControl?.state] ?? (stalled ? "Stopped?" : "Running"));
-  const target = status.cohort_target || META.cohort_target || 0;
+  const target = Math.max(status.cohort_target || META.cohort_target || 0, SAMPLES.length, total);
   const batchText = `${number(done)} of ${plural(total, "sample")} done`;
   say($("live-count"), target > total ? `${number(done)} of ${number(target)} done (${batchText} in batch).` : `${batchText}.`);
   const queuedCount = Math.max(0, total - done - failed - activeCount);

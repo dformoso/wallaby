@@ -850,6 +850,8 @@ def _attach_lr_hit(tr, hit, by_locus):
         lr = hit.get("lr_sample")
         if lr and lr not in (tr.get("samples") or ()):
             meth["lr_sample"] = lr
+        if hit.get("target") and not meth.get("target"):
+            meth["target"] = hit["target"]
         tr["meth"] = meth
     if "hic" in hit and "hic" not in tr:
         tr["hic"] = hit["hic"]
@@ -1067,8 +1069,8 @@ def _canonicalize_document_donors(document, aliases, offsets=None):
     if isinstance(donor.get("contigs"), list):
         donor["contigs"] = [c for c in donor["contigs"] if c.get("name") not in aliases]
         donor["library_counts"] = dict(Counter(canonical_kind(c.get("kind"), c.get("info")) for c in donor["contigs"]))
-        if donor.get("total_contigs") and len(donor["contigs"]) >= donor["total_contigs"] - len(aliases):
-            donor.pop("total_contigs", None)
+        if not donor.get("total_contigs") or len(donor["contigs"]) >= donor["total_contigs"] - len(aliases):
+            donor["total_contigs"] = len(donor["contigs"])
     if isinstance(donor.get("genes"), list):
         donor["genes"] = [
             {**g, "contig": aliases[g["contig"]]} if g.get("contig") in aliases else g
@@ -1079,7 +1081,7 @@ def _canonicalize_document_donors(document, aliases, offsets=None):
     if isinstance(document.get("screen"), dict) and isinstance(document["screen"].get("donors"), list):
         document["screen"]["donors"] = [d for d in document["screen"]["donors"] if d.get("name") not in aliases]
         if document["screen"].get("total_donors") is not None:
-            document["screen"]["total_donors"] = len(donor.get("contigs") or document["screen"]["donors"])
+            document["screen"]["total_donors"] = donor.get("total_contigs") or len(donor.get("contigs") or document["screen"]["donors"])
     for sample in document.get("samples") or []:
         if sample.get("donor_depth"):
             sample["donor_depth"] = _merge_donor_depth(sample["donor_depth"], aliases)
@@ -1306,9 +1308,7 @@ def assemble(found):
         contigs, donor_library, transfers, raw_screen
     )
     donor_block = {"name": found.donor_name, "length": found.donor_length, "genes": donor_genes,
-                   "circular": found.circular, "contigs": comp_contigs}
-    if total_contigs > len(comp_contigs):
-        donor_block["total_contigs"] = total_contigs
+                   "circular": found.circular, "contigs": comp_contigs, "total_contigs": total_contigs}
     if found.contigs:
         donor_block["library_counts"] = lib_counts
     doc = {
@@ -1400,6 +1400,11 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     transfers = document.get("transfers") or []
     loci = document.get("loci") or []
     if extra_loci:
+        sample_stages = {
+            s["name"]: s.get("stage")
+            for s in samples
+            if isinstance(s, dict) and s.get("name")
+        }
         seen_keys = {each.get("key") for each in loci}
         seen_lr = {
             (each.get("sample"), each.get("chr"), each.get("start"), each.get("stop"))
@@ -1408,6 +1413,10 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
         }
         new_loci = []
         for loc in extra_loci:
+            if loc.get("source") == "longread":
+                ls = loc.get("sample")
+                if ls in sample_stages and sample_stages[ls] not in ("done", "queued", None):
+                    continue
             if loc.get("key") in seen_keys:
                 continue
             lr_sig = (
@@ -1624,6 +1633,8 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
         document["samples"] = samples
     if longread_summaries:
         for sample in samples:
+            if sample.get("stage") not in ("done", "queued", None):
+                continue
             lr_sum = longread_summaries.get(sample.get("name"))
             if lr_sum:
                 sample["longread_summary"] = lr_sum
@@ -1634,12 +1645,16 @@ def rerank(document, repeats=None, sample_reports=None, extra_loci=None, longrea
     document["cohort"] = {**cohort_summary(transfers, samples, tables),
                           **({"cohort_target": cohort_target} if cohort_target > 0 else {})}
 
+    if contigs:
+        donor.setdefault("total_contigs", len(contigs))
     if document.get("screen") is not None and len(contigs) >= 2:
+        prev_total_donors = (document.get("screen") or {}).get("total_donors") or donor.get("total_contigs") or len(contigs)
         if any((each.get("donor_depth") or {}).get("contigs") for each in samples):
             sample_depths = [(each["name"], each.get("donor_depth"), each.get("sequenced", 0)) for each in samples]
             document["screen"] = _build_screen(contigs, sample_depths, transfers)
         else:
             document["screen"] = _build_screen(contigs, (), transfers, base_screen=document["screen"])
+        document["screen"]["total_donors"] = prev_total_donors
 
     if contigs and "library_counts" not in donor:
         donor["library_counts"] = dict(Counter(canonical_kind(c.get("kind"), c.get("info")) for c in contigs))

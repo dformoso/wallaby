@@ -414,8 +414,9 @@ function datasetLine() {
   const isEnr = Boolean(META.enriched || /\/out_enriched(\/|$)/.test(String(location.pathname ?? "")));
   const dsBase = META.dataset_title || META.dataset;
   const ds = dsBase ? `${dsBase}${isEnr ? " (offline add-on pass)" : ""}` : "";
-  const cohTxt = META.cohort_target > 0
-    ? `${number(doneSr + doneLr)} / ${number(META.cohort_target)} ${lrTot ? `samples (${number(srSamples.length)} short-read · ${number(lrTot)} HiFi/ONT)` : "WGS"}`
+  const cohTarget = Math.max(SAMPLES.length, META.cohort_target || 0);
+  const cohTxt = cohTarget > 0
+    ? `${number(doneSr + doneLr)} / ${number(cohTarget)} ${lrTot ? `samples (${number(srSamples.length)} short-read · ${number(lrTot)} HiFi/ONT)` : "WGS"}`
     : "";
   return h("dl.dataset", ds ? part("Dataset", ds) : null, cohTxt ? part("Cohort", cohTxt) : null, part("Donor", dDd), part("Host", tipQ(RECIP.name, recipientHoverLines)));
 }

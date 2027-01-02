@@ -712,7 +712,8 @@ def _find_sa_events(
                     sv_type = "deletion" if host_delta < -25 else ("duplication" if host_delta > 30 else "large_insert")
                 else:
                     sv_type = "translocation" if a[2] != b[2] else "inversion"
-                events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_complex", mfl, mmq, a[2], sv_type, b[2], b_ref_1))
+                a_flank = "L" if a[5] == "+" else "R"
+                events.append((ref_1, aln_q0, aln_q1, ins_len, host_delta, "sa_complex", mfl, mmq, a[2], sv_type, b[2], b_ref_1, a_flank))
                 done_cmp = True
     return events
 
@@ -890,6 +891,8 @@ def _cluster_lr_events(events_by_chrom, cluster_gap=200):
                 drops["same_read_dedup"] += 1
                 continue
             seen_rc[(ev["name"], chrom)].append((ev["pos"], side))
+            if ev.get("mode") == "sa_complex" and ev.get("mate_chr") == chrom and ev.get("mate_pos"):
+                seen_rc[(ev["name"], chrom)].append((int(ev["mate_pos"]), ""))
             deduped.append(ev)
         if not deduped:
             continue
@@ -905,6 +908,12 @@ def _cluster_lr_events(events_by_chrom, cluster_gap=200):
                 shadowed = len(run) - len(kept)
                 if shadowed:
                     drops["shadowed_by_collinear"] += shadowed
+                clusters.append((chrom, kept))
+            elif best_pri == 1:
+                kept = [it for it in run if _MODE_PRIORITY.get(it["mode"], 9) == 1]
+                shadowed = len(run) - len(kept)
+                if shadowed:
+                    drops["shadowed_by_sa_complex"] += shadowed
                 clusters.append((chrom, kept))
             elif best_pri == 2:
                 by_side = defaultdict(list)
@@ -952,6 +961,47 @@ def _normalize_lr_target(tgt):
     if stripped and stripped in _screen_v5_contig_names():
         return stripped
     return s
+
+
+_DONOR_FAMILY_CACHE = None
+_FAMILY_KEYWORDS = (
+    ("hepadnaviridae", ("hepatitis b", "hbv", "wmhbv")),
+    ("papillomaviridae", ("papillomavirus", "hpv")),
+    ("lentivirus", ("immunodeficiency", "hiv-1", "hiv1", "hiv-2", "hiv2")),
+    ("herpesviridae", ("herpesvirus", "kshv", "ebv", "cmv", "hhv-")),
+    ("adenoviridae", ("adenovirus", "hadv")),
+    ("polyomaviridae", ("polyomavirus", "sv40", "bkpyv", "jcpyv")),
+    ("piggybac", ("piggybac",)),
+)
+
+
+def _donor_family_group(tgt):
+    """Maps a donor accession to a broad viral/element family group from `screen_v5/donors.json`."""
+    global _DONOR_FAMILY_CACHE
+    if _DONOR_FAMILY_CACHE is None:
+        fmap = {}
+        p = Path(__file__).resolve().parent.parent / "data" / "ref_genomes" / "screen_v5" / "donors.json"
+        if p.exists():
+            try:
+                for e in json.loads(p.read_text(encoding="utf-8")):
+                    if not isinstance(e, dict) or not e.get("name"):
+                        continue
+                    parts = [str(e.get("label") or "")]
+                    info = e.get("info") or {}
+                    if isinstance(info, dict):
+                        parts.extend(str(v) for v in info.values() if v)
+                    blob = " ".join(parts).lower()
+                    for fam, kws in _FAMILY_KEYWORDS:
+                        if any(kw in blob for kw in kws):
+                            fmap[str(e["name"])] = fam
+                            break
+            except (OSError, ValueError, TypeError):
+                pass
+        _DONOR_FAMILY_CACHE = fmap
+    if not tgt:
+        return None
+    norm = _normalize_lr_target(tgt)
+    return _DONOR_FAMILY_CACHE.get(norm) or _DONOR_FAMILY_CACHE.get(str(tgt))
 
 
 def _link_paired_soft_clips(calls, max_gap=25000):
@@ -1020,7 +1070,16 @@ def _link_paired_soft_clips(calls, max_gap=25000):
                 lose_n_span = int(lose_m.get("n_span") or len(lose.get("lr_read_ids") or ()) or len(lose.get("long_reads") or ()) or 1)
                 win_tgt = _normalize_lr_target((win.get("classification") or {}).get("target"))
                 lose_tgt = _normalize_lr_target(lose_hit.get("target"))
-                same_donor = bool(win_tgt) and win_tgt == lose_tgt
+                from .loci import donor_canon
+                from .results import _load_donor_aliases
+                aliases = _load_donor_aliases()
+                win_fam = _donor_family_group(win_tgt)
+                lose_fam = _donor_family_group(lose_tgt)
+                same_donor = bool(win_tgt and lose_tgt) and (
+                    win_tgt == lose_tgt
+                    or donor_canon(win_tgt, aliases) == donor_canon(lose_tgt, aliases)
+                    or (win_fam is not None and win_fam == lose_fam)
+                )
                 if not same_donor:
                     continue
                 win["_paired_sc"] = {
@@ -1343,7 +1402,8 @@ def call_insertions_from_bam(
                             for ev in sa_both:
                                 if ev[5] != "sa_complex":
                                     continue
-                                ref_1, iq0, iq1, ilen, hdelta, _, mfl, mmq, ev_chr, sv_type, m_chr, m_pos = ev
+                                ref_1, iq0, iq1, ilen, hdelta, _, mfl, mmq, ev_chr, sv_type, m_chr, m_pos = ev[:12]
+                                a_flank = ev[12] if len(ev) > 12 else "L"
                                 cseq = seq[iq0:iq1]
                                 if len(cseq) < min_insert_bp:
                                     continue
@@ -1352,6 +1412,7 @@ def call_insertions_from_bam(
                                     "chr": ev_chr, "pos": ref_1, "rlen": rlen, "strand": strand_c,
                                     "dx": dx, "mean_q": mq_round, "q0": iq0, "q1": iq1, "ins_len": ilen,
                                     "host_delta": hdelta, "min_flank": mfl, "min_mapq": mmq,
+                                    "side": a_flank,
                                     "sv_type": sv_type, "mate_chr": m_chr, "mate_pos": m_pos,
                                 })
                     if not want_q20:
@@ -1563,6 +1624,9 @@ def call_insertions_from_bam(
                 meth["sv_type"] = sv_t
                 if sv_t == "translocation":
                     meth["junction_type"] = "single_junction"
+                    meth["clip_side"] = rep_item.get("side") or "L"
+                elif sv_t == "inversion":
+                    meth["clip_side"] = rep_item.get("side") or "L"
                 if rep_item.get("mate_chr") and rep_item["mate_chr"] != chrom:
                     meth["mate_chrom"] = rep_item["mate_chr"]
                     meth["mate_pos"] = rep_item.get("mate_pos")
@@ -1655,6 +1719,7 @@ def call_insertions_from_bam(
         persisted_calls.append(entry)
         if hit and not hit["target"].startswith("HUMAN_SELF|"):
             tgt = _normalize_lr_target(hit["target"])
+            entry["meth"]["target"] = tgt
             d_start, d_end = int(hit.get("tstart", 1)), int(hit.get("tend", entry["ins_len"]))
             qs, qe = hit.get("qstart"), hit.get("qend")
             q_fwd = (qs <= qe) if (isinstance(qs, int) and isinstance(qe, int)) else True
@@ -1698,10 +1763,17 @@ def call_insertions_from_bam(
                     "reads": n_sp, "split": n_sp, "clipped": 0,
                     "fragments": n_sp, "microhomology": 0, "reach": reach,
                 }]
-            elif mode == "sa_complex" and entry["meth"].get("sv_type") == "translocation":
+            elif mode == "sa_complex" and (
+                entry["meth"].get("sv_type") in ("translocation", "inversion")
+                or abs(host_delta) > 25_000
+                or (entry["chr"] in ("chrM", "MT") and abs(host_delta) > 2_000)
+            ):
+                flank = entry["meth"].get("clip_side") or "L"
+                donor_pos = d_left if flank == "L" else d_right
+                left_rec = right_rec = int(entry["pos"])
                 bps = [{
-                    "recipient": left_rec, "flank": "L", "orientation": orient,
-                    "donor_chrom": tgt, "donor": d_left,
+                    "recipient": left_rec, "flank": flank, "orientation": orient,
+                    "donor_chrom": tgt, "donor": donor_pos,
                     "reads": n_sp, "split": n_sp, "clipped": 0,
                     "fragments": n_sp, "microhomology": 0, "reach": reach,
                 }]
